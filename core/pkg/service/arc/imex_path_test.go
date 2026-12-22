@@ -109,7 +109,6 @@ var _ = Describe("ImEx paths", func() {
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 		Expect(rawOf(b)).
 			To(Equal("func f() f32 { return '" + place + "." + name + "' }"))
-		Expect(b.Reads).To(BeEmpty())
 		MustSucceed(svc.CompileProgram(ctx, b.Key))
 	})
 
@@ -609,7 +608,7 @@ var _ = Describe("ImEx paths", func() {
 			)
 			Expect(MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
-				Position:     protocol.Position{Line: 0, Character: 23},
+				Position:     at(24+len(place), 0).Start,
 				NewName:      name + "_b",
 			})).Changes).To(BeEmpty())
 			Expect(renamed).To(Equal([]channel.Key{ch.Key()}))

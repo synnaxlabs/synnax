@@ -437,10 +437,23 @@ class WriteFrameAdapter:
     def _record_label[T](self, label: T) -> T | channel.Lookup:
         """Returns the lookup that a label of a record names. A string that holds only
         digits names a channel of the writer by its name first, and is a key otherwise.
+
+        :raises ValidationError: if label is the name of one channel of the writer and
+            the key of another.
         """
-        if not isinstance(label, str) or label in self._adapter:
+        if not isinstance(label, str):
             return label
-        return channel.record_lookup(label)
+        lookup = channel.record_lookup(label)
+        named = self._adapter.get(label)
+        if named is None:
+            return lookup
+        if isinstance(lookup, int) and lookup != named and lookup in self._channels:
+            raise ValidationError(
+                f"{label} is the name of channel {named} and the key of channel "
+                f"{self._channels[lookup].name}, and the writer holds both. Give the "
+                "key as a number."
+            )
+        return label
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):

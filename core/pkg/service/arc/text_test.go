@@ -214,6 +214,29 @@ var _ = Describe("Text holder", func() {
 		})
 	})
 
+	Describe("KeptChannels", func() {
+		It("Should return the channels that the Arc reads and writes", func(
+			ctx SpecContext,
+		) {
+			k := uuid.New()
+			Expect(gorp.WrapWriter[arc.Key, *arc.Arc](db).Set(ctx, &arc.Arc{
+				Variant: arc.AutomationArc{Base: arc.Base{
+					Key:    k,
+					Name:   "kept",
+					Source: arc.Source{Variant: arc.TextSource{}},
+					Reads:  []channel.Key{1, 2},
+					Writes: []channel.Key{3},
+				}},
+			})).To(Succeed())
+			Expect(svc.KeptChannels(ctx, db, k)).To(Equal([]channel.Key{1, 2, 3}))
+		})
+
+		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
+			Expect(svc.KeptChannels(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("ReadText", func() {
 		It("Should return the text of a text-mode Arc", func(ctx SpecContext) {
 			t := createText(ctx, "x := 1")

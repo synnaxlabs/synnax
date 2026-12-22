@@ -194,9 +194,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                      report = report_status(ctx),
                      selected = std::move(selected)]()
                         -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                        auto [session, err] = sessions->acquire(props, report);
-                        if (err) return {nullptr, err};
-                        return {session->subscribe(selected), x::errors::NIL};
+                        return sessions->subscribe(props, report, selected);
                     },
                     std::move(reader),
                     std::move(bound),

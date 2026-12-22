@@ -237,9 +237,9 @@ type Placeholder struct {
 }
 
 // Placeholders returns each placeholder of the format strings in tokens, lexed with
-// cfg. Each token holds its line, its column, and its offsets in runes in
-// the text that tokens come from, so that a token of a placeholder never shares an
-// offset with a token of code.
+// cfg. Each token holds its line, its column, and its offsets in runes in the text that
+// tokens come from, so that a token of a placeholder never shares an offset with a
+// token of code.
 func Placeholders(tokens []antlr.Token, cfg parser.Config) []Placeholder {
 	var out []Placeholder
 	for _, t := range tokens {

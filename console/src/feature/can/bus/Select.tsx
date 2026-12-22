@@ -12,6 +12,7 @@ import "@/feature/can/bus/Select.css";
 import { can } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
 
+import { nameAdapter } from "@/feature/can/bus/adapter";
 import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
 import { use, useMultiple } from "@/feature/can/bus/queries";
 import { Device } from "@/platform/device";
@@ -29,7 +30,7 @@ const SelectList = Device.createTypedList<
   schema: can.bus.busZ,
   block: "can-bus-select",
   detail: ({ adapter }) => (
-    <Location.Location value={adapter.interface} format={NETWORK.location} />
+    <Location.Location value={nameAdapter(adapter)} format={NETWORK.location} />
   ),
 });
 

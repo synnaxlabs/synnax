@@ -317,7 +317,7 @@ var _ = Describe("Symbol Suggestions", func() {
 					`see similar names`,
 			),
 			Entry(
-				"a similar path that Arc cannot read",
+				"a similar path with a space",
 				"Stand A.pressur",
 				[]string{"Stand A.pressure"},
 				`no channel has the name "Stand A.pressur". open it in the editor to `+
@@ -342,13 +342,13 @@ var _ = Describe("Symbol Suggestions", func() {
 			)).GetHint()).To(Equal("did you mean: temperature?"))
 		})
 
-		It("Should drop a channel that needs quotes and is not the closest",
+		It("Should suggest a channel that needs quotes after a closer channel",
 			func(bCtx SpecContext) {
 				Expect(hint(
 					bCtx,
 					"stand.pressur",
 					[]string{"stand.pressure", "stand.pressure x"},
-				)).To(Equal("did you mean: stand.pressure?"))
+				)).To(Equal("did you mean: stand.pressure, 'stand.pressure x'?"))
 			})
 	})
 

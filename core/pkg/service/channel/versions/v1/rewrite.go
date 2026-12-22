@@ -159,7 +159,8 @@ type Reference struct {
 	Bound   bool
 	// Captured is true when the reference reads the channel, but a symbol that the text
 	// declares takes the old name there: in the scopes that the analyzer has bound when
-	// it reads the reference, or in the finished scopes.
+	// it reads the reference, or in the finished scopes. The channel of an alias
+	// outside a function is not captured.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
 	// read the channel: the text does not parse or bind, a reference of it is captured,
@@ -175,7 +176,7 @@ type Reference struct {
 
 // Result is what a rewrite made of a stored text.
 type Result struct {
-	// Text is the rewritten text. It is the stored text when a reference is kept.
+	// Text is the rewritten text. A kept reference keeps its stored text.
 	Text string
 	// Parsed is false when the text does not parse, or a v0.62 Core could not bind it.
 	Parsed bool
@@ -194,8 +195,6 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// held holds each name that Rewrite keeps at every reference.
-	held set.Set[string]
 }
 
 // RewriteAll rewrites the text of each of srcs, the texts of one holder, as Rewrite
@@ -217,14 +216,13 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 	if !w.Renames.independent || len(kept) == 0 {
 		return results, nil
 	}
-	w.held = kept
 	for i, src := range srcs {
 		if !slices.ContainsFunc(results[i].References, func(r Reference) bool {
 			return !r.Kept && kept.Contains(r.Name)
 		}) {
 			continue
 		}
-		res, err := w.Rewrite(ctx, src)
+		res, err := w.rewrite(ctx, src, kept)
 		if err != nil {
 			return nil, err
 		}
@@ -245,6 +243,16 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 // reference and writes the others. It also keeps each reference whose new text the raw
 // format string around it cannot hold. It keeps all references of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
+	return w.rewrite(ctx, src, nil)
+}
+
+// rewrite rewrites the text of src as Rewrite does, and for a PathRename keeps each
+// reference with a name in held.
+func (w Rewriter) rewrite(
+	ctx context.Context,
+	src Source,
+	held set.Set[string],
+) (Result, error) {
 	candidates, spans := w.find(src.Text, w.Renames.Rename)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 	if err != nil {
@@ -300,7 +308,7 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 		}
 		return res, nil
 	}
-	res.Text = write(src.Text, res.References, written, w.held)
+	res.Text = write(src.Text, res.References, written, held)
 	return res, nil
 }
 
@@ -625,8 +633,8 @@ func declares(scope *symbol.Symbol, name string) bool {
 // bind returns r with how the channel reads it, given reads, each read of r by the
 // analyzer, and base, the analyzed text. r reads the channel when the channel takes the
 // old name in each read and in the finished scope at r. It is captured when the channel
-// takes the old name in only some of them. It is quoted when a symbol other than the
-// channel takes the new name in any of them.
+// takes the old name in only some of them, unless r names the channel of an alias. It
+// is quoted when a symbol other than the channel takes the new name in any of them.
 func bind(
 	ctx context.Context,
 	base parsed,
@@ -651,8 +659,25 @@ func bind(
 		}
 		return r, nil
 	}
-	r.Binding, r.Bound, r.Captured = symbol.KindChannel, true, !all
+	r.Binding, r.Bound = symbol.KindChannel, true
+	r.Captured = !all && !aliased(at, r.Line, base.column(r))
 	return r, nil
+}
+
+// aliased reports whether the name at line and column is the channel of an alias that
+// text outside a function declares, given at, the deepest scope there. The analyzer
+// binds such an alias to the channel, so a later symbol of the name does not take it,
+// as it does in a function.
+func aliased(at *symbol.Symbol, line, column int) bool {
+	decl, ok := at.AST.(parser.ILocalVariableContext)
+	if !ok || at.SourceID == nil || decl.Expression() == nil {
+		return false
+	}
+	if _, err := at.ClosestAncestorOfKind(symbol.KindFunction); err == nil {
+		return false
+	}
+	start := decl.Expression().GetStart()
+	return start.GetLine() == line && start.GetColumn() == column
 }
 
 func isChannel(sym *symbol.Symbol) bool {

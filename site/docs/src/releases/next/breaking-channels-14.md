@@ -7,4 +7,5 @@ topic: Channels
   script must pass a key as a number: `client.channels.retrieve(1048580)`, not
   `client.channels.retrieve("1048580")`. In a record or a table that you write, a label
   of digits, such as `{"1048580": 1.0}`, names a channel of the writer first, and is a
-  key otherwise.
+  key otherwise. A label that is the name of one channel of the writer and the key of
+  another fails.

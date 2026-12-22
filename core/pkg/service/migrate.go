@@ -328,28 +328,19 @@ func storedTexts(t arc.Type, src arc.Source) []channelv1.Source {
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that
-// the name and clash passes staged, and then deletes the staged renames.
+// the name and clash passes staged and for each channel name that the text passes left
+// as it was, and then deletes both.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			renames, err := channelv1.StagedRenames(tx)
-			if err != nil || len(renames) == 0 {
-				return err
-			}
-			names, err := renamedNames(ctx, tx, res, renames)
 			if err != nil {
 				return err
 			}
 			w := statuses.NewWriter(tx)
-			for _, r := range renames {
-				s, err := renameStatus(r, names[r.ID])
-				if err != nil {
-					return err
-				}
-				if err := w.Set(ctx, &s); err != nil {
-					return err
-				}
+			if err := reportRenames(ctx, tx, res, w, renames); err != nil {
+				return err
 			}
 			if err := reportTextSites(ctx, tx, res, w); err != nil {
 				return err
@@ -362,8 +353,36 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 	)
 }
 
+// reportRenames writes a warning status for each of renames.
+func reportRenames(
+	ctx context.Context,
+	tx gorp.Tx,
+	res *resource.Service,
+	w status.Writer,
+	renames []channelv1.StagedRename,
+) error {
+	if len(renames) == 0 {
+		return nil
+	}
+	names, err := renamedNames(ctx, tx, res, renames)
+	if err != nil {
+		return err
+	}
+	for _, r := range renames {
+		s, err := renameStatus(r, names[r.ID])
+		if err != nil {
+			return err
+		}
+		if err := w.Set(ctx, &s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reportTextSites writes a warning status for each reference in stored text that the
-// text passes left on the old name of a renamed channel (channelv1.StagedTextSites).
+// text passes left on the old name of a renamed channel, or without the quotes that its
+// name needs (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -413,10 +432,33 @@ func textSiteStatus(site channelv1.TextSite, holder string) status.Status[any] {
 		"Edit the text so that it reads the channel."
 	switch {
 	case site.Captured:
-		why = "a symbol that the text declares holds one of these names there"
+		why = "a symbol that the text declares later also holds that name"
+		fix = "To use the symbol, declare it above that line. To use the channel, " +
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
 	case site.BesideCapture:
 		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
 			"the name of one of its reads"
+	}
+	if site.Name == site.NewName {
+		return status.Status[any]{
+			Name:    holder,
+			Variant: status.VariantWarning,
+			Message: "Kept a channel name without quotes in text",
+			Description: fmt.Sprintf(
+				"The text of %s %q uses channel %q without quotes at line %d, column "+
+					"%d. The upgrade did not add them, because %s. To use the channel, "+
+					"write %s there, or its path when the channel is in a folder.",
+				noun,
+				holder,
+				site.Name,
+				site.Line,
+				site.Column+1,
+				why,
+				parser.QuotePath(site.Name),
+			),
+			Time: telem.Now(),
+		}
 	}
 	return status.Status[any]{
 		Name:    holder,

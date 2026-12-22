@@ -1243,28 +1243,47 @@ class TestWriteFrameAdapter:
         adapter.update([ch.key for ch in channels])
         return adapter
 
-    @pytest.mark.parametrize(("name", "want"), [("65539", 65538), ("pt", 65539)])
+    @staticmethod
+    def float_channel(key: int, name: str) -> sy.channel.Payload:
+        return sy.channel.Payload(
+            key=key, name=name, data_type=sy.DataType.FLOAT64, virtual=True
+        )
+
+    @pytest.mark.parametrize(("key", "name"), [(65538, "65539"), (65539, "other")])
     @pytest.mark.parametrize("table", [False, True])
     def test_adapt_record_label_of_digits(
-        self, name: str, want: int, table: bool
+        self, key: int, name: str, table: bool
     ) -> None:
         """Should read a record label of digits as the name of a channel of the writer
         first, and as a key when no channel of the writer has the name.
         """
-        named = sy.channel.Payload(
-            key=65538, name=name, data_type=sy.DataType.FLOAT64, virtual=True
-        )
-        other = sy.channel.Payload(
-            key=65539, name="other", data_type=sy.DataType.FLOAT64, virtual=True
-        )
-        adapter = self.digits_adapter(named, other)
+        adapter = self.digits_adapter(self.float_channel(key, name))
         record: Any = {"65539": [1.0]}
         if table:
             record = pd.DataFrame(record)
         assert adapter.is_cached(record, is_write=True)
-        assert adapter.adapt(record).channels == [want]
+        assert adapter.adapt(record).channels == [key]
         if not table:
-            assert adapter.adapt_dict_keys({"65539": 3}) == {want: 3}
+            assert adapter.adapt_dict_keys({"65539": 3}) == {key: 3}
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_adapt_record_label_of_two_channels(self, table: bool) -> None:
+        """Should refuse a record label that is the name of one channel of the writer
+        and the key of another, and accept the key as a number.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        record: Any = {"65539": [1.0]}
+        by_key: Any = {65539: [1.0]}
+        if table:
+            record, by_key = pd.DataFrame(record), pd.DataFrame(by_key)
+        with pytest.raises(
+            sy.ValidationError,
+            match="65539 is the name of channel 65538 and the key of channel other",
+        ):
+            adapter.adapt(record)
+        assert adapter.adapt(by_key).channels == [65539]
 
     @pytest.mark.parametrize(
         ("data", "want"),

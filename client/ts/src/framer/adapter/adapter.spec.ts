@@ -215,24 +215,21 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
-  it.each([
-    ["of a channel of the writer first", "65539", 65538],
-    ["and as a key when no channel of the writer has it", "pt", 65539],
-  ])(
-    "should read a record property of digits as the name %s",
-    async (_, name, want) => {
-      const payload = (key: channel.Key, name: string): channel.Payload =>
-        channel.payloadZ.parse({
-          key,
-          name,
-          dataType: "float32",
-          virtual: true,
-          isIndex: false,
-          index: 0,
-          leaseholder: 1,
-        });
-      const channels = [payload(65538, name), payload(65539, "other")];
-      const byKey = await WriteAdapter.open(
+  describe("a record property of digits", () => {
+    const payload = (key: channel.Key, name: string): channel.Payload =>
+      channel.payloadZ.parse({
+        key,
+        name,
+        dataType: "float32",
+        virtual: true,
+        isIndex: false,
+        index: 0,
+        leaseholder: 1,
+      });
+    const named = payload(65538, "65539");
+    const keyed = payload(65539, "other");
+    const openByKey = async (channels: channel.Payload[]): Promise<WriteAdapter> =>
+      await WriteAdapter.open(
         async (lookups) =>
           lookups.map((l) => {
             const found = channels.find(({ key }) => key === l);
@@ -241,10 +238,26 @@ describe("WriteFrameAdapter", () => {
           }),
         channels.map(({ key }) => key),
       );
-      expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([want]);
-      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]))).toEqual([want]);
-    },
-  );
+
+    it.each([
+      ["the name of a channel of the writer", named],
+      ["a key when no channel of the writer has the name", keyed],
+    ])("should be %s", async (_, ch) => {
+      const byKey = await openByKey([ch]);
+      expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([ch.key]);
+      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]))).toEqual([ch.key]);
+    });
+
+    it("should fail when it is the name of one channel of the writer and the key of another", async () => {
+      const both = await openByKey([named, keyed]);
+      await expect(both.adapt({ 65539: 1 })).rejects.toThrow(
+        "65539 is the name of channel 65538 and the key of channel other",
+      );
+      expect((await both.adapt(new Map([[65539, new Series(1)]]))).columns).toEqual([
+        65539,
+      ]);
+    });
+  });
 
   it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
     const { ch, path } = await createInFolder(`2024_${id.create()}`);

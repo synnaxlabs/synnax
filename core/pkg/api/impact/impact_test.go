@@ -20,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -28,10 +29,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -121,6 +125,61 @@ var _ = Describe("Routes", Ordered, func() {
 			Where(channel.MatchKeys(k)).
 			Exists(ctx, db))
 	}
+
+	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
+		"plan's token", func(ctx SpecContext) {
+		g := group.Group{
+			Name:  `rig "` + UniqueChannelName() + `"`,
+			Scope: resource.TypeChannel,
+		}
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
+			}}},
+		}}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		// The bare name keeps the channel through the lists of a compile that read it
+		// at the top.
+		AwaitLists(ctx, layer.Arc, db, a.Base().Key,
+			HaveField("Reads", Equal([]channel.Key{ch.Key()})))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
+		})).To(Succeed())
+		u := CreateUser(ctx, db, layer)
+		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()), g.ResourceID())
+		grant(ctx, u, retrieve, a.ResourceID())
+		noted := impact.Entry{
+			Record: a.ResourceID(),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: deleteOf(ch.Key())},
+		))
+		Expect(planned.Entries).To(ContainElement(noted))
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: deleteOf(ch.Key()),
+			Token:  planned.Token,
+		}))
+		Expect(applied.Token).To(Equal(planned.Token))
+		Expect(applied.Entries).To(ContainElement(noted))
+		Expect(exists(ctx, ch.Key())).To(BeFalse())
+	}, SpecTimeout(time.Minute))
 
 	It("Should plan a delete while a transaction waits for the write lock", func(
 		ctx SpecContext,

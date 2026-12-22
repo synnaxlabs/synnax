@@ -63,7 +63,11 @@ export const Number = ({
     level,
     box: loading ? box.ZERO : textBox,
     telem,
-    backgroundTelem: Value.backgroundTelem(telem, redline, resolve(fillColor)),
+    backgroundTelem: Value.backgroundTelem(
+      Value.numberSource({ channel, rollingAverage }),
+      redline,
+      resolve(fillColor),
+    ),
     minWidth: inlineSize,
     stalenessTimeout,
     notation,
