@@ -155,10 +155,10 @@ func (s *Service) ApplyDelete(
 
 // DeleteEntries returns an entry with the effect delete for each tombstone that the
 // delete of the channels removed replaces, with the effects that its plan returned.
-// Each text-mode Arc and calculation whose text binds a removed channel at a path that
-// Arc cannot read bare through a bare name gets an entry with the effect keep and the
-// note bare_rebind, since that name can bind another channel at the next compile. It
-// skips graph-mode Arcs. It is the impact.Deleter.Entries of channels.
+// Each Arc and calculation that keeps a removed channel in a folder, and whose text
+// still uses its bare name, gets an entry with the effect keep and the note
+// bare_rebind, since that name can bind another channel once the channel is gone. It is
+// the impact.Deleter.Entries of channels.
 func (s *Service) DeleteEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -185,7 +185,7 @@ func (s *Service) DeleteEntries(
 	if err != nil {
 		return nil, err
 	}
-	rebinds, err := s.rebinds(ctx, snap, deleted)
+	rebinds, err := s.deleteRebinds(ctx, snap, deleted, effects.Weak)
 	if err != nil {
 		return nil, err
 	}

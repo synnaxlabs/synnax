@@ -418,14 +418,6 @@ Compresses old log files on disk.
 
 </Field.Item>
 
-<Field.Item name="--disable-channel-name-validation" env="SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION">
-
-Lets channels have names with special characters and spaces, but not a `.`. By default,
-a channel name can contain only letters, digits, and underscores, and cannot start with
-a digit.
-
-</Field.Item>
-
 </Field.List>
 
 ### Configuration files
@@ -475,8 +467,7 @@ Example files:
   "log-file-max-size": 50,
   "log-file-max-backups": 5,
   "log-file-max-age": 30,
-  "log-file-compress": true,
-  "disable-channel-name-validation": false
+  "log-file-compress": true
 }
 ```
 
@@ -512,7 +503,6 @@ log-file-max-size: 50
 log-file-max-backups: 5
 log-file-max-age: 30
 log-file-compress: true
-disable-channel-name-validation: false
 ```
 
 </Fragment>
@@ -547,7 +537,6 @@ log-file-max-size = 50
 log-file-max-backups = 5
 log-file-max-age = 30
 log-file-compress = true
-disable-channel-name-validation = false
 ```
 
 </Fragment>

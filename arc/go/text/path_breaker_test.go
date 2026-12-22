@@ -120,7 +120,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 			HaveField("Message", "stand.for does not exist"),
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(ContainSubstring(
-			`channel name "for" cannot be read in Arc yet. rename the channel`,
+			"to name a channel, write 'stand.for'",
 		))
 	})
 

@@ -463,10 +463,10 @@ class TestEntry:
                 "record": record,
                 "effect": "keep",
                 "choices": [],
-                "notes": ["bare_rebind", "unreadable_path"],
+                "notes": ["format_split", "unparsed"],
             }
         )
-        assert noted.notes == ["bare_rebind", "unreadable_path"]
+        assert noted.notes == ["format_split", "unparsed"]
         bare = sy.impact.Entry.model_validate(
             {"record": record, "effect": "keep", "choices": []}
         )

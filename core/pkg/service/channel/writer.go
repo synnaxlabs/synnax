@@ -15,7 +15,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 	"uuid"
 
@@ -460,7 +459,7 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
+	if err = checkCreatedNames(channels, stored); err != nil {
 		return err
 	}
 	if err = validateLeasedVirtual(channels, stored); err != nil {
@@ -519,17 +518,13 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 // checks it against the name rule. A channel at a position in stored keeps the name of
 // its stored record, which a Core that ran with the old flag may have made. The sibling
 // index refuses a name that another channel holds in its folder when the create writes.
-func checkCreatedNames(
-	channels []Channel,
-	stored set.Set[int],
-	identifiers bool,
-) error {
+func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 	for i := range channels {
 		if stored.Contains(i) {
 			continue
 		}
 		channels[i].Name = normalizeName(channels[i].Name)
-		if err := checkNameRule(channels[i].Name, identifiers); err != nil {
+		if err := checkSegment(channels[i].Name); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 	}
@@ -928,26 +923,6 @@ func indexesFirst(a, b Channel) int {
 	}
 }
 
-// checkNameRule returns a validation error when name breaks the name rule. A Core that
-// validates names takes identifiers only. Otherwise it takes any name but one that
-// holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
-// its caller.
-func checkNameRule(name string, identifiers bool) error {
-	switch {
-	case name == "":
-		return nil
-	case identifiers && !validate.IsIdentifier(name):
-		return validate.Errorf(
-			"'%s' contains invalid characters. Only letters, digits, and underscores "+
-				"are allowed, and it cannot start with a digit",
-			name,
-		)
-	case !identifiers && (strings.ContainsRune(name, '.') || !utf8.ValidString(name)):
-		return validate.Errorf("'%s' cannot hold a '.' or invalid UTF-8", name)
-	}
-	return nil
-}
-
 // validateRepeatedNames rejects a request that names one channel name twice in one
 // folder.
 func validateRepeatedNames(places []group.Sibling) error {
@@ -1141,7 +1116,7 @@ func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if next == normalizeName(c.Name) {
 		return nil
 	}
-	return validate.PathedError(checkNameRule(next, *s.cfg.ValidateNames), "name")
+	return validate.PathedError(checkSegment(next), "name")
 }
 
 // CheckRename returns the error that Writer.Rename of the channel key to name returns

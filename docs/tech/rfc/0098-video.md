@@ -106,6 +106,9 @@ moves to a package of its own when a second source needs it.
 - **No keyframe for 10 s**: The task warns, since no viewer can start.
 - **A lost connection**: The read returns `ErrTemporary`, so the task warns and tries
   again. A refused password stops the task, because cameras lock out repeated failures.
+- **A redirect**: The task follows it only to the address of the camera, because the
+  library sends the login of the camera wherever the redirect points. For another
+  address, the task fails with an error that names it.
 
 ### 3.3 Slow and new viewers
 

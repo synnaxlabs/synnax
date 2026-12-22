@@ -1,0 +1,66 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { DataType, schematic, table } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
+import { fireEvent, screen, within } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { Cell } from "@/table/cells";
+import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
+import { Value } from "@/vis/value";
+
+describe("Channel of a value", () => {
+  const client = createTestClient();
+  const term = id.create();
+  let wrapper: FC<PropsWithChildren>;
+  beforeAll(async () => {
+    wrapper = await createAsyncSynnaxWrapper({ client });
+    await client.channels.create(
+      [DataType.FLOAT32, DataType.VIDEO].map((dataType) => ({
+        name: `${term}_${dataType.toString()}`,
+        dataType,
+        virtual: true,
+      })),
+    );
+  });
+
+  const expectNoVideo = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /channel/i }));
+    fireEvent.change(await screen.findByPlaceholderText(/search/i), {
+      target: { value: term },
+    });
+    const list = await screen.findByRole("listbox");
+    await within(list).findByText(`${term}_float32`);
+    expect(within(list).queryByText(`${term}_video`)).toBeNull();
+  };
+
+  it("should offer no video channel in the form of a value", async () => {
+    renderForm(
+      <Value.TelemForm />,
+      schematic.readoutNodeConfigZ.parse({ variant: "readout" }),
+      schematic.readoutNodeConfigZ,
+      wrapper,
+    );
+    await expectNoVideo();
+  });
+
+  it("should offer no video channel in the form of a table cell", async () => {
+    renderForm(
+      <Cell.ValueForm />,
+      table.valueCellConfigZ.parse({ variant: "value" }),
+      table.valueCellConfigZ,
+      wrapper,
+    );
+    fireEvent.click(await screen.findByText("Telemetry"));
+    await expectNoVideo();
+  });
+});

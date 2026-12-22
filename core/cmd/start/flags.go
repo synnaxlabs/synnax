@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
@@ -202,8 +203,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDisableChannelNameValidation,
 		false,
-		"Disable channel name validation (allows special characters, spaces, etc.)",
+		"Not supported: a true value stops the start",
 	)
+	lo.Must0(cmd.Flags().MarkHidden(FlagDisableChannelNameValidation))
 	cmd.Flags().String(
 		FlagSecretsKey,
 		"",
