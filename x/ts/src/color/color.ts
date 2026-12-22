@@ -343,8 +343,8 @@ export const over = (fg: Crude, bg: Crude, opacity: number): Color => {
 };
 
 /**
- * Scales the saturation of a color as the CSS `saturate()` filter does. A gray stays the
- * same.
+ * Scales the saturation of a color as the CSS `saturate()` filter does. A gray stays
+ * the same.
  * @param color - The color to scale. Its opacity stays.
  * @param amount - The part of the saturation to keep: 0 gives a gray, 1 the same color.
  * @returns the scaled color.
