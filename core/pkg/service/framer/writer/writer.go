@@ -39,6 +39,9 @@ type (
 	// Late describes samples of one clock that a write did not stream for their time.
 	// Re-exported from [writer.Late].
 	Late = writer.Late
+	// LateOutcome is what a write did with late samples. Re-exported from
+	// [writer.LateOutcome].
+	LateOutcome = writer.LateOutcome
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
