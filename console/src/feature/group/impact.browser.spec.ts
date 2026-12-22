@@ -829,6 +829,37 @@ describe("folder impact dialog", () => {
       expect(await channelKeysIn(from)).toEqual([ch.key]);
     });
 
+    it("should list only the edited program for a calculated channel, beside a channel of its name and _time", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: "return 1.0",
+        group: from.key,
+      });
+      const calc = await client.channels.retrieve(output);
+      const time = await createChannel(to, `${calc.name}_time`);
+      const program = await createProgram(pathOf(top.name, from.name, calc.name));
+      await renderChannelTree(top);
+      await openRow(from.name, calc.name);
+      dragOnto(getTreeRow(calc.name), getTreeRow(to.name));
+      const dialog = await findDialog(
+        `Move channel ${calc.name} to ${pathOf(top.name, to.name)}`,
+      );
+      await within(dialog).findByText(/^Moves the channel\./);
+      const edited = await findGroupOf("Text edited to the new path");
+      await within(edited).findByText(program.name);
+      expect(within(dialog).getAllByRole("region")).toEqual([edited]);
+      fireEvent.click(await findLastEnabledButton("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, to.name, calc.name)),
+        ),
+      );
+      expect((await channelKeysIn(to)).sort()).toEqual([calc.key, time.key].sort());
+    });
+
     it("should note a rename by another viewer while the move dialog asks", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
