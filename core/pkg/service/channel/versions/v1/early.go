@@ -11,6 +11,7 @@ package v1
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -26,6 +27,7 @@ func PathNames(channels map[Key]TextChannel, paths map[Key]string) *Renames {
 	r := &Renames{
 		bound:    make(map[string]binding, len(channels)),
 		channels: channels,
+		paths:    paths,
 	}
 	for key, c := range channels {
 		name, folded := paths[key]
@@ -45,9 +47,9 @@ type EarlyUses struct {
 	Names *Renames
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// Kept holds the channels in folders that the texts still use by a bare name
-	// (Rewriter.Held). A rewrite leaves each use of such a name, which would read
-	// another channel in quotes.
+	// Kept holds the channels that the holder lists as used. When it holds a channel in
+	// a folder, and not the channel that the bare name of that one reads now, a rewrite
+	// leaves each use of the name, which would read another channel in quotes.
 	Kept []Key
 }
 
@@ -67,7 +69,7 @@ func (e EarlyUses) RewriteAll(ctx context.Context, srcs []Source) ([]Result, err
 
 // Rewrite puts the channel name of each such alias in quotes, so the alias reads the
 // same channel. The References of the result are, in order, each early use of a name
-// that Kept does not hold. Each one that is not an alias is kept (Reference.Kept).
+// that Kept does not hold back. Each one that is not an alias is kept (Reference.Kept).
 func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text}
 	w := Rewriter{Renames: e.Names, Ambient: e.Ambient}
@@ -86,10 +88,7 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	if len(declared) == 0 {
 		return res, nil
 	}
-	kept := make(set.Set[string], len(e.Kept))
-	for _, key := range e.Kept {
-		kept.Add(e.Names.channels[key].Name)
-	}
+	kept := e.keptNames()
 	var (
 		text    strings.Builder
 		written int
@@ -109,7 +108,7 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 			return
 		}
 		if sym == nil || !declared.Contains(sym.AST) ||
-			!isEarly(at, sym, r.Line, column) {
+			!isEarly(sym, r.Line, column) {
 			return
 		}
 		r.Binding, r.Bound = symbol.KindChannel, true
@@ -130,13 +129,28 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	return res, nil
 }
 
-// isEarly reports whether a use of the name of sym at line and column, whose deepest
-// scope is at, comes before the declaration of sym ends. The name in the declaration
-// itself is not a use.
-func isEarly(at, sym *symbol.Symbol, line, column int) bool {
-	start := sym.AST.GetStart()
-	if line != start.GetLine() {
-		return line < start.GetLine() || at == sym
+// keptNames returns each name that Kept holds back.
+func (e EarlyUses) keptNames() set.Set[string] {
+	kept := make(set.Set[string])
+	for _, key := range e.Kept {
+		if _, folded := e.Names.Path(key); !folded {
+			continue
+		}
+		name := e.Names.channels[key].Name
+		if now, ok := e.Names.Bound(name); !ok || !slices.Contains(e.Kept, now) {
+			kept.Add(name)
+		}
 	}
-	return column < start.GetColumn() || column > start.GetColumn() && at == sym
+	return kept
+}
+
+// isEarly reports whether a use at line and column of the name of sym comes before the
+// declaration of sym ends. The name in the declaration itself is not a use.
+func isEarly(sym *symbol.Symbol, line, column int) bool {
+	start, stop := sym.AST.GetStart(), sym.AST.GetStop()
+	if line == start.GetLine() && column == start.GetColumn() {
+		return false
+	}
+	return line < stop.GetLine() ||
+		line == stop.GetLine() && column <= stop.GetColumn()
 }

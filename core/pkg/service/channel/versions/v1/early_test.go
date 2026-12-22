@@ -48,6 +48,8 @@ var _ = Describe("EarlyUses", func() {
 		},
 		Entry("at the top level",
 			"y := pt\npt := 2.0\ny -> out", "y := 'pt'\npt := 2.0\ny -> out"),
+		Entry("in the declaration of a variable of its name",
+			"pt := pt\npt -> out", "pt := 'pt'\npt -> out"),
 		Entry("in a stage of a variable that declares its sequence",
 			"main := sequence {\n\tstage a {\n\t\ty := pt\n\t\tpt := 2.0\n"+
 				"\t\ty -> out\n\t}\n}",
@@ -81,6 +83,24 @@ var _ = Describe("EarlyUses", func() {
 			program("1.0 -> pt\npt := 2.0"), 1, 7),
 		Entry("an expression at the top level",
 			program("y := pt * 2.0\npt := 2.0\ny -> out"), 1, 5),
+		Entry("the declaration itself at the top level",
+			program("pt := pt * 2.0\npt -> out"), 1, 6),
+		Entry("an argument of a node",
+			program("func f(a f64) f64 {\n\treturn a\n}\n"+
+				"out -> f(pt * 1.0) -> out\npt := 2.0"), 4, 9),
+		Entry("a flow in a stage", program("sequence main() {\n\tstage a {\n"+
+			"\t\tpt -> out\n\t\tpt := 2.0\n\t}\n}"), 3, 2),
+		Entry("an expression in a stage", program("sequence main() {\n\tstage a {\n"+
+			"\t\tpt * 2.0 -> out\n\t\tpt := 2.0\n\t}\n}"), 3, 2),
+		Entry("an expression in a stage of a variable that declares its sequence",
+			program("main := sequence {\n\tstage a {\n"+
+				"\t\tpt * 2.0 -> out\n\t\tpt := 2.0\n\t}\n}"), 3, 2),
+		Entry("a variable in a stage that reads its own name",
+			program("sequence main() {\n\tstage a {\n"+
+				"\t\tpt := pt * 2.0\n\t\tpt -> out\n\t}\n}"), 3, 8),
+		Entry("a transition condition in a stage",
+			program("sequence main() {\n\tstage a {\n\t\tpt > 1.0 => b\n"+
+				"\t\tpt := 2.0\n\t}\n\tstage b {\n\t}\n}"), 3, 2),
 		Entry("an alias in a function",
 			program("func f() f64 {\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"), 2, 6),
 		Entry("a write in a function",
@@ -129,6 +149,18 @@ var _ = Describe("EarlyUses", func() {
 		Expect(kept.Rewrite(ctx, program(src))).
 			To(Equal(v1.Result{Text: src, Parsed: true}))
 	})
+
+	DescribeTable("Should quote an alias of a channel that Kept also holds",
+		func(ctx SpecContext, keys ...v1.Key) {
+			kept := uses
+			kept.Kept = keys
+			res := MustSucceed(kept.Rewrite(ctx, program("y := pt\npt := 2.0")))
+			Expect(res.Text).To(Equal("y := 'pt'\npt := 2.0"))
+		},
+		Entry("alone", v1.Key(1)),
+		Entry("beside a channel of the name in a folder", v1.Key(4), v1.Key(1)),
+		Entry("beside a channel of another name in a folder", v1.Key(1), v1.Key(3)),
+	)
 
 	It("Should return each use in order, and quote only the alias", func(
 		ctx SpecContext,

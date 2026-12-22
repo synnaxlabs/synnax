@@ -83,6 +83,9 @@ var _ = Describe("Use before declaration", func() {
 			"y f64 := pt\npt := 2.0\ny -> out"),
 		Entry("an expression at the top level",
 			"y := pt * 2.0\npt := 2.0\ny -> out"),
+		Entry("a read in the declaration itself at the top level",
+			"pt := pt * 2.0\npt -> out"),
+		Entry("an alias of the name itself at the top level", "pt := pt\npt -> out"),
 		Entry("a function above a top-level variable",
 			"func f() f64 {\n\treturn pt * 2.0\n}\npt := 2.0\ntrig -> f() -> out"),
 		Entry(

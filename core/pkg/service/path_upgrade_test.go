@@ -719,25 +719,36 @@ var _ = Describe("Path upgrade", func() {
 		Entry("a write", "1.0 -> pt\npt := 2.0"),
 	)
 
-	Describe("With each channel at the top level", func() {
-		var n testutil.Node
+	Describe("With the channel of the name at the top level", func() {
+		var (
+			n  testutil.Node
+			pt channel.Key
+		)
 		BeforeEach(func(ctx SpecContext) {
 			n = testutil.NewNode(ctx)
-			storeV062(ctx, n, []string{"out", "pt"}, func(cs []channelv1.Channel) {
+			names := []string{"out", "pt"}
+			pt = storeV062(ctx, n, names, func(cs []channelv1.Channel) {
 				for i := range cs {
 					cs[i].DataType = telem.Float64T
 				}
-			})
+			})[1].Key()
 		})
+		expectRead := func(ctx SpecContext, l *service.Layer, key arc.Key) {
+			GinkgoHelper()
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(compiled.Program.Nodes).To(ContainElement(
+				HaveField("Channels.Read", HaveKey(uint32(pt))),
+			))
+		}
 
 		DescribeTable("Should quote the channel of an alias above a variable of "+
-			"its name, and compile the Arc",
+			"its name, and read the channel",
 			func(ctx SpecContext, src, want string) {
 				key := storeArcs(ctx, n, []string{src}, nil)[0]
 				l := MustOpenContext(layer.Open(ctx, n))
 				Expect(sourceOf(ctx, n, key)).To(Equal(want))
 				Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
-				MustSucceed(l.Arc.CompileProgram(ctx, key))
+				expectRead(ctx, l, key)
 			},
 			Entry("at the top level",
 				"y := pt\npt := 2.0\ny -> out", "y := 'pt'\npt := 2.0\ny -> out"),
@@ -755,7 +766,7 @@ var _ = Describe("Path upgrade", func() {
 				l := MustOpenContext(layer.Open(ctx, n))
 				Expect(statusDescriptions(ctx, n, early)).To(ConsistOf(SatisfyAll(
 					ContainSubstring(at),
-					ContainSubstring("To use the channel, write 'pt' there."),
+					ContainSubstring("To use the channel, write `'pt'` there."),
 				)))
 				rck := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(ctx, "driver"))
 				Expect(l.Arc.DeployProgram(ctx, key, rck.Key)).Error().
@@ -768,6 +779,19 @@ var _ = Describe("Path upgrade", func() {
 			}, nil, `The text of Arc "text" uses "pt" at line 2, column 7,`),
 		)
 
+		It("Should warn for a calculation that uses the name above a variable, beside "+
+			"another channel in a folder", func(ctx SpecContext) {
+			plant := folder("plant")
+			storeV062(ctx, n, []string{"flow", "sum"}, func(cs []channelv1.Channel) {
+				cs[0].Group = &plant.Key
+				cs[1].Expression = "y := pt * 1\npt := y\nreturn y + pt"
+			}, plant)
+			MustOpenContext(layer.Open(ctx, n))
+			Expect(statusDescriptions(ctx, n, early)).To(ConsistOf(ContainSubstring(
+				`The text of calculated channel "sum" uses "pt" at line 1, column 6,`,
+			)))
+		})
+
 		It("Should quote the channel of an alias in an imported v0.62 file", func(
 			ctx SpecContext,
 		) {
@@ -777,7 +801,7 @@ var _ = Describe("Path upgrade", func() {
 			)
 			Expect(sourceOf(ctx, n, key)).
 				To(Equal("y := 'pt'\npt := 2.0\ny -> out"))
-			MustSucceed(l.Arc.CompileProgram(ctx, key))
+			expectRead(ctx, l, key)
 		})
 	})
 
