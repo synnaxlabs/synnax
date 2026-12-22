@@ -825,11 +825,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			values := res.Frame.Get(calculation.Key()).Series
-			stamps := res.Frame.Get(indexCh.Key()).Series
+			clock := compiler.OwnClock(calculation.Key())
+			stamps := res.Frame.Get(clock).Series
 			Expect(values).To(HaveLen(1))
 			Expect(stamps).To(HaveLen(1))
-			Expect(values[0].Clock).To(Equal(uint32(indexCh.Key())))
-			Expect(stamps[0].Clock).To(Equal(uint32(indexCh.Key())))
+			Expect(values[0].Clock).To(Equal(uint32(clock)))
+			Expect(stamps[0].Clock).To(Equal(uint32(clock)))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 			Expect(stamps[0]).To(MatchSeriesDataV[telem.TimeStamp](
 				telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
