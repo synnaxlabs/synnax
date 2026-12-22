@@ -2511,10 +2511,6 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	if !ok {
 		return "", "", false
 	}
-	elemResolved, ok := elemType.Resolve(data.table)
-	if !ok {
-		return "", "", false
-	}
 	innerElem, ok := arrays.ElementType(elemType, data.table)
 	if !ok {
 		return "", "", false
@@ -2530,7 +2526,11 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	translatorPrefix, _ := p.resolvePBTranslatorInfo(innerElemResolved, data)
 	pluralName := p.structSliceName(innerElemResolved, data)
 
-	outerGoType := nestedOuterGoType(typeRef, elemResolved, data)
+	outerGoType := lo.Must(typemap.GoTypeRefName(
+		typeRef,
+		data.table,
+		func(t resolution.Type) (string, error) { return p.goTypeName(t, data), nil },
+	))
 
 	forward = fmt.Sprintf(`func() ([]*%s, error) {
 		result := make([]*%s, len(%s))
@@ -2557,23 +2557,6 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	}()`, outerGoType, outerGoType, pbField, pbField, translatorPrefix, pluralName)
 
 	return forward, backward, true
-}
-
-// nestedOuterGoType returns the Go type of a nested array field. A distinct named type
-// (e.g., Strata) uses its qualified Go name so the IIFE's make() and return types match
-// the field exactly. Otherwise it is []<elem-go-type>, which is assignable to an
-// unnamed outer slice field.
-func nestedOuterGoType(
-	typeRef resolution.TypeRef,
-	elemResolved resolution.Type,
-	data *templateData,
-) string {
-	if outerResolved, ok := typeRef.Resolve(data.table); ok {
-		if resolution.IsDistinct(typeRef, data.table) {
-			return data.parentAlias + "." + outerResolved.Name
-		}
-	}
-	return "[]" + data.parentAlias + "." + elemResolved.Name
 }
 
 func (p *Plugin) generateEnumTranslator(
