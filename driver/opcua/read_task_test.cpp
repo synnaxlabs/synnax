@@ -978,7 +978,9 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
     ASSERT_NO_FATAL_FAILURE(forward(*source, writer, {stamp + x::telem::SECOND}));
     ASSERT_NIL(writer.close());
     ASSERT_NIL(source->stop());
-    const auto last = ASSERT_NIL_P(common::last_stored(telem, this->index_channel.key));
+    const auto last = ASSERT_NIL_P(
+        common::last_stored(telem, {this->index_channel.key})
+    );
     EXPECT_EQ(last, stamp + x::telem::SECOND);
 }
 
@@ -2507,7 +2509,9 @@ TEST_F(TestReadTask, testIndexOnlyTaskFromCoreConfigStoresServerStamps) {
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     ASSERT_NIL(source->stop());
-    const auto last = ASSERT_NIL_P(common::last_stored(telem, this->index_channel.key));
+    const auto last = ASSERT_NIL_P(
+        common::last_stored(telem, {this->index_channel.key})
+    );
     EXPECT_EQ(last, unix_stamp(1700000000));
 }
 
@@ -2665,9 +2669,9 @@ TEST_F(TestReadTask, testStoresChannelsWithNoIndex) {
     EXPECT_GE(times[0], start);
     const auto &telem = this->ctx->client->telem;
     for (const auto key: {a.key, b.key, this->double_channel.key}) {
-        EXPECT_EQ(ASSERT_NIL_P(common::last_stored(telem, key)), times[0]);
+        EXPECT_EQ(ASSERT_NIL_P(common::last_stored(telem, {key})), times[0]);
         const auto stored = ASSERT_NIL_P(
-            common::last_samples(telem, key, x::telem::Timestamp::now())
+            common::last_samples(telem, {key}, x::telem::Timestamp::now())
         );
         EXPECT_EQ(samples<double>(stored, key), samples<double>(fr, key));
     }
@@ -2701,7 +2705,7 @@ TEST_F(TestReadTask, testStoresArrayOfChannelWithNoIndex) {
         if (timed) EXPECT_EQ(got, stamps);
         EXPECT_EQ(samples<double>(fr, bare.key).size(), testutil::DOUBLE_ARRAY_SIZE);
         EXPECT_EQ(
-            ASSERT_NIL_P(common::last_stored(this->ctx->client->telem, bare.key)),
+            ASSERT_NIL_P(common::last_stored(this->ctx->client->telem, {bare.key})),
             got.back()
         );
     }
@@ -2981,7 +2985,7 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTimeOfTimeNode) {
         ASSERT_NIL(source->stop());
     }
     for (const auto index: {this->index_channel.key, this->other_index.key}) {
-        const auto last = ASSERT_NIL_P(common::last_stored(telem, index));
+        const auto last = ASSERT_NIL_P(common::last_stored(telem, {index}));
         EXPECT_EQ(last, unix_stamp(1700000000));
     }
     const auto source = this->create_source(cfg);

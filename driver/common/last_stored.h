@@ -29,23 +29,22 @@ namespace driver::common {
 /// rate a channel by the median of 16 intervals.
 constexpr std::int64_t RATE_SAMPLES = 17;
 
-/// @brief reads the newest RATE_SAMPLES stored samples of a channel before end, or
+/// @brief reads the newest RATE_SAMPLES stored samples of each channel before end, or
 /// fewer when fewer exist. A read can take more samples to keep the samples of one
 /// stamp together.
-/// @param channel the key of the channel.
+/// @param channels the keys of the channels, at least one.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
-/// @returns a frame of the samples of channel, whose times hold the stamps of each
-/// series under its clock, empty when the channel holds none, and the error of the
-/// read.
+/// @returns a frame of the samples, whose times hold the stamps of each series under
+/// its clock, empty when no channel holds any, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
     const synnax::framer::Client &client,
-    const synnax::channel::Key channel,
+    const std::vector<synnax::channel::Key> &channels,
     const x::telem::Timestamp end,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 ) {
     auto [it, open_err] = client.open_iterator(
         {
-            .channels = {channel},
+            .channels = channels,
             .bounds = {x::telem::Timestamp(0), end},
             .chunk_size = RATE_SAMPLES,
         },
@@ -62,19 +61,19 @@ inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
     return {std::move(frame), x::errors::NIL};
 }
 
-/// @brief reads the time of the last sample stored in a channel.
-/// @param channel the key of the channel, which can be an index channel.
+/// @brief reads the time of the last sample stored in any of the channels.
+/// @param channels the keys of the channels, at least one, which can be index channels.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
-/// @returns the timestamp, or nothing when the channel holds no data, and the error of
-/// the read.
+/// @returns the timestamp, or nothing when no channel holds data, and the error of the
+/// read.
 inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stored(
     const synnax::framer::Client &client,
-    const synnax::channel::Key channel,
+    const std::vector<synnax::channel::Key> &channels,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 ) {
     const auto [frame, err] = last_samples(
         client,
-        channel,
+        channels,
         x::telem::TIMESTAMP_MAX,
         canceler
     );
@@ -86,8 +85,8 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
         last = last.has_value() ? std::max(last.value(), time) : time;
     };
     // The samples of an index channel are its times.
-    for (const auto &[_, series]: frame)
-        if (series.clock == channel) take(series);
+    for (const auto &[key, series]: frame)
+        if (series.clock == key) take(series);
     if (frame.times != nullptr)
         for (const auto &t: *frame.times)
             take(t.series);

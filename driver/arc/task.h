@@ -1056,7 +1056,7 @@ public:
                 [client = ctx->client](const ::arc::runtime::state::ChannelDigest &ch) {
                     return common::last_samples(
                         client->telem,
-                        ch.key,
+                        {ch.key},
                         x::telem::Timestamp::now()
                     );
                 },

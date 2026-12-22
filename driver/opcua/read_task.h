@@ -645,7 +645,7 @@ protected:
                 const auto &ch = this->cfg.channels[i]->ch;
                 // A virtual index stores nothing, and the Core refuses to read it.
                 if (ch.is_virtual || !this->cfg.reads_index(i)) continue;
-                if (auto err = this->load_last_time(ch.key, ch.key, ch.name))
+                if (auto err = this->load_last_time(ch.key, {ch.key}, ch.name))
                     return err;
             }
             if (this->cfg.time.has_value()) {
@@ -653,31 +653,37 @@ protected:
                     if (idx != 0)
                         if (auto err = this->load_last_time(
                                 idx,
-                                idx,
+                                {idx},
                                 "the index of " + this->cfg.time_name
                             ))
                             return err;
-                for (std::size_t i = 0; i < this->cfg.channels.size(); ++i) {
-                    const auto &ch = this->cfg.channels[i]->ch;
-                    if (this->cfg.indexes[i] != 0) continue;
-                    if (auto err = this->load_last_time(0, ch.key, ch.name)) return err;
-                }
+                std::vector<synnax::channel::Key> no_index;
+                for (std::size_t i = 0; i < this->cfg.channels.size(); ++i)
+                    if (this->cfg.indexes[i] == 0)
+                        no_index.push_back(this->cfg.channels[i]->ch.key);
+                if (!no_index.empty())
+                    if (auto err = this->load_last_time(
+                            0,
+                            no_index,
+                            "the channels with no index"
+                        ))
+                        return err;
             }
         }
         this->load_start.reset();
         return x::errors::NIL;
     }
 
-    /// @brief raises the last time of index to the last one stored in channel. name
-    /// names channel in an error.
+    /// @brief raises the last time of index to the last one stored in any of channels.
+    /// name names channels in an error.
     x::errors::Error load_last_time(
         const synnax::channel::Key index,
-        const synnax::channel::Key channel,
+        const std::vector<synnax::channel::Key> &channels,
         const std::string &name
     ) {
         const auto [time, err] = common::last_stored(
             this->client->telem,
-            channel,
+            channels,
             this->load_canceler
         );
         if (err.matches(x::errors::CANCELLED))
