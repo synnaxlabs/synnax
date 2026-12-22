@@ -541,6 +541,37 @@ var _ = Describe("Writer", func() {
 				},
 			)
 
+			It("Should refuse a stored video channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.VideoT,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("0.data_type")),
+					MatchError(ContainSubstring("a video channel must be virtual")),
+				))
+			})
+
+			It("Should create a virtual video channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.VideoT,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				var stored channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored.DataType).To(Equal(telem.VideoT))
+			})
+
 			It("Should refuse a leased virtual channel that has an index", func(
 				ctx SpecContext,
 			) {

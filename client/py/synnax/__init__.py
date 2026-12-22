@@ -176,6 +176,8 @@ from synnax.telem import (
     TimeSpanUnits,
     TimeStamp,
     Timestamp,
+    VideoCodec,
+    VideoSample,
     convert_time_units,
     elapsed_seconds,
 )
@@ -289,6 +291,8 @@ __all__ = [
     "Unreachable",
     "User",
     "ValidationError",
+    "VideoCodec",
+    "VideoSample",
     "View",
     "Writer",
     "WriterClosed",

@@ -558,6 +558,9 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := validateConcurrency(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
+		if err := validateVideo(ch); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
 		if err := group.CheckMember(
 			ctx,
 			w.tx,
@@ -850,6 +853,17 @@ func (w Writer) linkStoredIndexes(
 		linked = append(linked, ch.Key())
 	}
 	return linked, nil
+}
+
+// validateVideo refuses a video channel that stores its samples, because Cesium has no
+// segment format for video yet.
+func validateVideo(ch Channel) error {
+	if ch.Virtual || ch.DataType != telem.VideoT {
+		return nil
+	}
+	return validate.PathedError(
+		validate.Errorf("a video channel must be virtual"), "data_type",
+	)
 }
 
 func validateConcurrency(ch Channel) error {
