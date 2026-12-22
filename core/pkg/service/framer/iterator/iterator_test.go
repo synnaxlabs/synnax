@@ -125,10 +125,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				if iter.SeekFirst() {
 					for iter.Next(iterator.AutoSpan) {
 						for _, s := range iter.Value().Get(calc.Index()).Series {
-							stamps = append(stamps, telem.UnmarshalSeries[telem.TimeStamp](s)...)
+							for i := range int(s.Len()) {
+stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
+}
 						}
 						for _, s := range iter.Value().Get(calc.Key()).Series {
-							values = append(values, telem.UnmarshalSeries[float64](s)...)
+							for i := range int(s.Len()) {
+values = append(values, s.ValueAt[float64](i))
+}
 						}
 					}
 				}
