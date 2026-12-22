@@ -848,14 +848,14 @@ describe("useList", () => {
       retry: FAST_RETRY,
     });
     await local.connect();
-    proxy.sever();
+    await proxy.sever();
     const { result } = renderHook(
       () => Flux.useList(ranges, { name: "ranges", query: byName(), eager: true }),
       { wrapper: createSynnaxWrapper({ client: local }) },
     );
     await waitFor(() => expect(result.current.variant).toEqual("error"));
     expect(result.current.answered).toBe(false);
-    proxy.restore();
+    await proxy.restore();
     await waitFor(() => expect(result.current.answered).toBe(true));
     expect(result.current.data).toEqual([a.key]);
   });
