@@ -94,6 +94,26 @@ func BenchmarkIteratorCalc_FastChain(b *testing.B) {
 	}
 }
 
+// BenchmarkIteratorCalc_SharedClock reads a day of calculations of one 1 Hz channel,
+// which all have the clock of that channel, as the points of a line plot.
+func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
+	env := newBenchIterEnv(b)
+	defer env.close(b)
+	index, data := env.createChannels(b, "shared", 1)
+	env.writeSlow(b, index, data, 86400, telem.Second, 0)
+	var keys channel.Keys
+	for i := range 8 {
+		name := fmt.Sprintf("shared_calc_%d", i)
+		expression := fmt.Sprintf("return %s * %d", data[0].Name, i+2)
+		keys = append(keys, env.createCalculation(b, name, expression).Key())
+	}
+	for _, count := range []int{1, 2, 8} {
+		b.Run(fmt.Sprintf("calculations=%d", count), func(b *testing.B) {
+			readSlow(b, env, keys[:count], 1000)
+		})
+	}
+}
+
 func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
@@ -120,16 +140,24 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 		key := env.createCalculation(b, name, expression).Key()
 		for _, limit := range []uint32{0, 1000} {
 			b.Run(fmt.Sprintf("level=%d/limit=%d", level, limit), func(b *testing.B) {
-				readSlow(b, env, key, limit)
+				readSlow(b, env, channel.Keys{key}, limit)
 			})
 		}
 	}
 }
 
-// readSlow reads all of key. A limit of 0 reads each sample.
-func readSlow(b *testing.B, env *benchIterEnv, key channel.Key, limit uint32) {
+// readSlow reads all of keys. A limit of 0 reads each sample.
+func readSlow(
+	b *testing.B,
+	env *benchIterEnv,
+	keys channel.Keys,
+	limit uint32,
+) {
 	b.Helper()
-	cfg := iterator.Config{Keys: []channel.Key{key}, Bounds: telem.TimeRangeMax}
+	cfg := iterator.Config{
+		Keys:   keys,
+		Bounds: telem.TimeRangeMax,
+	}
 	if limit > 0 {
 		cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
 			Aggregation: telem.AggregationMinMax,
@@ -145,8 +173,10 @@ func readSlow(b *testing.B, env *benchIterEnv, key channel.Key, limit uint32) {
 		}
 		iter.SeekFirst()
 		for iter.Next(iterator.AutoSpan) {
-			for _, s := range iter.Value().Get(key).Series {
-				outputs += int(s.Len())
+			for _, key := range keys {
+				for _, s := range iter.Value().Get(key).Series {
+					outputs += int(s.Len())
+				}
 			}
 		}
 		if err := iter.Close(); err != nil {
