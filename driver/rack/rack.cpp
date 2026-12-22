@@ -561,7 +561,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             this->tasks_stopped = std::chrono::steady_clock::now();
         }
         this->cv.notify_all();
-        this->task_manager->send_cut_statuses(closing->statuses);
+        this->task_manager->finish_statuses(closing->statuses);
         // A detached worker still uses the task manager.
         if (this->task_manager->detached_worker_running()) return;
         std::unique_ptr<task::Manager> manager;
