@@ -211,6 +211,36 @@ var _ = Describe("Channels with no index", func() {
 		Entry("with two time groups", 2),
 	)
 
+	It("Should keep the domain of a picked clock while another session controls the "+
+		"channel", func(ctx SpecContext) {
+		k := data(ctx)
+		low := mustOpen(ctx, writer.Config{
+			ControlSubject: control.Subject{Key: "low", Name: "low"},
+			Authorities:    []control.Authority{10},
+			Keys:           channel.Keys{k},
+			Start:          10 * telem.SecondTS,
+		})
+		clock := low.Clocks()[k]
+		Expect(low.Write(timed(clock, k, seconds(10, 11), 10, 11))).To(BeTrue())
+		commit(low)
+		high := MustSucceed(open(ctx, writer.Config{
+			ControlSubject: control.Subject{Key: "high", Name: "high"},
+			Authorities:    []control.Authority{control.AuthorityAbsolute},
+			Keys:           channel.Keys{k},
+			Start:          12 * telem.SecondTS,
+		}))
+		Expect(low.EndDomain(channel.Keys{clock})).To(BeFalse())
+		Expect(high.Close()).To(Succeed())
+		Expect(low.Write(timed(clock, k, seconds(20, 21), 20, 21))).To(BeTrue())
+		commit(low)
+		samples, _ := read(ctx, k)
+		Expect(samples).To(Equal([]int64{10, 11, 20, 21}))
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(k))).
+			Get(uint32(k)).Series
+		Expect(series[len(series)-1].Alignment.DomainIndex()).
+			To(Equal(series[0].Alignment.DomainIndex()))
+	})
+
 	Describe("NewTimedStream", func() {
 		It("Should return the clock that storage picked for each channel with no "+
 			"index", func(ctx SpecContext) {

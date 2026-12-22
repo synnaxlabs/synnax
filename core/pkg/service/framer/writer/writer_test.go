@@ -439,6 +439,9 @@ var _ = Describe("Writer", func() {
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
 				}))
+				Expect(w.Clocks()).To(Equal(writer.PickedClocks{
+					free.Key(): channel.Key(freeClock),
+				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{channel.Key(freeClock), free.Key()},
 					[]telem.Series{
@@ -481,6 +484,56 @@ var _ = Describe("Writer", func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
+		})
+		It("Should end the domain of the clock that storage picked for a channel with "+
+			"no index, so that late data lands", func(ctx SpecContext) {
+			n, channels, writers := openServices(ctx, true)
+			free := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &free)
+			})).To(Succeed())
+			// write writes a sample to free on clock at each of two seconds.
+			write := func(w *writer.Writer, clock channel.Key, first telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{clock, free.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(first, first+1),
+						telem.NewSeriesV(int64(first), int64(first+1)),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+			}
+			w := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+			}))
+			clock := channel.Key(freeClock)
+			write(w, clock, 10)
+			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
+			write(w, clock, 20)
+			fill := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}))
+			write(fill, clock+1, 12)
+			Expect(fill.Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			stored := MustSucceed(n.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(free.Key()),
+			)).Get(cesium.ChannelKey(free.Key()))
+			Expect(stored.Data()).
+				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
 		})
 		It("Should return no clocks from NewTimedStream for a key with no channel",
 			func(ctx SpecContext) {

@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -42,4 +43,26 @@ func NewParenMigration(cfg parser.Config) gorp.Migration {
 		"v63_touch_parens",
 		func(_ context.Context, a Arc) (Arc, error) { return TouchArc(a, cfg), nil },
 	)
+}
+
+// rewriteText returns a with rewrite run on its text, when a holds text.
+func rewriteText(a Arc, rewrite func(string) string) Arc {
+	b := a.Base()
+	src, ok := b.Source.Variant.(TextSource)
+	if !ok {
+		return a
+	}
+	if len(src.Text.Doc.Inserts) == 0 {
+		src.Text.Raw = rewrite(src.Text.Raw)
+	} else {
+		raw := src.Text.Materialize().Raw
+		rewritten := rewrite(raw)
+		if rewritten == raw {
+			return a
+		}
+		src.Text.Doc = text.Create(rewritten)
+	}
+	b.Source.Variant = src
+	a.SetBase(b)
+	return a
 }

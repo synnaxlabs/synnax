@@ -369,6 +369,54 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("ClearReads", func() {
+		It("Should drop a clock that the program does not name once every channel "+
+			"left it", func() {
+			s := channels.NewProgramState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 2, DataType: telem.Float32T},
+			}, nil)
+			write := func(clock uint32, keys ...uint32) {
+				time := telem.NewSeriesSecondsTSV(1)
+				time.Clock = clock
+				fr := telem.UnaryFrame(clock, time)
+				for _, key := range keys {
+					data := telem.NewSeriesV[float32](1)
+					data.Clock = clock
+					fr = fr.Append(key, data)
+				}
+				s.Ingest(fr)
+				s.ClearReads()
+			}
+			write(8, 1, 2)
+			write(9, 1)
+			MustBeOk(s.ReadValue(8))
+			write(9, 2)
+			_, ok := s.ReadValue(8)
+			Expect(ok).To(BeFalse())
+			MustBeOk(s.ReadValue(9))
+		})
+
+		DescribeTable("Should keep a clock that the program names and no channel is on",
+			func(digest channels.Digest, groups ...channels.Group) {
+				s := channels.NewProgramState([]channels.Digest{digest}, groups)
+				time := telem.NewSeriesSecondsTSV(1)
+				time.Clock = 2
+				s.Ingest(telem.UnaryFrame[uint32](2, time))
+				s.ClearReads()
+				MustBeOk(s.ReadValue(2))
+			},
+			Entry("in a digest", channels.Digest{
+				Key: 1, DataType: telem.Float32T, Index: 2,
+			}),
+			Entry(
+				"in a group",
+				channels.Digest{Key: 1, DataType: telem.Float32T},
+				channels.Group{Channels: []uint32{1}, Clock: 2},
+			),
+		)
+	})
+
 	Describe("Writes from a function body", func() {
 		It("Should buffer the write for later flushing", func() {
 			writeValue(s, 3, telem.NewSeriesV[int32](100))

@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
@@ -61,6 +62,10 @@ type Calculator struct {
 	scheduler *scheduler.Scheduler
 	cfg       Config
 	deps      runtime.Dependencies
+	// timeKey is the key of the time of the output in the frame that Next returns.
+	timeKey uint32
+	// pastKeys holds the earlier values of timeKey that TimeKeys still resolves.
+	pastKeys []uint32
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
 	clock telem.MonoClock
@@ -98,8 +103,50 @@ func (s *joinState) addStale(stale []join.Stale) {
 	}
 }
 
+// TimeKeys gives each calculator of a graph a key of its own for the time of its output
+// in the frames that the calculators of the graph share. No channel has such a key, as
+// the key of a channel holds its node, which is never 0, above the low 20 bits. So a
+// calculator that reads the clock takes no such time for new samples of it. The zero
+// value is ready to use.
+type TimeKeys struct {
+	last uint32
+	// clocks holds the clock that each key in use stands for.
+	clocks map[uint32]uint32
+}
+
+// maxTimeKey is the largest key below the keys of the first node.
+const maxTimeKey = 1<<20 - 1
+
+// next returns a key that is not in use, and makes it stand for clock.
+func (k *TimeKeys) next(clock uint32) uint32 {
+	if k.clocks == nil {
+		k.clocks = make(map[uint32]uint32)
+	}
+	for used := true; used; _, used = k.clocks[k.last] {
+		k.last = k.last%maxTimeKey + 1
+	}
+	k.clocks[k.last] = clock
+	return k.last
+}
+
+// clockOf returns the clock that key stands for, or key itself when it is a clock.
+func (k *TimeKeys) clockOf(key uint32) uint32 {
+	if k == nil {
+		return key
+	}
+	if clock, ok := k.clocks[key]; ok {
+		return clock
+	}
+	return key
+}
+
 type Config struct {
 	Module compiler.Module
+	// TimeKeys gives the key of the time of the output in the frame that Next returns.
+	// The calculators of one graph share it. AppendWritten puts the clock back.
+	//
+	// [OPTIONAL] - Defaults to nil, for the clock of the primary input itself.
+	TimeKeys *TimeKeys
 	// Now returns the wall clock the calculator stamps its cycles from.
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
@@ -139,6 +186,7 @@ var _ config.Config[Config] = Config{}
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Module = override.Zero(c.Module, other.Module)
+	c.TimeKeys = override.Nil(c.TimeKeys, other.TimeKeys)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Elapsed = override.Nil(c.Elapsed, other.Elapsed)
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
@@ -168,10 +216,23 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	var cs calcState
+	var (
+		cs      calcState
+		timeKey = uint32(cfg.Module.Clock)
+		groups  = cfg.Module.Dependencies.Groups
+	)
+	if cfg.TimeKeys != nil && timeKey != 0 {
+		timeKey = cfg.TimeKeys.next(timeKey)
+		groups = slices.Clone(groups)
+		for i, g := range groups {
+			if g.Clock == uint32(cfg.Module.Clock) {
+				groups[i].Clock = timeKey
+			}
+		}
+	}
 	cs.channel = stlchannels.NewProgramState(
 		cfg.Module.Dependencies.ChannelDigests,
-		cfg.Module.Dependencies.Groups,
+		groups,
 	)
 	cs.series = series.NewProgramState()
 	cs.strings = stlstrings.NewProgramState()
@@ -220,6 +281,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		return nil, err
 	}
 	c := newCalculator(cfg, sched, cs, closers, budget)
+	c.timeKey = timeKey
 	c.join = js
 	closers = nil
 	return c, nil
@@ -429,7 +491,7 @@ func (c *Calculator) Next(
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
-	c.followPrimary(input)
+	c.followPrimary(input, output)
 	c.budget.Reset()
 	c.join.stale = c.join.stale[:0]
 	c.join.arrival = telem.TimeStamp(c.cfg.Elapsed())
@@ -478,30 +540,60 @@ func (c *Calculator) Next(
 
 // followPrimary moves the time of the output to the clock of the newest series of the
 // primary input in fr that has one. A channel with no index can change clocks between
-// series, as when another writer takes it over.
-func (c *Calculator) followPrimary(fr framer.Frame) {
+// series, as when another writer takes it over. graph is the frame that the calculators
+// of the graph share.
+func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 	if c.cfg.Module.Primary == 0 {
 		return
 	}
-	series := fr.Get(c.cfg.Module.Primary).Series
-	for _, s := range slices.Backward(series) {
-		if s.Clock == 0 {
+	for i, key := range slices.Backward(fr.RawKeys()) {
+		if key != c.cfg.Module.Primary || fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		if s.Clock != c.timeClock {
-			c.timeClock = s.Clock
-			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), s.Clock)
+		on := fr.RawSeriesAt(i).Clock
+		if on == 0 {
+			continue
+		}
+		if clock := c.cfg.TimeKeys.clockOf(on); clock != c.timeClock {
+			c.timeClock = clock
+			c.moveTimeKey(graph)
+			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), c.timeKey)
 		}
 		return
 	}
 }
 
+// moveTimeKey gives the time of the output a key that stands for timeClock. It frees
+// each earlier key that no series of graph has as its clock.
+func (c *Calculator) moveTimeKey(graph framer.Frame) {
+	keys := c.cfg.TimeKeys
+	if keys == nil {
+		c.timeKey = c.timeClock
+		return
+	}
+	if c.timeKey != 0 {
+		c.pastKeys = append(c.pastKeys, c.timeKey)
+	}
+	inUse := make(set.Set[uint32])
+	for _, s := range graph.Entries() {
+		inUse.Add(s.Clock)
+	}
+	c.pastKeys = slices.DeleteFunc(c.pastKeys, func(key uint32) bool {
+		if inUse.Contains(key) {
+			return false
+		}
+		delete(keys.clocks, key)
+		return true
+	})
+	c.timeKey = keys.next(c.timeClock)
+}
+
 // stampClocks gives the series of fr from index from on, which the calculation wrote,
-// the clock of the primary input series that they came from.
+// the key of their time as their clock.
 func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
-		s.Clock = c.timeClock
+		s.Clock = c.timeKey
 		fr.SetRawSeriesAt(i, s)
 	}
 }

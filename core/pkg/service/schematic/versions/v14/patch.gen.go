@@ -1770,9 +1770,7 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 	case "units":
 		return patch.Value(&rnc.Units, c.Next())
 	case "inline_size":
-		return patch.Defaulted(&rnc.InlineSize, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.InlineSize = def.InlineSize
-		})
+		return patch.OptionalValue(&rnc.InlineSize, c.Next())
 	case "level":
 		return patch.Defaulted(&rnc.Level, c.Next(), func(def *ReadoutNodeConfig) {
 			rnc.Level = def.Level

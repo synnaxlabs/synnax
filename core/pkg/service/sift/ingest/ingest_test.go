@@ -30,9 +30,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
@@ -1427,10 +1430,24 @@ var _ = Describe("Engine", func() {
 				Mode:           framer.WriterModeStreamOnly,
 				ControlSubject: testSubject,
 			}))
+			// The relay sends a frame only to the streamers open when it arrives, so a
+			// frame that this streamer receives never reaches the live stream.
+			probe := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+				Keys:        keys,
+				SendOpenAck: true,
+			}))
+			requests, responses := confluencetestutil.Attach(probe, 1)
+			sCtx, cancel := signal.Isolated()
+			probe.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(responses.Outlet()).Should(Receive())
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
 				[]telem.Series{telem.NewSeriesV(at(1)), telem.NewSeriesV(1.0)},
 			)))).To(BeTrue())
+			Eventually(responses.Outlet()).Should(Receive())
+			requests.Close()
+			confluence.Drain(responses)
+			Expect(signal.NewHardShutdown(sCtx, cancel).Close()).To(Succeed())
 			start := telem.Now()
 			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
 			Eventually(func() telem.TimeStamp { return rec.last().Through }).
