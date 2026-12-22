@@ -5559,14 +5559,14 @@ var _ = Describe("Task", func() {
 			prog := arc.Text{
 				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
 					Replace(`
-					func count{} () i64 {
+					func count() i64 {
 						n i64 $= 0
 						if IN > 1 {
 							n = n + 1
 						}
 						return n
 					}
-					IN -> count{}() -> OUT
+					IN -> count() -> OUT
 				`),
 			}
 			svcTask := startText(ctx, prog, "test-retype")
