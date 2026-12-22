@@ -18,8 +18,24 @@ import {
   payloadZ,
 } from "@/channel/types.gen";
 
-/** Contains parameters for creating a new channel. Only the Core sets builtin. */
-export type New = Omit<z.input<typeof payloadZ>, "builtin">;
+/**
+ * Zod schema for {@link New}. It refuses a field that the Core sets, and any other field
+ * it does not know.
+ */
+export const newZ = z.strictObject(
+  payloadZ.pick({
+    name: true,
+    leaseholder: true,
+    dataType: true,
+    virtual: true,
+    concurrency: true,
+    group: true,
+    description: true,
+  }).shape,
+);
+
+/** The properties of a new channel. */
+export type New = z.input<typeof newZ>;
 
 /** A channel as a caller names it: a key, or a path that the Core reads. */
 export type Lookup = Key | Name;
