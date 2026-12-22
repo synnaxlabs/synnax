@@ -1090,8 +1090,8 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     EXPECT_TRUE(heard->reads.empty());
 }
 
-/// @brief it should give an Arc that reads the index of a joined calculation each stamp
-/// once when the join gives its output after a read of stored samples lands.
+/// @brief it should keep the time of a joined calculation out of the index series of
+/// the frame when the join gives its output after a read of stored samples lands.
 TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
     auto heard = std::make_shared<Heard>();
     auto calculator = load_joined(

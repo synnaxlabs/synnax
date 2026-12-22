@@ -367,11 +367,13 @@ var _ = Describe("Pacer", Ordered, func() {
 			out := read(ctx, iterator.Config{
 				Keys: []channel.Key{calc.Key()},
 			}, iterator.AutoSpan)
+			// A calculation gives the samples of one chunk in the order of their
+			// stamps.
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
-				stampsAt(1, 30, 31, 4, 20, 21, 22, 23),
+				stampsAt(1, 4, 30, 31, 20, 21, 22, 23),
 			))
 			Expect(values(out[calc.Key()])).To(Equal(
-				[]float32{2, 4, 6, 8, 40, 42, 44, 46},
+				[]float32{2, 8, 4, 6, 40, 42, 44, 46},
 			))
 		}, NodeTimeout(time.Minute))
 
