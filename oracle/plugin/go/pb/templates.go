@@ -393,6 +393,12 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 {{- else}}
 		r.{{.GoName}} = &val
 {{- end}}
+{{- else if .HasBackwardError}}
+		val, err := {{.BackwardExpr}}
+		if err != nil {
+			return {{$goType}}{}, err
+		}
+		r.{{.GoName}} = val
 {{- else}}
 		r.{{.GoName}} = {{.BackwardExpr}}
 {{- end}}

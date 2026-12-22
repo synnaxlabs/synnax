@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -127,17 +126,14 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
-	It("Should read a path that holds only digits as a key, in any folder", func(
+	It("Should read a path that holds only digits as a name, and not as a key", func(
 		ctx SpecContext,
 	) {
 		Expect(keysAt(ctx, db, channel.MatchPaths(
+			root.String(),
 			nested.String(),
 			stand+"."+nameOf(ctx, top),
-		))).To(ConsistOf(nested, top))
-	})
-
-	It("Should match nothing at a key that no channel holds", func(ctx SpecContext) {
-		Expect(keysAt(ctx, db, channel.MatchPaths("4294967"))).To(BeEmpty())
+		))).To(ConsistOf(top))
 	})
 
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
@@ -410,7 +406,6 @@ var _ = Describe("PathRename", func() {
 			ctx,
 			fresh.DB,
 			[]channel.Channel{atTop, inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
 		Expect(MustBeOk(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
@@ -477,7 +472,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
 		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
@@ -490,7 +484,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{atTop, inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
 		_, folded := renames.Path(inFolder.Key())
@@ -506,7 +499,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{inStand, inPlant},
-			parser.Config{},
 		))
 		key := MustBeOk(renames.Bound("pt_01"))
 		Expect(key).To(BeElementOf(inStand.Key(), inPlant.Key()))

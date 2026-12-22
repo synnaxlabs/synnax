@@ -30,13 +30,15 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 
 // validator checks every request against the writer's key set and channel metadata
 // before forwarding it to the distribution-layer writer, failing the pipeline on the
-// first invalid request. It sets the clock of each written series to the index of its
-// channel, or zero for a channel with no index. It also takes a series of the index of
-// a stored data channel of the writer when the config's Clocks hold that index. It
-// checks each series against the data type that the config's DataTypes names for its
-// channel, or else the data type of the channel. In a calculation session, it keeps the
-// clock of each series that the calculator sets, and takes a time series under the key
-// of its clock, which goes to the relay only.
+// first invalid request. It sets the clock of each written series to the clock of its
+// group: the index of its channel, the clock that storage picked for a stored channel
+// with no index, or zero for a virtual channel. It takes a series under a picked clock
+// as the time of its group. It also takes a series of the index of a stored data
+// channel of the writer when the config's Clocks hold that index. It checks each series
+// against the data type that the config's DataTypes names for its channel, or else the
+// data type of the channel. In a calculation session, it keeps the clock of each series
+// that the calculator sets, and takes a time series under the key of its clock, which
+// goes to the relay only.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -46,6 +48,9 @@ type validator struct {
 	clocks set.Set[channel.Key]
 	// denied holds the other indexes of its stored channels outside channels.
 	denied set.Set[channel.Key]
+	// picked maps each stored channel with no index to the clock that storage picked
+	// for its group.
+	picked writer.PickedClocks
 	// dataTypes holds the data types that the config names, by key.
 	dataTypes map[channel.Key]telem.DataType
 	// calculated is true in a calculation session: a writer opened with Aligned.
@@ -55,6 +60,7 @@ type validator struct {
 func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
+	picked writer.PickedClocks,
 	dataTypes map[channel.Key]telem.DataType,
 	calculated bool,
 ) *validator {
@@ -62,8 +68,12 @@ func newValidator(
 		channels:   channels,
 		clocks:     set.New[channel.Key](),
 		denied:     set.New[channel.Key](),
+		picked:     picked,
 		dataTypes:  dataTypes,
 		calculated: calculated,
+	}
+	for _, clock := range picked {
+		v.clocks.Add(clock)
 	}
 	for _, ch := range channels {
 		idx := ch.Index()
@@ -112,6 +122,15 @@ func (v *validator) validate(req Request) error {
 		)
 		if ch, ok := v.channels[k]; ok {
 			dataType, clock = ch.DataType, ch.Index()
+			if picked, isPicked := v.picked[k]; isPicked {
+				clock = picked
+			}
+			if clock == 0 && !ch.Virtual && !k.Free() && !v.calculated {
+				return distchannel.Error{Key: k, Err: errors.Newf(
+					"writer: stored channel %d has no clock in the writer",
+					k,
+				)}
+			}
 			if dt, named := v.dataTypes[k]; named {
 				dataType = dt
 			}

@@ -109,6 +109,7 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     );
     CorePipe pipe(test_client_config().port);
     auto cfg = test_client_config();
+    cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
     const auto client = std::make_shared<synnax::Synnax>(cfg);
     const auto spool = open_temp_spool();
@@ -482,12 +483,12 @@ struct DroppedTrio {
 
     DroppedTrio(): client(std::make_shared<synnax::Synnax>(new_test_client())) {
         std::tie(this->index, this->data) = create_indexed_pair(*this->client);
-        this->dropped = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("dropped"),
+        this->dropped = create_indexed_channel(
+            *this->client,
+            "dropped",
             x::telem::FLOAT32_T,
-            this->index.key,
-            false
-        ));
+            this->index.key
+        );
     }
 
     [[nodiscard]] std::vector<synnax::channel::Key> keys() const {

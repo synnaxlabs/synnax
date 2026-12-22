@@ -157,6 +157,9 @@ func isBody[T antlr.ParserRuleContext](
 	default:
 		return false
 	}
+	if name.Quoted {
+		return false
+	}
 	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
 		variable != nil {
 		// The rest of the name can be the path of a channel, which is no member.
@@ -1153,7 +1156,8 @@ func analyzeInputRoutingTable(
 		}
 
 		lastNode := flowNodes[len(flowNodes)-1]
-		if lastNode.Identifier() == nil {
+		if lastNode.Identifier() == nil ||
+			parser.IdentifierName(lastNode.Identifier()).Quoted {
 			ctx.Diagnostics.Add(codes.RoutingTable.Atf(
 				lastNode,
 				"last element in input routing entry must be a parameter name (identifier)",

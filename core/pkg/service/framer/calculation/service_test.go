@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -107,6 +108,71 @@ var _ = Describe("Calculation", Ordered, func() {
 			})
 		})).To(Succeed())
 		Eventually(seen).Should(BeClosed())
+	}
+	// createStored creates a stored channel, and returns it after the keys of its
+	// index and of itself.
+	createStored := func(
+		ctx context.Context,
+		dt telem.DataType,
+	) (channel.Keys, channel.Channel) {
+		GinkgoHelper()
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   dt,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		return channel.Keys{index.Key(), data.Key()}, data
+	}
+	// store writes samples in a session of its own, from the stamp first, step apart.
+	store := func(
+		ctx context.Context,
+		keys channel.Keys,
+		samples telem.Series,
+		first telem.TimeStamp,
+		step telem.TimeSpan,
+	) {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, samples.Len())
+		for i := range stamps {
+			stamps[i] = first.Add(telem.TimeSpan(i) * step)
+		}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:            first,
+			Keys:             keys,
+			EnableAutoCommit: new(true),
+			Sync:             new(true),
+			ControlSubject:   testSubject,
+		}))
+		Expect(w.Write(clocked(frame.NewMulti(
+			keys,
+			[]telem.Series{telem.NewSeries(stamps), samples},
+		)))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+	}
+	// openStream streams key until the spec ends.
+	openStream := func(key channel.Key) confluence.Outlet[streamer.Response] {
+		GinkgoHelper()
+		streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        channel.Keys{key},
+			SendOpenAck: new(true),
+		}))
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
+		DeferCleanup(cancel)
+		_, sOutlet := confluencetestutil.Attach(streamer, 1)
+		streamer.Flow(sCtx)
+		Eventually(sOutlet.Outlet()).Should(Receive())
+		return sOutlet
 	}
 	open := func(
 		ctx context.Context,
@@ -614,62 +680,17 @@ var _ = Describe("Calculation", Ordered, func() {
 		// The slow input holds the samples 10, 20, and 30 from before the change.
 		DescribeTable("Should start a calculation on stored samples from before the "+
 			"change", func(ctx SpecContext, after []float64, want float64) {
-			// create creates a stored channel, and returns it after the keys of its
-			// index and of itself.
-			create := func(dt telem.DataType) (channel.Keys, channel.Channel) {
-				GinkgoHelper()
-				index := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &index)
-				})).To(Succeed())
-				data := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   dt,
-					LocalIndex: index.LocalKey,
-				}
-				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &data)
-				})).To(Succeed())
-				return channel.Keys{index.Key(), data.Key()}, data
-			}
-			// write stores samples from the stamp first, step apart.
-			write := func(
-				keys channel.Keys,
-				samples telem.Series,
-				first telem.TimeStamp,
-				step telem.TimeSpan,
-			) {
-				GinkgoHelper()
-				stamps := make([]telem.TimeStamp, samples.Len())
-				for i := range stamps {
-					stamps[i] = first.Add(telem.TimeSpan(i) * step)
-				}
-				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start:            first,
-					Keys:             keys,
-					EnableAutoCommit: new(true),
-					Sync:             new(true),
-					ControlSubject:   testSubject,
-				}))
-				Expect(w.Write(clocked(frame.NewMulti(
-					keys,
-					[]telem.Series{telem.NewSeries(stamps), samples},
-				)))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-			}
-			fastKeys, fast := create(telem.Float64T)
-			slowKeys, slow := create(telem.Float32T)
-			write(
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			slowKeys, slow := createStored(ctx, telem.Float32T)
+			store(
+				ctx,
 				fastKeys,
 				telem.NewSeriesV[float64](1, 2, 3, 4),
 				3600*telem.MillisecondTS,
 				100*telem.Millisecond,
 			)
-			write(
+			store(
+				ctx,
 				slowKeys,
 				telem.NewSeriesV[float32](10, 20, 30),
 				telem.SecondTS,
@@ -680,7 +701,13 @@ var _ = Describe("Calculation", Ordered, func() {
 					ChangeDataType(ctx, slow.Key(), telem.Float64T)
 			})).To(Succeed())
 			if len(after) > 0 {
-				write(slowKeys, telem.NewSeries(after), 4*telem.SecondTS, telem.Second)
+				store(
+					ctx,
+					slowKeys,
+					telem.NewSeries(after),
+					4*telem.SecondTS,
+					telem.Second,
+				)
 			}
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
@@ -688,19 +715,12 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
 			}))
 			flushChanges(ctx)
-			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
-				Keys:        channel.Keys{calc.Key()},
-				SendOpenAck: new(true),
-			}))
-			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
-			DeferCleanup(cancel)
-			_, sOutlet := confluencetestutil.Attach(streamer, 1)
-			streamer.Flow(sCtx)
-			Eventually(sOutlet.Outlet()).Should(Receive())
+			sOutlet := openStream(calc.Key())
 			requests := c.OpenRequestManager()
 			defer func() { Expect(requests.Close()).To(Succeed()) }()
 			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-			write(
+			store(
+				ctx,
 				fastKeys,
 				telem.NewSeriesV[float64](5),
 				4100*telem.MillisecondTS,
@@ -713,6 +733,247 @@ var _ = Describe("Calculation", Ordered, func() {
 			Entry("and after it", []float64{40.5}, 45.5),
 			Entry("and none after it", nil, 35.0),
 		)
+
+		It("Should hold the last value of an input through its change", func(
+			ctx SpecContext,
+		) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			slowKeys, slow := createStored(ctx, telem.Float32T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + f64(%s)", fast.Name, slow.Name),
+			}))
+			flushChanges(ctx)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			store(
+				ctx,
+				slowKeys,
+				telem.NewSeriesV[float32](30),
+				telem.SecondTS,
+				telem.Second,
+			)
+			expectNext := func(stamp telem.TimeStamp, value, want float64) {
+				GinkgoHelper()
+				store(ctx, fastKeys, telem.NewSeriesV(value), stamp, telem.Second)
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(want))
+			}
+			expectNext(2*telem.SecondTS, 1, 31)
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, slow.Key(), telem.Float64T)
+			})).To(Succeed())
+			flushChanges(ctx)
+			expectNext(1000*telem.SecondTS, 2, 32)
+		})
+	})
+
+	Describe("Quiet inputs", func() {
+		DescribeTable(
+			"Should hold a stored sample that a calculation reads as a string",
+			func(ctx SpecContext, sample telem.Series, length int64) {
+				numberKeys, number := createStored(ctx, telem.Int64T)
+				textKeys, text := createStored(ctx, sample.DataType)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Expression: fmt.Sprintf(
+						"return %s + i64(len(%s))",
+						number.Name,
+						text.Name,
+					),
+				}))
+				flushChanges(ctx)
+				store(ctx, textKeys, sample, telem.SecondTS, telem.Second)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				store(
+					ctx,
+					numberKeys,
+					telem.NewSeriesV[int64](100),
+					2*telem.SecondTS,
+					telem.Second,
+				)
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+					MatchSeriesDataV(100 + length),
+				))
+				Expect(requests.Close()).To(Succeed())
+			},
+			Entry("text", telem.NewSeriesV("abc"), int64(3)),
+			Entry(
+				"JSON",
+				MustSucceed(telem.NewJSONSeriesV(map[string]int{"a": 1})),
+				int64(7),
+			),
+			Entry("a UUID", telem.NewSeriesV(uuid.New()), int64(36)),
+		)
+
+		It(
+			"Should give outputs once the primary reaches the oldest loaded sample of an "+
+				"input far ahead of it",
+			func(ctx SpecContext) {
+				slowKeys, slow := createStored(ctx, telem.Float64T)
+				denseKeys, dense := createStored(ctx, telem.Float64T)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: fmt.Sprintf("return %s + %s", slow.Name, dense.Name),
+				}))
+				flushChanges(ctx)
+				// A load reads back at most 65,536 samples, which here start after 5 s.
+				values := make([]float64, 70_000)
+				for i := range values {
+					values[i] = float64(i)
+				}
+				store(
+					ctx,
+					denseKeys,
+					telem.NewSeries(values),
+					telem.SecondTS,
+					telem.Millisecond,
+				)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				push := func(at telem.TimeStamp) {
+					GinkgoHelper()
+					store(ctx, slowKeys, telem.NewSeriesV(0.5), at, telem.Second)
+				}
+				push(2 * telem.SecondTS)
+				for _, second := range []int{51, 61} {
+					push(telem.TimeStamp(second) * telem.SecondTS)
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet(), 10*time.Second).Should(Receive(&res))
+					Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+						MatchSeriesDataV(float64((second-1)*1000) + 0.5),
+					))
+				}
+				Expect(requests.Close()).To(Succeed())
+			},
+		)
+
+		It("Should hold an offset that two writers set, for a stream opened later and "+
+			"after a restart too", func(ctx SpecContext) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			offsetKeys, offset := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+			}))
+			flushChanges(ctx)
+			setOffset := func(at telem.TimeStamp, value float64) {
+				GinkgoHelper()
+				store(ctx, offsetKeys, telem.NewSeriesV(value), at, telem.Second)
+			}
+			// expectEach writes a sample of fast at each of seconds, and expects one
+			// output for each that adds held.
+			expectEach := func(svc *calculation.Service, held float64, seconds ...int) {
+				GinkgoHelper()
+				sOutlet := openStream(calc.Key())
+				requests := svc.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				for _, s := range seconds {
+					store(
+						ctx,
+						fastKeys,
+						telem.NewSeriesV(float64(s)),
+						telem.TimeStamp(s)*telem.SecondTS,
+						telem.Second,
+					)
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet()).Should(Receive(&res))
+					Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+						MatchSeriesDataV(float64(s) + held),
+					))
+				}
+				Expect(requests.Close()).To(Succeed())
+			}
+			setOffset(telem.SecondTS, 0.25)
+			expectEach(c, 0.25, 2, 3)
+			setOffset(11*telem.SecondTS, 0.5)
+			expectEach(c, 0.5, 12, 13, 14, 40, 41, 42, 1000)
+			// A day later, on a stream that opens then.
+			expectEach(c, 0.5, 86_400, 86_401)
+			restarted := MustOpen(
+				calculation.OpenService(ctx, calculation.ServiceConfig{
+					DB:           dist.DB,
+					Framer:       dist.Framer,
+					Writer:       writerSvc,
+					Channel:      channelSvc,
+					Calculation:  calcSvc,
+					ChannelGraph: channelGraph,
+				}),
+			)
+			StartRun(restarted.Run)
+			expectEach(restarted, 0.5, 172_800)
+			var st calculation.Status
+			Expect(statusSvc.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+				Entry(&st).
+				Exec(ctx, dist.DB)).To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should store a warning while an input has no value, and a success at the "+
+			"first output", func(ctx SpecContext) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			offsetKeys, offset := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+			}))
+			flushChanges(ctx)
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			setFast := func(second int) {
+				GinkgoHelper()
+				store(
+					ctx,
+					fastKeys,
+					telem.NewSeriesV(float64(second)),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			expectStatus := func(variant status.Variant, message, description string) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					var st calculation.Status
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+						Entry(&st).
+						Exec(ctx, dist.DB)).To(Succeed())
+					g.Expect(st.Variant).To(Equal(variant))
+					g.Expect(st.Message).To(Equal(message))
+					g.Expect(st.Description).To(Equal(description))
+				}).Should(Succeed())
+			}
+			for second := range 4 {
+				setFast(second + 1)
+			}
+			expectStatus(status.VariantWarning, "Input has no value", fmt.Sprintf(
+				"%s has no value yet, so %s has no output.", offset.Name, calc.Name,
+			))
+			store(
+				ctx,
+				offsetKeys,
+				telem.NewSeriesV(0.5),
+				5*telem.SecondTS,
+				telem.Second,
+			)
+			setFast(6)
+			expectStatus(status.VariantSuccess, "Calculation running", "")
+		})
 	})
 
 	Describe("Requests", func() {
@@ -1019,6 +1280,60 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[float32](2, 8))
+			})
+
+			It("Should give an output for each sample of the first frame", func(
+				ctx SpecContext,
+			) {
+				var (
+					indexes = []channel.Channel{{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}}
+					bases = []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+					}
+				)
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s + %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					channel.KeysFromChannels,
+				)
+				defer cancel()
+				const samples = 100
+				var (
+					stamps = make([]telem.TimeStamp, samples)
+					values = make([]float32, samples)
+					want   = make([]float32, samples)
+				)
+				for i := range samples {
+					stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					values[i], want[i] = float32(i), float32(2*i)
+				}
+				Expect(w.Write(clocked(frame.NewMulti(
+					[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
+					[]telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				)))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calcs[0].Key()).Series[0]).
+					To(MatchSeriesData(telem.NewSeries(want)))
 			})
 
 			Specify("Output takes the clock and stamps of its stored primary", func(

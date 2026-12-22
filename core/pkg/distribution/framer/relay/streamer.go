@@ -377,7 +377,11 @@ func (s *streamer) forward(
 			if filtered.Empty() {
 				continue
 			}
-			if err := send(Response{Frame: filtered, Group: r.Group}); err != nil {
+			if err := send(Response{
+				Frame:   filtered,
+				Group:   r.Group,
+				Aligned: r.Aligned,
+			}); err != nil {
 				return err
 			}
 		}

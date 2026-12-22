@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
@@ -79,18 +78,26 @@ var _ = Describe("HoistArc", func() {
 		Expect(v5.HoistArc(a)).To(Equal(a))
 	})
 
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
+	It("Should move a variable of a text that writes names with a dash", func() {
 		a := textArc(text.Text{
 			Raw: "stage vent-hold() {\n    1 -> vent-cmd\n    top-limit := 5\n}",
 		})
-		Expect(textOf(v5.HoistArc(a, cfg).Base()).Raw).To(Equal(
+		Expect(textOf(v5.HoistArc(a).Base()).Raw).To(Equal(
 			"stage vent-hold() {\n    top-limit := 5\n    1 -> vent-cmd\n}",
+		))
+	})
+
+	It("Should move a variable of a text that writes a channel with a dash", func() {
+		a := textArc(text.Text{
+			Raw: "stage hold() {\n    1 -> out\n    vent-cmd = 1\n    limit := 5\n}",
+		})
+		Expect(textOf(v5.HoistArc(a).Base()).Raw).To(Equal(
+			"stage hold() {\n    limit := 5\n    1 -> out\n    vent-cmd = 1\n}",
 		))
 	})
 })
 
-var _ = Describe("NewHoistMigration", func() {
+var _ = Describe("HoistMigration", func() {
 	It("Should move each late variable of a stored Arc to the top", func(
 		ctx SpecContext,
 	) {
@@ -108,7 +115,7 @@ var _ = Describe("NewHoistMigration", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Arc",
-			Migrations: []gorp.Migration{v5.NewHoistMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v5.HoistMigration},
 		})).To(Succeed())
 		stored := func(key v5.Key) string {
 			GinkgoHelper()

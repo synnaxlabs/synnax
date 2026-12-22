@@ -34,7 +34,8 @@ type groupSizer struct {
 	indexes map[channel.Key][]channel.Key
 }
 
-// resolve returns the group size of every output channel for reads over bounds.
+// resolve returns the group size of every output channel for reads over bounds, and of
+// each clock that times a channel with no index.
 func (g *groupSizer) resolve(
 	ctx context.Context,
 	bounds telem.TimeRange,
@@ -50,6 +51,13 @@ func (g *groupSizer) resolve(
 			size = max(size, decimated[idx])
 		}
 		sizes[key] = g.limit.Aggregation.GroupSize(size)
+	}
+	// The read of a channel with no index holds the stamps of its clocks, which no
+	// output names.
+	for key, size := range decimated {
+		if _, ok := g.indexes[key]; !ok {
+			sizes[key] = g.limit.Aggregation.GroupSize(size)
+		}
 	}
 	return sizes, nil
 }

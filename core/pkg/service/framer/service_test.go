@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -251,6 +252,40 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("NewTimedStreamWriter", func() {
+		It("Should pick no clock for channels that have an index channel", func(
+			ctx SpecContext,
+		) {
+			idxCh, dataCh := createIndexed(ctx)
+			s, picked := MustSucceed2(framerSvc.NewTimedStreamWriter(
+				ctx,
+				framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+					ControlSubject: testSubject,
+				},
+			))
+			Expect(picked).To(BeEmpty())
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			inlet, outlet := confluencetestutil.Attach(s)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			Eventually(outlet.Outlet()).Should(BeClosed())
+		})
+		It("Should return no clocks when a key has no corresponding channel", func(
+			ctx SpecContext,
+		) {
+			Expect(framerSvc.NewTimedStreamWriter(ctx, framer.WriterConfig{
+				Start: telem.SecondTS,
+				Keys: []channel.Key{
+					distchannel.NewKey(node.Identity.HostKey, 9999),
+				},
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("OpenIterator", func() {
 		It("Should iterate over previously written data", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)
@@ -449,6 +484,45 @@ var _ = Describe("Service", func() {
 				HaveField("Alignment", read.Get(fast.Key()).Series[0].Alignment),
 			))
 		})
+	})
+
+	Describe("OnHistoryChange", func() {
+		It("Should report a write before the newest samples until it disconnects",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx)
+				writeAt := func(second telem.TimeStamp) {
+					GinkgoHelper()
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Start:          second * telem.SecondTS,
+						Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+						ControlSubject: testSubject,
+					}))
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{idxCh.Key(), dataCh.Key()},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(second, second+1),
+							telem.NewSeriesV[float32](1, 2),
+						},
+					))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				var changes []framer.HistoryChange
+				disconnect := framerSvc.OnHistoryChange(
+					func(_ context.Context, c framer.HistoryChange) {
+						changes = append(changes, c)
+					},
+				)
+				writeAt(20)
+				Expect(changes).To(BeEmpty())
+				writeAt(10)
+				disconnect()
+				writeAt(5)
+				tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
+				Expect(changes).To(ConsistOf(
+					framer.HistoryChange{Key: idxCh.Key(), TimeRange: tr},
+					framer.HistoryChange{Key: dataCh.Key(), TimeRange: tr},
+				))
+			})
 	})
 
 	Describe("DeleteTimeRange", func() {

@@ -72,8 +72,6 @@ type contentTokens struct {
 // tokenCache holds the tokens of one content until the content changes. The semantic
 // tokens, a rename, and each lookup by position share them.
 type tokenCache struct {
-	// cfg is the lexer configuration of the content.
-	cfg     parser.Config
 	mu      sync.Mutex
 	content string
 	lexed   bool
@@ -85,11 +83,13 @@ func (c *tokenCache) of(content string) contentTokens {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
-		tokens := tokenizeContent(content, c.cfg)
-		placeholders := text.Placeholders(tokens, c.cfg)
-		placeholderPaths := make([]pathToken, 0, len(placeholders))
-		for _, inner := range placeholders {
-			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		tokens := tokenizeContent(content, parser.Config{})
+		holders := text.Placeholders(tokens, parser.Config{})
+		placeholders := make([][]antlr.Token, 0, len(holders))
+		placeholderPaths := make([]pathToken, 0, len(holders))
+		for _, holder := range holders {
+			placeholders = append(placeholders, holder.Tokens)
+			placeholderPaths = append(placeholderPaths, linePaths(holder.Tokens)...)
 		}
 		c.content, c.lexed = content, true
 		c.contentTokens = contentTokens{
@@ -102,8 +102,8 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
-// format string.
+// pathAt returns the dotted or quoted name whose text holds pos, in code or in a
+// placeholder of a format string.
 func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
 	lexed := d.tokens.of(d.displayContent())
 	if p, ok := pathTokenAt(lexed.paths, pos); ok {
@@ -229,9 +229,20 @@ func (d *document) resolveSymbolAtPosition(
 	if scope == nil {
 		return nil, nil
 	}
+	if param, argument := d.argumentAt(ctx, pos); argument {
+		// The declaration of a parameter of a module is in the text of the module.
+		if param == nil || param.Root() != d.IR.Symbols {
+			return nil, nil
+		}
+		return param, nil
+	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
 	if p, ok := d.pathAt(pos); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		// The words of a quoted name are no names of their own.
+		if p.name.Quoted {
+			return sym, err
+		}
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
@@ -273,6 +284,9 @@ func channelReads(
 				paths.Contains(i) {
 				continue
 			}
+			if _, argument := text.ArgumentCallee(tokens, i); argument {
+				continue
+			}
 			start := diagnostics.TokenStart(t)
 			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
 				ctx,
@@ -290,18 +304,74 @@ func channelReads(
 	return ranges
 }
 
-// calleeAt reports whether a call follows the name of code that holds pos.
+// calleeAt reports whether a call follows the name that holds pos.
 func (d *document) calleeAt(pos protocol.Position) bool {
-	tokens := d.tokens.of(d.displayContent()).tokens
-	for i, t := range tokens {
-		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
-			continue
-		}
-		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
-		if start.Line == pos.Line && start.Character <= pos.Character &&
-			pos.Character <= end.Character {
-			return text.CalleeAt(tokens, i)
+	tokens, i := d.identifierAt(pos)
+	return i >= 0 && text.CalleeAt(tokens, i)
+}
+
+// argumentAt reports whether the name that holds pos names an argument of a call, and
+// returns the parameter that it names, or nil when the callee has no such parameter.
+func (d *document) argumentAt(
+	ctx context.Context,
+	pos protocol.Position,
+) (*symbol.Symbol, bool) {
+	tokens, i := d.identifierAt(pos)
+	if i < 0 {
+		return nil, false
+	}
+	return argumentParam(ctx, tokens, i, d.IR.Symbols, d.isBlock())
+}
+
+// identifierAt returns the identifier that holds pos or ends there, as its index in the
+// tokens of the code or of a placeholder of a format string, or -1 when none does.
+func (d *document) identifierAt(pos protocol.Position) ([]antlr.Token, int) {
+	lexed := d.tokens.of(d.displayContent())
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+				continue
+			}
+			start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+			if start.Line == pos.Line && start.Character <= pos.Character &&
+				pos.Character <= end.Character {
+				return tokens, i
+			}
 		}
 	}
-	return false
+	return nil, -1
+}
+
+// argumentParam reports whether the identifier at i names an argument of a call, and
+// returns the parameter that it names, or nil when the callee has no such parameter. A
+// parameter of the standard library has no declaration, so its symbol has no AST.
+func argumentParam(
+	ctx context.Context,
+	tokens []antlr.Token,
+	i int,
+	root *symbol.Symbol,
+	block bool,
+) (*symbol.Symbol, bool) {
+	call, argument := text.ArgumentCallee(tokens, i)
+	if !argument || len(call.Idents) == 0 || root == nil {
+		return nil, argument
+	}
+	start := diagnostics.TokenStart(tokens[call.Idents[0]])
+	callee, err := findScopeAt(root, block, start).
+		ResolveName(ctx, call.Name, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil, true
+	}
+	name := tokens[i].GetText()
+	for _, param := range callee.FilterChildrenByKind(symbol.KindInput) {
+		if param.Name == name {
+			return param, true
+		}
+	}
+	if param, ok := callee.Type.Inputs.Get(name); ok {
+		return &symbol.Symbol{
+			Name: name, Kind: symbol.KindInput, Type: param.Type,
+		}, true
+	}
+	return nil, true
 }

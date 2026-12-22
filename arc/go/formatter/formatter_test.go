@@ -1182,6 +1182,28 @@ var _ = Describe("Formatter", func() {
 		),
 	)
 
+	Describe("Quoted names", func() {
+		DescribeTable("Should space a quoted name as an identifier",
+			func(input, expected string) {
+				Expect(formatter.Format(input)).To(Equal(expected))
+			},
+			Entry("a flow", "'Stand A.pt'->'b-1'\n", "'Stand A.pt' -> 'b-1'\n"),
+			Entry("an assignment",
+				"func f(){\n'b-1'='a-1'*2\n}\n",
+				"func f() {\n    'b-1' = 'a-1' * 2\n}\n",
+			),
+			Entry("a call argument", "f( 'a-1','b-1' )\n", "f('a-1', 'b-1')\n"),
+			Entry("an authority list",
+				"authority ('a-1' 100 'b-1' 200)\n",
+				"authority (\n    'a-1' 100\n    'b-1' 200\n)\n",
+			),
+			Entry("a return", "func f() f64 {\nreturn'a-1'\n}\n",
+				"func f() f64 {\n    return 'a-1'\n}\n"),
+			Entry("a quote and a dot in the name", "'it\\'s.x y'->b\n",
+				"'it\\'s.x y' -> b\n"),
+		)
+	})
+
 	Describe("Dashed names", func() {
 		It("Should keep a dashed channel name when dashed names are allowed", func() {
 			input := "sensor-1 -> valve-2\n"

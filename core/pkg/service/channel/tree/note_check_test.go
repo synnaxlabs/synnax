@@ -42,7 +42,7 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 	It("Should give one entry to a calculation whose bare name a delete notes, apart "+
 		"from the entry of another channel", func(ctx SpecContext) {
 		f := group.Group{
-			Name:  "rig " + UniqueChannelName(),
+			Name:  `rig "` + UniqueChannelName() + `"`,
 			Scope: resource.TypeChannel,
 		}
 		idx := channel.Channel{
@@ -71,7 +71,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			if err = w.Create(ctx, &y); err != nil {
 				return err
 			}
-			calc.Expression = "return " + x.Name
+			calc.Expression = "if rf\"{" + x.Name + "}\" == \"0\" {\n" +
+				"    return 1.0\n}\nreturn 2.0"
 			created, err = layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
@@ -79,8 +80,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		// Arc cannot read the path of f, so the move keeps the bare name, which reads x
-		// through the reads of the calculation.
+		// A raw format string cannot hold the path of f, so the move keeps the bare
+		// name, which reads x through the reads of the calculation.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Tree.ApplyMove(
 				ctx,

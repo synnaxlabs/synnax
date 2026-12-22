@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -45,6 +46,7 @@ func diskConfig(disk xfs.FS, version string) storage.LayerConfig {
 		Version:         version,
 		KVFS:            pebblefs.New(disk),
 		TSFS:            disk,
+		LogFileSize:     LogFileSize,
 	}
 }
 
@@ -89,6 +91,9 @@ func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 	write(ctx, l, 10, indexCh.Key, addedCh.Key)
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	// A stop between the Drop of the channel and the removal of its directory leaves
+	// old files, which the next open lists as a channel that is not deleted.
+	Expect(l.TS.WaitRemoved(ctx, []cesium.ChannelKey{dataCh.Key})).To(Succeed())
 	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
 	disk.Writeback()

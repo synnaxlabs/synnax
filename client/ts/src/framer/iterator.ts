@@ -24,7 +24,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import { WSIteratorCodec } from "@/framer/codec";
+import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
 import { IteratorCommand, IteratorResponseVariant } from "@/framer/types.gen";
@@ -111,7 +111,7 @@ export class Iterator {
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
     const adapter = await ReadAdapter.open(retrieveChannels, channels);
-    client = client.withCodec(new WSIteratorCodec(adapter.codec));
+    client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);
     await iter.execute({

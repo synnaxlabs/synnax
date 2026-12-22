@@ -73,14 +73,10 @@ export const formSchema = channel.payloadZ
   .refine(
     (v) => !v.isIndex || DataType.z.parse(v.dataType).equals(DataType.TIMESTAMP),
     {
-      message: "Index channel must have data type TIMESTAMP",
+      error: "Index channel must have data type TIMESTAMP",
       path: ["dataType"],
     },
-  )
-  .refine((v) => v.isIndex || v.index !== 0 || v.virtual, {
-    message: "Data channel must have an index",
-    path: ["index"],
-  });
+  );
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -108,7 +104,7 @@ export const calculatedFormSchema = z.object({
     .string()
     .min(1, "Expression must not be empty")
     .refine((v) => v.includes("return"), {
-      message: "Expression must contain a return statement",
+      error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
 });

@@ -253,6 +253,27 @@ describe("useEditModal", () => {
       expect(await readName(ch.key)).toBe(ch.name);
     });
 
+    it("should save a name that Arc writes in quotes", async () => {
+      const ch = await createChannel();
+      await openName(ch);
+      const name = `${uniqueName("tank")} pressure-01`;
+      await save(name);
+      await waitForClose();
+      expect(await readName(ch.key)).toBe(name);
+    });
+
+    it("should show a name with a dot as refused at its field", async () => {
+      const ch = await createChannel();
+      const input = await openName(ch);
+      await save("tank.pressure");
+      const shown =
+        "Name 'tank.pressure' must hold a visible character, and no '.' or " +
+        "invisible character";
+      expect(await screen.findByText(shown)).toBeTruthy();
+      expect(input.isConnected).toBe(true);
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
     it("should show a taken name at its field, in the words of a new channel", async () => {
       const taken = await createChannel();
       const ch = await createChannel();
@@ -387,7 +408,7 @@ describe("useEditModal", () => {
       fireEvent.click(await screen.findByText("float32"));
       expect(
         await screen.findByText(
-          "Stored samples keep their data type. A running task writes the new type after its next deploy.",
+          "Stored samples keep their data type. A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.",
         ),
       ).toBeTruthy();
     });
@@ -399,7 +420,7 @@ describe("useEditModal", () => {
       fireEvent.click(await screen.findByText("float64"));
       // A virtual channel stores no samples, so the note names none.
       await screen.findByText(
-        "A running task writes the new type after its next deploy.",
+        "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.",
       );
       await act(async () => {
         fireEvent.click(findButton("Save"));

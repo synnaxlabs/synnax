@@ -226,6 +226,19 @@ var _ = Describe("Owed clocks", func() {
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedClock}))
 	})
 
+	It("Should mark the frames of a calculation", func() {
+		_, res := stream(channel.Keys{owedOther}, nil)
+		writes.Inlet() <- relay.Response{
+			Frame:   frame.NewUnary(owedOther, values(at(1, 0), 1)),
+			Aligned: true,
+		}
+		Eventually(res.Outlet()).Should(Receive(HaveField("Aligned", BeTrue())))
+		writes.Inlet() <- relay.Response{
+			Frame: frame.NewUnary(owedOther, values(at(1, 1), 1)),
+		}
+		Eventually(res.Outlet()).Should(Receive(HaveField("Aligned", BeFalse())))
+	})
+
 	Describe("Repeats of owed stamps", func() {
 		It("Should drop the stamps that a streamer got because it was owed them from "+
 			"a repeat that comes after the clock reached the owed end", func() {

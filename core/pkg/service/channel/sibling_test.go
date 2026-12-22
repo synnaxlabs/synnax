@@ -34,8 +34,6 @@ var _ = Describe("Sibling names", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		groupSvc = gs
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
