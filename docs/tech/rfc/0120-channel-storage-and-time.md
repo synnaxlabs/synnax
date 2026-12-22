@@ -1050,18 +1050,18 @@ continuation. A partial group from a task fails loud, as a partial index group d
   Phase 41 moves Arc. Any other group names its time by position, never by a clock key,
   so it works before an open returns and while the Core is down (RFC 0113). The bus
   filter keeps the time series of each kept series' group (`filter_and_push`,
-  `bypass.h:119-156`, keeps keys only today). One alignment counter per writer and group
-  position sets the alignment of each series of the group and of its time series, in
-  place of a counter per key that starts a new key at 0 (the `Stamp` of each key,
-  `bypass.h:198-201`). A counter starts above the highest alignment that any key of its
-  group took on the bus or in a Core frame (`advance_alignments`, `:279-297`). Each
-  publish, under an exclusive hold of the bus's `stamps_mu` in place of the shared hold
-  that `publish` takes today (`:203`, `:246`), raises it to the mark of each key in the
-  frame, steps it, and raises those marks, as one step, so two writers that publish one
-  key at once never take overlapping alignments, as today. The bus keeps its mark per
-  key. The forwarder maps positions to clock keys only where it writes to the Core. A
-  local reader, such as Arc from Phase 41, pairs a series with its group's time in the
-  same frame, never by bus alignment across groups.
+  `bypass.h:119-156`, keeps keys only today). Each writer that opens takes a stretch of
+  alignments of its own, a new value of their high 32 bits, from 2^31 + 2^30 up, above
+  every stretch of the Core. One counter in that stretch sets the alignment of each
+  series of a frame and of its time series, and steps by the longest of them. So two
+  writers that publish one key at once never take overlapping alignments, and the bus
+  keeps no mark per key. A frame of no open writer takes a stretch for itself. A publish
+  takes the shared hold of the bus's `stamps_mu`, and an open, a close, and a new clock
+  of a channel take the exclusive one. The bypass streamer leaves out an index channel
+  of a Core frame whose stamps all lie between the first and the last that the bus gave
+  it, so a reader gets each stamp once. The forwarder maps positions to clock keys only
+  where it writes to the Core. A local reader, such as Arc from Phase 41, pairs a series
+  with its group's time in the same frame, never by bus alignment across groups.
 - **Console forms**: From Phase 47, task forms make data channels only, with no `_time`
   channels (`console/src/feature/ni/task/configureRead.ts:58-67` and its siblings).
   Until then they make index channels as today, which form whole groups (§4.8), and the
