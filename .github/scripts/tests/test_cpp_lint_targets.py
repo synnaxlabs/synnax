@@ -94,6 +94,10 @@ class TestSelect:
         assert pick("driver/can/can.cpp", path) == PATTERNS
         assert f"Full lint: {path}" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("path", ["core/go.mod", "x/go/analyzers/must/must.go"])
+    def test_should_not_lint_all_for_a_go_lint_input(self, path: str) -> None:
+        assert pick("driver/can/can.cpp", path) == ["//driver/can:can"]
+
     def test_should_lint_all_for_a_deleted_lint_input(self) -> None:
         assert pick(deleted=("driver/.clang-tidy",)) == PATTERNS
 

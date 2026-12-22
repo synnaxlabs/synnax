@@ -32,7 +32,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import git
-from lint_inputs_moved import is_lint_input
+from lint_inputs_moved import INPUTS
 
 # The file types that the clang-tidy aspect lints.
 SUFFIXES = {
@@ -104,7 +104,7 @@ def query(patterns: list[str]) -> list[Target]:
 def is_input(path: str) -> bool:
     """Returns True if a change to path can change the findings in every file."""
     return (
-        is_lint_input(path)
+        INPUTS["cpp"].match(path)
         or path == SELF
         or path.endswith(".bzl")
         or path.startswith(TOOLCHAIN)
