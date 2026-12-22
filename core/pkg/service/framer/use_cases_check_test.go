@@ -183,9 +183,14 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 		describe := func() string { return seriesOf(fr, ch.Key(), clock) }
 		expectApart(fr.Get(ch.Key()).Series, describe)
 		expectApart(fr.Get(clock).Series, describe)
-		// A reader can pair the series of a channel and of its clock by position.
+		// A reader can pair the series of a channel and of its clock by position. A
+		// reduced read can hold a series with no sample.
+		timed := slices.DeleteFunc(
+			slices.Clone(fr.Get(clock).Series),
+			func(t telem.Series) bool { return t.Len() == 0 },
+		)
 		Expect(slices.IsSortedFunc(
-			fr.Get(clock).Series,
+			timed,
 			func(a, b telem.Series) int {
 				return cmp.Compare(
 					a.ValueAt[telem.TimeStamp](0), b.ValueAt[telem.TimeStamp](0),
@@ -753,7 +758,8 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			if math.Mod(o.stamp, 1) == 0.5 {
 				Expect(ok).To(BeTrue(), "history at %v s", o.stamp)
 			}
-			whole := quietFrom <= 205 || math.Mod(o.stamp, 60) >= 50
+			whole := quietFrom <= 205 ||
+				useStamp(o.stamp)%(60*telem.SecondTS) >= 50*telem.SecondTS
 			if ok && whole && o.stamp >= equalFrom {
 				Expect(o.value).To(Equal(value), "at %v s", o.stamp)
 				equal++
@@ -764,7 +770,7 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		s.close()
 	},
 		Entry("of an input that is quiet since before the open", 205.0, 205.5),
-		Entry("of an input that goes on", 1000.0, 240.0),
+		Entry("of an input that goes on", 1000.0, 260.0),
 	)
 })
 

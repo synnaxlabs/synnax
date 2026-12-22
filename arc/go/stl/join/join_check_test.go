@@ -475,6 +475,64 @@ var _ = Describe("Check: the join node", func() {
 			[]int{45}, []float64{45, 45}),
 	)
 
+	It(
+		"Should give an output at a sample that the store held before its frame arrived, "+
+			"with no primary",
+		func() {
+			on := func(clock uint32, s telem.Series) telem.Series {
+				s.Clock = clock
+				return s
+			}
+			// The first setpoint arrives at 1000 ms. The second one, of 1002 ms, is
+			// stored
+			// by then, and its frame arrives after the load.
+			second := on(12, valuesOf([]int{500, 1002}))
+			host := MustSucceed(join.NewHost(join.Config{
+				Live:  true,
+				Clock: 9,
+				Load: func(
+					_ context.Context,
+					input int,
+					_ telem.TimeStamp,
+					_ int64,
+				) ([]join.Part, error) {
+					if input == 0 {
+						return nil, nil
+					}
+					return []join.Part{{
+						Data: second, Time: on(12, stampsAt(0, 500, 1002)),
+					}}, nil
+				},
+			}))
+			g := MustSucceed(newCheckGraph(
+				host, []types.Type{types.F64(), types.F64()}, []bool{false, false}, -1,
+			))
+			var (
+				stamps []telem.TimeStamp
+				values []float64
+			)
+			collect := func() {
+				GinkgoHelper()
+				for range 5 {
+					g.next()
+					if len(g.emitted) == 0 {
+						continue
+					}
+					data, time := g.output(1)
+					stamps = append(stamps, time.Unmarshal[telem.TimeStamp]()...)
+					values = append(values, data.Unmarshal[float64]()...)
+				}
+				Expect(g.errs).To(BeEmpty())
+			}
+			g.push(0, on(11, valuesOf([]int{1000})), stampsAt(0, 1000))
+			collect()
+			g.push(1, on(12, valuesOf([]int{1002})), stampsAt(1, 1002))
+			collect()
+			Expect(stamps).To(Equal([]telem.TimeStamp{ms(1000), ms(1002)}))
+			Expect(values).To(Equal([]float64{500, 1002}))
+		},
+	)
+
 	It("Should report a failed load, and still join the inputs", func() {
 		g := MustSucceed(newCheckGraph(
 			liveHost(join.Config{

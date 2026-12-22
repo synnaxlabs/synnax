@@ -738,7 +738,15 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 			for _, w := range l.want[next:n] {
 				started := i > 0 || !resumed && l.arrival(w.stamp) > ready+jitter
 				if started && (!l.behind || !l.overtaken(w.stamp)) {
-					Fail(fmt.Sprintf("no output at %v s", w.stamp))
+					Fail(
+						fmt.Sprintf(
+							"no output at %v s: output %d is %v, the first are %v",
+							w.stamp,
+							i,
+							o,
+							got[:min(5, len(got))],
+						),
+					)
 				}
 			}
 			next, stamp = n+1, o.stamp
