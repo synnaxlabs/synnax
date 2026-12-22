@@ -243,6 +243,56 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
+		DescribeTable(
+			"Should hold a sample from before a change of the data type of its "+
+				"input",
+			func(ctx SpecContext, name string, start float64, want []float32) {
+				create(ctx, name+"_fast", span(1, 10), seconds)
+				slow, index := create(ctx, name+"_slow", []float64{2, 5}, tens)
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).
+						ChangeDataType(ctx, slow.Key(), telem.Int32T)
+				})).To(Succeed())
+				keys := []channel.Key{index.Key(), slow.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            secs(8),
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(stampsAt(8, 9)),
+					telem.NewSeriesV[int32](80, 90),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name,
+					Expression: "return " + name + "_fast + f32(" + name + "_slow)",
+				}))
+				out := read(
+					ctx,
+					iterator.Config{
+						Keys:   []channel.Key{calc.Key()},
+						Bounds: telem.TimeRange{Start: secs(start), End: secs(11)},
+					},
+					iterator.AutoSpan,
+				)
+				Expect(values(out[calc.Key()])).To(Equal(want))
+			},
+			Entry(
+				"in a read that starts before the change",
+				"retyped_before",
+				3.0,
+				[]float32{23, 24, 55, 56, 57, 88, 99, 100},
+			),
+			Entry(
+				"in a read that starts after the change",
+				"retyped_after",
+				10.0,
+				[]float32{100},
+			),
+		)
+
 		// nested creates prefix_fast, prefix_slow, prefix_scaled as twice prefix_slow,
 		// and returns prefix as prefix_fast + prefix_scaled, a calculation that joins a
 		// calculated input other than its primary.
