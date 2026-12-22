@@ -74,7 +74,8 @@ var _ = Describe("Takeover", func() {
 	// frame returns the frame of keys at next under the clock of w, and advances next.
 	// Each sample is its second.
 	frame := func(w *cesium.Writer, keys ...cesium.ChannelKey) cesium.Frame {
-		series := []telem.Series{telem.NewSeriesSecondsTSV(next)}
+		series := make([]telem.Series, 0, len(keys)+1)
+		series = append(series, telem.NewSeriesSecondsTSV(next))
 		for range keys {
 			series = append(series, telem.NewSeriesV(int64(next)))
 		}
@@ -99,9 +100,9 @@ var _ = Describe("Takeover", func() {
 	}
 	stored := func(ctx SpecContext, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		var out []int64
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).
-			Get(key).Series {
+		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+		out := make([]int64, 0, read.Len())
+		for _, s := range read.Series {
 			out = append(out, s.Unmarshal[int64]()...)
 		}
 		return out

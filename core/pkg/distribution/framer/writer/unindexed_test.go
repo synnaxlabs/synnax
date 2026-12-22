@@ -125,8 +125,7 @@ var _ = Describe("Channels with no index", func() {
 	}
 
 	// restarted returns the series of key that a DB opened on a copy of the files
-	// reads,
-	// as a restart does.
+	// reads, as a restart does.
 	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
 		GinkgoHelper()
 		image := fs.NewMem()
@@ -177,6 +176,40 @@ var _ = Describe("Channels with no index", func() {
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10, 20}))
 		Expect(series[0].Clock).To(Equal(uint32(clock)))
 	})
+
+	DescribeTable("Should end the domain of a picked clock, so that late data lands",
+		func(ctx SpecContext, groups int) {
+			keys := make(channel.Keys, groups)
+			cfg := writer.Config{Start: 10 * telem.SecondTS}
+			for i := range keys {
+				keys[i] = data(ctx)
+				cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{keys[i]})
+			}
+			cfg.Keys = keys
+			w := mustOpen(ctx, cfg)
+			key := keys[0]
+			clock := w.Clocks()[key]
+			Expect(w.Write(timed(clock, key, seconds(10, 11), 10, 11))).To(BeTrue())
+			commit(w)
+			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
+			Expect(w.Write(timed(clock, key, seconds(20, 21), 20, 21))).To(BeTrue())
+			commit(w)
+			fill := MustSucceed(open(ctx, writer.Config{
+				ControlSubject: control.Subject{Key: "fill", Name: "fill"},
+				Keys:           channel.Keys{key},
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+			}))
+			late := timed(fill.Clocks()[key], key, seconds(12, 13), 12, 13)
+			Expect(fill.Write(late)).To(BeTrue())
+			commit(fill)
+			Expect(fill.Close()).To(Succeed())
+			samples, _ := read(ctx, key)
+			Expect(samples).To(Equal([]int64{10, 11, 12, 13, 20, 21}))
+		},
+		Entry("with one time group", 1),
+		Entry("with two time groups", 2),
+	)
 
 	Describe("NewTimedStream", func() {
 		It("Should return the clock that storage picked for each channel with no "+
@@ -339,6 +372,69 @@ var _ = Describe("Channels with no index", func() {
 			aSamples, _ := read(ctx, a)
 			Expect(aSamples).To(Equal([]int64{6}))
 		})
+
+	DescribeTable(
+		"Should store the one time of a group under the index of one channel "+
+			"and the picked clock of another",
+		func(ctx SpecContext, indexFirst bool) {
+			idx := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(idx),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			on := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(on),
+				Index:    uint32(idx),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			k := data(ctx)
+			group := channel.Keys{k, on}
+			if indexFirst {
+				group = channel.Keys{on, k}
+			}
+			w := mustOpen(ctx, writer.Config{
+				Keys:       channel.Keys{k, on},
+				Start:      telem.SecondTS,
+				TimeGroups: []channel.Keys{group},
+			})
+			Expect(w.Clocks()).To(HaveLen(1))
+			picked := w.Clocks()[k]
+			Expect(picked).ToNot(BeElementOf(channel.Key(0), idx))
+			// The time of a group goes under the clock of its first channel.
+			clock := picked
+			if indexFirst {
+				clock = idx
+			}
+			Expect(w.Write(
+				timed(clock, on, seconds(2, 3, 7), 5, 6, 7).
+					Append(k, telem.NewSeriesV[int64](50, 60, 70)),
+			)).To(BeTrue())
+			commit(w)
+			samples, clocks := read(ctx, on)
+			Expect(samples).To(Equal([]int64{5, 6, 7}))
+			Expect(clocks).To(Equal([]uint32{uint32(idx)}))
+			samples, clocks = read(ctx, k)
+			Expect(samples).To(Equal([]int64{50, 60, 70}))
+			Expect(clocks).To(Equal([]uint32{uint32(picked)}))
+			// A read of one stamp gives the sample of both channels at it.
+			for i, at := range []telem.TimeStamp{2, 3, 7} {
+				fr := MustSucceed(db.Read(
+					ctx,
+					(at * telem.SecondTS).SpanRange(1),
+					uint32(on),
+					uint32(k),
+				))
+				Expect(fr.Get(uint32(on)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{5, 6, 7}[i]).Data))
+				Expect(fr.Get(uint32(k)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{50, 60, 70}[i]).Data))
+			}
+		},
+		Entry("with the time under the index", true),
+		Entry("with the time under the picked clock", false),
+	)
 
 	Describe("time_of", func() {
 		// indexed creates an index and a data channel on it.
