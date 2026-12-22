@@ -73,7 +73,7 @@ export const formSchema = channel.payloadZ
   .refine(
     (v) => !v.isIndex || DataType.z.parse(v.dataType).equals(DataType.TIMESTAMP),
     {
-      message: "Index channel must have data type TIMESTAMP",
+      error: "Index channel must have data type TIMESTAMP",
       path: ["dataType"],
     },
   );
