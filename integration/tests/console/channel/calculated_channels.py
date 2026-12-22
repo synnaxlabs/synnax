@@ -195,11 +195,8 @@ class CalculatedChannels(ConsoleCase):
         )
 
         assert error is not None, "Expected error for nonexistent channel"
-        assert "Failed to create calculated channel" in error, (
-            f"Error should mention failure: {error}"
-        )
-        assert "undefined symbol" in error, (
-            f"Error should mention undefined symbol: {error}"
+        assert error.startswith("Undefined symbol"), (
+            f"Error should start with the undefined symbol: {error}"
         )
         assert "nonexistent_channel_xyz" in error, (
             f"Error should mention nonexistent channel: {error}"
