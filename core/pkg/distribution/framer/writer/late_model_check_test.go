@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -46,6 +47,9 @@ type lateModel struct {
 	last    int64
 	front   int64
 	write   int64
+	// moves is true when control can move during a write, so a frame can hold fewer
+	// samples of a data channel than of the clock.
+	moves bool
 }
 
 func (m *lateModel) note(format string, args ...any) {
@@ -102,7 +106,7 @@ func (m *lateModel) drain() map[channel.Key][]int64 {
 						Expect(m.streams[key][value]).To(Equal(1), m.story())
 					}
 				}
-				if len(at) > 0 && len(stamps) > 0 {
+				if !m.moves && len(at) > 0 && len(stamps) > 0 {
 					Expect(at).To(Equal(stamps), m.story())
 				}
 				sent[key] = append(sent[key], at...)
@@ -169,17 +173,93 @@ var _ = Describe("Late samples against a model", func() {
 		Entry("with deletes, first keys", uint64(2000), true),
 		Entry("with deletes, more keys", uint64(3000), true),
 	)
+
+	DescribeTable("Should store exactly what it streams while control moves",
+		func(ctx SpecContext, from uint64) {
+			for key := from; key < from+15; key++ {
+				lateMoveCase(ctx, key)
+			}
+		},
+		Entry("first keys", uint64(4000)),
+		Entry("more keys", uint64(5000)),
+	)
 })
 
-func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
+// lateMoveCase writes frames with late samples from the writer of an Arc while other
+// writers take and give back one or two of its channels.
+func lateMoveCase(ctx SpecContext, runKey uint64) {
 	GinkgoHelper()
 	rng := rand.New(rand.NewPCG(runKey, 8219))
-	fsys := MustSucceed(fault.New(fault.Config{}))
-	db := openTestDB(ctx, fsys)
+	db := openTestDB(ctx, MustSucceed(fault.New(fault.Config{})))
+	m := newLateModel(ctx, db, runKey)
+	m.moves = true
+	keys := channel.Keys{m.clock, m.data[0], m.data[1]}
+	arc := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+		ControlSubject: testSubject,
+		Keys:           keys,
+		Authorities:    []control.Authority{100},
+		SkipsLate:      new(true),
+	}))
+	var front atomic.Int64
+	front.Store(10)
+	frames := make([][]int64, 150)
+	for i := range frames {
+		frames[i] = make([]int64, 8)
+		for j := range frames[i] {
+			frames[i][j] = int64(rng.IntN(6)) - 1
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		for _, steps := range frames {
+			at := front.Load() - 2
+			stamps := make([]int64, len(steps))
+			for i, step := range steps {
+				at += step
+				stamps[i] = at
+			}
+			front.Store(max(front.Load(), slices.Max(stamps)))
+			Expect(arc.Write(m.frame(keys, stamps))).Error().ToNot(HaveOccurred())
+		}
+	}()
+	other := &lateModel{clock: m.clock, write: 500}
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			Expect(arc.Close()).To(Succeed())
+			m.drain()
+			m.expectStored(ctx, db, "after the close")
+			return
+		default:
+		}
+		otherKeys := [...]channel.Keys{
+			keys, {m.clock, m.data[0]}, {m.data[1]},
+		}[rng.IntN(3)]
+		name := fmt.Sprintf("other %d", i)
+		start := front.Load() + 3
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: control.Subject{Key: name, Name: name},
+			Keys:           otherKeys,
+			Start:          telem.TimeStamp(start) * telem.SecondTS,
+			Authorities:    []control.Authority{200},
+			SkipsLate:      new(true),
+		}))
+		if len(otherKeys) > 1 {
+			Expect(w.Write(other.frame(otherKeys, []int64{start, start + 1}))).
+				Error().ToNot(HaveOccurred())
+		}
+		Expect(w.Close()).To(Succeed())
+	}
+}
+
+// newLateModel returns the model of a new clock of db with two data channels.
+func newLateModel(ctx context.Context, db *testDB, runKey uint64) *lateModel {
+	GinkgoHelper()
 	m := &lateModel{
 		db:      db,
 		clock:   channel.Key(GenerateChannelKey()),
-		data:    channel.Keys{},
 		streams: map[channel.Key]map[int64]int{},
 		gone:    map[int64]bool{},
 		stored:  map[int64]bool{},
@@ -197,6 +277,15 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 		m.data = append(m.data, channel.Key(key))
 		m.streams[channel.Key(key)] = map[int64]int{}
 	}
+	return m
+}
+
+func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
+	GinkgoHelper()
+	rng := rand.New(rand.NewPCG(runKey, 8219))
+	fsys := MustSucceed(fault.New(fault.Config{}))
+	db := openTestDB(ctx, fsys)
+	m := newLateModel(ctx, db, runKey)
 	keys := channel.Keys{m.clock, m.data[0], m.data[1]}
 	arc := MustSucceed(db.svc.NewStream(ctx, writer.Config{
 		ControlSubject:           testSubject,
