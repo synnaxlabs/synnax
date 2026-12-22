@@ -14,8 +14,8 @@ import pytest
 import gh
 import lint_inputs_moved
 from lint_inputs_moved import (
+    INPUTS,
     Api,
-    is_lint_input,
     merge_base,
     moved,
     pr_number,
@@ -41,31 +41,31 @@ def failing_api(*args: str) -> str:
     raise subprocess.CalledProcessError(1, ["gh", "api", *args])
 
 
-class TestIsLintInput:
+class TestInputs:
     """Tests matching one path."""
 
     @pytest.mark.parametrize(
-        "path",
+        ("lang", "path"),
         [
-            ".golangci.yaml",
-            "core/.golangci.yml",
-            "core/.custom-gcl.yaml",
-            ".clang-tidy",
-            "driver/.clang-tidy",
-            "cesium/go.mod",
-            ".github/workflows/test.go.yaml",
-            ".github/workflows/test.cpp.yaml",
-            "MODULE.bazel",
-            ".bazelrc",
-            "BUILD.bazel",
-            "scripts/clang_tidy_wrapper.sh",
-            "x/go/analyzers/must/must.go",
-            "x/go/ginkgosuite/ginkgosuite.go",
-            "x/go/cmd/ginkgosuite/main.go",
+            ("go", ".golangci.yaml"),
+            ("go", "core/.golangci.yml"),
+            ("go", "core/.custom-gcl.yaml"),
+            ("go", "cesium/go.mod"),
+            ("go", ".github/workflows/test.go.yaml"),
+            ("go", "x/go/analyzers/must/must.go"),
+            ("go", "x/go/ginkgosuite/ginkgosuite.go"),
+            ("go", "x/go/cmd/ginkgosuite/main.go"),
+            ("cpp", ".clang-tidy"),
+            ("cpp", "driver/.clang-tidy"),
+            ("cpp", ".github/workflows/test.cpp.yaml"),
+            ("cpp", "MODULE.bazel"),
+            ("cpp", ".bazelrc"),
+            ("cpp", "BUILD.bazel"),
+            ("cpp", "scripts/clang_tidy_wrapper.sh"),
         ],
     )
-    def test_should_match_a_lint_input(self, path: str) -> None:
-        assert is_lint_input(path)
+    def test_should_match_an_input_of_one_language(self, lang: str, path: str) -> None:
+        assert [name for name, i in INPUTS.items() if i.match(path)] == [lang]
 
     @pytest.mark.parametrize(
         "path",
@@ -78,7 +78,7 @@ class TestIsLintInput:
         ],
     )
     def test_should_not_match_other_files(self, path: str) -> None:
-        assert not is_lint_input(path)
+        assert not any(i.match(path) for i in INPUTS.values())
 
 
 class TestPRNumber:
@@ -108,39 +108,48 @@ class TestMergeBase:
             merge_base(FakeApi(base=""), "o/r", 7, "base")
 
 
-class TestMoved:
-    """Tests deciding whether the merge queue lints."""
+BOTH = {"go": True, "cpp": True}
+NEITHER = {"go": False, "cpp": False}
 
-    def test_should_be_true_when_a_lint_input_changed(self) -> None:
+
+class TestMoved:
+    """Tests deciding which languages the merge queue lints."""
+
+    @pytest.mark.parametrize(
+        ("paths", "want"),
+        [
+            (["core/a.go", "core/go.mod"], {"go": True, "cpp": False}),
+            (["core/a.go", ".bazelrc"], {"go": False, "cpp": True}),
+            (["core/go.mod", ".bazelrc"], BOTH),
+            (["core/a.go"], NEITHER),
+            ([], NEITHER),
+        ],
+    )
+    def test_should_report_each_language(
+        self, paths: list[str], want: dict[str, bool]
+    ) -> None:
         calls: list[tuple[str, str]] = []
 
         def diff(base: str, head: str) -> list[str]:
             calls.append((base, head))
-            return ["core/a.go", ".golangci.yaml"]
+            return paths
 
-        assert moved(FakeApi(), "o/r", HEAD_REF, "base", "parent", diff)
+        assert moved(FakeApi(), "o/r", HEAD_REF, "base", "parent", diff) == want
         assert calls == [("mb", "parent")]
 
-    def test_should_be_false_when_no_lint_input_changed(self) -> None:
-        assert not moved(
-            FakeApi(), "o/r", HEAD_REF, "base", "parent", lambda b, h: ["core/a.go"]
-        )
-
-    def test_should_be_false_for_an_empty_diff(self) -> None:
-        assert not moved(FakeApi(), "o/r", HEAD_REF, "base", "parent", lambda b, h: [])
-
-    def test_should_be_true_when_the_api_fails(self) -> None:
+    def test_should_lint_both_when_the_api_fails(self) -> None:
         api: Api = failing_api
-        assert moved(api, "o/r", HEAD_REF, "base", "parent", lambda b, h: [])
+        assert moved(api, "o/r", HEAD_REF, "base", "parent", lambda b, h: []) == BOTH
 
-    def test_should_be_true_for_a_branch_with_no_pull_request(self) -> None:
-        assert moved(FakeApi(), "o/r", "main", "base", "parent", lambda b, h: [])
+    def test_should_lint_both_for_a_branch_with_no_pull_request(self) -> None:
+        got = moved(FakeApi(), "o/r", "main", "base", "parent", lambda b, h: [])
+        assert got == BOTH
 
-    def test_should_be_true_when_the_diff_fails(self) -> None:
+    def test_should_lint_both_when_the_diff_fails(self) -> None:
         def diff(base: str, head: str) -> list[str]:
             raise subprocess.CalledProcessError(128, ["git", "fetch"])
 
-        assert moved(FakeApi(), "o/r", HEAD_REF, "base", "parent", diff)
+        assert moved(FakeApi(), "o/r", HEAD_REF, "base", "parent", diff) == BOTH
 
 
 class TestMain:
@@ -152,4 +161,4 @@ class TestMain:
         monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
         monkeypatch.setattr(gh, "api", failing_api)
         lint_inputs_moved.main(["lint_inputs_moved.py", HEAD_REF, "base", "parent"])
-        assert capsys.readouterr().out == "true\n"
+        assert capsys.readouterr().out == "go=true\ncpp=true\n"

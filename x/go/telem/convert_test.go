@@ -236,6 +236,21 @@ var _ = Describe("Convert", func() {
 		Expect(math.IsInf(float64(values[1]), 1)).To(BeTrue())
 	})
 
+	DescribeTable("Should report the pairs of types that drop the fraction of a sample",
+		func(from, to telem.DataType, truncates bool) {
+			Expect(telem.Truncates(from, to)).To(Equal(truncates))
+		},
+		Entry("float32 to int64", telem.Float32T, telem.Int64T, true),
+		Entry("float64 to uint8", telem.Float64T, telem.Uint8T, true),
+		Entry("float64 to timestamp", telem.Float64T, telem.TimestampT, true),
+		Entry("float64 to float32", telem.Float64T, telem.Float32T, false),
+		Entry("float64 to boolean", telem.Float64T, telem.BooleanT, false),
+		Entry("float64 to string", telem.Float64T, telem.StringT, false),
+		Entry("int64 to uint8", telem.Int64T, telem.Uint8T, false),
+		Entry("string to int64", telem.StringT, telem.Int64T, false),
+		Entry("float64 to no type", telem.Float64T, telem.DataType(""), false),
+	)
+
 	Describe("ValueAs", func() {
 		It("Should return a sample converted to the type", func() {
 			Expect(
