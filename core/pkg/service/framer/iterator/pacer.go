@@ -100,8 +100,8 @@ type pacedModule struct {
 	window telem.TimeSpan
 	// reads holds the positions of the modules whose output the module reads.
 	reads []int
-	// held holds the outputs, and their clocks, of the modules that the module joins as
-	// inputs other than its primary. They reach the module from before its from, so its
+	// held holds the outputs of the modules that the module joins as inputs other than
+	// its primary. They reach the module with their time from before its from, so its
 	// join holds their samples there as it holds the samples that Load returns for a
 	// stored input.
 	held set.Set[channel.Key]
@@ -294,8 +294,8 @@ func (p *pacer) paceModules(
 }
 
 // addReads adds to m the positions of the modules before position i whose output m
-// reads, and holds the output and clock of each one that m joins as an input other than
-// its primary.
+// reads, and holds the output of each one that m joins as an input other than its
+// primary.
 func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 	joined := make(set.Set[channel.Key], len(m.JoinInputs))
 	if m.Calculation.Primary != nil {
@@ -316,11 +316,19 @@ func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 				m.held = make(set.Set[channel.Key])
 			}
 			m.held.Add(read)
-			if clock := p.modules[j].Clock; clock != 0 {
-				m.held.Add(clock)
-			}
 		}
 	}
+}
+
+// heldIn returns the outputs that m holds and the clock of each of their series in fr.
+func (m *pacedModule) heldIn(fr framer.Frame) set.Set[channel.Key] {
+	held := m.held.Copy()
+	for key := range m.held {
+		for _, s := range fr.Get(key).Series {
+			held.Add(channel.Key(s.Clock))
+		}
+	}
+	return held
 }
 
 // window returns the duration of op's window, or zero when op has none.
@@ -824,13 +832,15 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			c.ended = true
 		}
 	}
+	var timeKeys calculator.TimeKeys
 	for i := range p.modules {
 		m := &p.modules[i]
 		calc, err := calculator.Open(ctx, calculator.Config{
-			Module: m.Module,
-			From:   m.from,
-			Until:  p.untilOf(m),
-			Load:   p.loadBefore(m.from),
+			Module:   m.Module,
+			TimeKeys: &timeKeys,
+			From:     m.from,
+			Until:    p.untilOf(m),
+			Load:     p.loadBefore(m.from),
 		})
 		if err != nil {
 			return err
@@ -953,14 +963,14 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	for i, c := range p.calcs {
 		var (
 			in   = fr
-			m    = p.modules[i]
+			m    = &p.modules[i]
 			kept = p.keep.Contains(m.Channel.Key())
 		)
 		if m.from > p.pass.from {
-			// Cut first: a held clock can also hold the stamps of the primary.
-			_, in = split(fr, m.from)
-			if len(m.held) > 0 {
-				in = in.ExcludeKeys(m.held.Slice()).Extend(fr.KeepKeys(m.held))
+			held := m.heldIn(fr)
+			_, in = split(fr.ExcludeKeys(held.Slice()), m.from)
+			if len(held) > 0 {
+				in = in.Extend(fr.KeepKeys(held))
 			}
 		}
 		for {
@@ -976,7 +986,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 				return framer.Frame{}, err
 			}
 			if kept {
-				out = calculator.AppendWritten(out, fr, from)
+				out = c.AppendWritten(out, fr, from)
 			}
 			if later.Count() == 0 {
 				break
@@ -991,51 +1001,26 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	return out, nil
 }
 
-// layer splits fr at next, the first stamp of the earliest series that comes after
-// another series of its channel, or returns all of fr and telem.TimeStampMax when no
-// channel has one. A calculation takes one series of each input per cycle, so its join
-// must not pass the stamps of a second series before that series arrives. A calculation
-// writes its time under the clock of its primary, so fr can hold the same stamps of a
-// clock twice. A copy starts no earlier than the original, so it moves no split.
+// layer splits fr at next, the start of the second series of any channel, or returns
+// all of fr and telem.TimeStampMax when no channel has two. A calculation takes one
+// series of each input per cycle, so its join must not pass the stamps of a second
+// series before that series arrives.
 func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	next = telem.TimeStampMax
-	// ends holds the last stamp of the first series of each channel.
-	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
-	for i, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) {
-			continue
+	seen := make(set.Set[channel.Key], fr.Count())
+	for key, s := range fr.Entries() {
+		if seen.Contains(key) {
+			next = min(next, s.TimeRange.Start)
 		}
-		start, end, ok := stampsOf(fr, i)
-		if !ok {
-			continue
-		}
-		if first, found := ends[key]; !found {
-			ends[key] = end
-		} else if start > first {
-			next = min(next, start)
-		}
+		seen.Add(key)
 	}
 	if next == telem.TimeStampMax {
 		return fr, framer.Frame{}, next
 	}
-	now, later = split(fr, next)
-	if now.Count() == 0 {
-		// The stamps of a stored clock can fall, and then no sample is before next.
+	if now, later = split(fr, next); now.Count() == 0 {
 		return fr, framer.Frame{}, telem.TimeStampMax
 	}
 	return now, later, next
-}
-
-// stampsOf returns the first and the last stamp of the series of fr at raw position i,
-// or false when fr does not hold a stamp for each of its samples.
-func stampsOf(fr framer.Frame, i int) (first, last telem.TimeStamp, ok bool) {
-	n := fr.RawSeriesAt(i).Len()
-	stamps, ok := fr.Time(i)
-	if !ok || n == 0 || stamps.Len() < n {
-		return 0, 0, false
-	}
-	return stamps.ValueAt[telem.TimeStamp](0),
-		stamps.ValueAt[telem.TimeStamp](int(n) - 1), true
 }
 
 func (p *pacer) closeCalculators(ctx context.Context) error {

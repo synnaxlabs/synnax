@@ -219,10 +219,6 @@ type source struct {
 	// markClock is the clock of the series that set mark. A series of another clock
 	// starts the mark again.
 	markClock uint32
-	// stretches holds the highest end alignment that the source took or dropped in each
-	// stretch of a bound clock. A calculation can write the stamps of an earlier
-	// stretch under its clock again, and the mark holds only the current stretch.
-	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
 	entryStamp telem.TimeStamp
@@ -262,7 +258,7 @@ func (s *source) Init(node.Context) {}
 // only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
-	s.mark, s.markClock, s.stretches = 0, 0, nil
+	s.mark, s.markClock = 0, 0
 	s.skipBuffered()
 }
 
@@ -280,13 +276,9 @@ func (s *source) skipBuffered() {
 	}
 }
 
-// marked reports whether the mark holds the start of ser, or, for a series of a bound
-// clock, whether its own stretch does.
+// marked reports whether the mark holds the start of ser.
 func (s *source) marked(ser telem.Series) bool {
 	lower := ser.Alignment
-	if ser.Clock == s.currKey {
-		return lower < s.stretches[lower.DomainIndex()]
-	}
 	return ser.Clock == s.markClock &&
 		lower.DomainIndex() == s.mark.DomainIndex() &&
 		lower < s.mark
@@ -295,13 +287,6 @@ func (s *source) marked(ser telem.Series) bool {
 // raise moves the mark to end, the end of a series on clock, when the series is on
 // another clock, in another stretch, or ends after the mark.
 func (s *source) raise(clock uint32, end telem.Alignment) {
-	if clock == s.currKey {
-		if s.stretches == nil {
-			s.stretches = make(map[uint32]telem.Alignment)
-		}
-		s.stretches[end.DomainIndex()] = max(s.stretches[end.DomainIndex()], end)
-		return
-	}
 	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
 		end > s.mark {
 		s.mark, s.markClock = end, clock

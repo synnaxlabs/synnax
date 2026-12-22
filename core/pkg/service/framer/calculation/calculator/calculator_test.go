@@ -1821,6 +1821,59 @@ var _ = Describe("Calculator", Ordered, func() {
 				To(ConsistOf(MatchSeriesData(stamps)))
 		})
 
+		It("Should keep the time of an output off the clock until it leaves the graph",
+			func(ctx SpecContext) {
+				idx := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}}
+				base := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}}
+				cfg := calculator.Config{TimeKeys: new(calculator.TimeKeys)}
+				calc1, c1 := open(ctx, &idx, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+				}, cfg)
+				calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", c1.Name),
+				}, cfg)
+				var (
+					clock  = idx[0].Key()
+					stamps = telem.NewSeriesSecondsTSV(1, 2)
+					input  = clocked(frame.NewMulti(
+						[]channel.Key{clock, base[0].Key()},
+						[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+					))
+				)
+				first, changed := MustSucceed2(calc1.Next(ctx, input, input))
+				Expect(changed).To(BeTrue())
+				both, changed := MustSucceed2(calc2.Next(ctx, first, first))
+				Expect(changed).To(BeTrue())
+				Expect(both.Get(clock).Series).To(HaveLen(1))
+				own := both.Get(c1.Key()).Series[0].Clock
+				Expect(own).ToNot(Equal(uint32(clock)))
+				Expect(both.Get(c2.Key()).Series[0].Clock).ToNot(Equal(own))
+
+				out := calc1.AppendWritten(frame.Frame{}, first, len(input.RawKeys()))
+				out = calc2.AppendWritten(out, both, len(first.RawKeys()))
+				Expect(out.Get(clock).Series).To(ConsistOf(MatchSeriesData(stamps)))
+				Expect(out.Get(c1.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
+				Expect(out.Get(c2.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](22, 42)))
+				Expect(out.Count()).To(Equal(3))
+				for _, s := range out.Entries() {
+					Expect(s.Clock).To(Equal(uint32(clock)))
+				}
+			},
+		)
+
 		It(
 			"Should execute all calculators and aggregate results",
 			func(ctx SpecContext) {

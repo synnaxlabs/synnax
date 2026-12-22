@@ -10,11 +10,16 @@
 package iterator_test
 
 import (
+	"bytes"
+	"os"
 	"slices"
+	"strconv"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -22,6 +27,9 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -51,16 +59,44 @@ func span(first, last float64) []float64 {
 	return out
 }
 
+// overwrite puts the stamps to in the place of the stamps from in the files of ch.
+func overwrite(disk fs.FS, ch channel.Channel, from, to []telem.TimeStamp) {
+	GinkgoHelper()
+	dir := MustSucceed(disk.Sub(strconv.Itoa(int(ch.Key()))))
+	found := 0
+	for _, info := range MustSucceed(dir.List("")) {
+		at := bytes.Index(
+			MustSucceed(fs.ReadFile(dir, info.Name())),
+			telem.NewSeries(from).Data,
+		)
+		if at < 0 {
+			continue
+		}
+		found++
+		file := MustSucceed(dir.Open(info.Name(), os.O_RDWR))
+		MustSucceed(file.WriteAt(telem.NewSeries(to).Data, int64(at)))
+		Expect(file.Close()).To(Succeed())
+	}
+	Expect(found).To(Equal(1))
+}
+
 var _ = Describe("Pacer", Ordered, func() {
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service
 		channelSvc  *channel.Service
 		creator     calctestutil.Creator
+		// disk holds the stored samples of node.
+		disk fs.FS
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node = testutil.NewNode(ctx)
+		disk = fs.NewMem()
+		store := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{TSFS: disk},
+		))
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 		var calcSvc *calculation.Service
 		iteratorSvc, channelSvc, calcSvc = openServices(ctx, node)
 		creator = calctestutil.Creator{
@@ -293,6 +329,29 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("that comes first", "copies_first", true),
 			Entry("that comes last", "copies_last", false),
 		)
+
+		It("Should read a stored clock whose stamps fall to its end", func(
+			ctx SpecContext,
+		) {
+			fast, index := create(ctx, "fall_fast", span(1, 4), seconds)
+			// A writer of today refuses stamps that fall, but a store of an older
+			// release can hold them. The next domain starts inside the fall.
+			overwrite(disk, index, stampsAt(1, 2, 3, 4), stampsAt(1, 30, 31, 4))
+			write(ctx, index, fast, span(20, 23), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "fall",
+				Expression: "return fall_fast * 2",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys: []channel.Key{calc.Key()},
+			}, iterator.AutoSpan)
+			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
+				stampsAt(1, 30, 31, 4, 20, 21, 22, 23),
+			))
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{2, 4, 6, 8, 40, 42, 44, 46},
+			))
+		}, NodeTimeout(time.Minute))
 
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
