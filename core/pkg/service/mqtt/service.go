@@ -229,7 +229,7 @@ func readServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -254,7 +254,7 @@ func writeServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
@@ -296,3 +296,7 @@ func edgeServiceConfig(
 func scanRates(c *ScanConfig) []*telem.Rate {
 	return []*telem.Rate{&c.Rate}
 }
+
+// hashedTables returns the tables of the records that the hash of a config depends on:
+// those of its ICD messages, and the channels whose data types it binds.
+func hashedTables() []string { return append(icd.HashedTables(), "channel") }

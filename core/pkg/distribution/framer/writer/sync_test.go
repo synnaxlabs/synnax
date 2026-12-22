@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -55,12 +56,12 @@ var _ = Describe("Background sync", func() {
 	It("Should make a segment that an auto commit seals durable before the persist "+
 		"interval passes", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := openTestDB(ctx, fsys, true, cesium.WithFileSizeCap(64))
+		db := openTestDB(ctx, fsys, cesium.WithFileSizeCap(64))
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{

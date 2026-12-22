@@ -180,7 +180,6 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 func (s *session) close(flowCtx context.Context, cause error) error {
 	ctx := context.WithoutCancel(flowCtx)
 	unlock := lockEntries(s.ws)
-	lost := s.lost()
 	var err error
 	if s.w != nil {
 		err = closeShared(ctx, s.ws, s.w, s.lacks)
@@ -191,7 +190,7 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Join(err, closeOwn(ctx, s.ws, lost))
+	err = errors.Join(err, closeOwn(ctx, s.ws))
 	if flowCtx.Err() != nil {
 		s.reportDropped(err)
 	}
@@ -222,21 +221,6 @@ func (s *session) reportDropped(err error) {
 	if len(dropped) > 0 {
 		s.onDropped(errors.Join(dropped...))
 	}
-}
-
-// lost returns, at the position of each handle of the session, every key of the handle
-// that the session lacks control of: the keys whose control moved off the session, and
-// the keys that it never controlled. The caller calls it before the gates release.
-func (s *session) lost() [][]cesium.ChannelKey {
-	lost := make([][]cesium.ChannelKey, len(s.ws))
-	for i, c := range s.ws {
-		for _, key := range c.member.keys {
-			if s.lacks(key) {
-				lost[i] = append(lost[i], key)
-			}
-		}
-	}
-	return lost
 }
 
 func (s *session) exec(
@@ -292,9 +276,10 @@ func (s *session) exec(
 
 // write writes fr except the channels the session does not control, and relays the
 // frame that the Cesium writers return with the series of the leased virtual channels.
-// A session that auto commits commits after the relay, and a handoff of another session
-// that would commit the stored samples waits for the relay, so the stamps of a commit
-// reach the relay before another session can write data on them and relay them again.
+// A session that auto commits commits before the relay, so each relayed sample is
+// stored, and a commit that fails relays nothing. The stamps of a write stay marked
+// until its relay, and another session that would relay them again waits for that
+// relay: a handoff that would commit them, and a write that gets them back from Cesium.
 // A refusal for no control is not an error: write returns authorized false.
 func (s *session) write(
 	ctx context.Context,
@@ -321,15 +306,21 @@ func (s *session) write(
 		return false, err
 	}
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
-	if err = s.relay(ctx, in, st, leased); err != nil {
-		return false, err
-	}
 	if s.autoCommit {
 		commitRefused, err := s.commitWrite(ctx)
 		if err != nil {
 			return false, s.fail(err)
 		}
 		refused = refused || commitRefused
+	}
+	if err = s.relay(ctx, in, st, leased); err != nil {
+		return false, err
+	}
+	// Readers need the commit, not the sync, so the sync stays off the relay path.
+	if s.autoCommit {
+		if err = s.maybeSync(ctx); err != nil {
+			return false, err
+		}
 	}
 	s.writeRefused = s.writeRefused || refused
 	return !refused, nil
@@ -349,11 +340,11 @@ func (s *session) writeClocks(
 	var refused bool
 	if s.clocks == nil {
 		for _, w := range s.ws {
-			var (
-				clockRefused bool
-				err          error
-			)
-			if st, clockRefused, err = write(ctx, w, st); err != nil {
+			out, clockRefused, err := write(ctx, w, st)
+			if err == nil {
+				err = s.waitStamps(ctx, w, st, out)
+			}
+			if st = out; err != nil {
 				return st, false, err
 			}
 			refused = refused || clockRefused
@@ -362,7 +353,11 @@ func (s *session) writeClocks(
 	}
 	s.clocks.split(st)
 	for i, w := range s.ws {
-		out, clockRefused, err := write(ctx, w, s.clocks.frame(i))
+		in := s.clocks.frame(i)
+		out, clockRefused, err := write(ctx, w, in)
+		if err == nil {
+			err = s.waitStamps(ctx, w, in, out)
+		}
 		if err != nil {
 			return st, false, err
 		}
@@ -370,6 +365,32 @@ func (s *session) writeClocks(
 		refused = refused || clockRefused
 	}
 	return s.clocks.join(st), refused, nil
+}
+
+// waitStamps waits when out, which the call of c returned for in, holds stamps of the
+// clock of c that in does not: the stamps of data written without its clock. Cesium
+// returns the stamps that the clock committed before the call, and the session that
+// stored them marks them until its relay, so waitStamps waits for the relay of each
+// other session that marks them. It holds no lock while it waits. The handles wait in
+// rising order of clock, and only at a clock whose stamps the session does not write,
+// so no two sessions wait for each other.
+func (s *session) waitStamps(
+	ctx context.Context,
+	c *clockWriter,
+	in, out cesium.Frame,
+) error {
+	if !s.mode.stream() || c.entry == nil || holdsSamples(in, c.clock) ||
+		!holdsSamples(out, c.clock) {
+		return nil
+	}
+	for _, relayed := range c.entry.othersStamping(c.member) {
+		// The write sent every clock up to c, and wait drops no key that it sent, so no
+		// clock needs a new read of control.
+		if _, err := s.gates.wait(ctx, relayed, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeClock writes fr through w, and returns fr without the series that w skipped.
@@ -496,10 +517,8 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 
 // commitWrite commits what the last write stored, with the control that the write read,
 // so a handoff after the write does not refuse samples that the write was let to store.
-// It syncs the Cesium writers when the persist rule asks, and returns true when the
-// commit skipped a channel.
+// It returns true when the commit skipped a channel. It does not sync.
 func (s *session) commitWrite(ctx context.Context) (bool, error) {
-	var refused bool
 	if s.w != nil {
 		s.readLockEntries()
 		_, kept, err := s.w.Commit(ctx, s.skipLacked)
@@ -508,18 +527,15 @@ func (s *session) commitWrite(ctx context.Context) (bool, error) {
 			return false, err
 		}
 		s.kept.Store(kept)
-		refused = kept
-	} else {
-		for _, w := range s.ws {
-			_, clockRefused, err := w.commitWrite(ctx, s.gates.skipWrite)
-			if err != nil {
-				return false, err
-			}
-			refused = refused || clockRefused
-		}
+		return kept, nil
 	}
-	if err := s.maybeSync(ctx); err != nil {
-		return false, err
+	var refused bool
+	for _, w := range s.ws {
+		_, clockRefused, err := w.commitWrite(ctx, s.gates.skipWrite)
+		if err != nil {
+			return false, err
+		}
+		refused = refused || clockRefused
 	}
 	return refused, nil
 }
@@ -623,18 +639,25 @@ func (s *session) relay(
 }
 
 // markStored records that the running write stored samples through m, the member of a
-// clock, and has not relayed them, so that a handoff of another session that would
-// commit them waits for the relay. The caller holds the read lock of m's entry.
-func (s *session) markStored(m *clockMember) {
-	if !s.mode.stream() || slices.Contains(s.marked, m) {
+// clock, and has not relayed them, so that a handoff that would commit them waits for
+// the relay. When stamps is true, the samples include stamps of the clock, and another
+// session that would relay those again waits too. The caller holds the read lock of m's
+// entry.
+func (s *session) markStored(m *clockMember, stamps bool) {
+	if !s.mode.stream() {
 		return
 	}
 	if s.relayed == nil {
 		relayed := make(chan struct{})
 		s.relayed = &relayed
 	}
-	m.relaying.Store(s.relayed)
-	s.marked = append(s.marked, m)
+	if !slices.Contains(s.marked, m) {
+		m.relaying.Store(s.relayed)
+		s.marked = append(s.marked, m)
+	}
+	if stamps {
+		m.stamping.Store(s.relayed)
+	}
 }
 
 // endRelay clears the marks of markStored at the end of the running write, after its
@@ -645,6 +668,7 @@ func (s *session) endRelay() {
 	}
 	for _, m := range s.marked {
 		m.relaying.Store(nil)
+		m.stamping.Store(nil)
 	}
 	close(*s.relayed)
 	clear(s.marked)

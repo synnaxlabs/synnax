@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -644,6 +645,68 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     EXPECT_EQ(stop_state2.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(stop_state2.details.cmd, stop_cmd_key2);
     EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
+}
+
+/// @brief a source of one channel whose type a spec changes after the task configures.
+class TypedSource final : public Source {
+    std::shared_ptr<x::telem::DataType> data_type;
+    pipeline::testutil::Source wrapped;
+
+public:
+    TypedSource(
+        std::shared_ptr<x::telem::DataType> data_type,
+        const std::shared_ptr<std::vector<x::telem::Frame>> &reads
+    ):
+        data_type(std::move(data_type)), wrapped(reads) {}
+
+    [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
+        return {.channels = {1}};
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
+        synnax::channel::Channel ch;
+        ch.key = 1;
+        ch.data_type = *this->data_type;
+        return {ch};
+    }
+
+    ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) override {
+        ReadResult res;
+        pipeline::Authorities authorities;
+        res.error = this->wrapped.read(breaker, data, authorities);
+        return res;
+    }
+};
+
+/// @brief it should name the types of the source's channels at configure on every
+/// open of its writer, after a channel edit and a stop and start.
+TEST(TestCommonReadTask, testNamesTheConfiguredTypesOnEachOpen) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = create_context();
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    for (int i = 0; i < 30; i++)
+        reads->emplace_back(1, x::telem::Series(1.5f));
+    auto data_type = std::make_shared<x::telem::DataType>(x::telem::FLOAT32_T);
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::default_config("types"),
+        std::make_unique<TypedSource>(data_type, reads),
+        factory
+    );
+    using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
+    ASSERT_TRUE(read_task.start("start_1", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_TRUE(read_task.stop("stop_1", true));
+    *data_type = x::telem::FLOAT64_T;
+    ASSERT_TRUE(read_task.start("start_2", cancel));
+    ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
 }
 
 /// @brief it should report error status when read fails during operation.

@@ -28,7 +28,7 @@ var _ = Describe("Check: a second session on a data channel that another session
 		"Should open the second session, give it control, and commit its "+
 			"samples",
 		func(ctx SpecContext, start telem.TimeStamp) {
-			db := openTestDB(ctx, fs.NewMem(), true)
+			db := openTestDB(ctx, fs.NewMem())
 			idx, data := db.createIndexed(ctx, telem.Int64T)
 			open := func(
 				name string,

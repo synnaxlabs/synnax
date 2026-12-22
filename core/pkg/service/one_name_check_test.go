@@ -66,7 +66,8 @@ var _ = Describe("Check: an upgraded Arc that reads one bare name in two functio
 				b := a.Base()
 				b.Source = source
 				Expect(gorp.WrapWriter[arc.Key, *arc.Arc](n.DB).
-					Set(ctx, &arc.Arc{Variant: arc.AutomationArc{Base: b}})).To(Succeed())
+					Set(ctx, &arc.Arc{Variant: arc.AutomationArc{Base: b}}),
+				).To(Succeed())
 				l := MustOpenContext(layer.Open(ctx, n))
 				compiled, err := l.Arc.CompileProgram(ctx, key)
 				if err != nil {

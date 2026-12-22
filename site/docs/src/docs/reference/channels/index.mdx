@@ -103,18 +103,18 @@ Choose a channel kind according to where the values come from and whether you ne
 store them. In Python and TypeScript, a calculation can start or stop writing an
 existing virtual channel.
 
-| Kind                               | Stores samples      | Index                   | Values come from   | Use it to                                                                                                           |
-| ---------------------------------- | ------------------- | ----------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| [Index](#index-channels)           | Yes, unless virtual | Is an index             | A task or a script | Hold the timestamps of data channels.                                                                               |
-| [Data](#data-channels)             | Yes                 | One index channel       | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
-| [Virtual](#virtual-channels)       | No                  | None                    | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
-| [Calculated](#calculated-channels) | No                  | A virtual index or none | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
+| Kind                               | Stores samples      | Index             | Values come from   | Use it to                                                                                                           |
+| ---------------------------------- | ------------------- | ----------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| [Index](#index-channels)           | Yes, unless virtual | Is an index       | A task or a script | Hold the timestamps of data channels.                                                                               |
+| [Data](#data-channels)             | Yes                 | One index channel | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
+| [Virtual](#virtual-channels)       | No                  | None              | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
+| [Calculated](#calculated-channels) | No                  | None              | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
 
 ### Index channels
 
 An index channel gives one or more channels their timestamps. Its data type is always
-`timestamp`, in nanoseconds since the Unix epoch in UTC. The index of a calculated
-channel can be virtual. A virtual index does not store its timestamps.
+`timestamp`, in nanoseconds since the Unix epoch in UTC. A virtual index does not store
+its timestamps.
 
 An index channel works like the index of a book. To find the samples of a data channel
 in a time range, Synnax finds the timestamps in the index channel. Then it gets the
@@ -150,8 +150,8 @@ Synnax can compute from stored inputs.
 A calculated channel is a virtual channel whose values a calculation computes from other
 channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
 values. It computes them when you stream or read the channel, for live data and for past
-time ranges. For a new output, Synnax creates or reuses a virtual timestamp index named
-`<name>_time` in the same group. An existing virtual output can have no index. See
+time ranges. It has no index: its samples have the timestamps of its
+[primary input](/reference/channels/calculated#primary-input). See
 [calculated channels](/reference/channels/calculated).
 
 <Divider.Divider x />

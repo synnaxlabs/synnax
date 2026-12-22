@@ -130,6 +130,35 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
+	It("Should leave out a channel with text and numbers at its next start, and "+
+		"send the others", func(ctx SpecContext) {
+		mixed := createData(ctx, idx)
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{ch.Key(), mixed.Key()}
+		start(ctx, cfg)
+		send(ctx, 1)
+		Eventually(values).Should(HaveExactElements(1.0))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(2.0))
+		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		// The warning replaces the status that says the task started, so the spec
+		// waits for the warning instead.
+		t.Config = toJSON(cfg)
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Left channels out of the Sift stream"),
+			HaveField("Description", "Sift did not get these channels: channel "+
+				mixed.Name+" holds samples of the data types float64, string, "+
+				"which Sift cannot take as one type."),
+		))
+		send(ctx, 3)
+		Eventually(values).Should(HaveExactElements(1.0, 3.0))
+		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+	})
+
 	It("Should send the data written while it was stopped", func(ctx SpecContext) {
 		start(ctx, streamConfig())
 		send(ctx, 1)

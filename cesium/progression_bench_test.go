@@ -72,7 +72,6 @@ func openClockRun(
 	began := time.Now()
 	db, err := cesium.Open(b.Context(), "", append([]cesium.Option{
 		cesium.WithFS(root),
-		cesium.WithPointerLog(),
 		cesium.WithInstrumentation(alamos.New("bench")),
 		cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 	}, opts...)...)
@@ -143,8 +142,13 @@ func writeClock(
 	per int,
 ) {
 	b.Helper()
+	types := map[cesium.ChannelKey]telem.DataType{keys[0]: telem.TimestampT}
+	for _, key := range keys[1:] {
+		types[key] = telem.Float32T
+	}
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    keys[0],
 		Start:    stamps[0],
 	})
@@ -183,7 +187,7 @@ func sealAfter(
 func BenchmarkProgressionSize(b *testing.B) {
 	root := tempRoot(b)
 	r := openClockRun(b, root, heldRate)
-	keys := createIndexedChannels(b, r.db, 1, 0)
+	keys, _ := createIndexedChannels(1, 0)
 	stamps := clockFrames(400, 125, 40*telem.MicrosecondTS)
 	writeClock(b, r.db, keys, stamps, 125)
 	sealAfter(b, r.db, keys, stamps[len(stamps)-1])
@@ -224,7 +228,7 @@ func BenchmarkReadProgressions(b *testing.B) {
 		b.Run("version="+layout.name, func(b *testing.B) {
 			root := tempRoot(b)
 			r := openClockRun(b, root, layout.rate, layout.opts...)
-			keys := createIndexedChannels(b, r.db, 1, 1)
+			keys, _ := createIndexedChannels(1, 1)
 			stamps := clockFrames(1, 1_000_000, telem.MillisecondTS)
 			writeClock(b, r.db, keys, stamps, len(stamps))
 			sealAfter(b, r.db, keys, stamps[len(stamps)-1])
@@ -328,13 +332,6 @@ func benchmarkEncodeLatency(b *testing.B, shape latencyShape, encode bool) {
 	for i := range b.N {
 		b.StopTimer()
 		clock := []cesium.ChannelKey{cesium.ChannelKey(1_000 + i)}
-		if err := c.db.CreateChannel(b.Context(), cesium.Channel{
-			Key:      clock[0],
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}); err != nil {
-			b.Fatal(err)
-		}
 		writeClock(b, c.db, clock, stamps, per)
 		stop := l.run()
 		b.StartTimer()
@@ -388,7 +385,7 @@ func progressionBacklog(b *testing.B, opts ...cesium.Option) {
 	) {
 		root = tempRoot(b)
 		r := openClockRun(b, root, heldRate, opts...)
-		keys := createIndexedChannels(b, r.db, clocks, 0)
+		keys, _ := createIndexedChannels(clocks, 0)
 		for _, key := range keys {
 			clock := []cesium.ChannelKey{key}
 			writeClock(b, r.db, clock, stamps, len(stamps))

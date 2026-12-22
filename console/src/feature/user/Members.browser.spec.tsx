@@ -13,6 +13,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -21,6 +22,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -121,6 +123,26 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     expect(await screen.findByText("Operator")).toBeTruthy();
+  });
+
+  it("should show the initials of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    // A digit at the end of a name takes the place of the second initial.
+    const name = `Zed ${uniqueName("quill")} crew`;
+    await client.users.rename(u.key, name);
+    await renderMembers();
+    await search(name);
+    const member = await screen.findByRole("option", { name });
+    expect(within(member).getByText("ZQ")).toBeTruthy();
+  });
+
+  it("should show the picture of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    await renderMembers();
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
   });
 
   it("should change a user's role in place", async () => {

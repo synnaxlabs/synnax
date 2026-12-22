@@ -163,16 +163,14 @@ var _ = Describe("Quoted paths", func() {
 		Entry("braces and a colon", "a}b:c", `'a}b:c'`),
 	)
 
-	DescribeTable("Should tell a bare, a dotted, and a quoted name apart",
-		func(src string, bare, dotted bool) {
-			n := primaryName(src)
-			Expect(n.Bare()).To(Equal(bare))
-			Expect(n.Dotted()).To(Equal(dotted))
+	DescribeTable("Bare should be true only for one identifier without quotes",
+		func(src string, bare bool) {
+			Expect(primaryName(src).Bare()).To(Equal(bare))
 		},
-		Entry("bare", "pt_01", true, false),
-		Entry("dotted", "stand.pt_01", false, true),
-		Entry("quoted", "'pt_01'", false, false),
-		Entry("quoted with folders", "'stand.pt_01'", false, false),
+		Entry("bare", "pt_01", true),
+		Entry("dotted", "stand.pt_01", false),
+		Entry("quoted", "'pt_01'", false),
+		Entry("quoted with folders", "'stand.pt_01'", false),
 	)
 
 	DescribeTable("Text should give the text that reads as the name",

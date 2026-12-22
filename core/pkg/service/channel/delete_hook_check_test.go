@@ -37,6 +37,20 @@ var _ = Describe("Delete hook", func() {
 			IsIndex:  true,
 		}
 	}
+	// A stored channel is in Cesium only through its data, so a spec that deletes the
+	// storage of an index writes these stamps to it first.
+	indexStamps := telem.NewSeriesSecondsTSV(1, 2)
+	writeStamps := func(ctx SpecContext, ts *cesium.DB, ch channel.Channel) {
+		GinkgoHelper()
+		key := cesium.ChannelKey(ch.Key())
+		Expect(commitFrame(
+			ctx,
+			ts,
+			key,
+			telem.SecondTS,
+			telem.UnaryFrame(key, indexStamps),
+		)).To(Succeed())
+	}
 
 	It("Should finish a later commit after a storage delete that fails", func(
 		ctx SpecContext,
@@ -47,10 +61,9 @@ var _ = Describe("Delete hook", func() {
 		StartRun(ts.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage: &storage.Layer{
-				KV:                base.KV,
-				TS:                ts,
-				Gorp:              base.Gorp,
-				PointerLogEnabled: true,
+				KV:   base.KV,
+				TS:   ts,
+				Gorp: base.Gorp,
 			},
 		})
 		cfg, _ := serviceConfig(ctx, node, node.DB)
@@ -62,6 +75,7 @@ var _ = Describe("Delete hook", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
+		writeStamps(ctx, ts, ch)
 		// A storage delete fails only when its intent fails to append to the log.
 		fsys.SetOptions(xfstestutil.WithFailWriteAt())
 		deleted := make(chan error, 1)
@@ -111,6 +125,7 @@ var _ = Describe("Delete hook", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
+		writeStamps(ctx, node.Storage.TS, idx)
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			Expect(svc.NewWriter(tx).Delete(ctx, idx.Key(), false)).To(MatchError(
 				gorp.RestrictError{
@@ -121,9 +136,8 @@ var _ = Describe("Delete hook", func() {
 			))
 			return nil
 		})).To(Succeed())
-		Expect(MustSucceed(node.Storage.TS.RetrieveChannel(
-			ctx,
-			cesium.ChannelKey(idx.Key()),
-		)).Key).To(Equal(cesium.ChannelKey(idx.Key())))
+		key := cesium.ChannelKey(idx.Key())
+		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
+		Expect(fr.Get(key).Data()).To(Equal(indexStamps.Data))
 	})
 })

@@ -170,7 +170,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			})
 			return err
 		})).To(Succeed())
-		key := arc.Key(MustSucceed(uuid.Parse(id.Key)))
+		key := MustSucceed(uuid.Parse(id.Key))
 		Expect(sourceOf(ctx, n, key)).To(Equal("x := 'pt-01' * 2"))
 		Expect(readsOf(ctx, l, key)).To(ConsistOf(stored[0].Key()))
 	})

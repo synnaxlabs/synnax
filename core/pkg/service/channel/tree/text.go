@@ -441,45 +441,10 @@ func (s *Service) misread(
 	if len(c.channels) == 0 {
 		return nil, nil
 	}
-	var (
-		refs = text.References(src, s.textConfig())
-		top  = make(map[channel.Key]string)
-		read = make(set.Set[channel.Key])
-	)
-	bind := func(r text.Reference) (channel.Key, error) {
-		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
-		if ch == nil {
-			return 0, err
-		}
-		return channel.Key(ch.ID), err
-	}
-	inFolder := func(r text.Reference) bool {
-		return strings.Contains(r.Name.String(), ".")
-	}
-	for _, r := range refs {
-		if inFolder(r) {
-			continue
-		}
-		key, err := bind(r)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := c.channels[key]; ok {
-			top[key] = r.Name.String()
-		}
-	}
-	if len(top) == 0 {
-		return nil, nil
-	}
-	for _, r := range refs {
-		if !inFolder(r) {
-			continue
-		}
-		key, err := bind(r)
-		if err != nil {
-			return nil, err
-		}
-		read.Add(key)
+	refs := text.References(src, s.textConfig())
+	top, read, err := movedReads(ctx, c, scopeAt, refs)
+	if err != nil || len(top) == 0 {
+		return nil, err
 	}
 	keys, err := s.cfg.TextHolders[id.Type].Kept(ctx, snap, id)
 	if err != nil {
@@ -504,6 +469,54 @@ func (s *Service) misread(
 		}
 	}
 	return misread, nil
+}
+
+// movedReads returns the name in refs of each top-level channel that c moves. When
+// there is one, read holds each channel that refs read by a path through a folder.
+func movedReads(
+	ctx context.Context,
+	c change,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+) (top map[channel.Key]string, read set.Set[channel.Key], err error) {
+	bind := func(r text.Reference) (channel.Key, error) {
+		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if ch == nil {
+			return 0, err
+		}
+		return channel.Key(ch.ID), err
+	}
+	inFolder := func(r text.Reference) bool {
+		return strings.Contains(r.Name.String(), ".")
+	}
+	top = make(map[channel.Key]string)
+	for _, r := range refs {
+		if inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, ok := c.channels[key]; ok {
+			top[key] = r.Name.String()
+		}
+	}
+	if len(top) == 0 {
+		return nil, nil, nil
+	}
+	read = make(set.Set[channel.Key])
+	for _, r := range refs {
+		if !inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		read.Add(key)
+	}
+	return top, read, nil
 }
 
 // checkTexts returns the text plan of c against tx, under the write lock, from p. It
@@ -738,24 +751,16 @@ func (s *Service) renamePaths(
 }
 
 // movePaths returns the change of the move of the channels keys to the folder to, or to
-// the top for nil, with each index that a moved channel takes along, as snap sees it.
+// the top for nil, as snap sees it.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
 ) (change, error) {
-	moves := make(map[channel.Key]*group.Key, len(keys))
-	for _, k := range keys {
-		moves[k] = to
-	}
-	moving, err := s.cfg.Channel.Moving(ctx, snap, moves)
-	if err != nil {
-		return change{}, err
-	}
 	var channels []channel.Channel
-	if err = s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(slices.Collect(maps.Keys(moving))...)).
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return change{}, err
@@ -778,7 +783,7 @@ func (s *Service) movePaths(
 		if err != nil {
 			return change{}, err
 		}
-		next, err := dirOf(moving[ch.Key()])
+		next, err := dirOf(to)
 		if err != nil {
 			return change{}, err
 		}

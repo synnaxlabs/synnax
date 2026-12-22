@@ -396,6 +396,24 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
+		It("Should not change when the data type of a channel the task binds changes",
+			func(ctx SpecContext) {
+				before := hash(ctx)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						f.value.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.Float32T,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				Expect(hash(ctx)).To(Equal(before))
+			},
+		)
+
 		It("Should clear the time field of a read when an ICD edit removes it",
 			func(ctx SpecContext) {
 				rm := readMessage(

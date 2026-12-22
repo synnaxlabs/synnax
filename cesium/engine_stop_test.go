@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -69,7 +70,6 @@ var _ = Describe("The stop of Run on the pointer log", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithExecutor(rec.exec),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(8*log.MinDeleteReserve),
@@ -78,11 +78,18 @@ var _ = Describe("The stop of Run on the pointer log", func() {
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		ch := testutil.Channel{
 			Key:      GenerateChannelKey(),
 			IsIndex:  true,
 			DataType: telem.TimestampT,
-		})).To(Succeed())
+		}
+		Expect(write(
+			ctx,
+			db,
+			telem.SecondTS,
+			telem.UnaryFrame(ch.Key, telem.NewSeriesSecondsTSV(1)),
+			ch,
+		)).To(Succeed())
 		cancel()
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Close(ctx)).To(Succeed())

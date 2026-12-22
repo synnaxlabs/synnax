@@ -41,12 +41,6 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
-	if UsedBody(ctx, ctx.AST) != nil {
-		ctx.Diagnostics.Add(MissingInline(
-			ctx.AST, "'%s' needs a trigger or inline", parser.FunctionName(ctx.AST),
-		))
-		return
-	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -218,9 +212,6 @@ func analyzeNode(
 	if expr := ctx.AST.Expression(); expr != nil {
 		analyzeNodeExpression(ctx, expr)
 		return
-	}
-	if body := ctx.AST.InlineBody(); body != nil {
-		AnalyzeInline(ctx.Child(body))
 	}
 	// NEXT and the declaration of an anonymous stage or sequence are resolved during
 	// sequence analysis, not here.
@@ -506,7 +497,15 @@ func analyzeIdentifier(
 		return
 	}
 	if sym.IsTemplate() {
+		if holder := enclosingBody(ctx.Scope); holder != nil && prevNode != nil {
+			ctx.Diagnostics.Add(goToNeedsCall(ctx.AST, name, holder, sym))
+			return
+		}
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
+	if prevNode != nil &&
+		!checkGoTo(ctx, ctx.AST, parser.IdentifierName(ctx.AST), sym) {
 		return
 	}
 	// The flow starts the copy of a body that sym names. It writes no variable.
@@ -1085,8 +1084,7 @@ func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
 // isBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
 func isBodyInPlace(node parser.IFlowNodeContext) bool {
-	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
-		node.InlineBody() != nil
+	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
 }
 
 // checkEntryHeadParamMapping type-checks a single-node routing entry's head

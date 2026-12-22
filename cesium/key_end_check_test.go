@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -40,7 +41,6 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					ctx,
 					"",
 					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
@@ -56,17 +56,21 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				}
 				idx, data := GenerateChannelKey(), GenerateChannelKey()
 				keys := []cesium.ChannelKey{idx, data}
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				)
 				open := func(start telem.TimeStamp) *cesium.Writer {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
 						Clock:    idx,
 						Start:    start * telem.SecondTS,
+						Types:    types,
 					}))
 				}
 				frame := func(stamps []telem.TimeStamp, values ...int64) cesium.Frame {
@@ -96,15 +100,14 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				Expect(w.Close(ctx)).To(Succeed())
 				other := GenerateChannelKey()
 				if shared {
-					Expect(db.CreateChannel(ctx,
-						cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					types[other] = telem.Int64T
 					w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{
 							other,
 						},
 						Clock: idx,
 						Start: stamps[n],
+						Types: types,
 					}))
 					MustSucceed2(
 						w.Write(

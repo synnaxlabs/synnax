@@ -88,12 +88,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
-	// AnnounceLinked announces through w, in tx, the fields of each stored channel
-	// among keys that a create links to a new index and that its create action does not
-	// hold.
-	//
-	// [OPTIONAL] - Defaults to announcing nothing.
-	AnnounceLinked func(ctx context.Context, tx gorp.Tx, w Writer, keys ...Key) error
 	// Computes reports whether the holder of a use computes the channel, as a
 	// calculation computes the channel it writes. Declare never adopts a computed
 	// channel as a built-in.
@@ -105,9 +99,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
-	// DataTypeChanged runs in tx after ChangeDataType sets the data type of the channel
-	// with the given key to dt, so the records that depend on the data type change
-	// with it.
+	// DataTypeChanged runs in tx after Apply or ChangeDataType sets the data type of
+	// the channel with the given key to dt, so the records that depend on the data type
+	// change with it.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
@@ -148,7 +142,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
-	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
@@ -186,7 +179,9 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
-	mu        struct {
+	// recordedMu orders the calls of syncRecordedClocks.
+	recordedMu sync.Mutex
+	mu         struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -252,6 +247,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
@@ -354,6 +352,7 @@ func (r distributionResolver) Resolve(
 	var channels []Channel
 	if err := r.svc.NewRetrieve().
 		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&channels).
 		Exec(ctx, r.svc.db); err != nil {
 		return nil, err
