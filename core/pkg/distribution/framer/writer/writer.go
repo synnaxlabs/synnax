@@ -93,10 +93,15 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	if w.closeErr != nil {
 		return res, w.closeErr
 	}
+	var ok bool
 	select {
-	case res = <-w.responses.Outlet():
+	case res, ok = <-w.responses.Outlet():
 		if res.Err != nil {
 			return Response{}, w.close(res.Err)
+		}
+		if ok {
+			// The response names late samples of an earlier write.
+			return w.exec(req, sync)
 		}
 	case w.requests.Inlet() <- req:
 		if !sync {

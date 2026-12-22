@@ -220,7 +220,6 @@ TEST_F(ClocksTest, BusRestoresKeptClocks) {
     const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
     Bus bus(clocks);
     const auto sub = bus.subscribe({2, 5});
-    bus.register_keys({2, 5});
     bus.restore_clocks({2, 5});
     x::telem::Frame fr(2);
     fr.emplace(2, x::telem::Series(1.0f));
@@ -254,7 +253,6 @@ TEST_F(ClocksTest, BusStampsWhenTheSaveFails) {
 TEST(BusClocksTest, NoClocks) {
     Bus bus;
     const auto sub = bus.subscribe({2});
-    bus.register_keys({2});
     bus.restore_clocks({2});
     x::telem::Frame fr(1);
     fr.emplace(2, x::telem::Series(1.0f));

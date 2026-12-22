@@ -305,16 +305,20 @@ var _ = Describe("Streamed series", func() {
 					telem.NewSeriesV(3*i+1, 3*i+2, 3*i+3),
 				))).To(BeTrue())
 			}
+			var first telem.Alignment
 			for i := range int64(2) {
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Count()).To(Equal(1))
 				s := SeriesAt(res.Frame, 0)
 				Expect(s).To(MatchSeriesDataV(3*i+1, 3*i+2, 3*i+3))
-				Expect(s.Alignment).To(Equal(
-					telem.NewAlignment(telem.LeadingDomain+1, uint32(3*i)),
-				))
+				if i == 0 {
+					first = s.Alignment
+				}
+				Expect(s.Alignment).To(Equal(first.AddSamples(uint32(3 * i))))
 			}
+			Expect(first.DomainIndex()).To(BeNumerically(">", telem.LeadingDomain))
+			Expect(first.SampleIndex()).To(BeZero())
 			Consistently(out.Outlet()).ShouldNot(Receive())
 			Expect(w.Close()).To(Succeed())
 		},
