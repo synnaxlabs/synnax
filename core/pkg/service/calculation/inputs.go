@@ -58,6 +58,17 @@ func (s *Service) Inputs(
 	snap gorp.Snapshot,
 	outputs channel.Keys,
 ) (channel.Keys, error) {
+	return s.walk(ctx, snap, outputs, true)
+}
+
+// walk returns the channels that Inputs returns, without the channels that reset
+// operations and the calculations that only they reach, unless withResets is true.
+func (s *Service) walk(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	outputs channel.Keys,
+	withResets bool,
+) (channel.Keys, error) {
 	visited := set.New(outputs...)
 	level, err := s.Outputs(ctx, snap, visited.Slice()...)
 	if err != nil || len(level) == 0 {
@@ -68,7 +79,7 @@ func (s *Service) Inputs(
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, c := range level {
-			reads, err := calculationReads(ctx, analyzer, c)
+			reads, err := calculationReads(ctx, analyzer, c, withResets)
 			if err != nil {
 				return nil, err
 			}
@@ -87,14 +98,19 @@ func (s *Service) Inputs(
 	return inputs.Unique(), nil
 }
 
-// calculationReads returns the channels that c reads and the channels that reset its
-// operations. The analysis keeps the stored reads of c. When its expression fails
-// analysis, it returns the channels the analysis resolved.
+// calculationReads returns the channels that c reads, and with withResets, the channels
+// that reset its operations. The analysis keeps the stored reads of c. When its
+// expression fails analysis, it returns the channels the analysis resolved.
 func calculationReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
 	c Calculation,
+	withResets bool,
 ) (channel.Keys, error) {
+	var resetKeys channel.Keys
+	if withResets {
+		resetKeys = resets(c.Operations)
+	}
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
 		channel.Channel{Leaseholder: c.Output.Lease(), LocalKey: c.Output.LocalKey()},
@@ -105,5 +121,5 @@ func calculationReads(
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err
 	}
-	return append(result.Deps, resets(c.Operations)...), nil
+	return append(result.Deps, resetKeys...), nil
 }

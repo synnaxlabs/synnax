@@ -226,11 +226,35 @@ func (s *Service) pick(
 	return nil, nil
 }
 
+// readsStored returns true when the reads of the calculation that writes output,
+// through other calculations, reach a channel that is not virtual. A channel that
+// resets an operation times no output, so it does not count.
+func (s *Service) readsStored(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	output channel.Key,
+) (bool, error) {
+	reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
+	if err != nil || len(reads) == 0 {
+		return false, err
+	}
+	var chs []channel.Channel
+	if err = s.channels.NewRetrieve().
+		Where(channel.MatchKeys(reads...)).
+		Entries(&chs).
+		Exec(ctx, snap); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(chs, func(ch channel.Channel) bool {
+		return !ch.Virtual
+	}), nil
+}
+
 // Clocks returns the clock of each channel among keys, as snap sees them: the index of
 // a channel that no calculation writes, or zero when it has none. A calculated channel
 // takes the clock of the channel at the end of its chain of primary inputs, or zero
-// when that channel has none, since its stamps then come from arrival. A key with no
-// channel has no entry.
+// when its reads, through other calculations, reach no channel that is not virtual,
+// since its stamps then come from arrival. A key with no channel has no entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -256,6 +280,14 @@ func (s *Service) Clocks(
 		c, calculated := calcs[ch.Key()]
 		if !calculated {
 			clocks[ch.Key()] = ch.Index()
+			continue
+		}
+		stored, err := s.readsStored(ctx, snap, ch.Key())
+		if err != nil {
+			return nil, err
+		}
+		if !stored {
+			clocks[ch.Key()] = 0
 			continue
 		}
 		source, err := s.primarySource(ctx, snap, c)
