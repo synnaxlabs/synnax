@@ -3629,17 +3629,18 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
         "tg_indexed_out",
         x::telem::FLOAT32_T
     );
-    const auto feed_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("tg_apart_in_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    const auto feed = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("tg_apart_in"),
-        x::telem::FLOAT32_T,
-        feed_idx.key
-    ));
+    auto feed_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_in_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(feed_idx));
+    auto feed = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_in"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = feed_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(feed));
     // Only a Core that stores channels with no index creates this channel.
     auto apart = synnax::channel::Channel{
         .name = make_unique_channel_name("tg_apart_out"),
