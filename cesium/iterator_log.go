@@ -102,6 +102,9 @@ type logView struct {
 type viewKey struct {
 	ch  *state.Channel
 	win *checkpoint.Window
+	// outside is true for a data key that parts hold and that has no sample in the
+	// bounds. It has no window, so it reads no part.
+	outside bool
 	// A frozen key keeps ch and the use of count, the load of ch, so the files that ch
 	// names stay until the call ends. It reads windows of its parts as a live key does.
 	frozen bool
@@ -257,8 +260,12 @@ func (v *logView) Of(clock uint32) *index.Domain {
 	return &x.idx
 }
 
-// names returns the lists of the clocks that the records of k name.
+// names returns the lists of the clocks that the records of k name, or none for a key
+// outside the bounds, which reads no stamps.
 func (k viewKey) names() (lists [3][]uint32) {
+	if k.outside {
+		return lists
+	}
 	if lists[0] = k.clocks; k.ch != nil {
 		lists[1] = k.ch.Clocks()
 	}
@@ -304,7 +311,9 @@ func (v *logView) bound(bounds telem.TimeRange) {
 	for _, x := range v.clocks {
 		x.start = bounds.Start
 	}
-	if slices.ContainsFunc(v.chs, func(k viewKey) bool { return k.win != nil }) {
+	if slices.ContainsFunc(v.chs, func(k viewKey) bool {
+		return k.win != nil || k.outside
+	}) {
 		v.fresh, v.moved = false, true
 	}
 }
@@ -411,32 +420,40 @@ func (v *logView) unkeep() {
 	}
 }
 
-// The retained and parted stamps together bound the gaps between consecutive samples.
-// Leave a miss unloaded so wider bounds still check the parts.
+// outside reports whether parts hold a data key of the load in next and no data key has
+// a sample in the bounds. The caller leaves such a load out, so wider bounds still
+// check the parts.
 func (v *logView) outside() bool {
-	if v.bounds.Start >= v.bounds.End {
-		return false
-	}
 	parted := false
 	for _, ch := range v.next[:len(v.keys)-len(v.clocks)] {
 		if ch == nil {
 			continue
 		}
-		parted = parted || ch.Oldest != 0
-		if ch.Last() < v.bounds.Start {
-			continue
-		}
-		if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
+		if !v.misses(ch) {
 			return false
 		}
-		if ch.Oldest != 0 {
-			if before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End); err != nil ||
-				!before {
-				return false
-			}
-		}
+		parted = parted || ch.Oldest != 0
 	}
 	return parted
+}
+
+// misses reports whether ch has no sample in the bounds. It reads no part: the retained
+// and the parted stamps of ch together bound the gaps between its samples.
+func (v *logView) misses(ch *state.Channel) bool {
+	if v.bounds.Start >= v.bounds.End {
+		return false
+	}
+	if ch.Last() < v.bounds.Start {
+		return true
+	}
+	if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
+		return false
+	}
+	if ch.Oldest == 0 {
+		return true
+	}
+	before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End)
+	return err == nil && before
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is
@@ -458,9 +475,14 @@ func (v *logView) readParts() {
 	for i := range v.next {
 		if v.isClock(i) {
 			parted = parted || v.inParts(i)
-		} else {
-			v.window(i, v.bounds)
+			continue
 		}
+		k := &v.chs[i]
+		if k.outside = v.inParts(i) && v.misses(v.given(i).ch); k.outside {
+			k.win = nil
+			continue
+		}
+		v.window(i, v.bounds)
 	}
 	if parted {
 		v.growReach()
@@ -475,7 +497,7 @@ func (v *logView) readParts() {
 func (v *logView) growReach() {
 	for i := range v.next {
 		k := v.given(i)
-		if v.isClock(i) || k.ch == nil || k.fault != nil {
+		if v.isClock(i) || k.ch == nil || k.fault != nil || k.outside {
 			continue
 		}
 		r, ok := k.merge().SeekGE(v.bounds.Start)
@@ -586,7 +608,8 @@ func clockChannel(clock ChannelKey) channel.Channel {
 
 // cut marks each clock that keeps its last Channel over the load in next, and reports
 // whether it marked one: a frozen clock, one that the load drops or whose stamps it
-// cuts, and each clock that shares a data key with a marked one.
+// cuts, and each clock that shares a data key with a marked one. The key freezes, so a
+// clock that loads on would give a commit on it to its other keys, and not to that key.
 func (v *logView) cut() bool {
 	found := false
 	for _, x := range v.clocks {

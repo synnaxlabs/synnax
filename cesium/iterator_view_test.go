@@ -157,14 +157,14 @@ var _ = Describe("A read on several clocks", func() {
 		}))
 	})
 
-	It("Should keep the last load of each clock that shares a channel with one that a "+
-		"delete cuts", func(ctx SpecContext) {
+	It("Should read one state of two channels on a clock when a delete cuts another "+
+		"clock of one of them", func(ctx SpecContext) {
 		open(ctx, 9)
 		store(ctx, 10, 10, x, a, c)
 		store(ctx, 20, 10, y, a, b)
 		got, _ := chunks(ctx, func() {
 			cut(ctx, 23, 26, y, a, b)
-			store(ctx, 40, 5, x, c)
+			store(ctx, 40, 5, x, a, c)
 		}, a, b, c)
 		Expect(got).To(Equal(map[cesium.ChannelKey][]int64{
 			a: seconds(10, 30),
