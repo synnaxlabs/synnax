@@ -34,8 +34,9 @@ const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
 // exist, with their stamps: the samples that a join holds for ch at its first stamp,
-// which rate ch by their 16 intervals. A sample from before a change of the data type
-// of ch does not count, nor does one before it. A virtual channel stores none.
+// which rate ch by their 16 intervals. The samples have the data type of ch, also those
+// from before a change of it. It returns only the samples after the last segment that
+// does not convert to that type. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -52,8 +53,13 @@ func LastSamples(
 	// A read gives each segment in its stored type, and a join takes one type.
 	values := fr.Get(ch.Key())
 	first := len(values.Series)
-	for first > 0 && values.Series[first-1].DataType == ch.DataType {
+	for first > 0 {
+		converted, err := telem.Convert(values.Series[first-1], ch.DataType)
+		if err != nil {
+			break
+		}
 		first--
+		values.Series[first] = converted
 	}
 	values.Series = values.Series[first:]
 	data = flatten(values)
