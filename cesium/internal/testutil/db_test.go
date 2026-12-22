@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Domain", func() {
@@ -124,5 +125,55 @@ var _ = Describe("ReadUnary", func() {
 		Expect(db.Close()).To(Succeed())
 		Expect(testutil.ReadUnary(ctx, db, telem.TimeRangeMax)).Error().
 			To(MatchError(unary.ErrDBClosed))
+	})
+})
+
+var _ = Describe("WriteUnary", func() {
+	open := func(ctx SpecContext) *unary.DB {
+		GinkgoHelper()
+		return MustSucceed(unary.Open(ctx, unary.Config{
+			FS: fs.NewMem(),
+			Channel: channel.Channel{
+				Key:      1,
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+				Index:    1,
+			},
+		}))
+	}
+
+	It("Should write and commit a series from start", func(ctx SpecContext) {
+		db := DeferClose(open(ctx))
+		series := telem.NewSeriesSecondsTSV(10, 11, 12)
+		Expect(testutil.WriteUnary(ctx, db, 10*telem.SecondTS, series)).To(Succeed())
+		frame := MustSucceed(testutil.ReadUnary(ctx, db, telem.TimeRangeMax))
+		Expect(SeriesAt(frame, 0).Data).To(Equal(series.Data))
+	})
+
+	It(
+		"Should return the error of a series of another data type",
+		func(ctx SpecContext) {
+			db := DeferClose(open(ctx))
+			Expect(testutil.WriteUnary(
+				ctx,
+				db,
+				10*telem.SecondTS,
+				telem.NewSeriesV[float64](1, 2),
+			)).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("expected timestamp, got float64")),
+			))
+		},
+	)
+
+	It("Should return an error when the DB is closed", func(ctx SpecContext) {
+		db := open(ctx)
+		Expect(db.Close()).To(Succeed())
+		Expect(testutil.WriteUnary(
+			ctx,
+			db,
+			10*telem.SecondTS,
+			telem.NewSeriesSecondsTSV(10),
+		)).To(MatchError(unary.ErrDBClosed))
 	})
 })

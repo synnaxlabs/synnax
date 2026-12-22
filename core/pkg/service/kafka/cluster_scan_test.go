@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -298,7 +297,7 @@ var _ = Describe("Cluster scan", func() {
 			ca, _ := createCertificate(ctx)
 			certs := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
 			Expect(certs.CreateCAPair()).To(Succeed())
-			leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+			leaf := MustSucceed(certs.SignNodeCert([]string{"127.0.0.1"}))
 			fake := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
@@ -720,7 +719,7 @@ var _ = Describe("Cluster scan", func() {
 					cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}),
 				)
 				Expect(certs.CreateCAPair()).To(Succeed())
-				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+				leaf := MustSucceed(certs.SignNodeCert([]string{"127.0.0.1"}))
 				fake := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),

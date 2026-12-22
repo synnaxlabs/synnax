@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,7 +59,7 @@ var _ = Describe("Control", func() {
 				Functions: []ir.Function{{Key: "set_authority"}},
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			_ = MustSucceed(node.New(inter))
 			factory := control.NewHost(&control.ProgramState{})
 			Expect(factory).ToNot(BeNil())
@@ -80,7 +81,7 @@ var _ = Describe("Control", func() {
 				Functions: []ir.Function{{Key: "set_authority"}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 			authorityState = &control.ProgramState{}
 			factory = control.NewHost(authorityState)

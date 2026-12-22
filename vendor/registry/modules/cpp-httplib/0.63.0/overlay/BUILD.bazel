@@ -27,7 +27,8 @@ cc_library(
     local_defines = ["CPPHTTPLIB_ZLIB_SUPPORT"],
     visibility = ["//visibility:public"],
     deps = [
-        "@boringssl//:ssl",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
         "@zlib",
     ],
 )

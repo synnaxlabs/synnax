@@ -757,7 +757,12 @@ export default class Synnax extends framer.Client {
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
-    this.can = new can.Client({ unary, cache, statuses: this.statuses });
+    this.can = new can.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.websocket = new websocket.Client({ unary, cache, statuses: this.statuses });

@@ -141,18 +141,6 @@ class AccessClient(ResourceClient):
             ".console-palette button", state="visible", timeout=10000
         )
 
-    def get_current_user(self) -> str | None:
-        """Get the username of the currently logged in user.
-
-        :returns: The username, or None if not logged in.
-        """
-        user_badge = self.layout.page.get_by_role(
-            "button", name="Core menu", exact=True
-        )
-        if user_badge.count() > 0 and user_badge.is_visible():
-            return user_badge.inner_text().strip()
-        return None
-
     def get_current_role(self) -> str | None:
         """Get the role name shown in the Core badge dialog.
 

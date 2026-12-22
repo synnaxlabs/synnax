@@ -10,6 +10,8 @@
 package panel
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -164,10 +166,9 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 		}
 		changed = true
 	}
-	if !changed {
-		return state, nil
+	if changed {
+		collapseEmptyLeaves(&state.Root)
 	}
-	collapseEmptyLeaves(&state.Root)
 	return state, nil
 }
 
@@ -216,7 +217,7 @@ func insertTabClamped(
 	if index != nil && *index >= 0 && *index <= at {
 		at = *index
 	}
-	if err = insertTabAt(root, leafPath, tab, at); err != nil {
+	if err := insertTabAt(root, leafPath, tab, at); err != nil {
 		return nil, err
 	}
 	if index != nil {
@@ -317,11 +318,7 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 			if idx < 0 || idx > len(leaf.Tabs) {
 				idx = len(leaf.Tabs)
 			}
-			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
-			tabs = append(tabs, leaf.Tabs[:idx]...)
-			tabs = append(tabs, removed)
-			tabs = append(tabs, leaf.Tabs[idx:]...)
-			leaf.Tabs = tabs
+			leaf.Tabs = slices.Concat(leaf.Tabs[:idx], []Tab{removed}, leaf.Tabs[idx:])
 			return leaf, nil
 		},
 	); err != nil {
@@ -402,12 +399,12 @@ func (p SetTabResourcePayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil
@@ -420,12 +417,12 @@ func (p SetTabViewPayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ViewTab{Key: p.Key, View: p.View}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ViewTab{Key: p.Key, View: p.View}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil

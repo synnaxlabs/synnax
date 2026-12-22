@@ -347,9 +347,9 @@ class LayoutClient:
         :param match: Substring to search for in the notification message.
         :returns: True if a matching error was found, False otherwise.
         """
-        for notification in self.notifications.check():
+        for i, notification in enumerate(self.notifications.check()):
             if match.lower() in notification.message.lower():
-                self.notifications.close(notification_index=0)
+                self.notifications.close(notification_index=i)
                 return True
         return False
 
@@ -404,12 +404,12 @@ class LayoutClient:
             anchored_drawer = self.page.locator(
                 ".console-nav__drawer.lyra--visible:not(.lyra--expanded):not(.lyra--location-bottom)"
             )
-            if anchored_drawer.count() > 0 and anchored_drawer.first.is_visible():
-                selected_btn = self.page.locator(
-                    f"{self._RESOURCE_NAV_ITEMS}.lyra--selected"
-                ).first
-                if selected_btn.count() > 0:
-                    selected_btn.click()
+            if (
+                anchored_drawer.count() > 0
+                and anchored_drawer.first.is_visible()
+                and active_nav_btn.count() > 0
+            ):
+                active_nav_btn.click()
         else:
             active_nav_btn.click()
 

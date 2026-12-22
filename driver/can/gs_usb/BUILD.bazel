@@ -1,0 +1,158 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "usb",
+    hdrs = ["usb.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "instance",
+    srcs = ["instance.cpp"],
+    hdrs = ["instance.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "instance_test",
+    size = "small",
+    srcs = ["instance_test.cpp"],
+    deps = [
+        ":instance",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "host",
+    srcs = ["host_windows.cpp"],
+    hdrs = ["host.h"],
+    linkopts = [
+        "/DEFAULTLIB:advapi32.lib",
+        "/DEFAULTLIB:cfgmgr32.lib",
+        "/DEFAULTLIB:ole32.lib",
+        "/DEFAULTLIB:winusb.lib",
+    ],
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":instance",
+        ":usb",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "host_test",
+    size = "small",
+    srcs = ["host_windows_test.cpp"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":host",
+        ":usb",
+        "//driver/transport",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "protocol",
+    srcs = ["protocol.cpp"],
+    hdrs = ["protocol.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/can:error_frame",
+        "//driver/can:frame",
+        "//driver/can:port",
+        "//driver/can:timing",
+        "//x/cpp/binary",
+    ],
+)
+
+cc_test(
+    name = "protocol_test",
+    size = "small",
+    srcs = ["protocol_test.cpp"],
+    deps = [
+        ":protocol",
+        ":testutil",
+        "//driver/can:error_frame",
+        "//driver/can:frame",
+        "//driver/can:port",
+        "//driver/can:testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "gs_usb",
+    srcs = ["gs_usb.cpp"],
+    hdrs = ["gs_usb.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":protocol",
+        ":usb",
+        "//client/cpp/can/bus",
+        "//driver/can:adapter",
+        "//driver/can:frame",
+        "//driver/can:port",
+        "//driver/can:timing",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":usb",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "gs_usb_test",
+    size = "small",
+    srcs = ["gs_usb_test.cpp"],
+    deps = [
+        ":gs_usb",
+        ":testutil",
+        "//client/cpp/can/bus",
+        "//driver/can:adapter",
+        "//driver/can:contract",
+        "//driver/can:error_frame",
+        "//driver/can:frame",
+        "//driver/can:port",
+        "//driver/can:session",
+        "//driver/can:testutil",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

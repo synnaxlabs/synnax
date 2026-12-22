@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, lineplot } from "@synnaxlabs/client";
+import { type channel, DisconnectedError, lineplot } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, LinePlot } from "@synnaxlabs/pluto";
+import { Channel, LinePlot, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -92,13 +93,26 @@ export const XAxisChannelSelect = ({
   ...rest
 }: XAxisChannelSelectProps): ReactElement => {
   const value = LinePlot.useXAxisChannel({ axisKey });
+  const { kind } = LinePlot.useXAxis({ axisKey });
+  const client = Synnax.use();
+  const handleError = Status.useErrorHandler();
   const dispatch = LinePlot.useSingleDispatch();
-  const handleChange = (channel: channel.Key | null) =>
-    dispatch(lineplot.setXChannel({ axisKey, channel: channel ?? 0 }));
+  // The kind of the axis follows the data type of the channel, so the channel is
+  // fetched before the dispatch.
+  const handleChange = (key: channel.Key | null) =>
+    handleError(async () => {
+      if (key == null || key === 0)
+        return dispatch(
+          lineplot.setXChannel(lineplot.xChannelPayload(undefined, kind)),
+        );
+      if (client == null) throw new DisconnectedError();
+      const ch = await client.channels.retrieve(key);
+      dispatch(lineplot.setXChannel(lineplot.xChannelPayload(ch, kind)));
+    }, "Failed to set the x channel");
   return (
     <Input.Item x label={LinePlot.axisLabel(axisKey)} {...rest} grow>
       <Channel.SelectSingle
-        value={value}
+        value={value ?? 0}
         onChange={handleChange}
         allowNone
         query={SEARCH_QUERY}

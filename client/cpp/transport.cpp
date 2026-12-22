@@ -64,7 +64,7 @@ namespace {
 template<typename RQ, typename RS, typename Service>
 std::unique_ptr<freighter::UnaryClient<RQ, RS>> unary(
     const std::shared_ptr<freighter::grpc::Pool> &pool,
-    const std::string &target,
+    const x::url::URL &target,
     const std::shared_ptr<connection::Versions> &versions
 ) {
     return std::make_unique<connection::Checked<RQ, RS>>(
@@ -80,7 +80,7 @@ Transport::Transport(
     const std::shared_ptr<freighter::grpc::Pool> &pool,
     const std::shared_ptr<connection::Versions> &versions
 ) {
-    auto base_target = x::url::URL(ip, port, "").to_string();
+    const auto base_target = x::url::URL(ip, port, "");
     this->auth_session_create = unary<
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { can } from "@synnaxlabs/client";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { EtherCAT } from "@/feature/ethercat";
@@ -80,6 +82,7 @@ const RULES: Notifications.Rules = {
       Sift.Environment.SCANNER,
     ],
     [
+      can.SCAN_TYPE,
       FileBrowser.TASK_TYPE,
       HTTP.Device.SCAN_TYPE,
       Kafka.Cluster.SCAN_TYPE,

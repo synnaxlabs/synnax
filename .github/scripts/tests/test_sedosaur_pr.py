@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sedosaur_pr.sh"
 SHA = "a" * 40
@@ -33,19 +32,18 @@ class Harness:
         self.summary = path / "summary.md"
         self.output.touch()
         self.summary.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GH_API_RETRY_DELAY": "0",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_STEP_SUMMARY": str(self.summary),
-            "PR": "7",
-            "HEAD": "",
-            "BASE": "",
-            "POLICY": "",
-            "REPLAY": "false",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GH_API_RETRY_DELAY="0",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_STEP_SUMMARY=str(self.summary),
+            PR="7",
+            HEAD="",
+            BASE="",
+            POLICY="",
+            REPLAY="false",
+        )
         self.gh.serve("api */pulls/7", PULL)
 
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:

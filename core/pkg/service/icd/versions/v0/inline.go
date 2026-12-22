@@ -93,9 +93,10 @@ func (c Channels) Of(
 // LiftMessage returns a JSON message that holds fields, with no name, and the read of
 // that message. A field takes the kind of its channel in found, and binds no channel
 // when found lacks it. A disabled field gets no binding. The field with key index
-// becomes the index of the read. note receives path.fields.<i> and each change to the
-// field at i, and path.index when no field has key index. A field whose pointer leads
-// to the value of an earlier field, or into or around it, gets a note that names both.
+// becomes the index of the read, unless it is disabled, as a read then takes its time
+// on arrival. note receives path.fields.<i> and each change to the field at i, and
+// path.index when no enabled field has key index. A field whose pointer leads to the
+// value of an earlier field, or into or around it, gets a note that names both.
 func LiftMessage(
 	fields []InlineField,
 	index string,
@@ -138,11 +139,15 @@ func LiftMessage(
 			}
 		}
 		lifted[i] = field
+		if old.Disabled {
+			if isIndex {
+				note(path+".index", "index field "+index+" is disabled and was "+
+					"dropped, so the read takes its time on arrival")
+			}
+			continue
+		}
 		if isIndex {
 			read.Index = &key
-		}
-		if old.Disabled {
-			continue
 		}
 		b := ReadBinding{Field: key}
 		if ch != nil {
@@ -152,7 +157,9 @@ func LiftMessage(
 		}
 		read.Bindings = append(read.Bindings, b)
 	}
-	if index != "" && read.Index == nil {
+	if index != "" && !lo.ContainsBy(fields, func(f InlineField) bool {
+		return f.Key == index
+	}) {
 		note(path+".index", "index field "+index+" does not exist and was dropped")
 	}
 	return Message{

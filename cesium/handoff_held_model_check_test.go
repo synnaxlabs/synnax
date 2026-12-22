@@ -31,8 +31,8 @@ const handoffSlot = 1000
 
 // handoffModel writes a clock, an int64 channel, and a string channel with one writer,
 // which it hands off to starts before and after its samples. A commit can hold a data
-// channel back, also over the end of a stretch, and no handoff moves a writer that
-// holds one. Each sample holds its second.
+// channel back, also over the end of a stretch, and a handoff stores its samples. Each
+// sample holds its second.
 type handoffModel struct {
 	rng  *rand.Rand
 	db   *cesium.DB
@@ -42,10 +42,9 @@ type handoffModel struct {
 	// sample.
 	starts []int
 	next   int
-	// refused counts the handoffs that failed since the writer held a channel back,
-	// moved those that passed, and reopened the starts before the samples of the writer
-	// that a new writer took, since no handoff reaches them.
-	refused, moved, reopened int
+	// moved counts the handoffs, behind those of a writer that held a channel back, and
+	// reopened the starts before the samples of the writer that a new writer took.
+	moved, behind, reopened int
 	// held has the samples of each data channel that no commit stored yet, and stored
 	// those that one did.
 	held, stored [2][]int
@@ -101,6 +100,11 @@ func (m *handoffModel) commit(ctx context.Context, end bool, skipped int) {
 	} else {
 		MustSucceed2(m.w.Commit(ctx, skip))
 	}
+	m.store(skipped)
+}
+
+// store moves the held samples of each data channel but skipped to the stored ones.
+func (m *handoffModel) store(skipped int) {
 	for i := range m.held {
 		if i != skipped {
 			m.stored[i] = append(m.stored[i], m.held[i]...)
@@ -110,42 +114,39 @@ func (m *handoffModel) commit(ctx context.Context, end bool, skipped int) {
 }
 
 // handOff commits, which holds one data channel back one time of two, and hands the
-// channels to a writer at another start. The state must refuse it while the writer
-// holds a sample. The writer then goes on, or commits every channel and hands off
-// again.
+// channels to a writer at another start, which stores the samples held back. With a
+// start before its samples, the next writer goes on after them, or closes, and a new
+// writer opens at that start.
 func (m *handoffModel) handOff(ctx context.Context) {
 	GinkgoHelper()
 	m.commit(ctx, false, m.rng.IntN(4))
 	last := m.next
 	cfg := m.config()
+	start := m.next
 	cfg.Inheriting = true
 	to := MustSucceed(m.db.OpenWriter(ctx, cfg))
-	sayf("hands off from %d to %d", last, m.next)
-	if len(m.held[0])+len(m.held[1]) > 0 {
-		m.refused++
-		Expect(m.db.Handoff(ctx, m.w, to)).To(beMarked(cesium.ErrHandoffRefused))
-		if m.rng.IntN(2) == 0 {
-			sayf("goes on at %d", last)
-			Expect(to.Close(ctx)).To(Succeed())
-			m.next = last
-			return
-		}
-		m.commit(ctx, false, 2)
-	}
-	err := m.db.Handoff(ctx, m.w, to)
+	sayf("hands off from %d to %d", last, start)
+	Expect(m.db.Handoff(ctx, m.keys[0], m.w, to)).To(Succeed())
 	Expect(m.w.Close(ctx)).To(Succeed())
-	if m.next < last && err != nil {
-		// A segment that moves must end before the start of the next writer.
-		Expect(err).To(beMarked(cesium.ErrHandoffRefused))
-		Expect(to.Close(ctx)).To(Succeed())
-		cfg.Inheriting = false
-		m.w = MustSucceed(m.db.OpenWriter(ctx, cfg))
-		m.reopened++
-		return
+	if len(m.held[0])+len(m.held[1]) > 0 {
+		m.behind++
 	}
-	Expect(err).ToNot(HaveOccurred())
+	m.store(2)
 	m.w = to
 	m.moved++
+	if start > last {
+		return
+	}
+	m.next = last
+	if m.rng.IntN(2) == 0 {
+		sayf("goes on at %d", last)
+		return
+	}
+	Expect(to.Close(ctx)).To(Succeed())
+	cfg.Inheriting = false
+	m.w = MustSucceed(m.db.OpenWriter(ctx, cfg))
+	m.next = start
+	m.reopened++
 }
 
 // check expects db to read each stored sample at its own stamp, and no other one.
@@ -240,8 +241,8 @@ var _ = Describe("Check: a writer that goes to other starts with a channel held 
 				}
 				Expect(m.w.Close(ctx)).To(Succeed())
 				sayf(
-					"refused %d, moved %d, reopened %d",
-					m.refused, m.moved, m.reopened,
+					"moved %d, %d with a channel held back, reopened %d",
+					m.moved, m.behind, m.reopened,
 				)
 				m.check(ctx, db)
 				stop()

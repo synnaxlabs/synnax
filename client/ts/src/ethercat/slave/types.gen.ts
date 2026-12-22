@@ -626,12 +626,6 @@ const slaveZSchema = z.object({
   opMode: zod.nullToUndefined(opModeChoiceZ),
   /** startupParameters are the CoE objects the Driver writes to the slave in PRE-OP. */
   startupParameters: startupParameterZ.array().default(() => []),
-  /** readIndex is the index channel of the channels that the slave reads into. */
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  /**
-   * writeStateIndex is the index channel of the state channels of the slave's outputs.
-   */
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** readBindings are the channels of the input entries. */
   readBindings: readBindingZ.array().default(() => []),
   /** writeBindings are the channels of the output entries. */

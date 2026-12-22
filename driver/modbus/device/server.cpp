@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <variant>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/modbus/device/server.h"
 
 namespace driver::modbus::device {

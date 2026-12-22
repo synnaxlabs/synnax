@@ -37,7 +37,6 @@ export const KIND_OUTLINES: Record<schematic.WallKind, Outline> = {
   scope: "outline_box",
 };
 
-/** BOX_RADIUS is the corner radius of the box outline. */
 const BOX_RADIUS = 10;
 /** BOX_WALL is the width of the steel wall of the box outline. */
 const BOX_WALL = 3.6;
@@ -49,14 +48,12 @@ const PLATE = 10;
 const LIP = 12;
 /** CAN_WALL is the width of the hollow wall of the can, as a vacuum wall draws. */
 const CAN_WALL = 1.5;
-/** CABINET_RADIUS is the corner radius of the cabinet outline. */
 const CABINET_RADIUS = 5;
 /** CABINET_WALL is the width of the sheet steel wall of the cabinet. */
 const CABINET_WALL = 5;
 const HINGE_X = CABINET_WALL / 2 - 4.5;
 /** MOUNT is how far the mounting plate of the cabinet sits inside its wall. */
 const MOUNT = 10;
-/** SCOPE_WIDTH is the width of the dashed limit of a scope. */
 const SCOPE_WIDTH = 1.25;
 
 const at = (v: number): number => Math.round(v * 100) / 100;

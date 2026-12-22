@@ -90,21 +90,28 @@ var _ = Describe("Cipher suite", func() {
 		DeferCleanup(resetTLS13Suites)
 	}
 
-	It(
-		"Should hold every TLS 1.3 suite in the default lists of the Go runtime",
-		func() {
-			lists := [][]uint16{defaultTLS13Suites, defaultTLS13SuitesNoAES}
-			for _, list := range lists {
-				Expect(list).To(ConsistOf(
-					tls.TLS_AES_128_GCM_SHA256,
-					tls.TLS_AES_256_GCM_SHA384,
-					tls.TLS_CHACHA20_POLY1305_SHA256,
-				))
-			}
-		},
-	)
+	It("Should refuse cnsa2 in a build without the overlay of core/go.sh", func() {
+		if tlsOverlay {
+			Skip("core/go.sh built these specs")
+		}
+		Expect(security.NewProvider(security.ProviderConfig{
+			FS:          certFS,
+			Insecure:    new(false),
+			KeyExchange: security.KeyExchangeCNSA2,
+		})).Error().To(MatchError(And(
+			ContainSubstring("--key-exchange=cnsa2 needs a release build of the Core"),
+			ContainSubstring("TLS_AES_256_GCM_SHA384"),
+			ContainSubstring("(any, hybrid, or cnsa2)"),
+		)))
+	})
 
 	Context("When the mode is cnsa2", func() {
+		BeforeEach(func() {
+			if !tlsOverlay {
+				Skip("cnsa2 needs a build of core/go.sh")
+			}
+		})
+
 		It("Should negotiate AES-256 with a Go client that offers every suite", func() {
 			Expect(negotiate(cnsa2Addr())).To(Equal(tls.TLS_AES_256_GCM_SHA384))
 		})
@@ -118,17 +125,28 @@ var _ = Describe("Cipher suite", func() {
 			Expect(negotiate(cnsa2Addr())).To(Equal(tls.TLS_AES_256_GCM_SHA384))
 		})
 
+		// A server reads its list for clients without AES hardware when the client
+		// lists ChaCha20 first.
+		It("Should negotiate AES-256 with a client that lists ChaCha20 first", func() {
+			offer(
+				tls.TLS_CHACHA20_POLY1305_SHA256,
+				tls.TLS_AES_128_GCM_SHA256,
+				tls.TLS_AES_256_GCM_SHA384,
+			)
+			Expect(negotiate(cnsa2Addr())).To(Equal(tls.TLS_AES_256_GCM_SHA384))
+		})
+
 		It("Should refuse a client that offers no AES-256 suite", func() {
 			offer(tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256)
 			Expect(negotiate(cnsa2Addr())).Error().
 				To(MatchError("remote error: tls: handshake failure"))
 		})
 
-		It("Should refuse to start with GODEBUG fips140 on", func() {
-			Expect(startCNSA2("GODEBUG=fips140=on")).To(And(
-				HavePrefix("error: "),
-				ContainSubstring("cannot run with GODEBUG fips140 on"),
-			))
+		It("Should negotiate AES-256 with GODEBUG fips140 on", func() {
+			line := startCNSA2("GODEBUG=fips140=on")
+			Expect(line).To(HavePrefix("addr: "))
+			Expect(negotiate(strings.TrimPrefix(line, "addr: "))).
+				To(Equal(tls.TLS_AES_256_GCM_SHA384))
 		})
 	})
 

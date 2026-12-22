@@ -14,6 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
@@ -72,9 +73,25 @@ interface RequestSectionProps {
   onChange: (change: Partial<RequestLine>) => void;
 }
 
+/** Methods whose commands are not idempotent unless the endpoint says so. */
+const NON_IDEMPOTENT_METHODS = new Set<xhttp.Method>(["POST", "PATCH"]);
+
+const renderCheckbox = Component.renderProp(Input.Checkbox);
+
+const IdempotentField = ({ path }: { path: deep.Path<WriteEndpoint> }) => {
+  const method = PForm.useFieldValue(path.method);
+  if (!NON_IDEMPOTENT_METHODS.has(method)) return null;
+  return (
+    <PForm.Field<boolean> path={path.idempotent} label="Idempotent" padHelpText={false}>
+      {renderCheckbox}
+    </PForm.Field>
+  );
+};
+
 const RequestSection = ({ path, onChange }: RequestSectionProps) => (
   <PForm.Section title="Request">
     <MethodSelect path={path.method} onChange={(method) => onChange({ method })} />
+    <IdempotentField path={path} />
     <PForm.TextField
       path={path.path}
       label="Path"
@@ -478,7 +495,10 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
 
 const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
-  return ICD.useRedeployTooltip(endpoints.filter(sendsICD).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    endpoints.filter(sendsICD).map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export const Write = Task.wrapForm({

@@ -30,7 +30,7 @@ var _ = Describe("Actions", func() {
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 			},
 		}
 	})
@@ -229,7 +229,7 @@ var _ = Describe("Actions", func() {
 			server.NewInsertAction(server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
-					"key": "3", "node": "i=85", "field": "", "index": 1, "channel": 3,
+					"key": "3", "node": "i=85", "field": "", "channel": 3,
 				},
 			}),
 			server.NewRemoveAction(
@@ -237,7 +237,7 @@ var _ = Describe("Actions", func() {
 			),
 		))
 		Expect(res.Reads).To(Equal([]server.Read{
-			{Key: "3", Node: "i=85", Index: 1, Channel: 3},
+			{Key: "3", Node: "i=85", Channel: 3},
 		}))
 	})
 
@@ -246,7 +246,7 @@ var _ = Describe("Actions", func() {
 			server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
-					"key": "2", "node": "i=85", "field": "", "index": 1, "channel": 2,
+					"key": "2", "node": "i=85", "field": "", "channel": 2,
 				},
 			},
 		)))
@@ -271,7 +271,7 @@ var _ = Describe("Actions", func() {
 	Describe("A path into an unresolved binding", func() {
 		BeforeEach(func() {
 			base.Unresolved = []server.Unresolved{{Variant: server.ReadUnresolved{
-				Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+				Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
 			}}}
 		})
 		setNode := func(kind string) server.Action {
@@ -288,7 +288,7 @@ var _ = Describe("Actions", func() {
 			res := MustSucceed(server.Reduce(base, setNode("read")))
 			Expect(res.Unresolved).To(Equal([]server.Unresolved{{
 				Variant: server.ReadUnresolved{Read: server.Read{
-					Key: "6", Node: "ns=2;s=B", Index: 1, Channel: 6,
+					Key: "6", Node: "ns=2;s=B", Channel: 6,
 				}},
 			}}))
 		})
@@ -303,7 +303,7 @@ var _ = Describe("Actions", func() {
 			base.Reads = nil
 			base.Unresolved = []server.Unresolved{
 				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+					Read: server.Read{Key: "6", Node: "ns=2;s=A", Channel: 6},
 				}},
 				{Variant: server.WriteUnresolved{
 					Write: server.Write{Key: "7", Node: "ns=2;s=B", Channel: 7},
@@ -322,7 +322,7 @@ var _ = Describe("Actions", func() {
 		It("Should move a read into the reads with the resolved node", func() {
 			res := MustSucceed(server.Reduce(base, resolve("6", "ns=2;s=A")))
 			Expect(res.Reads).To(Equal([]server.Read{
-				{Key: "6", Node: "nsu=urn:plc;s=X", Index: 1, Channel: 6},
+				{Key: "6", Node: "nsu=urn:plc;s=X", Channel: 6},
 			}))
 			Expect(res.Unresolved).To(Equal(base.Unresolved[1:]))
 		})

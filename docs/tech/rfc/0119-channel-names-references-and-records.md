@@ -257,7 +257,9 @@ Channel struct {
   probes the sibling space once per segment, with no record read. No lookup matches a
   name in any folder: a delete, a data delete, a rename, a retrieve that acts, a writer,
   a streamer, and `RetrieveIfNameExists` with no folder take keys or paths (§4.1 has its
-  order). So no lookup is ambiguous.
+  order). So no lookup is ambiguous. _(Amended by RFC 0135 §4.2: the path of a project
+  channel starts at its project, and a lookup that names no project fails when two
+  projects hold the path.)_
 - **Clients**: While its change stream is live and a reconcile succeeded after it last
   went live or missed changes, the TypeScript client answers a lookup from its cache
   when each lookup of the request finds exactly one cached channel: a key, or a path in
@@ -891,7 +893,9 @@ Tombstone struct {
   from Phase 40 the plan lists the old one with the effect `delete`, with the other
   tombstone entries. Phase 17 replaces it with no entry. The old tombstone's display
   links keep the dead key, as on `main`. A delete that writes no tombstone leaves the
-  waiting one, and a create can then heal it.
+  waiting one, and a create can then heal it. _(Amended by RFC 0135 §4.2: at the top of
+  a tree, the index also keys on the owning project, so a heal never crosses two
+  projects.)_
 - **Heal**: A rename or move through a plan route onto a free path that a tombstone
   holds plans a heal. A rename or move through `/channel/dispatch`, a create, and an
   ungroup heal with the defaults, with no picks. Each link that holds the dead key gets

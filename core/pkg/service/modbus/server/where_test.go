@@ -10,18 +10,13 @@
 package server_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -53,26 +48,5 @@ var _ = Describe("Where", Ordered, func() {
 		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w server.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(server.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(server.MatchWhere(server.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(server.MatchWhere, "name")
 })

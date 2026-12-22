@@ -23,12 +23,12 @@ import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
-  awaitOptionCount,
   createConsoleWrapper,
   fakePickedFile,
   interceptFilePicker,
   pickOption,
   renderWithConsole,
+  searchList,
 } from "@/testutil";
 
 const client: Synnax = createTestClient();
@@ -230,10 +230,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: name } });
-      // The unfiltered list can show the project before the search answers.
-      await awaitOptionCount(1);
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
       screen.getByText(name);
 
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
@@ -252,9 +250,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: prefix } });
-      await awaitOptionCount(2);
+      await searchList(client, "Search projects...", prefix, 2);
+      const search = screen.getByPlaceholderText("Search projects...");
       const elA = screen.getByText(a.name);
       const elB = screen.getByText(b.name);
       const aIsFirst =

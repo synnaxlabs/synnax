@@ -173,19 +173,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the servers the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createServer(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{
-					Where: &server.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Servers).To(BeEmpty())
-		})
-
 		It("Should find a server by its name", func(ctx SpecContext) {
 			d := createServer(ctx, func(s *server.Server) { s.Name = "Boiler PLC" })
 			grantRetrieve(ctx)
@@ -198,54 +185,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createServer(ctx)
-			b := createServer(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{
-					Where: &server.Where{Key: &filter.Set[server.Key]{
-						In: []server.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Servers).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createServer(ctx)
-			b := createServer(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apiserver.RetrieveRequest{
-				Where: &server.Where{Key: &filter.Set[server.Key]{
-					In: []server.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Servers).To(HaveLen(1))
-			req.After = &apiserver.Cursor{Key: first.Servers[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Servers).To(HaveLen(1))
-			Expect(second.Servers[0].Key).
-				ToNot(Equal(first.Servers[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createServer(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apiserver.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiserver.RetrieveRequest{
@@ -255,16 +194,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no servers for a zero limit", func(ctx SpecContext) {
-			createServer(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Servers).To(BeEmpty())
 		})
 
 		It("Should return no servers for a missing key", func(ctx SpecContext) {
@@ -279,7 +208,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[server.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[server.Key] {
 			return testutil.NameOrder[server.Key]{
 				Create: func(ctx SpecContext, name string) server.Key {
 					return createServer(

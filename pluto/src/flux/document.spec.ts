@@ -90,6 +90,17 @@ const createRoutingKey = async (): Promise<string> =>
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
 
+const TWO_ALERTS = [
+  { key: "a", status: "st-a" },
+  { key: "b", status: "st-b" },
+];
+
+// Keys that read as list indexes, in the reverse order.
+const INDEX_KEYED = [
+  { key: "1", status: "st-1" },
+  { key: "0", status: "st-0" },
+];
+
 const fetchStored = async (key: task.Key): Promise<task.Task> =>
   await createTestClient().tasks.retrieve(key);
 
@@ -137,16 +148,25 @@ describe("createDocumentForm", () => {
     vi.restoreAllMocks();
   });
 
-  const createTask = async (routingKey = ROUTING_KEY): Promise<task.Task> =>
+  const createTask = async ({
+    routingKey = ROUTING_KEY,
+    alerts = [{ key: "a", status: "st-a" }],
+  }: Partial<Values["config"]> = {}): Promise<task.Task> =>
     await testRack.createTask({
       name: `document-${id.create()}`,
       type: "pagerduty_alert",
-      config: { routingKey, alerts: [{ key: "a", status: "st-a" }] },
+      config: { routingKey, alerts },
     });
 
   const renderForm = async (key: task.Key) =>
     await renderHookSuspended(
       ({ key }: { key: task.Key }) => useForm({ query: { key } }),
+      { wrapper, initialProps: { key } },
+    );
+
+  const renderEntryForm = async (key: task.Key) =>
+    await renderHookSuspended(
+      ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
       { wrapper, initialProps: { key } },
     );
 
@@ -246,17 +266,7 @@ describe("createDocumentForm", () => {
   });
 
   it("should write a list entry by its key when a write of the whole form changes it", async () => {
-    const t = await testRack.createTask({
-      name: `document-${id.create()}`,
-      type: "pagerduty_alert",
-      config: {
-        routingKey: ROUTING_KEY,
-        alerts: [
-          { key: "1", status: "st-1" },
-          { key: "0", status: "st-0" },
-        ],
-      },
-    });
+    const t = await createTask({ alerts: INDEX_KEYED });
     const { result } = await renderForm(t.key);
     const send = spyOnSend(formClient);
     const values = result.current.form.value();
@@ -345,10 +355,7 @@ describe("createDocumentForm", () => {
 
   it("should send a batch at once when a value fails its schema", async () => {
     const t = await createTask();
-    const { result } = await renderHookSuspended(
-      () => useEntryForm({ query: { key: t.key } }),
-      { wrapper },
-    );
+    const { result } = await renderEntryForm(t.key);
     const send = spyOnSend(formClient);
     act(() =>
       result.current.form.batch(() =>
@@ -386,10 +393,7 @@ describe("createDocumentForm", () => {
 
   it("should leave each held value out of the savable values", async () => {
     const t = await createTask();
-    const { result } = await renderHookSuspended(
-      () => useEntryForm({ query: { key: t.key } }),
-      { wrapper },
-    );
+    const { result } = await renderEntryForm(t.key);
     act(() => {
       result.current.form.set(path.config.alerts.a.status, "");
       result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY);
@@ -402,29 +406,16 @@ describe("createDocumentForm", () => {
   });
 
   describe("a held value inside a list entry", () => {
-    const renderEntryForm = async () => {
-      const t = await testRack.createTask({
-        name: `document-${id.create()}`,
-        type: "pagerduty_alert",
-        config: {
-          routingKey: ROUTING_KEY,
-          alerts: [
-            { key: "a", status: "st-a" },
-            { key: "b", status: "st-b" },
-          ],
-        },
-      });
-      const { result } = await renderHookSuspended(
-        ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
-        { wrapper, initialProps: { key: t.key } },
-      );
+    const renderHeldEntry = async () => {
+      const t = await createTask({ alerts: TWO_ALERTS });
+      const { result } = await renderEntryForm(t.key);
       act(() => result.current.form.set(path.config.alerts.a.status, ""));
       await act(async () => expect(await result.current.flush()).toBe(false));
       return { t, result };
     };
 
     it("should stop blocking a flush when the form removes the entry", async () => {
-      const { t, result } = await renderEntryForm();
+      const { t, result } = await renderHeldEntry();
       act(() => result.current.form.remove(path.config.alerts.a));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect((await fetchStored(t.key)).config).toMatchObject({
@@ -433,21 +424,13 @@ describe("createDocumentForm", () => {
     });
 
     it("should edit an entry with a dot in its key", async () => {
-      const t = await testRack.createTask({
-        name: `document-${id.create()}`,
-        type: "pagerduty_alert",
-        config: {
-          routingKey: ROUTING_KEY,
-          alerts: [
-            { key: "ns=2;s=a.b", status: "st-a" },
-            { key: "ns=2;s=a", status: "st-b" },
-          ],
-        },
+      const t = await createTask({
+        alerts: [
+          { key: "ns=2;s=a.b", status: "st-a" },
+          { key: "ns=2;s=a", status: "st-b" },
+        ],
       });
-      const { result } = await renderHookSuspended(
-        ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
-        { wrapper, initialProps: { key: t.key } },
-      );
+      const { result } = await renderEntryForm(t.key);
       act(() =>
         result.current.form.set(path.config.alerts["ns=2;s=a.b"].status, "st-c"),
       );
@@ -461,21 +444,8 @@ describe("createDocumentForm", () => {
     });
 
     it("should remove the entry with a key that reads as an index", async () => {
-      const t = await testRack.createTask({
-        name: `document-${id.create()}`,
-        type: "pagerduty_alert",
-        config: {
-          routingKey: ROUTING_KEY,
-          alerts: [
-            { key: "1", status: "st-1" },
-            { key: "0", status: "st-0" },
-          ],
-        },
-      });
-      const { result } = await renderHookSuspended(
-        ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
-        { wrapper, initialProps: { key: t.key } },
-      );
+      const t = await createTask({ alerts: INDEX_KEYED });
+      const { result } = await renderEntryForm(t.key);
       act(() => {
         Form.fieldListUtils(result.current.form, path.config.alerts).remove("1");
       });
@@ -487,21 +457,8 @@ describe("createDocumentForm", () => {
 
     describe("an entry with a key that reads as another index", () => {
       const renderIndexKeyForm = async () => {
-        const t = await testRack.createTask({
-          name: `document-${id.create()}`,
-          type: "pagerduty_alert",
-          config: {
-            routingKey: ROUTING_KEY,
-            alerts: [
-              { key: "1", status: "st-1" },
-              { key: "0", status: "st-0" },
-            ],
-          },
-        });
-        const { result } = await renderHookSuspended(
-          ({ key }: { key: task.Key }) => useEntryForm({ query: { key } }),
-          { wrapper, initialProps: { key: t.key } },
-        );
+        const t = await createTask({ alerts: INDEX_KEYED });
+        const { result } = await renderEntryForm(t.key);
         act(() => result.current.form.set(path.config.alerts[0].status, ""));
         return { t, result };
       };
@@ -511,26 +468,20 @@ describe("createDocumentForm", () => {
         await act(async () => expect(await result.current.flush()).toBe(false));
         expect(result.current.form.get(path.config.alerts[0].status).value).toBe("");
         expect((await fetchStored(t.key)).config).toMatchObject({
-          alerts: [
-            { key: "1", status: "st-1" },
-            { key: "0", status: "st-0" },
-          ],
+          alerts: INDEX_KEYED,
         });
       });
 
       it("should leave the held value out of the savable values", async () => {
         const { result } = await renderIndexKeyForm();
         expect(result.current.savable().config).toMatchObject({
-          alerts: [
-            { key: "1", status: "st-1" },
-            { key: "0", status: "st-0" },
-          ],
+          alerts: INDEX_KEYED,
         });
       });
     });
 
     it("should stop blocking a flush when another client removes the entry", async () => {
-      const { t, result } = await renderEntryForm();
+      const { t, result } = await renderHeldEntry();
       await act(async () => {
         await client.tasks.dispatch(
           t.key,
@@ -544,7 +495,7 @@ describe("createDocumentForm", () => {
     });
 
     it("should keep blocking a flush when another client edits another entry", async () => {
-      const { t, result } = await renderEntryForm();
+      const { t, result } = await renderHeldEntry();
       await act(async () => {
         await client.tasks.dispatch(
           t.key,
@@ -577,17 +528,7 @@ describe("createDocumentForm", () => {
   });
 
   it("should send nothing for edits through an entry that another client removed", async () => {
-    const t = await testRack.createTask({
-      name: `document-${id.create()}`,
-      type: "pagerduty_alert",
-      config: {
-        routingKey: ROUTING_KEY,
-        alerts: [
-          { key: "a", status: "st-a" },
-          { key: "b", status: "st-b" },
-        ],
-      },
-    });
+    const t = await createTask({ alerts: TWO_ALERTS });
     const { result } = await renderForm(t.key);
     await act(async () => {
       await client.tasks.dispatch(
@@ -967,7 +908,7 @@ describe("createDocumentForm", () => {
     const first = await createTask();
     const secondKey = await createRoutingKey();
     const editedKey = await createRoutingKey();
-    const second = await createTask(secondKey);
+    const second = await createTask({ routingKey: secondKey });
     await formClient.tasks.retrieve(second.key);
     const { result, rerender } = await renderForm(first.key);
     rerender({ key: second.key });

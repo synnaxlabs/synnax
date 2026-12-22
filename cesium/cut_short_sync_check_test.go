@@ -128,8 +128,8 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			return slices.Clone(failed)
 		}
 	}
-	// cutShort returns a disk where the directory of breakData holds the segments of
-	// the deleted key and no channel file: a read held them when the DB closed.
+	// cutShort returns the image of a crash during a call of a read, where the
+	// directory of breakData holds the segments of the deleted key and no channel file.
 	cutShort := func(ctx context.Context) *fault.FS {
 		GinkgoHelper()
 		disk := MustSucceed(fault.New(fault.Config{}))
@@ -142,15 +142,26 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			Channels: []cesium.ChannelKey{breakData},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
-			Should(Equal([]cesium.ChannelKey{breakIdx}))
+		var image *fault.FS
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+			Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
+				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Eventually(disk.Exists).
+				WithArguments(path.Join(dir, "channel")).
+				Should(BeFalse())
+			image = MustSucceed(disk.Crash(fault.CrashConfig{
+				DataSurvivalRate:  1,
+				EntrySurvivalRate: 1,
+			}))
+			return nil
+		})).To(BeTrue())
+		Expect(iter.Close()).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(iter.Close()).To(Succeed())
-		Expect(MustSucceed(disk.Exists(dir))).To(BeTrue(), "the read held the files")
-		Expect(MustSucceed(disk.Exists(path.Join(dir, "channel")))).To(BeFalse())
-		return disk
+		Expect(MustSucceed(image.Exists(dir))).To(BeTrue(), "the call held the files")
+		Expect(MustSucceed(image.Exists(path.Join(dir, "channel")))).To(BeFalse())
+		return image
 	}
 	removeFailed := Satisfy(func(err error) bool {
 		return errors.Is(err, cesium.ErrRemoveFailed)

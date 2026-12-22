@@ -15,6 +15,7 @@ from pydantic import PrivateAttr
 
 from freighter import Empty, UnaryClient
 from synnax import framer, group as group_, node
+from synnax.channel.actions import Action
 from synnax.channel.payload import Key, Params
 from synnax.channel.retrieve import Retriever, list_where, lookup_request
 from synnax.channel.types_gen import (
@@ -35,12 +36,13 @@ from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
     CrudeSeries,
+    CrudeTimeRange,
     CrudeTimestamp,
     DataType,
     MultiSeries,
     TimeRange,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DispatchRequest, request_where, returns_one, sole
 from x import control, filter
 from x.lists import normalize
 
@@ -121,7 +123,7 @@ class Channel(Payload):
     @overload
     def read(
         self,
-        start_or_range: TimeRange,
+        start_or_range: CrudeTimeRange,
     ) -> MultiSeries: ...
 
     @overload
@@ -133,12 +135,13 @@ class Channel(Payload):
 
     def read(
         self,
-        start_or_range: CrudeTimestamp | TimeRange,
+        start_or_range: CrudeTimestamp | CrudeTimeRange,
         end: CrudeTimestamp | None = None,
     ) -> MultiSeries:
         """Reads telemetry from the channel between the two timestamps.
 
-        :param start_or_range: The starting timestamp of the range to read from.
+        :param start_or_range: The starting timestamp of the range to read from, or the
+            whole range, such as a (start, end) tuple.
         :param end: The ending timestamp of the range to read from.
         :returns: A tuple containing a numpy array of the telemetry and a TimeRange
         representing the range of telemetry. The start of the time range represents
@@ -149,14 +152,28 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
+    def write(
+        self,
+        start: CrudeTimestamp,
+        data: CrudeSeries,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
+    ) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
-        :param start: The starting timestamp of the first sample in data.
+        :param start: The starting timestamp of the first sample in data. With
+        arrival_timed, where the time range that the write claims begins, so pass the
+        current time.
         :param data: The telemetry to write to the channel.
+        :param time: The time of each sample in data.
+        :param arrival_timed: When True, the Core stamps the samples when they arrive,
+        so the write holds no time.
         :returns: None.
         """
-        self._frame_client.write(start, self.key, data)
+        self._frame_client.write(
+            start, self.key, data, time=time, arrival_timed=arrival_timed
+        )
 
     def rename(self, name: str) -> None:
         """Renames the channel.
@@ -682,6 +699,18 @@ class Client:
         :param group: The key of the group to move the channels into.
         """
         self._creator.set_group(normalize(keys), group)
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to a channel, in order, in one transaction. Path actions
+        edit only the channel's group and description.
+
+        :param key: The key of the channel.
+        :param actions: The actions to apply, such as ``channel.rename``.
+        :raises NotFoundError: If no channel has the key.
+        :raises ValidationError: If the channel cannot hold an action.
+        """
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
+        self._client.send("/channel/dispatch", req, Empty)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []

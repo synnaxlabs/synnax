@@ -1002,6 +1002,7 @@ var _ = Describe("Router.Run", func() {
 	// newEchoRouter returns a router with an echo stream server at /stream, whose
 	// handler sends each ctx it runs on to handled.
 	newEchoRouter := func(handled chan<- context.Context) *fhttp.Router {
+		GinkgoHelper()
 		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,

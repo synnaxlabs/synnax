@@ -31,11 +31,11 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 // HashContent writes the content of the value to h, without its keys.
 func (rm *ReadMessage) HashContent(h *content.Hash) {
 	h.Bytes(rm.Message[:])
-	if rm.Index == nil {
+	if rm.Time == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		h.Bytes((*rm.Index)[:])
+		h.Bytes((*rm.Time)[:])
 	}
 	h.Len(len(rm.Bindings))
 	for i0 := range rm.Bindings {

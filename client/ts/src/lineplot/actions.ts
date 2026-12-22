@@ -12,6 +12,7 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import type { channel } from "@/channel";
 import { group } from "@/group";
 import {
   type Action,
@@ -28,8 +29,6 @@ import {
   setAxisLabelDirection,
   setAxisLabelLevel,
   setAxisTickSpacing,
-  setAxisTimeMode,
-  setAxisType,
   setChannels,
   setLegendHidden,
   setLegendPosition,
@@ -54,12 +53,7 @@ import {
   setXChannel,
 } from "@/lineplot/actions.gen";
 import { reconcileLines } from "@/lineplot/line";
-import {
-  type LinePlot,
-  type TimeMode,
-  X_AXIS_KEYS,
-  type XAxisKey,
-} from "@/lineplot/types.gen";
+import type { LinePlot, XAxisKind } from "@/lineplot/types.gen";
 import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
@@ -110,19 +104,26 @@ const sameRange = (a: AnyRef, b: AnyRef): boolean => {
 export const hasZero = (ref: ranger.Ref | Draft<ranger.Ref>): boolean =>
   ref.variant === "key" || ref.window.variant === "static";
 
-// setTimeMode sets the time mode of the x axis and returns the inverse. A change of
-// mode returns the bounds to auto: bounds in one mode mean nothing in the other.
-const setTimeMode = (
+const ABSOLUTE_TIME: XAxisKind = { type: "time", mode: "absolute" };
+
+const isRelative = (kind: XAxisKind): boolean =>
+  kind.type === "time" && kind.mode === "relative";
+
+// setX sets the x1 channel and kind and returns the inverse. A change of either returns
+// the x1 bounds to auto: bounds for one channel or kind mean nothing for another.
+const setX = (
   state: Draft<LinePlot>,
-  key: XAxisKey,
-  timeMode: TimeMode | undefined,
+  channel: channel.Key | undefined,
+  kind: XAxisKind,
 ): Action[] => {
-  const axis = state.axes[key];
-  const inverse: Action[] = [setAxisTimeMode({ key, timeMode: axis.timeMode })];
-  if ((axis.timeMode === "relative") !== (timeMode === "relative")) {
+  const axis = state.axes.x1;
+  const inverse: Action[] = [
+    setXChannel({ channel: state.channels.x1, kind: actions.snapshotDraft(axis.kind) }),
+  ];
+  if (state.channels.x1 !== channel || !deep.equal(axis.kind, kind)) {
     inverse.push(
       setAxisBounds({
-        key,
+        key: "x1",
         bounds: actions.snapshotDraft(axis.bounds),
         manualBounds: actions.snapshotDraft(axis.manualBounds),
       }),
@@ -130,18 +131,20 @@ const setTimeMode = (
     delete axis.bounds;
     axis.manualBounds = { lower: false, upper: false };
   }
-  axis.timeMode = timeMode;
+  if (channel == null) delete state.channels.x1;
+  else state.channels.x1 = channel;
+  axis.kind = kind;
   return inverse;
 };
 
-// absoluteWithoutZero sets each relative x axis to absolute time when no range of the
-// plot has a zero, as a relative axis would draw nothing.
+// absoluteWithoutZero sets a relative x axis to absolute time when no range of the plot
+// has a zero, as a relative axis would draw nothing.
 const absoluteWithoutZero = (state: Draft<LinePlot>): HandlerResult => {
-  if (state.ranges.some(hasZero)) return actions.NO_OP_RESULT;
-  const keys = X_AXIS_KEYS.filter((k) => state.axes[k].timeMode === "relative");
+  if (state.ranges.some(hasZero) || !isRelative(state.axes.x1.kind))
+    return actions.NO_OP_RESULT;
   return {
-    inverse: keys.flatMap((k) => setTimeMode(state, k, undefined)),
-    targets: keys.map((k) => `axis:${k}`),
+    inverse: setX(state, state.channels.x1, ABSOLUTE_TIME),
+    targets: ["axis:x1"],
   };
 };
 
@@ -263,22 +266,24 @@ const handlers: Handlers = {
     };
   },
 
-  // setXChannel swaps the single channel on an x-axis. Reconciliation rekeys every line
-  // on that axis: the old lines are dropped and fresh ones materialized. Undo restores
-  // both the previous channel and the previous line styling.
+  // setXChannel sets the x1 channel and kind. Reconciliation rekeys every line. A
+  // change of channel or kind returns the x1 bounds to auto. Undo restores the
+  // previous channel, kind, and bounds.
   setXChannel: (state, payload) => {
-    const axis = payload.axisKey;
-    const oldChannel = state.channels[axis];
-    if (oldChannel === payload.channel) return actions.NO_OP_RESULT;
-    state.channels[axis] = payload.channel;
+    if (
+      state.channels.x1 === payload.channel &&
+      deep.equal(state.axes.x1.kind, payload.kind)
+    )
+      return actions.NO_OP_RESULT;
+    const inverse = setX(state, payload.channel, payload.kind);
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
     return {
       inverse: [
-        setXChannel({ axisKey: axis, channel: oldChannel }),
+        ...inverse,
         ...dropped.map((l) => setLine({ line: actions.snapshotDraft(l) })),
       ],
-      targets: [`axis:${axis}`],
+      targets: ["axis:x1"],
     };
   },
 
@@ -331,20 +336,21 @@ const handlers: Handlers = {
     // Undo removes the added references before it restores the removed ones. When no
     // reference left between the two has a zero, that sends each relative x axis to
     // absolute time, so undo then restores the axis.
-    const restored = prev.some((p) => hasZero(p) && !removed.includes(p))
-      ? []
-      : X_AXIS_KEYS.filter((k) => state.axes[k].timeMode === "relative");
-    const restore = restored.flatMap((key) => {
-      const axis = state.axes[key];
-      return [
-        setAxisTimeMode({ key, timeMode: "relative" }),
-        setAxisBounds({
-          key,
-          bounds: actions.snapshotDraft(axis.bounds),
-          manualBounds: actions.snapshotDraft(axis.manualBounds),
-        }),
-      ];
-    });
+    const x1 = state.axes.x1;
+    const restore =
+      prev.some((p) => hasZero(p) && !removed.includes(p)) || !isRelative(x1.kind)
+        ? []
+        : [
+            setXChannel({
+              channel: state.channels.x1,
+              kind: actions.snapshotDraft(x1.kind),
+            }),
+            setAxisBounds({
+              key: "x1",
+              bounds: actions.snapshotDraft(x1.bounds),
+              manualBounds: actions.snapshotDraft(x1.manualBounds),
+            }),
+          ];
     return {
       inverse: [
         ...added.map((range) => removeRange({ range })),
@@ -356,7 +362,7 @@ const handlers: Handlers = {
         ...new Set([
           ...[...removed, ...added].map(rangeTarget),
           ...absolute.targets,
-          ...restored.map((k) => `axis:${k}`),
+          ...(restore.length > 0 ? ["axis:x1"] : []),
         ]),
       ],
     };
@@ -434,18 +440,6 @@ const handlers: Handlers = {
       setAxisTickSpacing({ key: payload.key, tickSpacing: axis.tickSpacing }),
     ];
     axis.tickSpacing = payload.tickSpacing;
-    return { inverse, targets: [`axis:${payload.key}`] };
-  },
-
-  setAxisTimeMode: (state, payload) => ({
-    inverse: setTimeMode(state, payload.key, payload.timeMode),
-    targets: [`axis:${payload.key}`],
-  }),
-
-  setAxisType: (state, payload) => {
-    const axis = state.axes[payload.key];
-    const inverse = [setAxisType({ key: payload.key, type: axis.type })];
-    axis.type = payload.type;
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
@@ -611,7 +605,7 @@ export const createOf = (action: Action) =>
 
 // Drag streams (axis bounds, rule position, line style, legend) coalesce into one undo
 // entry within the coalesce window. Single-target actions key by their axis/line/rule
-// so gestures on different targets don't merge; dragging axis x1 then axis x2 is two
+// so gestures on different targets don't merge; dragging axis x1 then axis y1 is two
 // undo steps. Edits to distinct fields of the same target (e.g. an x1 label then its
 // bounds) deliberately share a key, matching the previous single-setAxis coalescing.
 export const kindOf = (actions: Action[]): string => {
@@ -629,10 +623,6 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisBounds.key}`;
     case "set_axis_tick_spacing":
       return `axis:${a.setAxisTickSpacing.key}`;
-    case "set_axis_type":
-      return `axis:${a.setAxisType.key}`;
-    case "set_axis_time_mode":
-      return `axis:${a.setAxisTimeMode.key}`;
     case "set_range_color":
       return rangeTarget(a.setRangeColor.range);
     case "set_range_t0":

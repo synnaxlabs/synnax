@@ -201,18 +201,18 @@ export const appendFields = (
 /**
  * @returns the key that a read binds in place of key once appendFields appends planned
  * to a message, or undefined for none. A planned field that it skips is not bound, but
- * the index binds the held field of its pointer, as a read binds its index.
+ * the time field binds the held field of its pointer, as a read binds its time field.
  * @param fields - The fields of the message after the append.
  */
 export const boundKey = (
   fields: icd.JSONField[],
   planned: icd.JSONField[],
-  index: icd.FieldKey | undefined,
+  time: icd.FieldKey | undefined,
   key: icd.FieldKey,
 ): icd.FieldKey | undefined => {
   const field = planned.find((f) => f.key === key);
   if (field == null || fields.some((f) => f.key === key)) return key;
-  if (key !== index) return undefined;
+  if (key !== time) return undefined;
   return fields.find((f) => f.pointer === field.pointer)?.key;
 };
 

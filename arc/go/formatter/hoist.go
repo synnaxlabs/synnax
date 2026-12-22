@@ -17,8 +17,11 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// LineMove moves the lines in [Start, End) to just before line Anchor, zero-based.
+// LineMove moves the lines in [Start, End) to just before line Anchor, zero-based, and
+// deletes the Blank lines directly above Start.
 type LineMove struct {
+	// Blank is the number of blank lines above Start to delete.
+	Blank int
 	// Start is the first line to move.
 	Start int
 	// End is the line after the last line to move.
@@ -125,6 +128,7 @@ func newHoister(
 	}
 	h := hoister{
 		comments: lineComments(content, parser.ConfigOf(cfgs...)),
+		lines:    SplitLines(content),
 		bodies:   make(set.Set[string]),
 		imported: imported,
 	}
@@ -150,10 +154,10 @@ func HoistDeclarations(
 	moved := make(set.Set[int])
 	byAnchor := make(map[int][]string)
 	for _, m := range moves {
-		for i := m.Start; i < m.End; i++ {
+		for i := m.Start - m.Blank; i < m.End; i++ {
 			moved.Add(i)
-			byAnchor[m.Anchor] = append(byAnchor[m.Anchor], lines[i])
 		}
+		byAnchor[m.Anchor] = append(byAnchor[m.Anchor], lines[m.Start:m.End]...)
 	}
 	out := make([]string, 0, len(lines))
 	for i, line := range lines {
@@ -168,20 +172,26 @@ func HoistDeclarations(
 // hoister finds the late declarations of one document.
 type hoister struct {
 	comments commentLines
+	lines    []string
 	// bodies holds the name of each top-level stage and sequence of the document.
 	bodies   set.Set[string]
 	imported func(parser.Name) bool
 }
 
-// bodyHoists returns one move per declaration that follows the body's first step.
+// bodyHoists returns one move per declaration that follows the body's first step. Each
+// move deletes the blank lines above its declaration. When a step follows a run of
+// declarations directly, the first blank gap in the run stays: it separates that step
+// from the one before the run.
 func (h hoister) bodyHoists(body parser.IBodyContext) []LineMove {
 	items := body.AllBodyItem()
 	if !onSeparateLines(body, items, h.comments) {
 		return nil
 	}
+	closing := body.GetStop().GetLine() - 1
 	anchor := -1
+	keepGap := false
 	var moves []LineMove
-	for _, item := range items {
+	for k, item := range items {
 		start := h.comments.leadingLine(item.GetStart().GetLine() - 1)
 		step, known := h.isStep(item)
 		if !known {
@@ -197,7 +207,20 @@ func (h hoister) bodyHoists(body parser.IBodyContext) []LineMove {
 		if anchor < 0 {
 			continue
 		}
+		blank := 0
+		for start-blank-1 > anchor && isBlank(h.lines[start-blank-1]) {
+			blank++
+		}
+		if prev, _ := h.isStep(items[k-1]); prev {
+			after := h.runEnd(items[k:])
+			keepGap = after < closing && !isBlank(h.lines[after])
+		}
+		if keepGap && blank > 0 {
+			blank = 0
+			keepGap = false
+		}
 		moves = append(moves, LineMove{
+			Blank:  blank,
 			Start:  start,
 			End:    h.comments.lastLine(item) + 1,
 			Anchor: anchor,
@@ -248,6 +271,20 @@ func (h hoister) isStep(item parser.IBodyItemContext) (step, known bool) {
 	}
 	return h.imported(name), true
 }
+
+// runEnd returns the line after the declarations at the front of items.
+func (h hoister) runEnd(items []parser.IBodyItemContext) int {
+	end := 0
+	for _, item := range items {
+		if step, known := h.isStep(item); step || !known {
+			break
+		}
+		end = h.comments.lastLine(item) + 1
+	}
+	return end
+}
+
+func isBlank(line string) bool { return strings.TrimSpace(line) == "" }
 
 // commentLines holds the zero-based lines of a document's comments.
 type commentLines struct {

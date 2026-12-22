@@ -47,7 +47,6 @@ var _ = Describe("Broker", func() {
 		return v0.PlainRead{
 			Topic:   "plant/temp",
 			Message: uuid.New(),
-			Index:   1,
 			Channel: 2,
 		}
 	}
@@ -57,7 +56,6 @@ var _ = Describe("Broker", func() {
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}
 	}
@@ -211,11 +209,6 @@ var _ = Describe("Broker", func() {
 			r.Pointer = "temp"
 			b.Reads = []v0.Read{{Variant: r}}
 		}, "pointer"),
-		Entry("a plain read with no index", func(b *v0.Broker) {
-			r := plainRead()
-			r.Index = 0
-			b.Reads = []v0.Read{{Variant: r}}
-		}, "index"),
 		Entry("a Sparkplug read with no group", func(b *v0.Broker) {
 			r := sparkplugRead()
 			r.Group = ""
@@ -336,7 +329,6 @@ var _ = Describe("msgpack", func() {
 			Topic:   "plant/temp",
 			Message: uuid.New(),
 			Pointer: "/t",
-			Index:   1,
 			Channel: 2,
 		}}),
 		Entry("Sparkplug", v0.Read{Variant: v0.SparkplugRead{
@@ -344,7 +336,6 @@ var _ = Describe("msgpack", func() {
 			EdgeNode: "Line1",
 			Device:   "Pump",
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}}),
 		Entry("no variant", v0.Read{}),

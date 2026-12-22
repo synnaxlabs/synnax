@@ -23,6 +23,7 @@ import { Flux } from "@/flux";
 import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
+const PLURAL_RESOURCE_NAME = "schematic symbols";
 const GROUP_RESOURCE_NAME = "schematic symbol group";
 
 export type RetrieveQuery = schematic.symbol.RetrieveSingleParams;
@@ -37,6 +38,23 @@ export const { use, useResult } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.schematics.symbols.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.schematics.symbols.watch(query).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: schematic.symbol.Key[];
+};
+
+export const { useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  schematic.symbol.Symbol[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.schematics.symbols.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.schematics.symbols.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) =>
+    client.schematics.symbols.watch(keys).getCached(),
 });
 
 export interface Resolved {

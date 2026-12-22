@@ -193,6 +193,10 @@ func (i *Iterator) reload(ctx context.Context) bool {
 // Valid returns true if the iterator points to a domain within its bounds.
 func (i *Iterator) Valid() bool { return i.valid }
 
+// Current implements Ranges. An Iterator steps in the live index, so it is current
+// while it is valid.
+func (i *Iterator) Current() bool { return i.valid }
+
 // TimeRange returns the time interval occupied by current domain.
 func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 

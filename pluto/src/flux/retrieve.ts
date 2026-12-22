@@ -214,23 +214,10 @@ export interface Use<Query extends query.Params, Data extends state.State> {
 }
 
 /**
- * A Suspense-shaped hook that ensures a query has been retrieved into the
- * cache, then forgets about it: no cache subscription, no listener mounting.
- * Returns nothing; the data lives in the cache for children to read.
- *
- * This is a narrow tool. Prefer letting children suspend independently inside
- * their own Suspense boundaries (the Twitter-shell pattern: parent renders
- * immediately, each child shows its own loading state). Reach for this hook
- * only when one of:
- *
- *   1. The parent must branch on the data before deciding which subtree to
- *      render (e.g. resource-type dispatch).
- *   2. Multiple children would otherwise issue the same query and each
- *      suspend independently; pre-warming the cache here collapses them into
- *      a single fetch.
- *
- * Reach for `use` instead if the caller itself needs the data or
- * needs to re-render when it changes.
+ * Suspends until the cache holds the query, then returns nothing and subscribes to
+ * nothing. Use it only when the parent must branch on the data, or to merge the same
+ * fetch of many children into one. Use `use` when the caller needs the data or must
+ * render again when the data changes.
  */
 export interface UseEnsure<Query extends query.Params> {
   (query: Query): void;

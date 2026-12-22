@@ -83,6 +83,8 @@ const useReadback = ({
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   position,
   onConfigChange,
   selected,
@@ -127,7 +129,12 @@ export const Symbol = ({
         {stale ? <Staleness.Badge /> : null}
       </Control.State>
       {deleted && <Deleted.Item />}
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Primitive.Setpoint
         onSend={set}
         value={value}

@@ -11,7 +11,7 @@ import numpy as np
 
 import synnax as sy
 from console.case import ConsoleCase
-from framework.utils import hold
+from framework.utils import create_time_index, hold
 from x import random_name
 from x.telem import to_float
 
@@ -48,11 +48,7 @@ class CalcTypeCascade(ConsoleCase):
         self._create_channels()
 
     def _create_channels(self) -> None:
-        ts = self.client.channels.create(
-            name=f"ts_{self.suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
+        ts = create_time_index(self.client, f"ts_{self.suffix}")
         self.ts_key = ts.key
         self.console.channels.wait_for_channels(ts.name, timeout=5.0)
 
@@ -97,15 +93,6 @@ class CalcTypeCascade(ConsoleCase):
                 ),
             }
         )
-
-    def _read_calc(
-        self, streamer: sy.Streamer, calc_label: str, timeout: float = 5
-    ) -> float | None:
-        calc_ch = self.client.channels.retrieve(self.calcs[calc_label])
-        result = streamer.read(timeout=timeout)
-        if result is not None and len(result[calc_ch.key]) > 0:
-            return to_float(result[calc_ch.key][0])
-        return None
 
     def _get_data_type(self, calc_label: str) -> sy.DataType:
         fresh = self.synnax_connection.create_client()

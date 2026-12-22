@@ -76,7 +76,10 @@ class TestICD:
         payload = msg.payload
         assert isinstance(payload, sy.icd.BinaryPayload)
         assert payload.identifier == sy.icd.CANIdentifier(
-            id=0x101, extended=False, fd=False
+            id=0x101,
+            extended=False,
+            fd=False,
+            transport=sy.icd.FrameTransport(type="frame"),
         )
         assert payload.length == 8
         assert len(payload.fields) == 2
@@ -90,6 +93,37 @@ class TestICD:
         assert temp.default == Integer(250)
         keys = [msg.key, *(f.key for f in payload.fields)]
         assert len(set(keys)) == len(keys)
+
+    def test_create_multi_frame(self, client: sy.Synnax) -> None:
+        """Should keep the transport of a CAN message."""
+        identifiers = [
+            sy.icd.CANIdentifier(
+                id=0x18FECA00,
+                extended=True,
+                transport=sy.icd.J1939Transport(),
+            ),
+            sy.icd.CANIdentifier(
+                id=0x0DF80500,
+                extended=True,
+                transport=sy.icd.FastPacketTransport(),
+            ),
+        ]
+        ic = client.icds.create(
+            sy.icd.ICD(
+                name="Vessel",
+                messages=[
+                    sy.icd.Message(
+                        name=identifier.transport.type,
+                        payload=sy.icd.BinaryPayload(length=43, identifier=identifier),
+                    )
+                    for identifier in identifiers
+                ],
+            )
+        )
+        payloads = [m.payload for m in client.icds.retrieve(key=ic.key).messages]
+        assert [
+            p.identifier for p in payloads if isinstance(p, sy.icd.BinaryPayload)
+        ] == identifiers
 
     def test_create_json(self, client: sy.Synnax) -> None:
         """Should create a JSON message with each field type."""

@@ -44,10 +44,10 @@ export interface Cells {
 export const cells = (session: capture.CaptureSession, columns: number): Cells => {
   const { page } = session;
   const toolbar = drawer(page);
+  const change = toolbar.locator("[aria-label='Change cell type']").first();
   // Clicking a cell does not reopen a closed toolbar, and V toggles it.
   const showToolbar = async (): Promise<void> => {
     await session.settle(200);
-    const change = toolbar.locator("[aria-label='Change cell type']").first();
     if (!(await change.isVisible())) await session.press("v");
     await session.waitFor(change);
   };
@@ -66,9 +66,7 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
     setValue: async (row, column, channel) => {
       await session.click(cell(row, column), { zoom: false });
       await showToolbar();
-      await session.click(toolbar.locator("[aria-label='Change cell type']").first(), {
-        zoom: false,
-      });
+      await session.click(change, { zoom: false });
       const option = page
         .locator(".pluto-table-cell-change-variant__dialog [role='option']")
         .filter({ hasText: "Value" })

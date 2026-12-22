@@ -11,33 +11,14 @@ import { render } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { Portal } from "@/portal";
+import { createRect } from "@/testutil";
 import { Tooltip } from "@/tooltip";
 
-const ANCHOR_RECT = {
-  left: 100,
-  top: 100,
-  right: 200,
-  bottom: 140,
-  width: 100,
-  height: 40,
-  x: 100,
-  y: 100,
-  toJSON: () => ({}),
-} as DOMRect;
+const ANCHOR_RECT = createRect(100, 100, 100, 40);
 
-const MOVED_RECT = { ...ANCHOR_RECT, left: 300, right: 400, x: 300 } as DOMRect;
+const MOVED_RECT = createRect(300, 100, 100, 40);
 
-const ZERO_RECT = {
-  left: 0,
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: 0,
-  height: 0,
-  x: 0,
-  y: 0,
-  toJSON: () => ({}),
-} as DOMRect;
+const ZERO_RECT = createRect(0, 0, 0, 0);
 
 const getFrame = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(".lyra-tooltip");

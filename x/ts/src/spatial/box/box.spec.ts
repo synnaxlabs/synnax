@@ -584,4 +584,30 @@ describe("Box", () => {
       expect(() => box.bound([])).toThrow("cannot bound zero boxes or points");
     });
   });
+
+  describe("crude inputs", () => {
+    const rect = { left: 0, top: 0, right: 10, bottom: 20 };
+    const el = { getBoundingClientRect: () => rect as DOMRect };
+    const b = box.construct(rect);
+    it("should copy a crude box", () => expect(box.copy(el)).toEqual(b));
+    it("should compare crude boxes", () =>
+      expect(box.equals(el, rect as DOMRect)).toBe(true));
+    it("should take the dimensions of a crude box", () => {
+      expect(box.dims(el)).toEqual({ width: 10, height: 20 });
+      expect(box.signedDims(el)).toEqual({ signedWidth: 10, signedHeight: 20 });
+    });
+    it("should take the css of a crude box", () =>
+      expect(box.css(el)).toEqual({ top: 0, left: 0, width: 10, height: 20 }));
+    it("should take the area and aspect of a crude box", () => {
+      expect(box.area(el)).toBe(200);
+      expect(box.areaIsZero(el)).toBe(false);
+      expect(box.aspect(el)).toBe(0.5);
+    });
+    it("should re-root a crude box", () =>
+      expect(box.reRoot(el, location.BOTTOM_LEFT).root).toEqual(location.BOTTOM_LEFT));
+    it("should intersect crude boxes", () =>
+      expect(box.intersection(el, { left: 5, top: 5, right: 15, bottom: 15 })).toEqual(
+        box.construct({ x: 5, y: 5 }, { x: 10, y: 15 }),
+      ));
+  });
 });

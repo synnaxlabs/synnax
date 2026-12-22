@@ -190,6 +190,12 @@ var _ = Describe("Key exchange", func() {
 	})
 
 	Context("When the mode is cnsa2", func() {
+		BeforeEach(func() {
+			if !tlsOverlay {
+				Skip("cnsa2 needs a build of core/go.sh")
+			}
+		})
+
 		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",
 			func(group tls.CurveID) {
 				lis, handshakes := serve(security.KeyExchangeCNSA2)
@@ -208,22 +214,15 @@ var _ = Describe("Key exchange", func() {
 
 		It("Should limit the TLS 1.3 suites of the process to AES-256", func() {
 			serve(security.KeyExchangeCNSA2)
-			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
-			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
-		})
-
-		It("Should refuse to start when the Go runtime holds no AES-256 suite", func() {
-			setTLS13Suites([]uint16{tls.TLS_AES_128_GCM_SHA256})
-			DeferCleanup(resetTLS13Suites)
-			Expect(security.NewProvider(security.ProviderConfig{
-				FS:          certFS,
-				Insecure:    new(false),
-				KeyExchange: security.KeyExchangeCNSA2,
-			})).Error().To(MatchError(ContainSubstring(
-				"cannot limit TLS 1.3 to TLS_AES_256_GCM_SHA384",
-			)))
-			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
-			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
+			lis, handshakes := serve(security.KeyExchangeHybrid)
+			conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
+				RootCAs:    roots,
+				ServerName: "localhost",
+			}))
+			Expect(conn.ConnectionState().CipherSuite).
+				To(Equal(tls.TLS_AES_256_GCM_SHA384))
+			Expect(conn.Close()).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
 		})
 
 		// A Go client in this process offers the TLS 1.3 suites that the cnsa2
@@ -297,6 +296,78 @@ var _ = Describe("Key exchange", func() {
 		})
 	})
 
+	Describe("Next release warning", func() {
+		next := func() []observer.LoggedEntry {
+			return logs.FilterMessageSnippet("the next release will refuse").All()
+		}
+		hello := func(
+			curves []tls.CurveID,
+			suites ...uint16,
+		) *tls.ClientHelloInfo {
+			return &tls.ClientHelloInfo{SupportedCurves: curves, CipherSuites: suites}
+		}
+		aes := []uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256}
+
+		DescribeTable(
+			"Should warn once about a client that the next release refuses",
+			func(h *tls.ClientHelloInfo, reason string) {
+				cfg := tlsConfig(security.KeyExchangeAny)
+				for range 2 {
+					MustSucceed(cfg.GetConfigForClient(h))
+				}
+				entries := next()
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].Message).To(ContainSubstring(reason))
+				Expect(entries[0].ContextMap()).
+					To(HaveKeyWithValue("remote_host", "unknown"))
+			},
+			Entry(
+				"only X25519",
+				hello([]tls.CurveID{tls.X25519}, aes...),
+				"X25519 as its only key exchange group",
+			),
+			Entry(
+				"only ChaCha20",
+				hello(
+					[]tls.CurveID{tls.X25519MLKEM768},
+					tls.TLS_CHACHA20_POLY1305_SHA256,
+				),
+				"ChaCha20 as its only TLS 1.3 cipher suite",
+			),
+		)
+
+		DescribeTable(
+			"Should not warn about a client that the next release accepts",
+			func(h *tls.ClientHelloInfo) {
+				MustSucceed(tlsConfig(security.KeyExchangeAny).GetConfigForClient(h))
+				Expect(next()).To(BeEmpty())
+			},
+			Entry("X25519 and P-256", hello(
+				[]tls.CurveID{tls.X25519, tls.CurveP256},
+				aes...,
+			)),
+			Entry("X25519 and X25519MLKEM768", hello(
+				[]tls.CurveID{tls.X25519MLKEM768, tls.X25519},
+				aes...,
+			)),
+			Entry("ChaCha20 and AES-256", hello(
+				[]tls.CurveID{tls.CurveP256},
+				tls.TLS_CHACHA20_POLY1305_SHA256,
+				tls.TLS_AES_256_GCM_SHA384,
+			)),
+		)
+
+		It("Should not warn about a client that the mode refuses now", func() {
+			cfg := tlsConfig(security.KeyExchangeHybrid)
+			MustSucceed(
+				cfg.GetConfigForClient(hello([]tls.CurveID{tls.X25519}, aes...)),
+			)
+			Expect(next()).To(BeEmpty())
+			Expect(logs.FilterMessageSnippet("refused a TLS client").All()).
+				To(HaveLen(1))
+		})
+	})
+
 	It("Should log one warning for each refused remote host", func() {
 		lis, handshakes := serve(security.KeyExchangeHybrid)
 		expectRefused(lis, handshakes, tls.X25519)
@@ -322,8 +393,8 @@ var _ = Describe("Key exchange", func() {
 
 		It("Should warn once when a client connects with a classical group", func() {
 			lis, handshakes := serve(security.KeyExchangeAny)
-			expectConnected(lis, handshakes, tls.X25519)
-			expectConnected(lis, handshakes, tls.X25519)
+			expectConnected(lis, handshakes, tls.CurveP256)
+			expectConnected(lis, handshakes, tls.CurveP256)
 			entries := warnings()
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].Message).To(And(
@@ -332,7 +403,7 @@ var _ = Describe("Key exchange", func() {
 			))
 			Expect(entries[0].ContextMap()).To(And(
 				HaveKeyWithValue("remote_host", "127.0.0.1"),
-				HaveKeyWithValue("group", "X25519"),
+				HaveKeyWithValue("group", "CurveP256"),
 				HaveKeyWithValue("cipher_suite", HavePrefix("TLS_")),
 			))
 		})
@@ -341,11 +412,11 @@ var _ = Describe("Key exchange", func() {
 			"Should warn again when a host connects with another classical group",
 			func() {
 				lis, handshakes := serve(security.KeyExchangeAny)
-				expectConnected(lis, handshakes, tls.X25519)
 				expectConnected(lis, handshakes, tls.CurveP256)
+				expectConnected(lis, handshakes, tls.CurveP384)
 				Expect(warnings()).To(HaveLen(2))
 				Expect(warnings()[1].ContextMap()).
-					To(HaveKeyWithValue("group", "CurveP256"))
+					To(HaveKeyWithValue("group", "CurveP384"))
 			},
 		)
 

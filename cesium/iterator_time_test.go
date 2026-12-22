@@ -72,6 +72,44 @@ func createTimed(
 	}
 }
 
+// timedFrame returns a frame of the timed channels with one sample at each of seconds.
+func timedFrame(seconds ...telem.TimeStamp) cesium.Frame {
+	ints := make([]int64, len(seconds))
+	for j, s := range seconds {
+		ints[j] = int64(s)
+	}
+	return telem.MultiFrame(
+		[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			telem.NewSeries(ints),
+			telem.NewSeries(make([]float64, len(seconds))),
+		},
+	)
+}
+
+// openTimedRead creates the timed channels in db, and commits samples at 10 and 11
+// seconds through a writer that it returns open. It also returns a timed read of
+// timedData that sought its first sample.
+func openTimedRead(ctx SpecContext, db *cesium.DB) (*cesium.Writer, *cesium.Iterator) {
+	GinkgoHelper()
+	createTimed(ctx, db, 0)
+	w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{timedIdx, timedData, timedOther},
+		Clock:    timedIdx,
+		Start:    10 * telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, timedFrame(10, 11), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: []cesium.ChannelKey{timedData},
+		Timed:    []cesium.ChannelKey{timedData},
+	}))
+	Expect(iter.SeekFirst(ctx)).To(BeTrue())
+	return w, iter
+}
+
 // readSpan reads cfg in one Next from the first sample, or in one Prev from the last
 // when backward is set.
 func readSpan(
@@ -202,6 +240,7 @@ var _ = Describe("Timed read", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+					nil,
 					(10 * telem.SecondTS).Range(13*telem.SecondTS),
 				)).To(Succeed())
 				timed := readSpan(ctx, db, cesium.IteratorConfig{
@@ -309,6 +348,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		close(fs.g.release)
@@ -327,41 +367,17 @@ var _ = Describe("Timed read", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
-	It("Should give the stamps of a timed read whose clock domain a commit extends "+
-		"during the read", func(ctx SpecContext) {
+	It("Should give the samples of the state at the start of the call when a commit "+
+		"extends the clock domain during a Next of a timed read, and the new samples "+
+		"at the next seek", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
-		createTimed(ctx, db, 0)
-		keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
-		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			ints := make([]int64, len(seconds))
-			for j, s := range seconds {
-				ints[j] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(ints),
-				telem.NewSeries(make([]float64, len(seconds))),
-			})
-		}
-		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    timedIdx,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{timedData},
-			Timed:    []cesium.ChannelKey{timedData},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		w, iter := openTimedRead(ctx, db)
 		fs.arm(strconv.Itoa(int(timedData)) + "/")
 		next := make(chan bool, 1)
 		go func() { next <- iter.Next(ctx, wholeSpan) }()
 		Eventually(fs.g.entered).Should(BeClosed())
-		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+		MustSucceed2(w.Write(ctx, timedFrame(12, 13), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		close(fs.g.release)
 		var ok bool
@@ -369,14 +385,36 @@ var _ = Describe("Timed read", func() {
 		fr := iter.Value()
 		Expect(iter.Error()).To(Succeed())
 		Expect(ok).To(BeTrue())
-		Expect(fr.Get(timedData).Series).To(HaveLen(2))
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
 		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		Expect(fr.Get(timedData).Series[1]).To(MatchSeriesDataV[int64](12, 13))
-		Expect(fr.Get(timedIdx).Series).To(HaveLen(2))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
 		Expect(fr.Get(timedIdx).Series[0]).
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
-		Expect(fr.Get(timedIdx).Series[1]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(12, 13)))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
+		fr = iter.Value()
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should give the samples that a commit stored between the seek and the first "+
+		"Next of a timed read", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		w, iter := openTimedRead(ctx, db)
+		MustSucceed2(w.Write(ctx, timedFrame(12, 13), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		fr := iter.Value()
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 		Expect(iter.Close()).To(Succeed())
 	})
 
@@ -400,6 +438,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			(10 * telem.SecondTS).Range(11*telem.SecondTS),
 		)).To(Succeed())
 		close(fs.g.release)
@@ -444,6 +483,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		// The rewritten domain covers the old one, so only its count of stamps differs.
@@ -494,6 +534,7 @@ func cutTimed(
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{key},
+			nil,
 			(tr[0] * telem.SecondTS).Range(tr[1]*telem.SecondTS),
 		)).To(Succeed())
 	}
@@ -737,6 +778,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+						nil,
 						(15 * telem.SecondTS).Range(17*telem.SecondTS),
 					)).To(Succeed())
 					reduction := limitTo(3, telem.AggregationAverage)

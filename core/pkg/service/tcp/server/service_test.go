@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -201,6 +202,82 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *server.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key server.Key, a server.Action) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the server table", func() {
+			Expect(server.HashedTables()).To(ConsistOf("tcp_server"))
+		})
+
+		DescribeTable("Should change with an edit to the connection",
+			func(ctx SpecContext, a server.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("host", set([]string{"address", "host"}, "10.0.0.6")),
+			Entry("port", set([]string{"address", "port"}, 503)),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that leaves the connection",
+			func(ctx SpecContext, a server.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry(
+				"the channels of reads",
+				set(
+					[]string{"reads"},
+					map[string]server.ReadChannels{"entry#message": {}},
+				),
+			),
+			Entry(
+				"the channels of writes",
+				set(
+					[]string{"writes"},
+					map[string]server.WriteChannel{"target#cmd": {}},
+				),
+			),
+		)
+
+		It("Should not change when the server moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, set([]string{"group"}, g.Key))
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the server and its status", func(ctx SpecContext) {
 			s := create(ctx)
@@ -352,7 +429,6 @@ var _ = Describe("Channels", func() {
 			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 			Reads: map[string]server.ReadChannels{
 				"entry#message": {
-					Index:    ch[0],
 					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
 				},
 			},
@@ -420,14 +496,6 @@ var _ = Describe("Channels", func() {
 			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
 	})
 
-	It("Should clear a deleted index channel", func(ctx SpecContext) {
-		s := createWithChannels(ctx)
-		deleteChannel(ctx, ch[0])
-		read := retrieve(ctx, s.Key).Reads["entry#message"]
-		Expect(read.Index).To(BeZero())
-		Expect(read.Channels).To(HaveLen(2))
-	})
-
 	It("Should clear a deleted command channel", func(ctx SpecContext) {
 		s := createWithChannels(ctx)
 		deleteChannel(ctx, ch[3])
@@ -438,7 +506,6 @@ var _ = Describe("Channels", func() {
 		s := createWithChannels(ctx)
 		reads := map[string]server.ReadChannels{
 			"entry#other": {
-				Index:    ch[0],
 				Channels: map[string]channel.Key{"/alt": ch[2]},
 			},
 		}
@@ -456,7 +523,6 @@ var _ = Describe("Channels", func() {
 	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
 		s := createWithChannels(ctx)
 		read := server.ReadChannels{
-			Index:    ch[0],
 			Channels: map[string]channel.Key{"/alt": ch[2]},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

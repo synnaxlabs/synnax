@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package auto provides a certificate source that self-signs from the built-in CA,
-// deriving its SANs from the listener address.
+// deriving its SANs from the listener host.
 package auto
 
 import (
@@ -16,7 +16,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -26,11 +25,11 @@ const SourceType = "auto"
 
 // NewSource builds an auto source that self-signs a certificate for host from ca's
 // built-in CA. It returns validate.ErrValidation if host is empty.
-func NewSource(ca *cert.Factory, host address.Address) (cert.Source, error) {
+func NewSource(ca *cert.Factory, host string) (cert.Source, error) {
 	if host == "" {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
-			"auto source requires a listener address",
+			"auto source requires a listener host",
 		)
 	}
 	return &source{ca: ca, host: host}, nil
@@ -38,11 +37,11 @@ func NewSource(ca *cert.Factory, host address.Address) (cert.Source, error) {
 
 var _ cert.Source = (*source)(nil)
 
-// source self-signs a certificate for its listener's address from the built-in CA. It
+// source self-signs a certificate for its listener's host from the built-in CA. It
 // signs once and caches for the node's lifetime.
 type source struct {
 	ca     *cert.Factory
-	host   address.Address
+	host   string
 	mu     sync.Mutex
 	cached *tls.Certificate
 }
@@ -57,7 +56,7 @@ func (s *source) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 	if err := s.ca.CreateCAPairIfMissing(); err != nil {
 		return nil, err
 	}
-	c, err := s.ca.SignNodeCert([]address.Address{s.host})
+	c, err := s.ca.SignNodeCert([]string{s.host})
 	if err != nil {
 		return nil, err
 	}

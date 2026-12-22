@@ -199,7 +199,8 @@ var _ = Describe("One clock check", func() {
 	)
 
 	It(
-		"Should refuse a stream-only writer whose start lies in stored data",
+		"Should open a stream-only writer whose start lies in stored data, and keep "+
+			"the stored data as it was",
 		func(ctx SpecContext) {
 			p := db.mustOpenWriter(
 				ctx,
@@ -212,15 +213,21 @@ var _ = Describe("One clock check", func() {
 			MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
-			Expect(db.OpenWriter(ctx, storageConfig{
+			s := MustSucceed(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: testSubject,
 				Channels:       keys,
 				Start:          11 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
-			})).Error().To(MatchError(ContainSubstring(
-				"cannot open writer because there is already data in the writer's " +
-					"time range",
-			)))
+			}))
+			MustSucceed(s.Write(ctx, fr(secs(11, 12), 7, 8)))
+			MustSucceed(s.Commit(ctx))
+			Expect(s.Close()).To(Succeed())
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			values := make([]int64, 0, 3)
+			for _, sr := range stored.Series {
+				values = append(values, sr.Unmarshal[int64]()...)
+			}
+			Expect(values).To(Equal([]int64{1, 2, 3}))
 		},
 	)
 

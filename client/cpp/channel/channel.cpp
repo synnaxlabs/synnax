@@ -17,6 +17,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 
+#include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
+
 namespace synnax::channel {
 x::errors::Error Client::create(Channel &channel) const {
     auto req = grpc::channel::CreateRequest();

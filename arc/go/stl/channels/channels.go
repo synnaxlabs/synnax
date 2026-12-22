@@ -14,7 +14,6 @@ package channels
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -214,9 +213,12 @@ type source struct {
 	// source took or dropped. Only a series at or after it can fire.
 	cursor uint64
 	// mark is the highest end alignment that the source took or dropped in its current
-	// stretch, the high 32 bits of mark. A series in that stretch can fire only from
-	// mark on.
+	// stretch, the high 32 bits of mark, on markClock. A series of that clock in that
+	// stretch can fire only from mark on.
 	mark telem.Alignment
+	// markClock is the clock of the series that set mark. A series of another clock
+	// starts the mark again.
+	markClock uint32
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
 	entryStamp telem.TimeStamp
@@ -256,7 +258,7 @@ func (s *source) Init(node.Context) {}
 // only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
-	s.mark = 0
+	s.mark, s.markClock = 0, 0
 	s.skipBuffered()
 }
 
@@ -264,24 +266,38 @@ func (s *source) rebindTo(key uint32) {
 // channel.
 func (s *source) skipBuffered() {
 	b := s.state.reads[s.currKey]
+	if b == nil {
+		s.cursor = 0
+		return
+	}
 	s.cursor = b.ingested
-	if len(b.Series) > 0 {
-		s.raise(b.Series[len(b.Series)-1].AlignmentBounds().Upper)
+	if n := len(b.Series); n > 0 {
+		s.raise(b.Series[n-1].Clock, b.Series[n-1].AlignmentBounds().Upper)
 	}
 }
 
-// raise moves the mark to end when end is in another stretch or after the mark.
-func (s *source) raise(end telem.Alignment) {
-	if end.DomainIndex() != s.mark.DomainIndex() || end > s.mark {
-		s.mark = end
+// marked reports whether the mark holds the start of ser.
+func (s *source) marked(ser telem.Series) bool {
+	lower := ser.Alignment
+	return ser.Clock == s.markClock &&
+		lower.DomainIndex() == s.mark.DomainIndex() &&
+		lower < s.mark
+}
+
+// raise moves the mark to end, the end of a series on clock, when the series is on
+// another clock, in another stretch, or ends after the mark.
+func (s *source) raise(clock uint32, end telem.Alignment) {
+	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
+		end > s.mark {
+		s.mark, s.markClock = end, clock
 	}
 }
 
-// take moves the cursor past the series of the given ingest number and raises the mark
-// to end.
-func (s *source) take(number uint64, end telem.Alignment) {
+// take moves the cursor past ser, whose ingest number is number and whose alignment
+// bounds are ab, and raises the mark to its end.
+func (s *source) take(number uint64, ser telem.Series, ab telem.AlignmentBounds) {
 	s.cursor = number + 1
-	s.raise(end)
+	s.raise(ser.Clock, ab.Upper)
 }
 
 // Reset moves the cursor past every buffered series and the entry stamp to the current
@@ -302,8 +318,8 @@ func (s *source) Next(ctx node.Context) {
 		s.rebindTo(key)
 		return
 	}
-	data, indexData, ok := s.state.readSeries(s.currKey)
-	if !ok {
+	data := s.state.reads[s.currKey]
+	if data == nil {
 		return
 	}
 	first := data.first()
@@ -313,54 +329,71 @@ func (s *source) Next(ctx node.Context) {
 			continue
 		}
 		ab := ser.AlignmentBounds()
-		if ab.Lower.DomainIndex() == s.mark.DomainIndex() && ab.Lower < s.mark {
-			s.take(number, ab.Upper)
+		if s.marked(ser) {
+			s.take(number, ser, ab)
 			continue
 		}
-		var timeSeries telem.Series
-		if len(indexData.Series) == 0 {
+		var (
+			out        = ser
+			timeSeries telem.Series
+			ok         bool
+		)
+		if ser.Clock == 0 {
 			n := int(ser.Len())
 			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
 			timeSeries.Alignment = ser.Alignment
-		} else if ser, timeSeries, ok = s.alignToIndex(number, ser, indexData); !ok {
+		} else if out, timeSeries, ok = s.alignToClock(number, ser, ab); !ok {
 			continue
 		}
 		var err error
-		if ser, err = telem.Convert(ser, s.dataType); err != nil {
+		if out, err = telem.Convert(out, s.dataType); err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ab.Upper)
+			s.take(number, ser, ab)
 			continue
 		}
-		*s.Output(0) = ser
+		*s.Output(0) = out
 		*s.OutputTime(0) = timeSeries
-		s.take(number, ab.Upper)
+		s.take(number, ser, ab)
 		s.Emit(ctx, 0)
 		return
 	}
 }
 
-// alignToIndex returns ser, whose ingest number is number, and its timestamps from the
-// index series that holds it, trimmed to the samples at or after the entry stamp. It
-// returns false when no index series holds ser. It also returns false, and takes ser,
-// when no sample is at or after the entry stamp.
-func (s *source) alignToIndex(
+// alignToClock returns ser, whose ingest number is number and whose alignment bounds
+// are ab, and its timestamps from the series of its clock that holds it, trimmed to the
+// samples at or after the entry stamp. It returns false when no series of the clock
+// holds ser, and the next series of the channel may fire. It also returns false, and
+// takes ser, when no sample is at or after the entry stamp.
+func (s *source) alignToClock(
 	number uint64,
 	ser telem.Series,
-	indexData telem.MultiSeries,
+	ab telem.AlignmentBounds,
 ) (telem.Series, telem.Series, bool) {
-	ab := ser.AlignmentBounds()
-	// Match by alignment, not position: a shared index also buffers other
-	// channels' series, so position i no longer pairs to the right timestamp.
-	// A data series can cover only part of the index series that holds it.
-	i := slices.IndexFunc(indexData.Series, func(idx telem.Series) bool {
-		b := idx.AlignmentBounds()
-		return b.Lower <= ab.Lower && ab.Upper <= b.Upper
-	})
-	if i == -1 {
+	// Match by alignment, not position: a clock also buffers the time of other
+	// channels' series, and a data series can cover only part of the time series that
+	// holds it. A time series with the same bounds wins over one that holds it: an
+	// averaged result is one sample at the first alignment of a wider input.
+	times := s.state.reads[ser.Clock]
+	if times == nil {
 		return telem.Series{}, telem.Series{}, false
 	}
-	timeSeries := indexData.Series[i]
-	if timeSeries.AlignmentBounds() != ab {
+	same, holder := -1, -1
+	for i, t := range times.Series {
+		bounds := t.AlignmentBounds()
+		if bounds == ab {
+			same = i
+			break
+		}
+		if holder == -1 && within(bounds, ab) {
+			holder = i
+		}
+	}
+	var timeSeries telem.Series
+	switch {
+	case same != -1:
+		timeSeries = times.Series[same]
+	case holder != -1:
+		timeSeries = times.Series[holder]
 		var (
 			density = int64(timeSeries.DataType.Density())
 			start   = int64(ser.Alignment-timeSeries.Alignment) * density
@@ -368,17 +401,20 @@ func (s *source) alignToIndex(
 		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
 		timeSeries.Alignment = ser.Alignment
 		timeSeries.TimeRange = ser.TimeRange
+	default:
+		return telem.Series{}, telem.Series{}, false
 	}
 	first := firstAtOrAfter(timeSeries, s.entryStamp)
 	if first == int(ser.Len()) {
-		s.take(number, ab.Upper)
+		s.take(number, ser, ab)
 		return telem.Series{}, telem.Series{}, false
 	}
+	out := ser
 	if first > 0 {
-		ser = tail(ser, first)
+		out = tail(ser, first)
 		timeSeries = tail(timeSeries, first)
 	}
-	return ser, timeSeries, true
+	return out, timeSeries, true
 }
 
 type sink struct {

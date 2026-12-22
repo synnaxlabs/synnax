@@ -7,11 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "wait_rest_budget.sh"
 
@@ -46,12 +45,7 @@ def wait(
     log = tmp_path / "log"
     result = subprocess.run(
         [str(SCRIPT), str(max_wait)],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "BUDGET": str(budget_file),
-        },
+        env=stub_env(bin_dir, LOG=str(log), BUDGET=str(budget_file)),
         capture_output=True,
         text=True,
     )

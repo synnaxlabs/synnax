@@ -10,7 +10,6 @@
 export {
   ALIASES,
   BUILTINS,
-  changeBuiltin,
   flangeFaced,
   frameOf,
   labelInside,

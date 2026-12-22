@@ -12,11 +12,12 @@ import { describe, expect, it } from "vitest";
 
 import { block as cacheBlock } from "@/framer/cache/block";
 import { store as cacheStore } from "@/framer/cache/store";
+import { alignmentOf } from "@/framer/cache/testutil";
 
 const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
 
 describe("Check: the seal of a streamed block", () => {
-  it("should not seal a data block whose clock's stamps cover part of its tile", () => {
+  it("should seal a passed data block as complete when its clock's stamps cover part of its tile", () => {
     const now = (): TimeStamp => seconds(1000);
     const index = 1;
     const data = 2;
@@ -28,19 +29,19 @@ describe("Check: the seal of a streamed block", () => {
         new Series({
           data: new BigInt64Array([seconds(10).valueOf(), seconds(20).valueOf()]),
           dataType: DataType.TIMESTAMP,
-          alignment: cacheBlock.alignmentOf(0, 0),
+          alignment: alignmentOf(0, 0),
           timeRange: new TimeRange(seconds(10), seconds(20).add(1n)),
           clock: index,
         }),
       ],
       seconds(30),
-      new Map([[index, 2]]),
+      [index],
     );
     store.set(cacheBlock.rawKey(index, 0), stamps);
     const piece = (tile: number, at: number, value: number): Series =>
       new Series({
         data: new Float32Array([value]),
-        alignment: cacheBlock.alignmentOf(tile, 0),
+        alignment: alignmentOf(tile, 0),
         timeRange: new TimeRange(seconds(at), seconds(at).add(1n)),
         clock: index,
       });
@@ -50,6 +51,10 @@ describe("Check: the seal of a streamed block", () => {
     store.append(first, piece(0, 10, 1), true);
     store.append(store.raw(data, 1), piece(1, 70, 2), true);
     expect(first.joined).toBe(false);
-    expect(first.covers(first.range)).toBe(false);
+    // Each sample keeps its Core alignment, so the seal needs no stamp of the clock.
+    expect(first.covers(first.range)).toBe(true);
+    expect(first.fetchedOf(index).map((s) => s.alignment)).toEqual([alignmentOf(0, 0)]);
+    // The stamps stay short of the tile's end, so a read fetches the rest of them.
+    expect(stamps.covers(stamps.range)).toBe(false);
   });
 });

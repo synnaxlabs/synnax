@@ -436,6 +436,41 @@ type Word = versions.Word
 // States links a field to an enumeration and spells its entries for a device.
 type States = versions.States
 
+// Transport is how a message crosses a CAN bus.
+type Transport = versions.Transport
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant = versions.TransportVariant
+
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType = versions.TransportType
+
+const (
+	// FrameTransportType sends the message in one CAN frame.
+	FrameTransportType TransportType = versions.FrameTransportType
+	// J1939TransportType sends the message as a J1939 parameter group: in one CAN
+	// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+	// protocol joins. The message takes the identifier of the group, not of the frames
+	// that carry its parts.
+	J1939TransportType TransportType = versions.J1939TransportType
+	// FastPacketTransportType sends the message as an NMEA 2000 fast packet, which
+	// splits up to 223 bytes over several CAN frames.
+	FastPacketTransportType TransportType = versions.FastPacketTransportType
+)
+
+// FrameTransport sends the message in one CAN frame.
+type FrameTransport = versions.FrameTransport
+
+// J1939Transport sends the message as a J1939 parameter group: in one CAN frame, or,
+// when it is longer than 8 bytes, in several that the J1939-21 transport protocol
+// joins. The message takes the identifier of the group, not of the frames that carry
+// its parts.
+type J1939Transport = versions.J1939Transport
+
+// FastPacketTransport sends the message as an NMEA 2000 fast packet, which splits up to
+// 223 bytes over several CAN frames.
+type FastPacketTransport = versions.FastPacketTransport
+
 // ImportFormat is the file format of an ICD that an import reads.
 type ImportFormat string
 

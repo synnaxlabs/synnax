@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -74,7 +75,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	DescribeTable("Valid",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
 		Entry("a call alone on a line of a stage", `
@@ -163,6 +164,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		Entry("a call in a routing table entry", `
 			func split() {value f64} (high f64, low f64) {
 				high = value
+				low = value
 			}
 			pressure -> split() -> {
 				high: true => main(80.0, valve_a),
@@ -868,7 +870,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		))
 		ctx := context.NewRoot(bCtx, ast, symbol.NewRoot(nil, symbols))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It("Should say how to start a sequence named with no arguments", func(
@@ -929,7 +931,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	DescribeTable("Should start one with no parameters by a call",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a sequence", `
 			sequence plain() {
@@ -1384,7 +1386,7 @@ var _ = Describe("BodyNoun", func() {
 		`))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(flow.BodyNoun(MustSucceed(ctx.Scope.Resolve(bCtx, "main")))).
 			To(Equal("sequence"))
 		Expect(flow.BodyNoun(MustSucceed(ctx.Scope.Resolve(bCtx, "hold")))).
@@ -1441,7 +1443,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 					hold()
 				}
 			`)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var found []string
 			var walk func(node antlr.Tree)
 			walk = func(node antlr.Tree) {
@@ -1674,7 +1676,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				ctx, ast := analyze(bCtx, source)
 				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
 					To(HaveField("Name", name))
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("a call with no arguments", "a := hold()", "hold"),
 			Entry("a call", "a := main(1.0)", "main"),
@@ -1685,7 +1687,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		) {
 			ctx, ast := analyze(bCtx, "a := 1.0")
 			Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).To(BeNil())
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("Should report a wrong use of the parameters",
@@ -1879,6 +1881,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			d := (*ctx.Diagnostics)[0]
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(d.Message).To(Equal(message))
+			Expect(d.Fixes).To(BeEmpty())
 			if note == "" {
 				Expect(d.Notes).To(BeEmpty())
 				return
@@ -1886,6 +1889,59 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(note))
 		},
+		Entry("the name of a top-level stage, in a stage of a sequence", `
+			sequence main() {
+				stage idle {
+					start => abort
+				}
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, declare 'a := abort()' as the last step of the "+
+				"sequence and write '=> a'",
+		),
+		Entry("the name of a top-level stage, as a step of a sequence", `
+			sequence main() {
+				start => abort
+				1.0 -> valve
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort as this step, and the sequence goes on when "+
+				"abort ends. To go to abort, declare 'a := abort()' as the last step "+
+				"of the sequence and write '=> a'",
+		),
+		Entry("the name of a top-level stage, in a top-level stage", `
+			stage main() {
+				start => abort
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, pass a variable of abort to a stage parameter of "+
+				"this stage and go to the parameter",
+		),
+		Entry("the name of a top-level sequence, in a top-level stage", `
+			stage main() {
+				start => fill
+			}
+		`,
+			"invalid transition target: fill needs parentheses",
+			"'=> fill()' runs fill and this stage keeps running. To end the stage "+
+				"and go to fill, pass a variable of fill to a sequence parameter of "+
+				"this stage and go to the parameter",
+		),
+		Entry("the name of a top-level stage, in a stage with no name", `
+			start => stage {
+				pressure > 1.0 => abort
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, declare this stage with a name and a stage "+
+				"parameter, pass a variable of abort to it, and go to the parameter",
+		),
 		Entry("a top-level variable", `
 			stage main() {
 				start => top

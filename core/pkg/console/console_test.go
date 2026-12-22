@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -113,10 +114,20 @@ var _ = Describe("Config", func() {
 
 var _ = Describe("Console", func() {
 	Describe("New", func() {
-		It("Should use the build tag defaults when no file system is provided", func() {
+		It("Should use the embedded files when no file system is provided", func() {
 			cons := MustSucceed(console.New(console.Config{Insecure: new(false)}))
-			report := cons.Report()
-			Expect(report["console"]).To(Or(Equal("enabled"), Equal("disabled")))
+			want := "disabled"
+			if _, err := os.Stat("dist/index.html"); err == nil {
+				want = "enabled"
+			}
+			Expect(cons.Report()).To(HaveKeyWithValue("console", want))
+		})
+		It("Should serve the Console when its FS refuses to open files", func() {
+			cons := MustSucceed(console.New(console.Config{
+				FS:       deniedFS{},
+				Insecure: new(false),
+			}))
+			Expect(cons.Report()["console"]).To(Equal("enabled"))
 		})
 		It("Should fail when Insecure is nil", func() {
 			Expect(console.New()).Error().To(MatchError("insecure: must be non-nil"))
@@ -329,7 +340,11 @@ var _ = Describe("Console", func() {
 			app  http.Handler
 		)
 		BeforeEach(func() {
-			cons = MustSucceed(console.New(console.Config{Insecure: new(false)}))
+			cons = MustSucceed(console.New(console.Config{
+				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				UpdateFS: fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				Insecure: new(false),
+			}))
 			app = cons
 		})
 
@@ -344,7 +359,7 @@ var _ = Describe("Console", func() {
 				html := string(body)
 				Expect(html).To(ContainSubstring("<title>Synnax Core</title>"))
 				Expect(html).To(ContainSubstring("built without embedded Console"))
-				Expect(html).To(ContainSubstring("<code>-tags=console</code>"))
+				Expect(html).To(ContainSubstring("<code>core/pkg/console/dist</code>"))
 				Expect(res.Header.Get("Content-Security-Policy")).
 					To(ContainSubstring("default-src 'self'"))
 			})
@@ -500,3 +515,8 @@ var _ = Describe("File faults", func() {
 		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal(vendorScript))
 	})
 })
+
+// deniedFS refuses to open any file.
+type deniedFS struct{}
+
+func (deniedFS) Open(string) (fs.File, error) { return nil, fs.ErrPermission }

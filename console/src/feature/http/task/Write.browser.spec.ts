@@ -218,7 +218,7 @@ describe("Write", () => {
     ]);
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
     );
   });
 
@@ -351,6 +351,28 @@ describe("Write", () => {
     await screen.findByText("Request");
     expect(screen.getByDisplayValue("/setpoint")).toBeTruthy();
     expect(await screen.findByText(message.name)).toBeTruthy();
+  });
+
+  it("should mark a POST endpoint idempotent through its checkbox", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const { draft } = await renderWrite([
+      { ...createEndpoint("ep1", "/setpoint", ic, message, [value]), method: "POST" },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Idempotent" }));
+    await waitFor(async () => {
+      expect((await retrieveEndpoints(draft.key))[0].idempotent).toBe(true);
+    });
+  });
+
+  it("should offer no idempotent checkbox for a PUT endpoint", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [value])]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    await screen.findByText("Request");
+    expect(screen.queryByRole("checkbox", { name: "Idempotent" })).toBeNull();
   });
 
   it("should open a field under its endpoint with the name of its new command channel", async () => {

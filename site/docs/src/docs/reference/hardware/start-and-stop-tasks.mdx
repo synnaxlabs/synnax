@@ -139,3 +139,13 @@ The task tab saves your edits, but a running task keeps its old configuration. T
 the edits, click **Redeploy** in the task tab. The **Redeploy** item in the tasks
 toolbar menu does not create new channels. Changing data saving from the tasks toolbar
 restarts the task by itself.
+
+An edit to the connection of a CAN bus, a serial port, a UDP socket, or an HTTP, Modbus,
+TCP, or WebSocket server also needs a redeploy. So does a new value of a secret or
+certificate that the connection uses, a new alias of an NI device in NI MAX, or a change
+to the identity or PDOs of an EtherCAT module or to the network interface of its master.
+The tab of each running task on the device then shows **Redeploy**. Synnax does not see
+a change inside the file of a file secret or a file certificate, so the tab shows
+nothing. Stop the task and start it again to read the file. Tasks on one device can
+share its connection. When more than one of them runs, stop all of them, then start them
+again.

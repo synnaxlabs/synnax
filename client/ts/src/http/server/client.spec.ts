@@ -294,7 +294,6 @@ describe("HTTP server", async () => {
         key: id.create(),
         request: { method: "GET", path, query: [] },
         pointer,
-        index: index.key,
         channel: (
           await client.channels.create({
             name: `http_sensor_${id.create()}`,

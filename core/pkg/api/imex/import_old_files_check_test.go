@@ -109,7 +109,7 @@ var _ = Describe("Import of an old line plot", func() {
 			Where(lineplot.MatchKeys(uuid.MustParse(id.Key))).
 			Entry(&plot).
 			Exec(ctx, db)).To(Succeed())
-		Expect(plot.Channels.X1).To(BeZero())
+		Expect(plot.Channels.X1).To(BeNil())
 		Expect(plot.Lines).To(HaveLen(1))
 		Expect(plot.Lines[0].YChannel).To(Equal(y))
 		Expect(plot.Lines[0].StrokeWidth).To(Equal(7.5))

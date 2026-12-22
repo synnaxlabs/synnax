@@ -562,12 +562,6 @@ Slave struct {
     startup_parameters StartupParameter[] = [] {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
     }
-    read_index         channel.Key?        {
-        @doc value "is the index channel of the channels that the slave reads into."
-    }
-    write_state_index  channel.Key?        {
-        @doc value "is the index channel of the state channels of the slave's outputs."
-    }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
     }

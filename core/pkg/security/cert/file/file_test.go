@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,13 +39,13 @@ func copyFile(fs xfs.FS, from, to string) {
 	Expect(dst.Close()).To(Succeed())
 }
 
-func createNodePairIn(fs xfs.FS, dir string, host address.Address) {
+func createNodePairIn(fs xfs.FS, dir, host string) {
 	GinkgoHelper()
 	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 		FS:       fs,
 		CertsDir: dir,
 		KeySize:  testutil.SmallKeySize,
-		Hosts:    []address.Address{host},
+		Hosts:    []string{host},
 	}))
 	Expect(f.CreateCAPair()).To(Succeed())
 	Expect(f.CreateNodePair()).To(Succeed())
@@ -72,8 +71,8 @@ var _ = Describe("File", func() {
 	})
 
 	It("Should reload the certificate when the files change", func() {
-		createNodePairIn(fs, "a", "hostA:9090")
-		createNodePairIn(fs, "b", "hostB:9090")
+		createNodePairIn(fs, "a", "hostA")
+		createNodePairIn(fs, "b", "hostB")
 		copyFile(fs, "a/node.crt", "node.crt")
 		copyFile(fs, "a/node.key", "node.key")
 		src := MustSucceed(file.NewSource(fs, "node.crt", "node.key"))

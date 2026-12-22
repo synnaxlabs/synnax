@@ -218,7 +218,7 @@ var _ = Describe("Import plans", func() {
 			) (resource.ID, error) {
 				sch := schematic.Schematic{Name: "Pressures", Project: &proj.Key}
 				for i, k := range keys {
-					var value schematic.ValueNodeConfig
+					var value schematic.ReadoutNodeConfig
 					value.SetDefaults()
 					value.Channel = k
 					sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -238,7 +238,7 @@ var _ = Describe("Import plans", func() {
 					Exec(ctx, db)).To(Succeed())
 				keys := make([]channel.Key, 0, len(sch.Nodes))
 				for _, n := range sch.Nodes {
-					cfg, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+					cfg, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 					Expect(ok).To(BeTrue())
 					keys = append(keys, cfg.Channel)
 				}

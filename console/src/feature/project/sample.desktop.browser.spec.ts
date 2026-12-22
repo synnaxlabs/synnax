@@ -158,7 +158,7 @@ describe("Sample project", () => {
       ],
     });
     expect(configs.tank).toMatchObject({ variant: "tank", channel: pt });
-    expect(configs.tank_pt).toMatchObject({ variant: "value", channel: pt });
+    expect(configs.tank_pt).toMatchObject({ variant: "readout", channel: pt });
     const plot = await client.lineplots.retrieve({ key: sample.linePlot });
     expect(plot.channels.x1).toBe(time);
     expect(plot.channels.y1).toEqual([pt]);

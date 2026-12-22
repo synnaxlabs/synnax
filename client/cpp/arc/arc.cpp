@@ -16,6 +16,9 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 
+#include "core/pkg/api/arc/pb/arc.pb.h"
+#include "core/pkg/transport/grpc/arc/arc.pb.h"
+
 namespace synnax::arc {
 const std::string CREATE_ENDPOINT = "/api/v1/arc/create";
 const std::string RETRIEVE_ENDPOINT = "/api/v1/arc/retrieve";

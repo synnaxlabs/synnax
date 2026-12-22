@@ -18,6 +18,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
+import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
 import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
 import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
@@ -96,6 +97,13 @@ const withDefaults = <P extends { className?: string }>(
   className: CSS.cls(TRIGGER_CLASS, props?.className),
 });
 
+const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
+  const deleted = useDeleted(props.itemKey);
+  return <Select.MultipleTag {...props} missing={deleted ? DELETED_TEXT : undefined} />;
+};
+
+const channelTag = Component.renderProp(ChannelTag);
+
 export const SelectMultiple = ({
   query,
   filter,
@@ -115,6 +123,7 @@ export const SelectMultiple = ({
       status={status}
       icon={<Icon.Channel />}
       triggerProps={withDefaults(client, matches, triggerProps)}
+      renderTag={channelTag}
       {...rest}
       resourceName="channel"
       data={data}
@@ -141,6 +150,7 @@ export const SelectSingle = ({
   ...rest
 }: SelectSingleProps): ReactElement => {
   const client = Synnax.use();
+  const deleted = useDeleted(rest.value ?? 0);
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
@@ -155,6 +165,7 @@ export const SelectSingle = ({
       triggerProps={{
         renderEndContent: renderTriggerFolder,
         ...withDefaults(client, matches, triggerProps),
+        ...(deleted && { placeholder: DELETED_TEXT }),
       }}
       {...rest}
       data={data}

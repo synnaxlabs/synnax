@@ -10,14 +10,13 @@
 import { type channel, schematic } from "@synnaxlabs/client";
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
-import { Haul } from "@synnaxlabs/lyra/haul";
 import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, type RenderResult, within } from "@testing-library/react";
-import { ReactFlowProvider } from "@xyflow/react";
+import { act, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
+import type { aether } from "@/aether/aether";
+import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Setpoint } from "@/schematic/node/general/setpoint";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
@@ -35,36 +34,47 @@ const Wrapper = createSynnaxWrapper({
   renderContext: canvasTest.record(),
 });
 
-const readoutTag = async (size: Component.Size): Promise<string | undefined> => {
-  let result: RenderResult | undefined;
-  await act(async () => {
-    result = render(
-      <Wrapper>
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <Setpoint.spec.Node
-              nodeKey={NODE_KEY}
-              selected={false}
-              onConfigChange={vi.fn()}
-              config={schematic.setpointNodeConfigZ.parse({
-                variant: "setpoint",
-                stateChannel: 7,
-                size,
-              })}
-            />
-          </Haul.Provider>
-        </ReactFlowProvider>
-      </Wrapper>,
-    );
-  });
-  return result?.container.querySelector(`.${CSS.BE("symbol-field", "readout-value")}`)
-    ?.tagName;
-};
+const createNode = (size?: Component.Size): ReactElement => (
+  <Setpoint.spec.Node
+    nodeKey={NODE_KEY}
+    selected={false}
+    name=""
+    onNameChange={vi.fn()}
+    onConfigChange={vi.fn()}
+    config={schematic.setpointNodeConfigZ.parse({
+      variant: "setpoint",
+      stateChannel: 7,
+      size,
+    })}
+  />
+);
 
 describe("Setpoint.Symbol", () => {
   it("should size the readout from the field's size", async () => {
-    expect(await readoutTag("medium")).toBe("P");
-    expect(await readoutTag("large")).toBe("H4");
+    expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
+    expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
+  });
+
+  // A setpoint with no data stays blank, as a readout with no data does not.
+  it("should send an empty placeholder to its readback", async () => {
+    const placeholders: string[] = [];
+    class Probe extends value.Value {
+      override afterUpdate(ctx: aether.Context): void {
+        super.afterUpdate(ctx);
+        placeholders.push(this.state.placeholder);
+      }
+    }
+    const ProbeWrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: { [value.Value.TYPE]: Probe, ...setpoint.REGISTRY },
+      telemFactories: [new telemTest.TestFactory()],
+      renderContext: canvasTest.record(),
+    });
+    await act(async () => {
+      renderNode(ProbeWrapper, createNode());
+    });
+    await vi.waitFor(() => expect(placeholders.length).toBeGreaterThan(0));
+    expect(new Set(placeholders)).toEqual(new Set([""]));
   });
 });
 
@@ -82,23 +92,7 @@ describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
   it("should show the stale indicator on the control chip", async () => {
-    const { findByRole } = render(
-      <StaleWrapper>
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <Setpoint.spec.Node
-              nodeKey={NODE_KEY}
-              selected={false}
-              onConfigChange={vi.fn()}
-              config={schematic.setpointNodeConfigZ.parse({
-                variant: "setpoint",
-                stateChannel: 7,
-              })}
-            />
-          </Haul.Provider>
-        </ReactFlowProvider>
-      </StaleWrapper>,
-    );
+    const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(indicator.closest(".pluto-control-state")).not.toBeNull();
   });
@@ -122,6 +116,8 @@ describe("Setpoint.Symbol staleness", () => {
         <Setpoint.spec.Node
           nodeKey={nodeKey}
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.setpointNodeConfigZ.parse({
             variant: "setpoint",
@@ -131,15 +127,12 @@ describe("Setpoint.Symbol staleness", () => {
       </div>
     );
     const [reading] = core.data;
-    const { getByTestId } = render(
-      <FeedWrapper>
-        <ReactFlowProvider>
-          <Haul.Provider>
-            {node("reading", reading.key)}
-            {node("idle", 0)}
-          </Haul.Provider>
-        </ReactFlowProvider>
-      </FeedWrapper>,
+    const { getByTestId } = renderNode(
+      FeedWrapper,
+      <>
+        {node("reading", reading.key)}
+        {node("idle", 0)}
+      </>,
     );
     await act(
       async () => await vi.waitFor(() => expect(core.streams(reading.key)).toBe(true)),

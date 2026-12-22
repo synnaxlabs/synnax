@@ -173,12 +173,35 @@ type writeTap struct {
 	// is an atomic pointer that Flow loads without a lock. It is nil before the first
 	// demand, and the tap then drops every write.
 	keys atomic.Pointer[set.Set[channel.Key]]
+	// owed holds the clocks that the demanded channels are owed, for the keys in
+	// owedFor. kept and ends are scratch space for each frame. Only Flow touches them.
+	owed    owed
+	owedFor *set.Set[channel.Key]
+	kept    channel.Keys
+	ends    []stampEnd
 }
 
 // setKeys sets the channels that the tap keeps.
 func (f *writeTap) setKeys(keys channel.Keys) {
 	s := set.New(keys...)
 	f.keys.Store(&s)
+}
+
+// filter keeps the series of req that keys demand, their time series, and the time
+// series of the clocks that the demanded channels are owed. It sets the series of the
+// kept frame that go past their stamps in ahead, and owes their clocks.
+func (f *writeTap) filter(req Response, keys *set.Set[channel.Key]) Response {
+	// A key that leaves the demand clears the clocks it is owed, so that the owed
+	// clocks of one streamer survive a change to the keys of another.
+	if keys != f.owedFor {
+		f.owed.retain(*keys)
+		f.owedFor = keys
+	}
+	f.kept = f.owed.settle(req.Frame, f.kept[:0])
+	req.Frame = req.Frame.KeepTimed(*keys, nil, f.kept)
+	req.ahead, f.ends = findPast(req.Frame, nil, f.ends)
+	f.owed.owe(req.ahead, *keys, nil)
+	return req
 }
 
 func (f *writeTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
@@ -194,7 +217,7 @@ func (f *writeTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
 				if keys == nil {
 					continue
 				}
-				req.Frame = req.Frame.KeepTimed(*keys, nil)
+				req = f.filter(req, keys)
 				if req.Frame.Empty() {
 					continue
 				}

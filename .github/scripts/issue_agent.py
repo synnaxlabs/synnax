@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import gh
-from flake_agent import ACTIONS, MARKER, Api, Event, open_prs
+from flake_agent import ACTIONS, MARKER, Api, Event, open_prs, write_prompt
 
 LABEL = "agent/start"
 WRITERS = ("admin", "write")
@@ -277,9 +277,7 @@ def main() -> None:
     )
     print(verdict)
     if args.output and text:
-        delimiter = os.urandom(16).hex()
-        with args.output.open("a") as f:
-            f.write(f"run=true\nprompt<<{delimiter}\n{text}{delimiter}\n")
+        write_prompt(args.output, text)
 
 
 if __name__ == "__main__":

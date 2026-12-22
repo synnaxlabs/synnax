@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from alamos import NOOP
 from freighter import AsyncStreamClient, Middleware, StreamClient, UnaryClient
+from synnax.channel.payload import Payload
 from synnax.channel.retrieve import Retriever
 from synnax.framer.client import Client
 from synnax.framer.deleter import Deleter
@@ -64,6 +65,40 @@ class SlowUnaryClient:
         return res_t.model_validate(
             {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
         )
+
+
+class ChannelUnaryClient:
+    """Answers a channel lookup from a fixed list of channels, as the Core does. The
+    lookups of each request are in requests.
+    """
+
+    def __init__(self, channels: list[Payload]) -> None:
+        self._by_ref: dict[int | str, Payload] = {}
+        for ch in channels:
+            self._by_ref[ch.key] = ch
+            self._by_ref[ch.name] = ch
+        self.requests: list[list[int | str]] = []
+
+    def use(self, *middleware: Middleware) -> None:
+        pass
+
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        where = req.model_dump(exclude_none=True, by_alias=True)["where"]
+        refs: list[int | str] = []
+        if "or" in where:
+            refs.extend(next(iter(w.values()))["eq"] for w in where["or"])
+        else:
+            refs.extend(where["key"]["in"])
+        self.requests.append(refs)
+        found = [self._by_ref[ref].model_dump() for ref in refs]
+        return res_t.model_validate({"channels": found})
 
 
 class _FakeFileTransport:

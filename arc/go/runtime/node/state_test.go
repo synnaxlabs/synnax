@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -96,7 +97,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				var (
 					s      = MustSucceed(node.New(ir))
 					in1    = s.Node("in1")
@@ -152,7 +153,7 @@ var _ = Describe("ProgramState", func() {
 					}},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				first := s.Node("first")
 				second := s.Node("second")
@@ -209,7 +210,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			a, b, target := s.Node("a"), s.Node("b"), s.Node("target")
 			emit := func(n *node.State, stamps ...telem.TimeStamp) {
@@ -281,7 +282,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			src := s.Node("src")
 			dest := s.Node("dest")
@@ -329,7 +330,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			producer := s.Node("producer")
 			consumer := s.Node("consumer")
@@ -385,7 +386,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			nodeA := s.Node("a")
 			nodeB := s.Node("b")
@@ -451,7 +452,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			early := s.Node("early")
 			late := s.Node("late")
@@ -508,7 +509,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				sink := s.Node("sink")
@@ -569,7 +570,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			nodeA := s.Node("a")
 			nodeB := s.Node("b")
@@ -625,7 +626,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			src := s.Node("src")
 			dst := s.Node("dst")
@@ -696,7 +697,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				lhs := s.Node("lhs")
 				rhs := s.Node("rhs")
@@ -770,7 +771,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					s := MustSucceed(node.New(ir))
 					nodeA := s.Node("a")
 					nodeB := s.Node("b")
@@ -846,7 +847,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					s := MustSucceed(node.New(ir))
 					early := s.Node("early")
 					late := s.Node("late")
@@ -929,7 +930,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					}
 					ir, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					s := MustSucceed(node.New(ir))
 					nodeX := s.Node("x")
 					nodeY := s.Node("y")
@@ -1007,7 +1008,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				nodeA := s.Node("a")
 				nodeB := s.Node("b")
@@ -1075,7 +1076,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				processor := s.Node("processor")
@@ -1137,7 +1138,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				inter, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(inter))
 				source := s.Node("source")
 				windowed := s.Node("windowed")
@@ -1207,7 +1208,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				dataSource := s.Node("data_source")
 				multiplierSource := s.Node("multiplier_source")
@@ -1275,7 +1276,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				input := s.Node("input")
 				calculator := s.Node("calculator")
@@ -1349,7 +1350,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				src1 := s.Node("src1")
 				src2 := s.Node("src2")
@@ -1410,7 +1411,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			data := s.Node("data")
 			processor := s.Node("processor")
@@ -1469,7 +1470,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				source := s.Node("source")
 				processor := s.Node("processor")
@@ -1552,7 +1553,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				ir, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(ir))
 				input := s.Node("input")
 				adder := s.Node("adder")
@@ -1590,7 +1591,7 @@ var _ = Describe("ProgramState", func() {
 				Edges: graph.Edges{},
 			}
 			ir, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(ir))
 			generator := s.Node("generator")
 			Expect(generator.RefreshInputs()).To(BeTrue())
@@ -1617,7 +1618,7 @@ var _ = Describe("ProgramState", func() {
 					}},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				return MustSucceed(node.New(prog)).Node("test")
 			}
 
@@ -1757,7 +1758,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			prog, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			return MustSucceed(node.New(prog)).Node("n")
 		}
 
@@ -1806,7 +1807,7 @@ var _ = Describe("ProgramState", func() {
 				},
 			}
 			prog, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s := MustSucceed(node.New(prog))
 			n := s.Node("target")
 			Expect(func() { n.Reset(node.Context{}) }).ToNot(Panic())
@@ -1833,7 +1834,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				n := MustSucceed(node.New(prog)).Node("generator")
 				Expect(n.RefreshInputs()).To(BeTrue())
 				Expect(n.RefreshInputs()).To(BeFalse())
@@ -1871,7 +1872,7 @@ var _ = Describe("ProgramState", func() {
 					}},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(prog))
 				src, dst := s.Node("src"), s.Node("dst")
 				*src.Output(0) = telem.NewSeriesV[int64](1)
@@ -1957,7 +1958,7 @@ var _ = Describe("ProgramState", func() {
 					}},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(prog))
 				v, reader := s.Node("v"), s.Node("reader")
 				*v.Output(0) = telem.NewSeriesV[int32](1)
@@ -2075,7 +2076,7 @@ var _ = Describe("ProgramState", func() {
 					},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(prog))
 				v, reader := s.Node("v"), s.Node("reader")
 				*v.Output(0) = telem.NewSeriesV[int32](1)
@@ -2632,6 +2633,7 @@ var _ = Describe("ProgramState", func() {
 		// build wires consumer c with a var-bound "tag" (variable node v) and a
 		// literal "plain".
 		build := func() *node.ProgramState {
+			GinkgoHelper()
 			v := ir.Node{Key: "v", Type: "variable", Outputs: types.Params{
 				{Name: ir.DefaultOutputParam, Type: types.String()},
 			}}
@@ -2665,6 +2667,7 @@ var _ = Describe("ProgramState", func() {
 		// build wires consumer c with a var-bound "gain" (variable node v) and a
 		// literal "offset".
 		build := func() *node.ProgramState {
+			GinkgoHelper()
 			v := ir.Node{Key: "v", Type: "variable", Outputs: types.Params{
 				{Name: ir.DefaultOutputParam, Type: types.U8()},
 			}}
@@ -2697,6 +2700,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			// build binds "span" of c to variable v, in the units from and to.
 			build := func(elem types.Type, from, to *types.Unit, initial any) *node.ProgramState {
+				GinkgoHelper()
 				elem.Unit = from
 				ref := types.VarRef(elem, "v")
 				ref.Unit = to
@@ -2868,7 +2872,7 @@ func newLinkedState(ctx SpecContext) *node.ProgramState {
 		}},
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(prog))
 }
 
@@ -2909,7 +2913,7 @@ func newPairState(ctx SpecContext) *node.ProgramState {
 		},
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(prog))
 }
 
@@ -2943,7 +2947,7 @@ func newRefState(ctx SpecContext) *node.ProgramState {
 		}},
 	}
 	prog, diagnostics := graph.Analyze(ctx, g, nil)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(prog))
 }
 

@@ -89,10 +89,6 @@ func (i IteratorConfig) Validate() error {
 
 var _ config.Config[IteratorConfig] = IteratorConfig{}
 
-func IterRange(tr telem.TimeRange) IteratorConfig {
-	return IteratorConfig{Bounds: domain.IterRange(tr).Bounds, AutoChunkSize: 0}
-}
-
 var ErrIteratorClosed = resource.NewClosedError("unary.iterator")
 
 type Iterator struct {
@@ -101,7 +97,9 @@ type Iterator struct {
 	internal cursor
 	idx      *index.Domain
 	resolver *offsetResolver
-	Channel  channel.Channel
+	// reads is the Reads that opened the iterator, and nil on the old layout.
+	reads   *Reads
+	Channel channel.Channel
 	// track holds the series that the iterator read.
 	track
 	// time holds the stamps of the series of track when the iterator is timed. It keeps
@@ -136,10 +134,11 @@ type Iterator struct {
 
 // sought holds the positions that a seek looked up in a domain, so a later read does
 // not look them up again: start is the first sample of the domain at or after at.Start,
-// and end the first at or after at.End. They hold while the cuts of the resolver equal
-// cuts. A zero domain holds no positions.
+// and end the first at or after at.End. They hold while the domain is at loc and the
+// cuts of the resolver equal cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
+	loc        domain.Location
 	start, end int64
 	cuts       uint64
 }
@@ -244,6 +243,11 @@ func (i *Iterator) place(ctx context.Context, ts telem.TimeStamp) {
 // Continue replaces the frame with the data between the end of the view and end, and
 // extends the view to end. It splits one read into consecutive chunks.
 func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
+	// The end of a chunk can come from a later state than the one the cursor steps in,
+	// so the cursor finds its place again in the newest state.
+	if i.internal.stale() {
+		i.place(ctx, i.view.End)
+	}
 	start := i.view.Start
 	ok := i.Next(ctx, i.view.End.Span(end))
 	i.view.Start = start
@@ -343,9 +347,17 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	return ok
 }
 
+// clearFailure lets a new seek retry after a failed move of the cursor.
+func (i *Iterator) clearFailure() {
+	if i.internal.Error() != nil {
+		i.internal.SetBounds(i.bounds)
+	}
+}
+
 // seekForward moves the cursor to the first domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -361,6 +373,7 @@ func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, e
 // seekBackward moves the cursor to the last domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -379,11 +392,7 @@ func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, 
 func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, error) {
 	domainTR := i.internal.TimeRange()
 	if tr.ContainsRange(domainTR) && i.internal.ReadRange() == domainTR {
-		n, err := i.resolver.domainSampleCount(
-			ctx,
-			&i.internal.Cursor,
-			i.internal.loaded,
-		)
+		n, err := i.sampleCount(ctx)
 		return n > 0, err
 	}
 	cuts := i.resolver.cuts.Load()
@@ -391,9 +400,11 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 	if err != nil || start >= end {
 		return false, err
 	}
+	loc, _ := i.internal.Location()
 	i.sought = sought{
 		domain: domainTR,
 		at:     tr.BoundBy(i.internal.ReadRange()),
+		loc:    loc,
 		start:  start,
 		end:    end,
 		cuts:   cuts,
@@ -475,7 +486,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 		more       bool
 	)
 	for {
-		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
+		readTR := i.internal.ReadRange()
 		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
 			if !i.internal.Next(ctx) {
 				break
@@ -496,19 +507,22 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 		end = readTR.End
 		var edge telem.TimeStamp
 		if endSample < limit {
-			edge, endSample, err = i.alignEnd(
-				ctx,
-				domainTR.Start,
-				startSample,
-				endSample,
-				limit,
-			)
+			edge, endSample, err = i.alignEnd(ctx, startSample, endSample, limit)
 			if err != nil {
 				i.err = err
 				return false
 			}
 		}
 		if closed = endSample < limit; closed {
+			// On a clock in order, the edge lies inside the view, and past its start
+			// unless the chunk is full. On a clock that falls it may not, and the next
+			// chunk would read samples twice, skip them, or never move.
+			at := i.view.BoundBy(readTR)
+			if endSample < startSample || edge < at.Start || edge >= at.End ||
+				(edge == at.Start && nRemaining > 0) {
+				i.err = i.unordered()
+				return false
+			}
 			end = edge
 			i.view.End = end
 		}
@@ -549,7 +563,7 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 		more       bool
 	)
 	for {
-		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
+		readTR := i.internal.ReadRange()
 		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
 			if !i.internal.Prev(ctx) {
 				break
@@ -570,19 +584,22 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 		start = readTR.Start
 		var edge telem.TimeStamp
 		if startSample > first {
-			edge, startSample, err = i.alignStart(
-				ctx,
-				domainTR.Start,
-				first,
-				startSample,
-				endSample,
-			)
+			edge, startSample, err = i.alignStart(ctx, first, startSample, endSample)
 			if err != nil {
 				i.err = err
 				return false
 			}
 		}
 		if closed = startSample > first; closed {
+			// On a clock in order, the edge lies inside the view, and before its end
+			// unless the chunk is full. On a clock that falls it may not, and the next
+			// chunk would read samples twice, skip them, or never move.
+			at := i.view.BoundBy(readTR)
+			if startSample > endSample || edge <= at.Start || edge > at.End ||
+				(edge == at.End && nRemaining > 0) {
+				i.err = i.unordered()
+				return false
+			}
 			start = edge
 			i.view.Start = start
 		}
@@ -632,35 +649,41 @@ func (i *Iterator) chunkStart(
 }
 
 // alignEnd returns the exclusive end of a forward chunk of the samples [start, end) of
-// the domain starting at domainStart, and the position the chunk closes at. A chunk
-// never splits a run of equal timestamps or, under a limit, a group, so it can close
-// past end. It never closes past limit.
+// the current domain, and the position the chunk closes at. A chunk never splits a run
+// of equal timestamps or, under a limit, a group, so it can close past end. It never
+// closes past limit.
 func (i *Iterator) alignEnd(
 	ctx context.Context,
-	domainStart telem.TimeStamp,
 	start, end, limit int64,
 ) (telem.TimeStamp, int64, error) {
 	for {
-		stamp, err := i.stampSample(ctx, domainStart, end)
+		stamp, err := i.stampSample(ctx, end)
 		if err != nil {
 			return 0, 0, err
 		}
 		if end == start {
 			return stamp, end, nil
 		}
-		runStart, err := i.position(ctx, domainStart, stamp)
+		runStart, err := i.position(ctx, stamp)
 		if err != nil {
 			return 0, 0, err
 		}
 		if runStart == end {
 			return stamp, end, nil
 		}
-		if end, err = i.position(ctx, domainStart, stamp+1); err != nil {
+		next, err := i.position(ctx, stamp+1)
+		if err != nil {
 			return 0, 0, err
 		}
 		if i.groupSize <= 1 {
-			return stamp + 1, end, nil
+			return stamp + 1, next, nil
 		}
+		// On a clock in order, the samples at stamp end past end. On a clock that falls
+		// they may not, and the loop would never end.
+		if next <= end {
+			return 0, 0, i.unordered()
+		}
+		end = next
 		ceil := i.groupCeil(start, end)
 		if ceil == end || ceil >= limit {
 			return stamp + 1, min(ceil, limit), nil
@@ -670,33 +693,39 @@ func (i *Iterator) alignEnd(
 }
 
 // alignStart returns the start of a backward chunk that opens at the sample at start of
-// the samples [first, end) of the domain starting at domainStart, and the position the
-// chunk opens at. A chunk never splits a run of equal timestamps or, under a limit, a
-// group, so it can open before start. It never opens before first. When start is end,
-// the chunk reads nothing of the domain and opens after its last sample.
+// the samples [first, end) of the current domain, and the position the chunk opens at.
+// A chunk never splits a run of equal timestamps or, under a limit, a group, so it can
+// open before start. It never opens before first. When start is end, the chunk reads
+// nothing of the domain and opens after its last sample.
 func (i *Iterator) alignStart(
 	ctx context.Context,
-	domainStart telem.TimeStamp,
 	first, start, end int64,
 ) (telem.TimeStamp, int64, error) {
 	if start == end {
-		stamp, err := i.stampSample(ctx, domainStart, end-1)
+		stamp, err := i.stampSample(ctx, end-1)
 		if err != nil {
 			return 0, 0, err
 		}
 		return stamp + 1, end, nil
 	}
 	for {
-		stamp, err := i.stampSample(ctx, domainStart, start)
+		stamp, err := i.stampSample(ctx, start)
 		if err != nil {
 			return 0, 0, err
 		}
-		if start, err = i.position(ctx, domainStart, stamp); err != nil {
+		next, err := i.position(ctx, stamp)
+		if err != nil {
 			return 0, 0, err
 		}
 		if i.groupSize <= 1 {
-			return stamp, start, nil
+			return stamp, next, nil
 		}
+		// On a clock in order, the samples at stamp start at or before start. On a
+		// clock that falls they may not, and the loop would never end.
+		if next > start {
+			return 0, 0, i.unordered()
+		}
+		start = next
 		floor := i.groupFloor(first, start)
 		if floor == start || floor <= first {
 			return stamp, max(floor, first), nil
@@ -736,24 +765,63 @@ func (i *Iterator) groupFloor(first, start int64) int64 {
 	return start
 }
 
-// position returns the position of the first sample at or after ts in the domain
-// starting at domainStart.
-func (i *Iterator) position(
-	ctx context.Context,
-	domainStart, ts telem.TimeStamp,
-) (int64, error) {
-	approx, err := i.distance(ctx, domainStart.Range(ts), index.MustBeContinuous)
-	return pickSampleOffset(approx), err
+// sample returns the sample of the clock at position n of the current domain, or false
+// on the old layout, whose domains do not name the samples of their clock.
+func (i *Iterator) sample(n int64) (index.Sample, bool) {
+	if i.internal.Clock() == 0 {
+		return index.Sample{}, false
+	}
+	first := index.Sample{
+		Alignment: i.internal.Alignment(),
+		Near:      i.internal.First(),
+	}
+	return first.Add(n), true
 }
 
-// stampSample returns the timestamp of the sample at position offset within the domain
-// starting at start.
+// position returns the position in the current domain of the first sample at or after
+// ts.
+func (i *Iterator) position(ctx context.Context, ts telem.TimeStamp) (int64, error) {
+	s, ok := i.sample(0)
+	if !ok {
+		approx, err := i.distance(
+			ctx,
+			i.internal.TimeRange().Start.Range(ts),
+			index.MustBeContinuous,
+		)
+		return pickSampleOffset(approx), err
+	}
+	if ts <= i.internal.First() {
+		return 0, nil
+	}
+	total, err := i.sampleCount(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, err := i.Cache.CountTo(ctx, i.index(), s, ts)
+	// The stamps of a converted clock can fall, so the first sample at or after ts can
+	// lie past the domain.
+	return min(n, total), err
+}
+
+// sampleCount returns the number of samples in the current domain.
+func (i *Iterator) sampleCount(ctx context.Context) (int64, error) {
+	return i.resolver.domainSampleCount(ctx, &i.internal.Cursor, i.internal.loaded)
+}
+
+// stampSample returns the timestamp of the sample at position n in the current domain.
 func (i *Iterator) stampSample(
 	ctx context.Context,
-	start telem.TimeStamp,
-	offset int64,
+	n int64,
 ) (telem.TimeStamp, error) {
-	approx, err := i.stamp(ctx, start, offset, index.AllowDiscontinuous)
+	if s, ok := i.sample(n); ok {
+		return i.Cache.StampOf(ctx, i.index(), s)
+	}
+	approx, err := i.stamp(
+		ctx,
+		i.internal.TimeRange().Start,
+		n,
+		index.AllowDiscontinuous,
+	)
 	return approx.Upper, err
 }
 
@@ -820,19 +888,21 @@ func (i *Iterator) stamp(
 	return approx, channel.Wrap(idx.Channel.Key, err)
 }
 
-// appendSegments appends the index segments of samples [start, end) of the run from ts
-// to dst, from the index as the move that loaded the current domain found it, as
+// appendSegments appends the index segments of samples [start, end) of the current
+// domain to dst, from the index as the move that loaded the domain found it, as
 // distance does.
 func (i *Iterator) appendSegments(
 	ctx context.Context,
 	dst []index.Segment,
-	ts telem.TimeStamp,
 	start, end int64,
 ) ([]index.Segment, error) {
+	if s, ok := i.sample(start); ok {
+		return i.Cache.AppendSegmentsFrom(ctx, i.index(), dst, s, end-start)
+	}
 	if i.internal.torn {
 		return dst, i.deleted()
 	}
-	idx := i.index()
+	idx, ts := i.index(), i.internal.TimeRange().Start
 	dst, stale, err := i.Cache.AppendSegments(
 		ctx,
 		idx,
@@ -909,12 +979,23 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 // still moving, Error returns nil.
 func (i *Iterator) Error() error {
 	wrap := channel.NewErrorWrapper(i.Channel)
-	return wrap(i.err)
+	return wrap(i.failure())
 }
+
+func (i *Iterator) failure() error {
+	if i.err != nil || i.closed {
+		return i.err
+	}
+	return i.internal.Error()
+}
+
+// Reads returns the Reads that opened the iterator, and nil for an iterator that a DB
+// of the old layout opened.
+func (i *Iterator) Reads() *Reads { return i.reads }
 
 // Valid checks if an iterator has accumulated no errors and has at least one series in
 // its current frame.
-func (i *Iterator) Valid() bool { return i.partiallySatisfied() && i.err == nil }
+func (i *Iterator) Valid() bool { return i.partiallySatisfied() && i.failure() == nil }
 
 // Close closes the iterator and releases any resources it holds. It returns the error
 // that stopped the iterator, unless a seek or SetBounds has cleared it since. Closing
@@ -959,13 +1040,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		})
 		return nil
 	}
-	i.segments, err = i.appendSegments(
-		ctx,
-		i.segments[:0],
-		i.internal.TimeRange().Start,
-		start,
-		end,
-	)
+	i.segments, err = i.appendSegments(ctx, i.segments[:0], start, end)
 	return err
 }
 
@@ -1229,6 +1304,10 @@ func (i *Iterator) readStamps(
 	if !cursor.SeekFirst(ctx) ||
 		cursor.TimeRange().Start != seg.TimeRange.Start ||
 		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
+		// The Close of cursor reports a failed move.
+		if cursor.Error() != nil {
+			return segmentRead{}, nil
+		}
 		return segmentRead{}, noStamps()
 	}
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())
@@ -1551,12 +1630,12 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 }
 
 // clock returns the key of the clock of the current range: the clock that its segment
-// names, or the clock of the channel on a layout that names none.
+// names, or the home clock of the iterator on a layout that names none.
 func (i *Iterator) clock() uint32 {
 	if clock := i.internal.Clock(); clock != 0 {
 		return clock
 	}
-	return i.Channel.Clock()
+	return i.idx.Channel.Key
 }
 
 // index returns the index of the clock of the current range.
@@ -1993,7 +2072,21 @@ func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error
 	if err = i.resolveGroupSize(ctx); err != nil {
 		return 0, 0, err
 	}
-	return i.samples(ctx, i.view)
+	if start, end, err = i.samples(ctx, i.view); err == nil && start > end {
+		return 0, 0, i.unordered()
+	}
+	return start, end, err
+}
+
+// unordered returns the error of a read of the current domain, whose clock does not
+// hold its stamps in order, so a search by time cannot place the samples.
+func (i *Iterator) unordered() error {
+	return errors.Wrapf(
+		index.ErrDiscontinuous,
+		"the stamps of clock %d in %s are not in order",
+		i.index().Channel.Key,
+		i.internal.TimeRange(),
+	)
 }
 
 // samples returns the positions of the first sample of the current domain in tr and its
@@ -2006,21 +2099,21 @@ func (i *Iterator) samples(
 	var (
 		domainTR = i.internal.TimeRange()
 		at       = tr.BoundBy(i.internal.ReadRange())
-		approx   index.DistanceApproximation
 	)
-	kept := i.sought.domain == domainTR && i.sought.cuts == i.resolver.cuts.Load()
+	loc, _ := i.internal.Location()
+	kept := i.sought.domain == domainTR && i.sought.loc == loc &&
+		i.sought.cuts == i.resolver.cuts.Load()
 	start, end = i.sought.start, i.sought.end
 	if !kept || at.Start != i.sought.at.Start {
-		if approx, err = i.approximateStart(ctx, tr); err != nil {
+		from := max(tr.Start, i.internal.ReadRange().Start)
+		if start, err = i.position(ctx, from); err != nil {
 			return 0, 0, err
 		}
-		start = pickSampleOffset(approx)
 	}
 	if !kept || at.End != i.sought.at.End {
-		if approx, err = i.approximateEnd(ctx, tr); err != nil {
+		if end, err = i.endPosition(ctx, tr); err != nil {
 			return 0, 0, err
 		}
-		end = pickSampleOffset(approx)
 	}
 	return start, end, nil
 }
@@ -2043,41 +2136,18 @@ func pickSampleOffset(approx index.DistanceApproximation) int64 {
 	return approx.Upper - 1
 }
 
-// approximateStart approximates the number of samples between the start of the current
-// domain and the later of the start of tr and the start of the ReadRange of the domain.
-// It is zero when both start at or before the domain.
-func (i *Iterator) approximateStart(
+// endPosition returns the position in the current domain of the sample after the last
+// one before the end of tr and the end of the ReadRange of the domain. It is the number
+// of samples in the domain when both end at or after it.
+func (i *Iterator) endPosition(
 	ctx context.Context,
 	tr telem.TimeRange,
-) (index.DistanceApproximation, error) {
-	target := i.internal.TimeRange().Start.Range(
-		max(tr.Start, i.internal.ReadRange().Start),
-	)
-	return i.distance(ctx, target, index.MustBeContinuous)
-}
-
-// approximateEnd approximates the number of samples between the start of the current
-// domain and the earlier of the end of tr and the end of the ReadRange of the domain.
-// It is the number of samples in the domain when both end at or after it.
-func (i *Iterator) approximateEnd(
-	ctx context.Context,
-	tr telem.TimeRange,
-) (endApprox index.DistanceApproximation, err error) {
-	total, err := i.resolver.domainSampleCount(
-		ctx,
-		&i.internal.Cursor,
-		i.internal.loaded,
-	)
-	if err != nil {
-		return index.DistanceApproximation{}, err
-	}
-	endApprox.Approximation = index.Exactly(total)
+) (int64, error) {
 	end := min(tr.End, i.internal.ReadRange().End)
 	if i.internal.TimeRange().End.After(end) {
-		target := i.internal.TimeRange().Start.Range(end)
-		endApprox, err = i.distance(ctx, target, index.MustBeContinuous)
+		return i.position(ctx, end)
 	}
-	return endApprox, err
+	return i.sampleCount(ctx)
 }
 
 func (i *Iterator) partiallySatisfied() bool { return i.frame().HasData() }

@@ -33,7 +33,13 @@ var _ = Describe("Password hashes", func() {
 		var ps []password.Password
 		Expect(l.Password.NewRetrieve().Entries(&ps).Exec(ctx, n.DB)).To(Succeed())
 		Expect(ps).To(HaveLen(1))
-		return string(ps[0].Hash)
+		aead := MustSucceed(secret.OpenCipher(
+			ctx,
+			n.DB,
+			secret.EncryptionKey{1},
+			"sy_password_data_key",
+		))
+		return string(MustSucceed(aead.Open(nil, nil, ps[0].Hash, ps[0].Key[:])))
 	}
 
 	It("Should hash the root password at the OWASP parameters by default", func(
@@ -55,7 +61,7 @@ var _ = Describe("Password hashes", func() {
 			SecretsKey:      secret.EncryptionKey{1},
 			RootCredentials: root,
 		}))
-		Expect(rootHash(ctx, l, n)).To(ContainSubstring("$m=19456,t=2,p=1$"))
+		Expect(rootHash(ctx, l, n)).To(HavePrefix("$pbkdf2-sha512$i=220000$"))
 	})
 
 	It("Should pass weak hashes to the password service", func(ctx SpecContext) {
@@ -63,6 +69,20 @@ var _ = Describe("Password hashes", func() {
 		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
 			RootCredentials: root,
 		}))
-		Expect(rootHash(ctx, l, n)).To(ContainSubstring("$m=8,t=1,p=1$"))
+		Expect(rootHash(ctx, l, n)).To(HavePrefix("$pbkdf2-sha512$i=1$"))
+	})
+
+	It("Should log in with a stored password after a reopen", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		first := MustSucceed(layer.Open(ctx, n, service.LayerConfig{
+			RootCredentials: root,
+		}))
+		Expect(first.Close(ctx)).To(Succeed())
+		second := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
+			RootCredentials: root,
+		}))
+		MustSucceed2(second.Auth.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: root},
+		}))
 	})
 })

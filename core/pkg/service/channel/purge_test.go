@@ -124,7 +124,12 @@ var _ = Describe("Purge", func() {
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			skipped := key(960)
-			MustSucceed(fs.Sub(strconv.Itoa(int(skipped))))
+			// An old data file with no metadata makes storage skip the directory.
+			Expect(xfs.WriteFile(
+				MustSucceed(fs.Sub(strconv.Itoa(int(skipped)))),
+				"1.domain",
+				[]byte{1},
+			)).To(Succeed())
 			errs := make(chan error, 1)
 			ts := MustOpenContext(cesium.Open(
 				ctx,
@@ -132,6 +137,7 @@ var _ = Describe("Purge", func() {
 				cesium.WithFS(fs),
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
+			StartRun(ts.Run)
 			Expect(errs).To(Receive(MatchError(cesium.ErrMetaInvalid)))
 			Expect(ts.CreateChannel(ctx, cesium.Channel{
 				Key:      uint32(index),
@@ -168,6 +174,24 @@ var _ = Describe("Purge", func() {
 				)),
 			))
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(data)))
+		})
+
+	It("Should leave a clock with no channel out of the list, and refuse to purge it",
+		func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			node, _ = openNodeWithClock(ctx, clock)
+			Expect(keptKeys(ctx)).To(BeEmpty())
+			stored := MustSucceed(node.Storage.TS.Keys())
+			Expect(channel.Purge(
+				ctx,
+				node.DB,
+				node.Storage.TS,
+				[]channel.Key{clock},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("is a clock that holds the stamps")),
+			))
+			Expect(node.Storage.TS.Keys()).To(Equal(stored))
 		})
 
 	DescribeTable("Should refuse a purge and remove nothing", func(

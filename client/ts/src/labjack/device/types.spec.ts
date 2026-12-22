@@ -33,7 +33,6 @@ describe("deviceZ", () => {
       digitalOutput: {},
     });
     expect(device.identifier).toEqual("");
-    expect(device.readIndex).toBeUndefined();
   });
 
   it("should parse the port maps of a device", () => {

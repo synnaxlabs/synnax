@@ -49,22 +49,3 @@ export const numberSource = (channel: channel.Key): telem.NumberSourceSpec =>
     segments: { valueStream: telem.streamChannelValue({ channel }) },
     outlet: "valueStream",
   });
-
-export interface SmoothedNumberSourceArgs {
-  channel: channel.Key;
-  rollingAverage: number;
-}
-
-/** smoothedNumberSource builds the rolling-average read pipeline for a channel. */
-export const smoothedNumberSource = ({
-  channel,
-  rollingAverage,
-}: SmoothedNumberSourceArgs): telem.NumberSourceSpec =>
-  telem.sourcePipeline("number", {
-    connections: [{ from: "valueStream", to: "rollingAverage" }],
-    segments: {
-      valueStream: telem.streamChannelValue({ channel }),
-      rollingAverage: telem.rollingAverage({ windowSize: rollingAverage }),
-    },
-    outlet: "rollingAverage",
-  });

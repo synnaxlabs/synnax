@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 func analyzeSchema(source string) *resolution.Table {
@@ -28,7 +29,7 @@ func analyzeSchema(source string) *resolution.Table {
 		"schemas/synnax/channel.oracle", "channel",
 		loader, table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	return table
 }
 

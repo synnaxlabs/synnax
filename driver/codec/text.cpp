@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -117,11 +118,14 @@ x::errors::Error Text::Field::append_float(double v, x::telem::Series &dst) cons
     return write_float(v, this->narrow, dst);
 }
 
-std::string_view Text::Field::value(const std::vector<std::string_view> &items) const {
+std::string_view Text::Field::value(
+    const std::vector<std::string_view> &items,
+    const std::size_t fixed
+) const {
     if (!this->tagged)
         return this->position < items.size() ? x::strings::trim(items[this->position])
                                              : std::string_view{};
-    for (const auto item: items) {
+    for (const auto item: items | std::views::drop(fixed)) {
         const auto t = x::strings::trim(item);
         const auto claimed = [&t](const std::string &l) { return t.starts_with(l); };
         if (t.starts_with(this->tag) && !std::ranges::any_of(this->longer, claimed))
@@ -154,7 +158,11 @@ Text::create(const std::vector<TextMessage> &messages) {
     t.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
         const auto &m = messages[i];
-        Message msg{.name = m.name, .delimiter = m.payload.delimiter};
+        Message msg{
+            .name = m.name,
+            .delimiter = m.payload.delimiter,
+            .prefix = m.payload.prefix.size(),
+        };
         std::map<icd::FieldKey, const icd::TextField *> by_key;
         for (const auto &f: m.payload.fields)
             by_key[icd::base(f).key] = &f;
@@ -232,9 +240,12 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
     if (!found.has_value()) return std::nullopt;
     auto &m = this->messages[*found];
     this->items.clear();
+    std::size_t fixed = 0;
     for (std::size_t start = 0;;) {
         const auto end = line.find(m.delimiter, start);
-        this->items.push_back(line.substr(start, end - start));
+        const auto item = line.substr(start, end - start);
+        this->items.push_back(item);
+        if (start + item.size() <= m.prefix) fixed++;
         if (end == std::string_view::npos) break;
         start = end + m.delimiter.size();
     }
@@ -243,7 +254,7 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
         const auto &f = m.fields[i];
         auto &dst = m.samples[i];
         dst.clear();
-        const auto value = f.value(this->items);
+        const auto value = f.value(this->items, fixed);
         auto err = f.decode(value, dst);
         if (!err) continue;
         dst.clear();

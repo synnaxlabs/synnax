@@ -119,8 +119,9 @@ lowercase (worker thread) modules.
 | Upper 2D Canvas          | 2       | Upper 2D canvas for rendering items above other canvases, such as tooltips.          |
 | HTML Legend              | 4       | Above the upper and lower 2D canvases.                                               |
 | Upper Schematic Elements | 4       | Above the upper P&ID elements.                                                       |
-| Dropdown                 | 5       | Above everything except for tooltips.                                                |
 | Dropdown Input           | 6       | Above the dropdown to ensure shadows and border are ok.                              |
 | Mosaic Mask              | 7       | Above everything but below tooltips and context.                                     |
-| Context Menu             | 8       | Above everything but below tooltips.                                                 |
-| Default HTML Tooltips    | 9       | Strictly above everything.                                                           |
+
+Dropdowns, context menus, tooltips, and dialogs render in the browser top layer, with
+the Popover API or a native dialog. They show above every z-index, so they have no
+z-index of their own.

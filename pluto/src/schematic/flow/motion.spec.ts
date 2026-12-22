@@ -17,14 +17,13 @@ const createTrack = (): Flow.Track => {
   marks.append(document.createElementNS(svg, "path"));
   return {
     marks,
-    glow: document.createElementNS(svg, "path"),
     width: 7,
     pattern: Flow.BORE,
     total: 90,
     offset: 0,
   };
 };
-const sample = { fraction: 1, stale: false, glow: "changing" } as const;
+const sample = { fraction: 1, stale: false };
 
 describe("line motion", () => {
   it("should map signed rates to speed with a dead zone and a cap", () => {
@@ -47,15 +46,13 @@ describe("line motion", () => {
     const at = offset();
     expect(m.update(t, { ...sample, fraction: 0 }, false)).toBe(true);
     expect(offset()).toBe(at);
-    expect(Number(t.glow.getAttribute("opacity"))).toBeGreaterThan(0);
     m.step(200);
     expect(at - offset()).toBeCloseTo(6.6 * Math.exp(-0.4));
     for (let i = 3; i < 30; i++) m.step(i * 100);
     expect(m.step(3000)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0");
-    expect(t.glow.getAttribute("opacity")).toBe("0");
   });
-  it("should discard motion and glow when the line loses data", () => {
+  it("should discard motion when the line loses data", () => {
     const m = new Flow.Motion(),
       t = createTrack();
     m.update(t, sample, false);
@@ -64,19 +61,16 @@ describe("line motion", () => {
     expect(m.step(100)).toBe(false);
     expect(m.update(t, { ...sample, fraction: 0 }, false)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0");
-    expect(t.glow.getAttribute("opacity")).toBe("0");
   });
   it("should freeze stale marks at 40% and respect reduced motion", () => {
     const m = new Flow.Motion(),
       t = createTrack();
-    m.update(t, { ...sample, glow: "flowing" }, false);
+    m.update(t, sample, false);
     m.step(0);
     m.step(50);
     const before = t.marks.innerHTML;
-    expect(Number(t.glow.getAttribute("opacity"))).toBeGreaterThan(0);
     expect(m.update(t, { ...sample, stale: true }, false)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0.4");
-    expect(t.glow.getAttribute("opacity")).toBe("0");
     expect(t.marks.innerHTML).toBe(before);
     expect(m.update(t, sample, true)).toBe(false);
     expect(t.marks.innerHTML).toBe(before);
@@ -105,5 +99,74 @@ describe("line motion", () => {
     };
     new Flow.Motion().update(t, { ...sample, fraction: -1 }, false);
     expect(t.marks.firstElementChild?.getAttribute("d")).toContain("L32.5,0");
+  });
+});
+
+describe("line tint", () => {
+  it("should tint a resting liquid at 10% and a moving liquid at 40%", () => {
+    expect(Flow.lineTint(2, false)).toBe(Flow.TINT.rest);
+    expect(Flow.lineTint(2, true)).toBe(Flow.TINT.moving);
+  });
+
+  it("should tint gas and two phase at their share of a liquid", () => {
+    expect(Flow.lineTint(1, false)).toBeCloseTo(0.035);
+    expect(Flow.lineTint(3, true)).toBeCloseTo(0.26);
+  });
+
+  it("should give an empty line no tint and an unknown contents value none", () => {
+    expect(Flow.lineTint(0, true)).toBe(0);
+    expect(Flow.lineTint(7, false)).toBeUndefined();
+  });
+});
+
+describe("tint fade", () => {
+  const createGroup = (): SVGGElement =>
+    document.createElementNS("http://www.w3.org/2000/svg", "g");
+  const opacity = (el: Element): number => Number(el.getAttribute("opacity"));
+
+  it("should take its first target at once", () => {
+    const fade = new Flow.Fade(),
+      el = createGroup();
+    expect(fade.update(el, 0.1, false)).toBe(false);
+    expect(el.getAttribute("opacity")).toBe("0.1");
+  });
+
+  it("should ease out to a new target over 250 ms and release the loop", () => {
+    const fade = new Flow.Fade(),
+      el = createGroup();
+    fade.update(el, 0.1, false);
+    expect(fade.update(el, 0.4, false)).toBe(true);
+    expect(fade.step(1000)).toBe(true);
+    expect(opacity(el)).toBeCloseTo(0.1);
+    expect(fade.step(1125)).toBe(true);
+    expect(opacity(el)).toBeCloseTo(0.1 + 0.3 * (1 - 0.5 ** 3));
+    expect(fade.step(1250)).toBe(false);
+    expect(el.getAttribute("opacity")).toBe("0.4");
+  });
+
+  it("should turn back from where it is when the target changes", () => {
+    const fade = new Flow.Fade(),
+      el = createGroup();
+    fade.update(el, 0, false);
+    fade.update(el, 0.4, false);
+    fade.step(0);
+    fade.step(125);
+    const at = opacity(el);
+    expect(fade.update(el, 0, false)).toBe(true);
+    fade.step(200);
+    expect(opacity(el)).toBeCloseTo(at);
+    fade.step(450);
+    expect(el.getAttribute("opacity")).toBe("0");
+  });
+
+  it("should snap under reduced motion and on a new element", () => {
+    const fade = new Flow.Fade(),
+      el = createGroup();
+    fade.update(el, 0.1, false);
+    expect(fade.update(el, 0.4, true)).toBe(false);
+    expect(el.getAttribute("opacity")).toBe("0.4");
+    const next = createGroup();
+    expect(fade.update(next, 0, false)).toBe(false);
+    expect(next.getAttribute("opacity")).toBe("0");
   });
 });

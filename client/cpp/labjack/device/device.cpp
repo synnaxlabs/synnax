@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/labjack/device/proto.gen.h"
+
+#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
+#include "core/pkg/transport/grpc/labjack/device/device.pb.h"
 
 namespace synnax::labjack::device {
 Client::Client(

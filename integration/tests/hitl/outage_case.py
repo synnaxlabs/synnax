@@ -27,7 +27,8 @@ from tests.driver.outage_case import (
     rack_running,
     start_loss,
 )
-from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT, running
+from tests.driver.outage_counter import SPACING, STATUS_TIMEOUT
+from tests.driver.task import is_running
 from tests.hitl.remote_driver import RemoteDriver, RemoteDriverCase
 
 LOST = "Driver not running"
@@ -136,7 +137,7 @@ class RemoteOutageCase[DriverT: RemoteDriver](RemoteDriverCase[DriverT]):
         sends its statuses again."""
         for key in tasks:
             wait.task(
-                self.client, key, running, since=outage.end, timeout=STATUS_TIMEOUT
+                self.client, key, is_running, since=outage.end, timeout=STATUS_TIMEOUT
             )
 
     def check_dropped(self, task: sy.task.Key, frames: int) -> None:

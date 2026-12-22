@@ -83,10 +83,10 @@ export interface Manager {
   setVisible: (value: boolean) => Promise<void>;
   setFullscreen: (value: boolean) => Promise<void>;
   center: () => Promise<void>;
-  setPosition: (xy: xy.XY) => Promise<void>;
-  setSize: (dims: dimensions.Dimensions) => Promise<void>;
-  setMinSize: (dims: dimensions.Dimensions) => Promise<void>;
-  setMaxSize: (dims: dimensions.Dimensions) => Promise<void>;
+  setPosition: (xy: xy.Crude) => Promise<void>;
+  setSize: (dims: dimensions.Crude) => Promise<void>;
+  setMinSize: (dims: dimensions.Crude) => Promise<void>;
+  setMaxSize: (dims: dimensions.Crude) => Promise<void>;
   setResizable: (value: boolean) => Promise<void>;
   setSkipTaskbar: (value: boolean) => Promise<void>;
   setAlwaysOnTop: (value: boolean) => Promise<void>;

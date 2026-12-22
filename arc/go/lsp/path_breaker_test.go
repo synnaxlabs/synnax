@@ -98,11 +98,22 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 			Position:     protocol.Position{Line: 1, Character: 4},
 			NewName:      "base",
 		}))
-		Expect(result).ToNot(BeNil())
-		Expect(result.Changes[docURI]).ToNot(ContainElement(HaveField(
-			"Range.Start",
-			protocol.Position{Line: 2, Character: 17},
-		)), "edits: %v", result.Changes[docURI])
+		Expect(result.Changes[docURI]).To(ConsistOf(
+			protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 1, Character: 4},
+					End:   protocol.Position{Line: 1, Character: 9},
+				},
+				NewText: "base",
+			},
+			protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 2, Character: 9},
+					End:   protocol.Position{Line: 2, Character: 14},
+				},
+				NewText: "base",
+			},
+		))
 	})
 
 	It("L7 shows no other channel on a segment of a path that does not resolve",

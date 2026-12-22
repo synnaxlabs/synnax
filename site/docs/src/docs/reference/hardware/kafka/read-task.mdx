@@ -41,9 +41,9 @@ The task reads a field into a channel only when the record binds the field to on
 - **Values** -> each record value must be a JSON, text, or binary message. The task does
   not read Avro or Protobuf.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+  channel must have the same multiplexor values. The Console gives the fields of each
+  set of values their own index channel. For a payload whose multiplexor does not select
+  a field, the task writes the default of the field, or nothing when it has none.
 - **Strings** -> a string channel records the text. The **Enum mapping** of a string
   field maps text labels to channel values. A number or boolean field reads a
   [word](/reference/hardware/icds/reference#words) as the value of an entry of its
@@ -224,7 +224,7 @@ channel and shows a [skip warning](#skipped-of-records). Kafka timestamps only c
 milliseconds, so a record with a Kafka timestamp in the same millisecond as the last
 written timestamp goes 1 ns after it.
 
-In code, put the key of the timestamp field in `index` on the read message.
+In code, put the key of the timestamp field in `time` on the read message.
 
 <Divider.Divider x />
 
@@ -286,7 +286,7 @@ Each message of a record has these settings:
 | Field      | Default | Notes                                                                                       |
 | ---------- | ------- | ------------------------------------------------------------------------------------------- |
 | `message`  |         | The key of the message in the ICD.                                                          |
-| `index`    |         | **Source** in the Console. The key of the timestamp field. Absent uses the Kafka timestamp. |
+| `time`     |         | **Source** in the Console. The key of the timestamp field. Absent uses the Kafka timestamp. |
 | `bindings` | `[]`    | The fields to read. A field with no binding is not read.                                    |
 
 A binding has a `field`, the key of a field of the message, and a `channel`, the channel

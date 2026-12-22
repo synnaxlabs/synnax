@@ -213,7 +213,11 @@ export default {
 
 ## Old Core version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -253,7 +257,11 @@ The major and minor version of the client is newer than the Core.
 [Upgrade the Core](/reference/enterprise/upgrade), or install the client version that
 matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -282,7 +290,11 @@ matches the Core:
 
 ## Old client version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -321,7 +333,11 @@ The client is older than the Core.
 
 Install the client version that matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -438,7 +454,11 @@ Synchronize both clocks with a time server, for example with NTP.
 
 ## Cannot reach the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -676,7 +696,11 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
 
 ## Channel not found
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -795,7 +819,7 @@ The write holds samples for a data channel, but not for its index channel.
 </Problem.Cause>
 <Problem.Fix>
 
-Add the timestamps to the write, or turn on auto-index. See
+Add the timestamps to the write, or let the Core make them. See
 [the rules of writes](/reference/client/write-data#the-rules-of-writes).
 
 </Problem.Fix>

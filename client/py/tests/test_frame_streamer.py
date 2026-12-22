@@ -359,7 +359,10 @@ class TestStreamer:
     def test_downsample_negative(
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        ):
             with client.open_streamer(virtual_channel.key, downsample_factor=-1):
                 ...
 
@@ -440,7 +443,10 @@ class TestAsyncStreamer:
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should reject a negative downsample factor."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        ):
             await client.open_async_streamer(virtual_channel.key, downsample_factor=-1)
 
     @pytest.mark.asyncio

@@ -44,13 +44,18 @@ export const { use: useRetrieveMultiple, useResult: useResultMultiple } =
     getCached: ({ client, query: { keys } }) => client.colors.watch(keys).getCached(),
   });
 
-const { useEnsure } = Flux.createRetrieve<RetrieveQuery, color.Named>({
+const retrieveSingle = Flux.createRetrieve<RetrieveQuery, color.Named>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) => await client.colors.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
     client.colors.watch(key).onChange(handler),
   getCached: ({ client, query: { key } }) => client.colors.watch(key).getCached(),
 });
+
+const { useEnsure } = retrieveSingle;
+
+/** Returns the tombstone of a deleted color, or null while it is present. */
+export const { useTombstone } = retrieveSingle;
 
 export type ListQuery = aetherColor.ListQuery;
 

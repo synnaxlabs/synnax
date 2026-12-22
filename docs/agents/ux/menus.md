@@ -139,8 +139,8 @@
   "Disconnected" from the status `connected` flag, in the color of the status variant.
   Its tooltip shows the message and the description. A word from the variant was
   rejected, because one variant covers both states. The Core gives a device that no
-  Driver has reached the disabled status "Device status unknown", so its badge is a gray
-  "Disconnected". Only a device with no status shows a gray "Unknown" badge, with no
-  tooltip. The disabled variant alone never means unknown: a Driver also writes it. A
-  select of a connectionless integration, such as UDP, shows no badge and no status dot,
-  because nothing checks whether the Driver reaches its devices.
+  Driver has reached the info status "Waiting for the Driver", so its badge is
+  "Disconnected" in the info color. Only a device with no status shows a gray "Unknown"
+  badge, with no tooltip. The disabled variant alone never means unknown: a Driver also
+  writes it. A select of a connectionless integration, such as UDP, shows no badge and
+  no status dot, because nothing checks whether the Driver reaches its devices.

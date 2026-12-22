@@ -126,6 +126,7 @@ func BenchmarkDeleteTimeRange(b *testing.B) {
 		if err := db.DeleteTimeRange(
 			b.Context(),
 			keys,
+			nil,
 			start.Range(start+benchFrameSamples),
 		); err != nil {
 			b.Fatal(err)

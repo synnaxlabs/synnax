@@ -82,7 +82,6 @@ var _ = Describe("Check: a rename of one of two channels that share a name", fun
 				Position:     at,
 				NewName:      "pt_02",
 			}))
-			Expect(result).ToNot(BeNil())
 			Expect(result.Changes[docURI]).To(Equal(edits))
 			Expect(renamed).To(Equal([]int{key}))
 		},

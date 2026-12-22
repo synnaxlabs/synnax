@@ -430,11 +430,9 @@ class Use:
         trigger = STARTS[self.start]
         if not trigger:
             return text
-        if self.form == "anonymous":
-            return f"{trigger} => {text}"
-        if self.holder == "sequence":
+        if self.holder == "sequence" and self.form != "anonymous":
             return f"{trigger} => next\n{text}"
-        return f"w_{self.key} := {text}\n{trigger} => w_{self.key}"
+        return f"{trigger} => {text}"
 
 
 MATRIX = [

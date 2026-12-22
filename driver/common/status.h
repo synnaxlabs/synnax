@@ -75,10 +75,12 @@ enum class Background {
     CoreWait,
     /// @brief the queue of frames for the Core lags or drops frames.
     Forwarder,
+    /// @brief an input of a calculation holds no sample for the output's stamps.
+    StaleInput,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 2;
+constexpr size_t BACKGROUND_SOURCES = 3;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from

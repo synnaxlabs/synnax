@@ -47,11 +47,12 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// fails the delete or the Retarget.
 	OnRewrite func(ctx context.Context, tx Tx, e E) error
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
-	// of each write that sets an entry of that table which an entry of this table holds
-	// through a Use reference, or through a chain of them, after Gorp writes it, with
-	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
-	// once for each entry that the write sets, so a hook must be idempotent. An error
-	// fails the write.
+	// of each write that sets an entry of that table which an entry of this table
+	// depends on, after Gorp writes it, with the dependent entry. An entry depends on
+	// each entry it holds through a Use reference, and on each entry that one of those
+	// reaches through references of any kind. Hooks of nearer entries run first. The
+	// hook of an entry runs once for each entry that the write sets, so a hook must be
+	// idempotent. An error fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Issued reports whether the table issued key k: a deleted entry's key counts, and
 	// a key the table has not issued yet does not. A Weak reference may point at the
@@ -175,6 +176,15 @@ func OpenTable[K Key, E Entry[K]](
 	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
+	if err := t.startPopulate(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// startPopulate starts the scan that populates the indexes and references of t, and
+// returns once each index holds its populate lock. It unregisters t on failure.
+func (t *Table[K, E]) startPopulate(ctx context.Context, cfg TableConfig[K, E]) error {
 	var (
 		inserts   []func(E)
 		finishes  []func(error)
@@ -188,14 +198,14 @@ func OpenTable[K Key, E Entry[K]](
 		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
 	}); err != nil {
 		t.unregister()
-		return nil, err
+		return err
 	}
 	if err := t.registerIndexes(); err != nil {
 		close(closing)
 		close(locked)
 		<-populated
 		t.unregister()
-		return nil, err
+		return err
 	}
 	// Acquire each index's populate lock before OpenTable returns, so that no commit
 	// reaches an index before the scan that would insert the same entry again.
@@ -208,7 +218,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg.DB.registry.addIndexed(t.keyPrefix, t)
 	close(locked)
 	t.closing, t.populated = closing, populated
-	return t, nil
+	return nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.

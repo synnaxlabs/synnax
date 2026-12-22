@@ -75,8 +75,8 @@ func (r *locatedReader) ReadAt(p []byte, off int64) (int, error) {
 	return r.RangeReader.ReadAt(p, off)
 }
 
-// clockedSource opens the ranges of db, which name clock 1 when they start before 15 s
-// and clock 3 otherwise.
+// clockedSource opens the ranges of db, which start at the first sample of clock 1 when
+// they start before 15 s, and at the second of clock 3 otherwise.
 type clockedSource struct{ db *domain.DB }
 
 var _ domain.Source = clockedSource{}
@@ -92,6 +92,13 @@ func (r clockedRanges) Clock() uint32 {
 		return 1
 	}
 	return 3
+}
+
+func (r clockedRanges) Alignment() telem.Alignment {
+	if r.Clock() == 1 {
+		return telem.NewAlignment(0, 0)
+	}
+	return telem.NewAlignment(0, 1)
 }
 
 // movedSeries is a series that the nth move of an iterator read.
@@ -159,7 +166,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				dataDB,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(telem.TimeRangeMax),
+				unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
@@ -170,6 +177,17 @@ var _ = Describe("Reads", func() {
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeFalse())
 			Expect(i.Close()).To(Succeed())
 			Expect(dataDB.Holds()).To(BeZero())
+		})
+
+		It("Should give each iterator the Reads that opened it", func() {
+			reads := unary.NewReads(PanicLogger(), data)
+			i := MustSucceed(reads.OpenIterator(
+				dataDB,
+				&index.Domain{DB: idxDB, Channel: idx},
+			))
+			Expect(i.Reads()).To(BeIdenticalTo(reads))
+			Expect(i.Reads()).ToNot(BeIdenticalTo(unary.NewReads(PanicLogger(), data)))
+			Expect(i.Close()).To(Succeed())
 		})
 
 		It("Should refuse a config that is not valid", func() {
@@ -355,7 +373,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				src,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(start.Range(telem.TimeStampMax)),
+				unary.IteratorConfig{Bounds: start.Range(telem.TimeStampMax)},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())

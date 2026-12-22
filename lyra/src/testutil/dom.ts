@@ -105,6 +105,24 @@ export const mockGeometry = (width: number, height: number): void => {
   });
 };
 
+/** @returns the rect of a box at left and top, width wide and height tall. */
+export const createRect = (
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): DOMRect => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+  x: left,
+  y: top,
+  toJSON: () => ({}),
+});
+
 export const mockBoundingClientRect = (
   top: number,
   left: number,

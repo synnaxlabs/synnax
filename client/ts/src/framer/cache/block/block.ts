@@ -18,7 +18,6 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { UnexpectedError } from "@/errors";
 import type { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { insertion } from "@/framer/cache/insertion";
@@ -59,14 +58,10 @@ export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${ti
 
 const OFFSET_MASK = (1n << 32n) - 1n;
 
-/** @returns the alignment of the sample at the offset of the domain. */
-export const alignmentOf = (domain: number | bigint, offset: number): bigint =>
-  (BigInt(domain) << 32n) | BigInt(offset);
-
-/** @returns the domain of the alignment: a Core domain, or a raw block tile. */
+/** @returns the number of the alignment: the stretch of its sample on its clock. */
 export const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
-/** @returns the sample offset of the alignment in its domain. */
+/** @returns the index of the alignment's sample in its number. */
 export const offsetOf = (alignment: bigint): number => Number(alignment & OFFSET_MASK);
 
 const derive = (
@@ -84,78 +79,8 @@ const derive = (
     alignment,
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
+    trusted: true,
   });
-
-/** A series in block alignment, with its stretch: the domain of its Core alignment. */
-export interface Placed {
-  series: Series;
-  stretch: bigint;
-}
-
-// A run of index samples with consecutive Core alignments.
-interface Segment {
-  start: bigint;
-  end: bigint;
-  offset: number;
-}
-
-/**
- * Sets block alignment on a fetch's series of one channel and one clock in one block.
- * Block alignment is (tile << 32) | offset, where offset counts the clock's stamps from
- * the block start.
- * @param tile - The raw block the series are in.
- * @param base - The clock's stamps in the block before the fetch's start.
- * @param timestamps - The fetch's stamps of the clock in the block, in time order.
- * @param series - The fetch's series of the channel on the clock in the block.
- * @returns the non-empty series, with block alignment.
- * @throws {UnexpectedError} if a series has no index samples with its Core alignment.
- */
-export const align = (
-  tile: number,
-  base: number,
-  timestamps: Series[],
-  series: Series[],
-): Placed[] => {
-  const segments: Segment[] = [];
-  let offset = base;
-  for (const s of timestamps) {
-    const last = segments.at(-1);
-    const end = s.alignment + BigInt(s.length);
-    if (last?.end === s.alignment) last.end = end;
-    else segments.push({ start: s.alignment, end, offset });
-    offset += s.length;
-  }
-  // A repeated Core number starts a new space, so a series below the part of the
-  // cursor's segment already taken pairs with a later segment.
-  let cursor = 0;
-  let taken: bigint | null = null;
-  return series
-    .filter((s) => s.length > 0)
-    .map((s) => {
-      const { lower, upper } = s.alignmentBounds;
-      let g = cursor;
-      while (
-        g < segments.length &&
-        (lower < segments[g].start ||
-          segments[g].end < upper ||
-          (g === cursor && taken != null && lower < taken))
-      )
-        g++;
-      if (g === segments.length)
-        throw new UnexpectedError(
-          `no index samples share alignment ${lower} in raw block ${tile}`,
-        );
-      cursor = g;
-      taken = upper;
-      const seg = segments[g];
-      return {
-        series: derive(s, {
-          alignment: alignmentOf(tile, seg.offset + Number(lower - seg.start)),
-        }),
-        stretch: domainOf(s.alignment),
-      };
-    });
-};
 
 /**
  * @returns the position of the first sample of the timestamp series at or after t,
@@ -164,11 +89,7 @@ export const align = (
 export const search = (s: Series, t: bigint, lo = 0): number =>
   lo + array.partitionPoint(s.length - lo, (i) => BigInt(s.data[lo + i]) >= t);
 
-/** @returns the number of samples of the timestamp series stamped before ts. */
-export const countBefore = (timestamps: Series[], ts: TimeStamp): number =>
-  timestamps.reduce((count, s) => count + search(s, ts.valueOf()), 0);
-
-/** The stamps of a clock and samples of one channel that a fetch read in one block. */
+/** The stamps and samples of one channel that a fetch read in one block. */
 export interface Part {
   timestamps: Series[];
   series: Series[];
@@ -185,72 +106,36 @@ const cut = (s: Series, tr: TimeRange): Series =>
   });
 
 /**
- * Splits a fetch's series of one channel at raw block edges, and cuts the time range of
- * each part to its block. A series cut in two copies its samples, so a block never
- * holds the buffer of samples another block holds. Samples with no index sample of the
- * same Core alignment stay out, as when the Core commits a channel before its index.
- * @param timestamps - The fetch's stamps of the series' clock, in time order.
- * @param series - The fetch's series of the channel on the clock, in time order.
- * @returns the part of each raw block that holds index samples, by block tile, in
- * block order.
+ * Splits a fetch's series of one channel at raw block edges by their stamps, and cuts
+ * the time range of each part to its block. A series cut in two copies its samples, so
+ * a block never holds the buffer of samples another block holds. Each sample keeps its
+ * Core alignment.
+ * @param series - The fetch's series of the channel.
+ * @param times - The stamps of each series, at its alignment and with its length.
+ * @returns the part of each raw block that holds samples, by block tile.
  */
-export const split = (timestamps: Series[], series: Series[]): Map<number, Part> => {
+export const split = (series: Series[], times: Series[]): Map<number, Part> => {
   const parts = new Map<number, Part>();
-  // edges holds the stamps of each part and their Core alignment bounds, in order.
-  const edges: Array<{
-    part: Part;
-    range: TimeRange;
-    stamps: Series;
-    lower: bigint;
-    upper: bigint;
-  }> = [];
-  for (const ts of timestamps)
-    for (let lo = 0; lo < ts.length;) {
-      const tile = rawTile(new TimeStamp(ts.data[lo]));
+  series.forEach((s, i) => {
+    const t = times[i];
+    for (let lo = 0; lo < t.length;) {
+      const tile = rawTile(new TimeStamp(t.data[lo]));
       const range = grid.tileRange({ level: RAW_LEVEL, tile });
-      const hi = search(ts, range.end.valueOf(), lo);
+      const hi = search(t, range.end.valueOf(), lo);
       const part = map.getOrInsert(parts, tile, () => ({
         timestamps: [],
         series: [],
         newestEnd: null,
       }));
-      const stamps = cut(ts.slice(lo, hi), range);
-      part.timestamps.push(stamps);
-      const lower = ts.alignment + BigInt(lo);
-      edges.push({ part, range, stamps, lower, upper: lower + BigInt(hi - lo) });
+      const whole = lo === 0 && hi === t.length;
+      const stamps = whole ? t : t.slice(lo, hi);
+      part.series.push(cut(whole ? s : s === t ? stamps : s.slice(lo, hi), range));
+      part.timestamps.push(cut(stamps, range));
+      const end = new TimeStamp(BigInt(t.data[hi - 1]) + 1n);
+      if (part.newestEnd == null || end.after(part.newestEnd)) part.newestEnd = end;
       lo = hi;
     }
-  // A series takes the edges from the cursor on that its Core alignments overlap. A
-  // repeated Core number starts a new space, so a series below the part of the cursor's
-  // edge already taken, or an edge below the one before it, starts a later run.
-  let e = 0;
-  let taken: bigint | null = null;
-  for (const s of series) {
-    const { lower, upper } = s.alignmentBounds;
-    let i = e;
-    while (
-      i < edges.length &&
-      (edges[i].upper <= lower ||
-        upper <= edges[i].lower ||
-        (i === e && taken != null && lower < taken))
-    )
-      i++;
-    for (let prev: bigint | null = null; i < edges.length; i++) {
-      const edge = edges[i];
-      if (upper <= edge.lower || (prev != null && edge.lower < prev)) break;
-      const from = edge.lower > lower ? edge.lower : lower;
-      const to = edge.upper < upper ? edge.upper : upper;
-      edge.part.series.push(
-        cut(s.slice(Number(from - lower), Number(to - lower)), edge.range),
-      );
-      edge.part.newestEnd = new TimeStamp(
-        BigInt(edge.stamps.data[Number(to - 1n - edge.lower)]) + 1n,
-      );
-      prev = edge.upper;
-      e = i;
-      taken = to;
-    }
-  }
+  });
   return parts;
 };
 
@@ -259,29 +144,81 @@ const sumBytes = (series: Series[]): number =>
 
 const NO_SERIES: readonly Series[] = [];
 
-// The offset at which the samples of a clock start a stretch.
-interface Mark {
-  offset: number;
-  stretch: bigint;
-}
-
-// Returns the stretch of the sample at the offset.
-const stretchAt = (marks: Mark[], offset: number): bigint | undefined =>
-  marks.findLast((m) => m.offset <= offset)?.stretch;
-
 const byStart = (a: Series, b: Series): number => {
   const x = a.timeRange.start.valueOf();
   const y = b.timeRange.start.valueOf();
   if (x !== y) return x < y ? -1 : 1;
-  return a.clock - b.clock;
+  if (a.clock !== b.clock) return a.clock - b.clock;
+  return a.alignment < b.alignment ? -1 : a.alignment > b.alignment ? 1 : 0;
 };
 
-const NO_COUNTS: ReadonlyMap<number, number> = new Map();
+const byAlignment = (a: Series, b: Series): number =>
+  a.alignment < b.alignment ? -1 : a.alignment > b.alignment ? 1 : 0;
+
+// Returns true when the time ranges can hold samples of one stretch. A series with no
+// time range can be in any.
+const meets = (a: TimeRange, b: TimeRange): boolean =>
+  a.isZero || b.isZero || a.overlapsWith(b);
+
+// Returns true when a and b are in one alignment space: the same number, and spans that
+// can hold the same stretch. A repeated number with other stamps is another space.
+const sameSpace = (a: Series, b: Series): boolean =>
+  domainOf(a.alignment) === domainOf(b.alignment) && meets(a.timeRange, b.timeRange);
+
+// Returns true when s holds a sample at each alignment of t, in the space of t.
+const holds = (s: Series, t: Series): boolean =>
+  sameSpace(s, t) &&
+  s.alignment <= t.alignment &&
+  t.alignmentBounds.upper <= s.alignmentBounds.upper;
+
+// Returns true when the series goes at the end of the list: it starts after the last
+// series of the list, in its number, at a later alignment.
+const follows = (list: Series[], series: Series): boolean => {
+  const last = list.at(-1);
+  if (last == null) return true;
+  return (
+    domainOf(last.alignment) === domainOf(series.alignment) &&
+    last.alignmentBounds.upper <= series.alignment &&
+    !series.timeRange.start.before(last.timeRange.start)
+  );
+};
+
+// Adds the series to the ordered list of one clock's series. Samples the list holds
+// in the series' space win. Returns the list in time order.
+const insertInto = (list: Series[], series: Series): Series[] => {
+  if (follows(list, series)) return [...list, series];
+  const space = list.filter((s) => sameSpace(s, series)).sort(byAlignment);
+  const plan = insertion.buildPlan(
+    space.map((s) => s.alignmentBounds),
+    series.alignmentBounds,
+  );
+  if (plan == null) return list;
+  const { removeBefore, removeAfter, insertInto: at, deleteInBetween } = plan;
+  let s = series.slice(removeBefore, series.length - removeAfter);
+  if (s.length === 0) return list;
+  // A slice keeps the untrimmed time range, which overlaps the neighbors it was
+  // trimmed against.
+  if (removeBefore > 0 || removeAfter > 0) {
+    const { start, end } = s.timeRange;
+    s = derive(s, {
+      timeRange: new TimeRange(
+        removeBefore > 0 ? space[at - 1].timeRange.end : start,
+        removeAfter > 0 ? space[at + deleteInBetween].timeRange.start : end,
+      ),
+    });
+  }
+  const dropped = new Set(space.slice(at, at + deleteInBetween));
+  const next = list.filter((x) => !dropped.has(x));
+  next.push(s);
+  return next.sort(byStart);
+};
 
 /**
- * One channel's raw samples over one level 16 tile of the grid, in block alignment.
- * Fetched series cover the block from its start. While a join writes the stream into
- * the block, the stream's buffer holds the samples after them.
+ * One channel's raw samples over one level 16 tile of the grid. Each sample keeps its
+ * Core alignment, and each clock and number has an alignment space of its own. Fetched
+ * series cover the block from its start. While a join writes the stream into the block,
+ * the stream's buffer holds the samples after them. The block of a clock's channel also
+ * holds stamps of the clock that came with other channels' samples.
  */
 export class Raw implements Block {
   readonly range: TimeRange;
@@ -291,15 +228,16 @@ export class Raw implements Block {
   /** Fetched samples cover [coveredStart, coveredEnd). */
   coveredStart: TimeStamp;
   coveredEnd: TimeStamp;
-  // fetched holds the fetched series of each clock in alignment order, with no overlap.
-  // Each clock has an alignment space of its own.
+  // fetched holds the fetched series of each clock in time order, with no overlap in
+  // any alignment space.
   private readonly _fetched = new Map<number, Series[]>();
-  // counts holds the stamps of each clock in [range.start, coveredEnd), with an entry
-  // for every clock the block holds a series or a count of.
-  private readonly counts = new Map<number, number>();
-  // marks holds the offsets at which each clock's stretches start, in offset order.
-  // Each write marks the offsets it covers, so a cut keeps its samples' stretches.
-  private readonly marks = new Map<number, Mark[]>();
+  // known holds the clocks the block holds a series of or covered a span of.
+  private readonly known = new Set<number>();
+  // stamps holds stamps of the block's channel, as a clock, that came with the samples
+  // of other channels. They tell those samples' times, and are not samples of the
+  // channel, so they claim no coverage.
+  private stamps: Series[] = [];
+  private stampBytes = 0;
   private _buffer: dynamic.Dynamic | null = null;
   // liveStamps holds the stamps of the live buffer when no one series of the clock
   // holds them. It grows with the buffer, so a reader that caches by series keeps its
@@ -335,30 +273,44 @@ export class Raw implements Block {
     return [...this._fetched.values()].flat().sort(byStart);
   }
 
-  /** @returns the fetched series of the clock, in alignment order. */
+  /** @returns the fetched series of the clock, in time order. */
   fetchedOf(clock: number): readonly Series[] {
     return this._fetched.get(clock) ?? NO_SERIES;
   }
 
-  /** The clocks the block holds a series or a stamp count of. */
+  /** The clock of the block's newest series, or undefined when it holds none. */
+  get newestClock(): number | undefined {
+    const live = this.buffer?.leadingBuffer?.clock;
+    if (live != null && live !== 0) return live;
+    let newest: Series | undefined;
+    this._fetched.forEach((list) => {
+      const last = list.at(-1);
+      if (last == null || last.clock === 0) return;
+      if (newest == null || last.timeRange.end.after(newest.timeRange.end))
+        newest = last;
+    });
+    return newest?.clock;
+  }
+
+  /** The clocks the block holds a series of or covered a span of. */
   get clocks(): IterableIterator<number> {
-    return this.counts.keys();
+    const live = this.buffer?.leadingBuffer?.clock;
+    if (live != null) this.known.add(live);
+    return this.known.values();
   }
 
-  /** @returns the stamps of the clock in [range.start, coveredEnd). */
-  count(clock: number): number {
-    return this.counts.get(clock) ?? 0;
-  }
-
-  /** True when the coverage holds a stamp of any clock. */
+  /** True when the block holds a sample. */
   get counted(): boolean {
-    for (const c of this.counts.values()) if (c > 0) return true;
+    if ((this.buffer?.leadingBuffer?.length ?? 0) > 0) return true;
+    for (const series of this._fetched.values())
+      if (series.some((s) => s.length > 0)) return true;
     return false;
   }
 
   get bytes(): number {
     const live = this.buffer?.leadingBuffer?.byteCapacity.valueOf() ?? 0;
     let bytes = live + (this.liveStamps?.stamps.byteCapacity.valueOf() ?? 0);
+    bytes += this.stampBytes;
     for (const series of this._fetched.values()) bytes += sumBytes(series);
     return bytes;
   }
@@ -385,15 +337,12 @@ export class Raw implements Block {
   }
 
   /**
-   * Drops the fetched series of the clock that end at or before the alignment, and
-   * moves coveredStart to start. Alignments and counts stay the same.
-   * @param clock - The clock whose series the alignment is in.
-   * @param alignment - The block alignment of the first sample to keep.
-   * @param start - The time of the sample at the alignment.
+   * Drops the fetched series of the clock whose span ends at or before start, and moves
+   * coveredStart to start.
    */
-  trim(clock: number, alignment: bigint, start: TimeStamp): void {
+  trim(clock: number, start: TimeStamp): void {
     const kept = this.fetchedOf(clock).filter(
-      (s) => s.alignmentBounds.upper > alignment,
+      (s) => s.timeRange.isZero || s.timeRange.end.after(start),
     );
     if (kept.length > 0) this._fetched.set(clock, kept);
     else this._fetched.delete(clock);
@@ -401,17 +350,36 @@ export class Raw implements Block {
   }
 
   /**
-   * Splits the fetched series of the clock that holds the alignment in two views of its
-   * samples, so that the second starts at the alignment.
+   * Drops the stamps that came with other channels' samples, from the oldest, while
+   * they end before start.
+   */
+  trimStamps(start: TimeStamp): void {
+    const at = start.valueOf();
+    const { stamps } = this;
+    let n = 0;
+    while (n < stamps.length && BigInt(stamps[n].data[stamps[n].length - 1]) < at) n++;
+    if (n === 0) return;
+    this.stampBytes -= sumBytes(stamps.slice(0, n));
+    this.stamps = stamps.slice(n);
+  }
+
+  /**
+   * Splits the fetched series of the clock that holds the alignment, in a span that
+   * holds at, in two views of its samples, so that the second starts at the alignment.
    * @param clock - The clock whose series the alignment is in.
-   * @param alignment - The block alignment of the first sample of the second view.
+   * @param alignment - The Core alignment of the first sample of the second view.
    * @param at - The time of the sample at the alignment.
    */
   split(clock: number, alignment: bigint, at: TimeStamp): void {
     const series = this._fetched.get(clock);
     if (series == null) return;
     const i = series.findIndex(
-      (s) => s.alignment < alignment && alignment < s.alignmentBounds.upper,
+      (s) =>
+        s.alignment < alignment &&
+        alignment < s.alignmentBounds.upper &&
+        domainOf(s.alignment) === domainOf(alignment) &&
+        s.timeRange.start.before(at) &&
+        !s.timeRange.end.before(at),
     );
     if (i === -1) return;
     const s = series[i];
@@ -428,26 +396,25 @@ export class Raw implements Block {
   /**
    * Moves the coverage to at least end and seals the block. Call it only when the
    * channel's samples reach end.
-   * @param through - The piece that reaches end. The count of its clock becomes the
-   * block offset after its last sample.
+   * @param through - The piece that reaches end.
    */
   extend(end: TimeStamp, through?: Series): void {
     if (this.coveredEnd.equals(this.range.start)) this.fetchedAt = this.now();
     this.coveredEnd = TimeStamp.max(this.coveredEnd, end);
-    if (through != null)
-      this.counts.set(through.clock, offsetOf(through.alignment) + through.length);
+    if (through != null) this.known.add(through.clock);
     this.sealed = true;
   }
 
   /**
-   * Drops the fetched samples, so reads fetch the block again.
+   * Drops the fetched samples, so reads fetch the block again. The stamps that came
+   * with other channels' samples stay, since those samples keep their times.
    * @returns true if the block held fetched samples or coverage.
    */
   expire(): boolean {
     if (this._fetched.size === 0 && this.coveredEnd.equals(this.range.start))
       return false;
     this._fetched.clear();
-    this.counts.clear();
+    this.known.clear();
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
     this.sealed = false;
@@ -458,118 +425,205 @@ export class Raw implements Block {
    * Drops the samples from at on, and moves the coverage end back to at, so reads fetch
    * the block again from there.
    * @param at - The time of the first sample to drop. Kept samples are before it.
-   * @param offsets - The block offset of the first stamp at or after at, of every clock
-   * of the block. The count of each clock becomes its offset.
+   * @param stampsOf - Returns the stamps of a series, or undefined when unknown.
+   * @returns false, leaving the block alone, when a series that spans at has no known
+   * stamps.
    */
-  truncate(at: TimeStamp, offsets: ReadonlyMap<number, number>): void {
-    offsets.forEach((offset, clock) => {
-      const alignment = alignmentOf(this.tile, offset);
-      this.split(clock, alignment, at);
-      const kept = (this._fetched.get(clock) ?? []).filter(
-        (s) => s.alignment < alignment,
-      );
-      const newest = kept.at(-1);
-      if (newest?.timeRange.end.after(at) === true)
-        kept[kept.length - 1] = derive(newest, {
-          timeRange: new TimeRange(newest.timeRange.start, at),
-        });
+  truncate(at: TimeStamp, stampsOf: (s: Series) => Series | undefined): boolean {
+    const next = new Map<number, Series[]>();
+    for (const [clock, series] of this._fetched) {
+      const kept: Series[] = [];
+      for (const s of series) {
+        if (!s.timeRange.isZero && !s.timeRange.end.after(at)) {
+          kept.push(s);
+          continue;
+        }
+        if (!s.timeRange.isZero && !s.timeRange.start.before(at)) continue;
+        const stamps = stampsOf(s);
+        if (stamps == null) return false;
+        const count = search(stamps, at.valueOf());
+        if (count === 0) continue;
+        const { start } = s.timeRange;
+        kept.push(derive(s.sub(0, count), { timeRange: new TimeRange(start, at) }));
+      }
+      next.set(clock, kept);
+    }
+    next.forEach((kept, clock) => {
       if (kept.length > 0) this._fetched.set(clock, kept);
       else this._fetched.delete(clock);
-      this.counts.set(clock, offset);
     });
     this.coveredEnd = at;
     this.sealed = false;
-  }
-
-  /**
-   * @returns the block offset of the first index sample stamped at or after t, or null
-   * when the block's samples cannot tell it. Call it only on a block of an index
-   * channel.
-   */
-  indexOffset(t: TimeStamp): number | null {
-    if (!t.after(this.coveredStart)) return null;
-    if (!this.joined && this.coveredEnd.before(t)) return null;
-    const live = this.buffer?.leadingBuffer;
-    const fetched = this.fetched;
-    const series = (live == null ? fetched : [...fetched, live]).filter(
-      (s) => s.length > 0,
-    );
-    const v = t.valueOf();
-    const after = series.find((s) => BigInt(s.data[s.length - 1]) >= v);
-    if (after != null) return offsetOf(after.alignment) + search(after, v);
-    const last = series.at(-1);
-    return last == null ? null : offsetOf(last.alignment) + last.length;
+    return true;
   }
 
   /**
    * Adds the series of a fetch from coveredEnd. Samples the block already holds win.
-   * @param series - The fetch's series in block alignment.
+   * The fetch's series of the block's own channel replace the stamps that came with
+   * other channels' samples and that they hold.
+   * @param series - The fetch's series, in Core alignment.
    * @param coveredEnd - The end of the span the fetch answers for.
-   * @param counts - The stamps of each clock in the block before coveredEnd. Clocks it
-   * leaves out keep their counts.
+   * @param clocks - The clocks the fetch covered, with samples or without.
    */
-  fill(
-    series: Series[],
-    coveredEnd: TimeStamp,
-    counts: ReadonlyMap<number, number> = NO_COUNTS,
-  ): void {
+  fill(series: Series[], coveredEnd: TimeStamp, clocks: Iterable<number> = []): void {
     if (this.coveredEnd.equals(this.range.start)) this.fetchedAt = this.now();
     series.forEach((s) => this.insert(s));
+    for (const clock of clocks) this.known.add(clock);
     this.coveredEnd = coveredEnd;
-    counts.forEach((count, clock) => this.counts.set(clock, count));
+    const own = series.filter((s) => s.clock === this.channel);
+    if (own.length === 0 || this.stamps.length === 0) return;
+    const kept = this.stamps.filter((t) => !own.some((s) => holds(s, t)));
+    if (kept.length === this.stamps.length) return;
+    this.stamps = kept;
+    this.stampBytes = sumBytes(kept);
+  }
+
+  /**
+   * Adds stamps of the block's channel, as a clock, that came with other channels'
+   * samples. Stamps the block already holds win.
+   */
+  addStamps(stamps: Series): void {
+    if (stamps.length === 0) return;
+    const own = this.fetchedOf(this.channel);
+    const live = this.buffer?.leadingBuffer;
+    const held = (s: Series): boolean => holds(s, stamps);
+    if (own.some(held) || (live != null && held(live))) return;
+    if (follows(this.stamps, stamps)) {
+      this.stamps.push(stamps);
+      this.stampBytes += stamps.byteCapacity.valueOf();
+      return;
+    }
+    this.stamps = insertInto(this.stamps, stamps);
+    this.stampBytes = sumBytes(this.stamps);
+  }
+
+  /**
+   * @returns the alignment after the samples of the piece's space that the block holds
+   * with no gap from the alignment from, across series, or from when it holds none.
+   * @param p - The piece.
+   * @param from - The alignment the held samples start at or before.
+   */
+  heldTo(p: Series, from: bigint): bigint {
+    const spans = this.fetchedOf(p.clock).map((s) => ({ s, span: s.timeRange }));
+    const live = this.buffer?.leadingBuffer;
+    const range = this.buffer?.dataTimeRange;
+    if (live != null && range != null && live.length > 0 && live.clock === p.clock)
+      spans.push({ s: live, span: range });
+    let upper = from;
+    // The series of one space are in alignment order, so the held samples chain.
+    for (const { s, span } of spans)
+      if (
+        domainOf(s.alignment) === domainOf(p.alignment) &&
+        s.alignment <= upper &&
+        (p.timeRange.isZero || span.isZero || span.end.after(p.timeRange.start))
+      ) {
+        const { upper: hi } = s.alignmentBounds;
+        if (hi > upper) upper = hi;
+      }
+    return upper;
+  }
+
+  /**
+   * @returns the samples of the piece that the block does not hold yet: those after
+   * the samples of the piece's space that the block holds with no gap from the piece's
+   * start, across series. Their time range spans their own stamps.
+   * @param p - The piece.
+   * @param stamps - The stamps of the piece, at its alignment and with its length.
+   */
+  unheld(p: Series, stamps: Series): Series {
+    const held = Number(this.heldTo(p, p.alignment) - p.alignment);
+    if (held <= 0) return p;
+    if (held >= p.length) return p.sub(0, 0);
+    return derive(p.sub(held), {
+      timeRange: new TimeRange(
+        BigInt(stamps.data[held]),
+        BigInt(stamps.data[stamps.length - 1]) + 1n,
+      ),
+    });
   }
 
   /**
    * @returns the series whose samples overlap tr in time order, the stream's buffer
    * last. The buffer's span ends at its last stamped write, not at its open end.
-   * @param stamps - Returns the stamp block of a clock with the same tile. When given,
-   * each series ends at the end of tr, by the stamps of its own clock.
+   * @param stampBlock - Returns the stamp block of a clock with the same tile. When
+   * given, each series ends at the end of tr, by the stamps of its own clock.
    */
-  seriesIn(tr: TimeRange, stamps?: (clock: number) => Raw | undefined): Series[] {
+  seriesIn(tr: TimeRange, stampBlock?: (clock: number) => Raw | undefined): Series[] {
     const spans = this.fetched.map((s) => ({ s, span: s.timeRange }));
     const live = this.buffer?.leadingBuffer;
     const range = this.buffer?.dataTimeRange;
     if (live != null && range != null && live.length > 0)
       spans.push({ s: live, span: range });
-    let ends: Map<number, bigint | null> | undefined;
     return spans
       .filter(({ span }) => span.overlapsWith(tr))
       .flatMap(({ s, span }) => {
-        if (stamps == null || !span.end.after(tr.end)) return [s];
-        ends ??= new Map();
-        const end = map.getOrInsert(ends, s.clock, () => {
-          const block = stamps(s.clock);
-          return block == null
-            ? null
-            : alignmentOf(this.tile, block.offsetAt(tr.end.valueOf()));
-        });
-        if (end == null) return [s];
-        const count = Math.min(Number(end - s.alignment), s.length);
+        if (stampBlock == null || !span.end.after(tr.end)) return [s];
+        const stamps = s.clock === this.channel ? s : stampBlock(s.clock)?.stampsOf(s);
+        if (stamps == null) return [s];
+        const count = Math.min(search(stamps, tr.end.valueOf()), s.length);
         if (count <= 0) return [];
         const { start } = s.timeRange;
         return [derive(s.sub(0, count), { timeRange: new TimeRange(start, tr.end) })];
       });
   }
 
+  // Returns the series of stamps that can hold the series' stamps. The list is in time
+  // order, and a number's series that repeats it start after the ones before, so the
+  // search stops at the first series of the number that ends before the series.
+  private stampsNear(s: Series): Series[] {
+    const list = this.stamps;
+    let hi = list.length;
+    if (!s.timeRange.isZero) {
+      const end = s.timeRange.end.valueOf();
+      let lo = 0;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (list[mid].timeRange.start.valueOf() < end) lo = mid + 1;
+        else hi = mid;
+      }
+    }
+    const near: Series[] = [];
+    const domain = domainOf(s.alignment);
+    for (let i = hi - 1; i >= 0; i--) {
+      const t = list[i];
+      if (domainOf(t.alignment) !== domain) continue;
+      if (t.alignmentBounds.upper <= s.alignment) break;
+      near.push(t);
+    }
+    return near;
+  }
+
   /**
-   * @returns the stamps of the block's channel at the block offsets of the series, or
-   * undefined when the block does not hold each of them. Call it only on a block of the
-   * series' clock.
+   * @returns the stamps of the block's channel at the Core alignments of the series, in
+   * its space, or undefined when the block does not hold each of them. Call it only on
+   * a block of the series' clock.
    */
   stampsOf(s: Series): Series | undefined {
-    const from = offsetOf(s.alignment);
-    const to = from + s.length;
     const live = this.buffer?.leadingBuffer;
     const own = this.fetchedOf(this.channel);
+    const from = s.alignment;
+    const to = from + BigInt(s.length);
+    const sources = [...own, ...this.stampsNear(s)];
+    if (live != null) sources.push(live);
+    const inSpace = sources
+      .filter(
+        (t) =>
+          t.length > 0 &&
+          domainOf(t.alignment) === domainOf(from) &&
+          t.alignment < to &&
+          t.alignmentBounds.upper > from &&
+          meets(t.timeRange, s.timeRange),
+      )
+      .sort(byAlignment);
     const parts: Series[] = [];
     let at = from;
-    for (const t of live == null ? own : [...own, live]) {
-      const lo = offsetOf(t.alignment);
+    for (const t of inSpace) {
+      const lo = t.alignment;
       if (lo > at) break;
-      const hi = lo + t.length;
+      const hi = t.alignmentBounds.upper;
       if (hi <= at) continue;
-      const end = Math.min(hi, to);
-      parts.push(t.sub(at - lo, end - lo));
+      const end = hi < to ? hi : to;
+      parts.push(t.sub(Number(at - lo), Number(end - lo)));
       at = end;
       if (at === to) break;
     }
@@ -630,82 +684,12 @@ export class Raw implements Block {
     return s === this.buffer?.leadingBuffer || this.fetchedOf(this.channel).includes(s);
   }
 
-  /** Records the stretch of the placed series' samples. */
-  mark({ series: s, stretch }: Placed): void {
-    if (s.length === 0) return;
-    const from = offsetOf(s.alignment);
-    const to = from + s.length;
-    const marks = this.marks.get(s.clock) ?? [];
-    const after = stretchAt(marks, to);
-    const next = marks.filter((m) => m.offset < from);
-    const add = (offset: number, stretch: bigint): void => {
-      if (next.at(-1)?.stretch !== stretch) next.push({ offset, stretch });
-    };
-    add(from, stretch);
-    if (after != null) add(to, after);
-    marks.filter((m) => m.offset > to).forEach((m) => add(m.offset, m.stretch));
-    this.marks.set(s.clock, next);
-  }
-
-  /** @returns the stretch of the series' first sample, or undefined when unknown. */
-  stretchOf(s: Series): bigint | undefined {
-    const marks = this.marks.get(s.clock);
-    return marks == null ? undefined : stretchAt(marks, offsetOf(s.alignment));
-  }
-
-  /** @returns the block offset of the first index sample stamped at or after t. */
-  offsetAt(t: bigint): number {
-    const live = this.buffer?.leadingBuffer;
-    const fetched = this.fetched;
-    const series = live == null ? fetched : [...fetched, live];
-    return series.reduce(
-      (offset, s) =>
-        s.length > 0 && BigInt(s.data[0]) <= t
-          ? Math.max(offset, offsetOf(s.alignment) + search(s, t))
-          : offset,
-      0,
-    );
-  }
-
-  /**
-   * @returns the piece, starting where the block's newest fetched series of its clock
-   * ends, or at the block's start, as a read starts a run's samples.
-   */
-  continued(p: Series): Series {
-    const start = this.fetchedOf(p.clock).at(-1)?.timeRange.end ?? this.range.start;
-    return derive(p, { timeRange: new TimeRange(start, p.timeRange.end) });
-  }
-
-  /** Ends the clock's newest fetched series at the block's end, as reads cut a run. */
-  cutNewest(clock: number): void {
-    const newest = this.fetchedOf(clock).at(-1);
-    if (newest != null) newest.timeRange.end = this.range.end;
-  }
-
-  // Adds the series to the alignment space of its clock.
+  // Adds the series to the alignment space of its clock and number.
   private insert(series: Series): void {
-    if (!this.counts.has(series.clock)) this.counts.set(series.clock, 0);
-    const fetched = this._fetched.get(series.clock) ?? [];
-    const plan = insertion.buildPlan(
-      fetched.map((s) => s.alignmentBounds),
-      series.alignmentBounds,
+    this.known.add(series.clock);
+    this._fetched.set(
+      series.clock,
+      insertInto(this._fetched.get(series.clock) ?? [], series),
     );
-    if (plan == null) return;
-    const { removeBefore, removeAfter, insertInto, deleteInBetween } = plan;
-    let s = series.slice(removeBefore, series.length - removeAfter);
-    if (s.length === 0) return;
-    // A slice keeps the untrimmed time range, which overlaps the neighbors it was
-    // trimmed against.
-    if (removeBefore > 0 || removeAfter > 0) {
-      const { start, end } = s.timeRange;
-      s = derive(s, {
-        timeRange: new TimeRange(
-          removeBefore > 0 ? fetched[insertInto - 1].timeRange.end : start,
-          removeAfter > 0 ? fetched[insertInto + deleteInBetween].timeRange.start : end,
-        ),
-      });
-    }
-    fetched.splice(insertInto, deleteInBetween, s);
-    this._fetched.set(series.clock, fetched);
   }
 }

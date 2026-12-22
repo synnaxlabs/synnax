@@ -148,13 +148,13 @@ const messageProps = (
   read: number,
   prefix: string,
 ): MessageProps => {
-  const { index, bindings } = entry.messages[read];
+  const { time, bindings } = entry.messages[read];
   return {
     path: entryPath(entry.key),
     read,
     prefix,
-    // A new index field keeps the channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Arrival time",
   };
 };

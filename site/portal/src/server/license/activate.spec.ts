@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import { uuid } from "@synnaxlabs/x";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
@@ -20,6 +23,7 @@ import {
   HASH_A,
   HASH_B,
   HASH_C,
+  HASH_D,
   LICENSE,
   NOW,
 } from "@/server/license/testutil";
@@ -93,6 +97,11 @@ describe("activate.decide", () => {
     ).toEqual({ ok: false, reason: "revoked" });
   });
 });
+
+const MIGRATION = path.resolve(
+  import.meta.dirname,
+  "../../../drizzle/0007_fingerprint_scheme.sql",
+);
 
 const DESKTOP_REFUSED = {
   status: 400,
@@ -216,7 +225,7 @@ describe("activate", () => {
       if (!result.ok) throw new Error(result.reason);
       expect(result.activation).toMatchObject({
         key: held.key,
-        fingerprint: [HASH_A, HASH_B],
+        fingerprint: [HASH_B, HASH_C],
         name: "New name",
         firstSeen: new Date("2026-09-01T00:00:00Z"),
         lastSeen: NOW,
@@ -226,6 +235,82 @@ describe("activate", () => {
       expect(await events()).toEqual([
         expect.objectContaining({ kind: "activate", activation: held.key }),
       ]);
+    });
+
+    it("should count one machine for a link that carries both schemes", async () => {
+      const lic = await createLicense(store, { organization: org.key, nodes: 1 });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A],
+      });
+      const both = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!both.ok) throw new Error(both.reason);
+      expect(both.activation).toMatchObject({
+        key: held.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+      });
+      expect(readKey(both.key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+      const pbkdf2Only = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [`2:${HASH_B}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!pbkdf2Only.ok) throw new Error(pbkdf2Only.reason);
+      expect(pbkdf2Only.activation).toMatchObject({
+        key: held.key,
+        fingerprint: [`2:${HASH_B}`, HASH_A],
+      });
+      const argonOnly = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_A],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!argonOnly.ok) throw new Error(argonOnly.reason);
+      expect(argonOnly.activation.key).toBe(held.key);
+      expect(await activations()).toHaveLength(1);
+    });
+
+    it("should drop the hashes of an adapter the machine no longer has", async () => {
+      const lic = await createLicense(store, { organization: org.key, nodes: 2 });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A, HASH_B, `2:${HASH_C}`, `2:${HASH_D}`],
+      });
+      const result = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [`2:${HASH_C}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.activation).toMatchObject({
+        key: held.key,
+        fingerprint: [`2:${HASH_C}`, HASH_A],
+      });
+      const other = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_B],
+        name: "Other",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!other.ok) throw new Error(other.reason);
+      expect(other.activation.key).not.toBe(held.key);
+      expect(await activations()).toHaveLength(2);
     });
 
     it("should refuse a new machine when every seat is held", async () => {
@@ -428,6 +513,113 @@ describe("activate", () => {
           detail: {},
         }),
       ]);
+    });
+
+    it("should sign the scheme the Core last sent", async () => {
+      const lic = await createLicense(store, { organization: org.key });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+      });
+      const activated = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_A],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!activated.ok) throw new Error(activated.reason);
+      expect(activated.activation).toMatchObject({
+        key: held.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        fingerprintScheme: 1,
+      });
+      const result = await reissue(store, signer, {
+        activationKey: held.key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_A],
+        fingerprint_scheme: 1,
+      });
+    });
+
+    it("should sign scheme 2 when the Core last sent both schemes", async () => {
+      const lic = await createLicense(store, { organization: org.key });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A],
+      });
+      const activated = await activate(store, signer, {
+        licenseKey: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        name: "Rig",
+        actor: "user_a",
+        now: NOW,
+      });
+      if (!activated.ok) throw new Error(activated.reason);
+      expect(activated.activation.fingerprintScheme).toBe(2);
+      const result = await reissue(store, signer, {
+        activationKey: held.key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+    });
+
+    it("should sign the stored scheme without reading the events", async () => {
+      const lic = await createLicense(store, { organization: org.key });
+      const held = await createActivation(store, {
+        license: lic.key,
+        fingerprint: [HASH_A, `2:${HASH_B}`],
+        fingerprintScheme: 2,
+      });
+      await store.query.insert(schema.event).values({
+        at: NOW,
+        kind: "activate",
+        actor: "user_a",
+        organization: org.key,
+        license: lic.key,
+        activation: held.key,
+        detail: { fingerprint: [HASH_A] },
+      });
+      const result = await reissue(store, signer, {
+        activationKey: held.key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_B],
+        fingerprint_scheme: 2,
+      });
+    });
+
+    it("should sign scheme 1 for a seat stored before the scheme column", async () => {
+      const old = await openMemory();
+      await old.query.execute(
+        sql`ALTER TABLE activation DROP COLUMN fingerprint_scheme`,
+      );
+      const oldOrg = await createOrganization(old, { kind: "team" });
+      const lic = await createLicense(old, { organization: oldOrg.key });
+      const key = uuid.create();
+      await old.query.execute(
+        sql`INSERT INTO activation (key, license, fingerprint)
+          VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
+      );
+      await old.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
+      const result = await reissue(old, signer, {
+        activationKey: key,
+        actor: "user_a",
+        now: NOW,
+      });
+      expect(readKey(result.key)).toMatchObject({
+        fingerprints: [HASH_A],
+        fingerprint_scheme: 1,
+      });
     });
 
     it("should record nothing when signing fails", async () => {

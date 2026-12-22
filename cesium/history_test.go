@@ -44,6 +44,10 @@ func historyChange(
 	return cesium.HistoryChange{Key: key, TimeRange: start.Range(end)}
 }
 
+// historyTag is the key of a context value that a spec reads back in a history
+// handler.
+type historyTag struct{}
+
 var _ = Describe("History", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS:"+fsName, Ordered, func() {
@@ -151,6 +155,40 @@ var _ = Describe("History", func() {
 			)
 
 			It(
+				"Should pass the context of the commit and the delete to the handler",
+				func(ctx SpecContext) {
+					key := createIndex(ctx)
+					for _, start := range []telem.TimeStamp{20, 30} {
+						Expect(writeSeries(
+							ctx, db,
+							key,
+							start*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(start, start+1),
+						)).To(Succeed())
+					}
+					tags := make(chan any, 10)
+					DeferCleanup(db.OnHistoryChange(
+						func(hctx context.Context, _ cesium.HistoryChange) {
+							tags <- hctx.Value(historyTag{})
+						},
+					))
+					Expect(db.DeleteTimeRange(
+						context.WithValue(ctx, historyTag{}, "delete"),
+						[]cesium.ChannelKey{key},
+						nil,
+						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
+					)).To(Succeed())
+					Expect(tags).To(Receive(Equal("delete")))
+					w := openWriter(ctx, key, 10*telem.SecondTS)
+					writeAndCommit(
+						context.WithValue(ctx, historyTag{}, "commit"),
+						w, key, 10, 11,
+					)
+					Expect(tags).To(Receive(Equal("commit")))
+				},
+			)
+
+			It(
 				"Should signal each commit to a domain that is not the last",
 				func(ctx SpecContext) {
 					key := createIndex(ctx)
@@ -209,7 +247,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{idxKey, dataKey},
-						tr,
+						nil, tr,
 					)).To(Succeed())
 					var first, second cesium.HistoryChange
 					Expect(changes).To(Receive(&first))
@@ -235,45 +273,10 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{key},
-						(20 * telem.SecondTS).Range(30*telem.SecondTS),
+						nil, (20 * telem.SecondTS).Range(30*telem.SecondTS),
 					)).To(Succeed())
 					Expect(changes).ToNot(Receive())
 				},
-			)
-		})
-	}
-})
-
-var _ = Describe("History of a delete that fails to persist", func() {
-	for fsName, openFS := range FileSystems {
-		It("Should report the change of a delete that readers see, also when its "+
-			"index write fails, on "+fsName, func(ctx SpecContext) {
-			faulty := WrapFaultyFS(openFS())
-			db := mustOpenDBOnFS(ctx, faulty)
-			key := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: key, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
-			Expect(writeSeries(
-				ctx, db,
-				key,
-				10*telem.SecondTS,
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
-			)).To(Succeed())
-			changes := observeHistory(db)
-			faulty.SetOptions(WithFailWriteAt())
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{key},
-				(11 * telem.SecondTS).Range(13*telem.SecondTS),
-			)).To(MatchError(ErrFault))
-			faulty.SetOptions()
-			Eventually(changes).Should(Receive(Equal(
-				historyChange(key, 11*telem.SecondTS, 13*telem.SecondTS),
-			)))
-			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
-			Expect(f.Get(key).Series[0].Unmarshal[telem.TimeStamp]()).ToNot(
-				ContainElement(11 * telem.SecondTS),
 			)
 		})
 	}

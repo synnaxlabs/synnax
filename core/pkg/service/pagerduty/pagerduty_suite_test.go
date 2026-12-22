@@ -260,3 +260,25 @@ func (m *mockEventSender) setError(err error) {
 	defer m.mu.Unlock()
 	m.err = err
 }
+
+// createUnchecked creates an alert task named "test" with cfg as its config, without
+// the validation that a save runs.
+func createUnchecked(ctx context.Context, cfg pd.TaskConfig) task.Task {
+	GinkgoHelper()
+	return createTask(ctx, task.Task{
+		Key:    uuid.New(),
+		Name:   "test",
+		Type:   pd.AlertTaskType,
+		Config: encodeConfig(cfg),
+	})
+}
+
+// statusOf returns the status of t.
+func statusOf(ctx context.Context, t task.Task) task.Status {
+	GinkgoHelper()
+	var stat task.Status
+	Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+		Entry(&stat).Exec(ctx, db)).To(Succeed())
+	return stat
+}

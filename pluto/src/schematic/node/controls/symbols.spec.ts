@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Controls } from "@/schematic/node/controls";
+import {
+  equals,
+  expectHandlesInBox,
+  hiddenWhen,
+  parseDrawing,
+  specOf,
+} from "@/schematic/testutil";
 
 /** HARDWARE is the control and DAQ hardware, in the board's order. */
 const HARDWARE = [
@@ -91,28 +97,9 @@ const HANDLES: Record<string, Array<[string, location.Outer]>> = {
   ],
 };
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const parse = (spec: schematic.symbol.Spec): Document =>
-  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-
-const at = (state: string, value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state,
-  values: [value],
-});
-
-/** hidden returns when each look hides the part with the key. */
-const hidden = (spec: schematic.symbol.Spec, part: string) =>
-  spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
-
 describe("Controls", () => {
   it("should list each device in its group, hardware first, then safety", () => {
-    expect(Controls.GROUP.symbols).toEqual(NAMES);
+    expect(Node.GROUPS.find((g) => g.key === "control")?.symbols ?? []).toEqual(NAMES);
     expect(Object.keys(Controls.NAMES)).toEqual(NAMES);
   });
 
@@ -120,7 +107,7 @@ describe("Controls", () => {
     const general = Node.GROUPS.find((g) => g.key === "general");
     expect(general?.symbols).not.toContain("light");
     const order = Node.GROUPS.map((g) => g.key);
-    expect(order.indexOf("control")).toBe(order.indexOf("sensors") + 1);
+    expect(order.indexOf("control")).toBe(order.indexOf("agitators") + 1);
   });
 
   it.each([
@@ -141,12 +128,7 @@ describe("Controls", () => {
 
     it("should put each handle where its wires end", () => {
       expect(spec.handles.map((h) => [h.key, h.orientation])).toEqual(HANDLES[name]);
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it("should take no command or click, and keep every part still", () => {
@@ -156,7 +138,7 @@ describe("Controls", () => {
     });
 
     it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       expect(
         svg.querySelectorAll("path, circle, ellipse, rect, line, polygon, text").length,
       ).toBeLessThanOrEqual(SHAPES);
@@ -166,7 +148,7 @@ describe("Controls", () => {
     });
 
     it("should set each word's color and type in its own style", () => {
-      for (const text of parse(spec).querySelectorAll("text")) {
+      for (const text of parseDrawing(spec).querySelectorAll("text")) {
         const style = text.getAttribute("style") ?? "";
         expect(style).toMatch(/fill: var\(--pluto-gray-l\d+\)/);
         expect(style).toMatch(/font-size: [\d.]+px/);
@@ -183,7 +165,7 @@ describe("Controls", () => {
 
   it.each(HARDWARE)("should light the lamps of %s only while it runs", (name) => {
     const spec = specOf(name);
-    expect(hidden(spec, "on")).toEqual([at("active", 0)]);
+    expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
     expect(spec.parts).toContainEqual({
       key: "on",
       name: "Lamps",
@@ -199,8 +181,8 @@ describe("Controls", () => {
     "should draw %s in its on position while on, and its other while off",
     (name, on, off) => {
       const spec = specOf(name);
-      expect(hidden(spec, "on")).toEqual([at("active", 0)]);
-      expect(hidden(spec, "off")).toEqual([at("active", 1)]);
+      expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
+      expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
       expect(spec.parts.map((p) => p.name)).toEqual(expect.arrayContaining([on, off]));
     },
   );
@@ -209,8 +191,8 @@ describe("Controls", () => {
     "should light %s while it permits, and dim it while it trips",
     (name) => {
       const spec = specOf(name);
-      expect(hidden(spec, "off")).toEqual([at("active", 1)]);
-      expect(hidden(spec, "on")).toEqual([]);
+      expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
+      expect(hiddenWhen(spec, "on")).toEqual([]);
     },
   );
 
@@ -230,7 +212,7 @@ describe("Controls", () => {
     it.each(["red", "amber", "green"])(
       "should light the %s tier by its state",
       (key) => {
-        expect(hidden(spec, key)).toEqual([at(key, 0)]);
+        expect(hiddenWhen(spec, key)).toEqual([equals(key, 0)]);
       },
     );
   });
@@ -249,7 +231,7 @@ describe("Controls", () => {
         expect.arrayContaining([
           { key: "glass", part: "glass", fill: entry },
           { key: "glow", part: "glow", fill: entry },
-          { key: "on", part: "on", when: at("active", 0), hidden: true },
+          { key: "on", part: "on", when: equals("active", 0), hidden: true },
         ]),
       );
     });
@@ -271,7 +253,7 @@ describe("Controls", () => {
   });
 
   it.each(["beacon", "horn"])("should show what %s does only while on", (name) => {
-    expect(hidden(specOf(name), "on")).toEqual([at("active", 0)]);
+    expect(hiddenWhen(specOf(name), "on")).toEqual([equals("active", 0)]);
   });
 
   it("should read the beacon's state from the light enumeration", () => {

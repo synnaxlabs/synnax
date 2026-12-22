@@ -101,6 +101,7 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
+        .idempotent = parser.field<bool>("idempotent", false),
         .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
@@ -120,6 +121,7 @@ inline x::json::json WriteEndpoint::to_json() const {
     j["key"] = this->key;
     j["disabled"] = this->disabled;
     j["method"] = this->method;
+    j["idempotent"] = this->idempotent;
     j["path"] = this->path;
     j["headers"] = x::json::to_array(this->headers);
     j["query_params"] = x::json::to_array(this->query_params);

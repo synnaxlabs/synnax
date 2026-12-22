@@ -45,12 +45,18 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				mu      sync.Mutex
 				handled []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { base, db, ran = nil, nil, nil })
+			})
 			open := func(ctx context.Context) {
 				GinkgoHelper()
 				db = MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(syncFaultFS{FS: base, faults: &faults}),
+					cesium.WithFS(
+						syncFaultFS{FS: base, faults: &faults},
+					),
+					heldIdentity(base),
 					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
@@ -202,6 +208,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					idx, data := create(ctx)
 					c := openWriter(ctx, idx, 10, idx)
 					stamp := func(seconds []int) {
+						GinkgoHelper()
 						stamps, _ := stampsAt(seconds...)
 						MustSucceed2(c.Write(ctx, telem.UnaryFrame(
 							idx,

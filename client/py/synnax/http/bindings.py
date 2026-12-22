@@ -54,9 +54,6 @@ def _reads(client: UnaryClient, endpoints: Sequence[ReadEndpoint]) -> list[serve
                 pointer = pointers.get((ep.icd, m.message, b.field))
                 if pointer is not None:
                     bound.append((ep, pointer, b.channel))
-    retriever = channel.Retriever(client=client)
-    payloads = retriever.look_up([ch for _, _, ch in bound])
-    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
     return [
         server.Read(
             key=str(ch),
@@ -64,11 +61,9 @@ def _reads(client: UnaryClient, endpoints: Sequence[ReadEndpoint]) -> list[serve
                 method=ep.method, path=ep.path, query=ep.query_params
             ),
             pointer=pointer,
-            index=indexes[ch],
             channel=ch,
         )
         for ep, pointer, ch in bound
-        if indexes.get(ch, 0) != 0
     ]
 
 
@@ -98,7 +93,7 @@ def _identity(b: server.Read | server.Write) -> tuple[object, ...]:
 
 def _value(b: server.Read | server.Write) -> tuple[object, ...]:
     if isinstance(b, server.Read):
-        return _identity(b), b.channel, b.index
+        return _identity(b), b.channel
     return _identity(b), b.channel, b.field
 
 
@@ -137,7 +132,7 @@ def write(
     the same request and pointer, and a write binding the write binding of the same
     request and field.
 
-    :raises NotFoundError: If the server or a read channel does not exist.
+    :raises NotFoundError: If the server does not exist.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key=key)

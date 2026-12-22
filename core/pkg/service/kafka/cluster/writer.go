@@ -119,7 +119,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // update applies change to the cluster stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 // Package versions moves the credentials that a Core stored before the password table
-// existed into the password table.
+// existed into the password table, and gives the ordered Gorp migrations that upgrade
+// stored passwords.
 package versions
 
 import (
 	"context"
+	"crypto/cipher"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -46,4 +48,10 @@ func MoveLegacy(ctx context.Context, db *gorp.DB, ins alamos.Instrumentation) er
 		),
 		Instrumentation: ins,
 	})
+}
+
+// NewMigrations returns the ordered migration chain for stored passwords. Each hash
+// stored before it is encrypted with aead.
+func NewMigrations(aead cipher.AEAD) []gorp.Migration {
+	return []gorp.Migration{v0.NewEncrypt(aead)}
 }

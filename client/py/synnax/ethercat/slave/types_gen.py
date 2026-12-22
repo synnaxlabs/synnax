@@ -574,9 +574,6 @@ class Slave(BaseModel):
             pick it.
         startup_parameters: Are the CoE objects the Driver writes to the slave in
             PRE-OP.
-        read_index: Is the index channel of the channels that the slave reads into.
-        write_state_index: Is the index channel of the state channels of the slave's
-            outputs.
         read_bindings: Are the channels of the input entries.
         write_bindings: Are the channels of the output entries.
         status: Is the current operational status of the slave.
@@ -600,8 +597,6 @@ class Slave(BaseModel):
     disabled: bool = False
     op_mode: OpModeChoice | None = None
     startup_parameters: list[StartupParameter] = Field(default_factory=list)
-    read_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    write_state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     read_bindings: list[ReadBinding] = Field(default_factory=list)
     write_bindings: list[WriteBinding] = Field(default_factory=list)
     status: Status | None = None

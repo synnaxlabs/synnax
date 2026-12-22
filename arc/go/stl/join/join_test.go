@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -111,7 +112,7 @@ func compile(ctx SpecContext, sym *symbol.Symbol, inputs []types.Type) program {
 		joinGraph(inputs),
 		NewGraphRoot(nil, *sym),
 	)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return program{state: MustSucceed(node.New(analyzed)), ir: analyzed}
 }
 

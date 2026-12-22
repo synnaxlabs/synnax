@@ -18,9 +18,6 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 AnalogInputPorts struct {
-    index       channel.Key?             {
-        @doc value "is the index channel of the analog input channels."
-    }
     temperature channel.Key?             {
         @doc value "is the channel that holds the built-in temperature of the device."
     }
@@ -33,13 +30,10 @@ AnalogInputPorts struct {
 }
 
 AnalogOutputChannels struct {
-    state_index channel.Key? {
-        @doc value "is the index channel of the state channel."
-    }
-    command     channel.Key? {
+    command channel.Key? {
         @doc value "is the channel that commands the port."
     }
-    state       channel.Key? {
+    state   channel.Key? {
         @doc value "is the channel that holds the state of the port."
     }
 
@@ -48,9 +42,6 @@ AnalogOutputChannels struct {
 }
 
 CounterInputChannels struct {
-    index   channel.Key? {
-        @doc value "is the index channel of the counter."
-    }
     channel channel.Key? {
         @doc value "is the channel that holds the samples of the counter."
     }
@@ -60,9 +51,6 @@ CounterInputChannels struct {
 }
 
 DigitalInputChannels struct {
-    index channel.Key?            {
-        @doc value "is the index channel of the port."
-    }
     lines map<uint8, channel.Key> = {} {
         @doc value "maps a line number to the channel that holds its samples."
     }
@@ -72,10 +60,7 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                         {
-        @doc value "is the index channel of the state channels."
-    }
-    lines       map<uint8, channel.CommandStatePair> = {} {
+    lines map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 
@@ -349,11 +334,10 @@ Device struct {
         """
     }
     alias          string = "" {
-        @doc value   """
+        @doc value """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
         """
-        @go validate pattern "^[^,:/]*$" "Alias must not contain a comma, a colon, or a slash"
     }
     model          string                             {
         @doc value "is the product name of the device."

@@ -46,7 +46,13 @@ const write = (
       return;
     }
   }
-  if (narrow.isPlainObject(prev) && narrow.isPlainObject(next)) {
+  // A union member with another variant is set whole, since a patch of its type alone
+  // names a variant that lacks its fields.
+  if (
+    narrow.isPlainObject(prev) &&
+    narrow.isPlainObject(next) &&
+    prev.type === next.type
+  ) {
     Object.keys(next).forEach((key) => write(ctx, path[key], prev[key], next[key]));
     Object.keys(prev).forEach((key) => {
       if (!(key in next)) ctx.remove(path[key]);
@@ -60,8 +66,8 @@ const write = (
  * Sets at the path, as one batch, only the values in next that differ from base, and
  * removes the fields of base that next lacks. A form value that changed after base was
  * read keeps its change unless next changes it too. Lists of keyed entries with the
- * same keys in the same order compare entry by entry, and objects compare field by
- * field. Other values that differ are set whole.
+ * same keys in the same order compare entry by entry, and objects with the same `type`
+ * compare field by field. Other values that differ are set whole.
  */
 export const setChanged = (
   ctx: Writer,

@@ -34,9 +34,9 @@ describe("role", () => {
         name: "test",
         description: "test",
       });
-      expect(role.key).toBeDefined();
       expect(role.name).toBe("test");
       expect(role.description).toBe("test");
+      expect(await client.access.roles.retrieve(role.key)).toEqual(role);
     });
   });
 

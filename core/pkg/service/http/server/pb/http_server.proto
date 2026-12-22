@@ -73,10 +73,8 @@ message Read {
   ReadRequest request = 2;
   // pointer is the JSON Pointer to the value in the response body.
   string pointer = 3;
-  // index is the index channel of the channel.
-  uint32 index = 4;
   // channel is the channel that holds the samples of the value.
-  uint32 channel = 5;
+  uint32 channel = 4;
 }
 
 // Write binds a request to the channel whose commands send it.

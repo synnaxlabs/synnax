@@ -54,7 +54,8 @@ var _ = Describe("HeldTables", func() {
 	) {
 		tx := DeferClose(db.OpenTx())
 		k, _ := MustSucceed2(
-			apiKeySvc.NewWriter(tx).Create(ctx, root.ResourceID(), "held", 0),
+			apiKeySvc.NewWriter(tx).
+				Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
 		)
 		h := MustSucceed(passwordSvc.Hash(creds.Password))
 		passwords := passwordSvc.NewWriter(tx)

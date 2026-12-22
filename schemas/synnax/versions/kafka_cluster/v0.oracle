@@ -82,9 +82,6 @@ Read struct {
     pointer    payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value in the message."
     }
-    index      channel.Key     {
-        @doc value "is the index channel of the channel."
-    }
     channel    channel.Key     {
         @doc value "is the channel that holds the samples of the value."
     }

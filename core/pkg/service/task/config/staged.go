@@ -57,7 +57,7 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 				return err
 			}
 			for key := range staged {
-				if err = tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
+				if err := tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
 					return err
 				}
 			}
@@ -107,7 +107,7 @@ func stagedValues[V any](tx gorp.Tx, prefix string) (map[uuid.UUID]V, error) {
 		}
 		staged[key] = v
 	}
-	if err = errors.Combine(iter.Error(), iter.Close()); err != nil {
+	if err := errors.Combine(iter.Error(), iter.Close()); err != nil {
 		return nil, err
 	}
 	return staged, nil

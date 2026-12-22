@@ -27,10 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     await capture.logIn(session);
     await capture.clearPanel(session);
-    await session.moveTo({ x: 800, y: 450 });
-
-    session.startRecording();
-    await session.hold(1500);
+    await capture.startShot(session);
 
     await capture.openToolbar(session, "device");
     await session.hold(600);

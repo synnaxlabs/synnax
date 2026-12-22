@@ -23,13 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,17 +37,12 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	var (
 		layer *service.Layer
 		db    *gorp.DB
-		proj  project.Project
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Impact delete"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
 	})
 
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
@@ -132,24 +125,6 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		GinkgoHelper()
 		return createModbusTask(ctx, "modbus_read", uuid.Nil(), chs...)
 	}
-	createPlot := func(ctx SpecContext, chs ...channel.Key) lineplot.LinePlot {
-		GinkgoHelper()
-		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
-		plot.Channels.Y1 = chs
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
-		})).To(Succeed())
-		return plot
-	}
-	retrievePlot := func(ctx SpecContext, k lineplot.Key) lineplot.LinePlot {
-		GinkgoHelper()
-		var stored lineplot.LinePlot
-		Expect(layer.LinePlot.NewRetrieve().
-			Where(lineplot.MatchKeys(k)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		return stored
-	}
 	deleteOf := func(keys ...channel.Key) []resource.ID {
 		return channel.ResourceIDsFromKeys(keys)
 	}
@@ -191,11 +166,11 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	}
 
 	Describe("Calculated channel index", func() {
-		It("Should list a line plot that loses the index of a deleted calculated "+
+		It("Should list a socket that loses the index of a deleted calculated "+
 			"channel", func(ctx SpecContext) {
 			calc := createCalculated(ctx)
 			Expect(calc.LocalIndex).ToNot(BeZero())
-			plot := createPlot(ctx, calc.Index())
+			sock := createSocket(ctx, layer, db, calc.Index())
 			tsk := createTask(ctx, calc.Key())
 			applied := MustSucceed(apply(
 				ctx,
@@ -205,9 +180,9 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 				calc.Key(),
 			))
 			Expect(exists(ctx, calc.Index())).To(BeFalse())
-			Expect(retrievePlot(ctx, plot.Key).Channels.Y1).To(BeEmpty())
+			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
 			Expect(applied.Entries).To(ContainElement(
-				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
+				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 			))
 		})
 

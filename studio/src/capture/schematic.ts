@@ -96,7 +96,7 @@ export const place = async (
 ): Promise<Locator> => {
   const { page } = session;
   await selectToolbarTab(session, "Symbols");
-  const search = page.locator(".console-schematic__symbols-search input").first();
+  const search = page.getByPlaceholder("Search symbols", { exact: true }).first();
   await search.fill(name);
   const button = page
     .locator(".console-schematic-symbols__button")

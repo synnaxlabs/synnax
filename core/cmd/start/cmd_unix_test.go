@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -129,6 +130,15 @@ var _ = Describe("Start", func() {
 			startCore("--secrets-key", key, "--secrets-key-file", path)
 			Expect(path).ToNot(BeAnExistingFile())
 		})
+	})
+
+	It("Should print a generated password for a Core in memory", func() {
+		data := GinkgoT().TempDir()
+		session, _, _ := startCore("--password", "", "--data", data)
+		Expect(regexp.MustCompile(
+			`generated root password for synnax: [A-Z2-7]{26}\n.*in memory`,
+		).Match(session.Err.Contents())).To(BeTrue())
+		Expect(filepath.Join(data, "root-password")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should refuse a secrets folder that does not exist", func() {

@@ -25,7 +25,7 @@ from console.case import ConsoleCase
 from console.log import Log
 from console.plot import Plot
 from console.schematic import Schematic
-from console.schematic.value import Value
+from console.schematic.readout import Readout
 from console.table import Table
 from x import random_name
 
@@ -76,7 +76,7 @@ class RenameSynchronization(ConsoleCase):
             Schematic, f"Sync Test Schematic {self.suffix}"
         )
         self._cleanup_pages.append(schematic.page_name)
-        value_symbol = Value(label=self.data_name, channel_name=self.data_name)
+        value_symbol = Readout(label=self.data_name, channel_name=self.data_name)
         schematic.create_symbol(value_symbol)
 
         self.log("Setting up Table with channel")

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,7 +61,29 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	// The hook reads svc as it runs, as the Core's layer does, because the line plot
+	// service opens after the channel service.
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+		DataTypeChanged: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			_ telem.DataType,
+		) error {
+			if svc == nil {
+				return nil
+			}
+			return svc.NewWriter(tx).SyncKinds(ctx, key)
+		},
+	}))
+	StartRun(channelSvc.Run)
 	chs := []*channel.Key{
 		&ch1,
 		&ch2,
@@ -93,10 +116,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group: groupSvc,
 	}))
 	svc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:     db,
-		ImEx:   imexSvc,
-		Color:  colorSvc,
-		Ranger: rangerSvc,
+		DB:      db,
+		ImEx:    imexSvc,
+		Color:   colorSvc,
+		Ranger:  rangerSvc,
+		Channel: channelSvc,
 	}))
 	proj.Name = "test-project"
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

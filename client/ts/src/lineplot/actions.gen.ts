@@ -25,9 +25,7 @@ import {
   lineZ,
   manualBoundsZ,
   ruleZ,
-  tickTypeZ,
-  timeModeZ,
-  xAxisKeyZ,
+  xAxisKindZ,
   yAxisKeyZ,
 } from "@/lineplot/types.gen";
 import { ranger } from "@/ranger";
@@ -106,10 +104,14 @@ export const setChannelsPayloadZ = z.object({
 
 export type SetChannelsPayload = z.infer<typeof setChannelsPayloadZ>;
 
-/** SetXChannel replaces the single channel bound to the x-axis named by axis_key. */
+/**
+ * SetXChannel sets the x-axis channel, absent to plot against time, and what the axis
+ * plots against. The kind is time for no channel or a timestamp channel, and value for
+ * any other channel. A change of channel or kind returns the axis bounds to auto.
+ */
 export const setXChannelPayloadZ = z.object({
-  axisKey: xAxisKeyZ,
-  channel: channel.keyZ,
+  channel: channel.keyZ.optional(),
+  kind: xAxisKindZ,
 });
 
 export type SetXChannelPayload = z.infer<typeof setXChannelPayloadZ>;
@@ -170,17 +172,6 @@ export const setRangeColorPayloadZ = z.object({
 
 export type SetRangeColorPayload = z.infer<typeof setRangeColorPayloadZ>;
 
-/**
- * SetAxisTimeMode sets where the x axis named by key draws the ranges. A change of mode
- * returns the axis bounds to auto.
- */
-export const setAxisTimeModePayloadZ = z.object({
-  key: xAxisKeyZ,
-  timeMode: timeModeZ.optional(),
-});
-
-export type SetAxisTimeModePayload = z.infer<typeof setAxisTimeModePayloadZ>;
-
 /** SetAxisLabel sets the label rendered along the axis identified by key. */
 export const setAxisLabelPayloadZ = z.object({
   key: axisKeyZ,
@@ -227,17 +218,6 @@ export const setAxisTickSpacingPayloadZ = z.object({
 });
 
 export type SetAxisTickSpacingPayload = z.infer<typeof setAxisTickSpacingPayloadZ>;
-
-/**
- * SetAxisType sets the axis tick label style. Null resets it to the default, which the
- * Console derives (linear, or time for a timestamp-bound x-axis) at render time.
- */
-export const setAxisTypePayloadZ = z.object({
-  key: axisKeyZ,
-  type: tickTypeZ.optional(),
-});
-
-export type SetAxisTypePayload = z.infer<typeof setAxisTypePayloadZ>;
 
 /**
  * SetLineLabel sets the label of the line identified by key. Null resets it to derive
@@ -411,7 +391,6 @@ export type Action =
   | { type: "set_ranges"; setRanges: SetRangesPayload }
   | { type: "set_range_t0"; setRangeT0: SetRangeT0Payload }
   | { type: "set_range_color"; setRangeColor: SetRangeColorPayload }
-  | { type: "set_axis_time_mode"; setAxisTimeMode: SetAxisTimeModePayload }
   | { type: "set_axis_label"; setAxisLabel: SetAxisLabelPayload }
   | {
       type: "set_axis_label_direction";
@@ -420,7 +399,6 @@ export type Action =
   | { type: "set_axis_label_level"; setAxisLabelLevel: SetAxisLabelLevelPayload }
   | { type: "set_axis_bounds"; setAxisBounds: SetAxisBoundsPayload }
   | { type: "set_axis_tick_spacing"; setAxisTickSpacing: SetAxisTickSpacingPayload }
-  | { type: "set_axis_type"; setAxisType: SetAxisTypePayload }
   | { type: "set_line_label"; setLineLabel: SetLineLabelPayload }
   | { type: "set_line_color"; setLineColor: SetLineColorPayload }
   | { type: "set_line_stroke_width"; setLineStrokeWidth: SetLineStrokeWidthPayload }
@@ -471,10 +449,6 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
     type: z.literal("set_range_color"),
     setRangeColor: setRangeColorPayloadZ,
   }),
-  z.object({
-    type: z.literal("set_axis_time_mode"),
-    setAxisTimeMode: setAxisTimeModePayloadZ,
-  }),
   z.object({ type: z.literal("set_axis_label"), setAxisLabel: setAxisLabelPayloadZ }),
   z.object({
     type: z.literal("set_axis_label_direction"),
@@ -492,7 +466,6 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
     type: z.literal("set_axis_tick_spacing"),
     setAxisTickSpacing: setAxisTickSpacingPayloadZ,
   }),
-  z.object({ type: z.literal("set_axis_type"), setAxisType: setAxisTypePayloadZ }),
   z.object({ type: z.literal("set_line_label"), setLineLabel: setLineLabelPayloadZ }),
   z.object({ type: z.literal("set_line_color"), setLineColor: setLineColorPayloadZ }),
   z.object({
@@ -579,10 +552,6 @@ export const setRangeT0: (payload: z.input<typeof setRangeT0PayloadZ>) => Action
 export const setRangeColor: (payload: z.input<typeof setRangeColorPayloadZ>) => Action =
   /* @__PURE__ */ build("set_range_color", "setRangeColor");
 
-export const setAxisTimeMode: (
-  payload: z.input<typeof setAxisTimeModePayloadZ>,
-) => Action = /* @__PURE__ */ build("set_axis_time_mode", "setAxisTimeMode");
-
 export const setAxisLabel: (payload: z.input<typeof setAxisLabelPayloadZ>) => Action =
   /* @__PURE__ */ build("set_axis_label", "setAxisLabel");
 
@@ -603,9 +572,6 @@ export const setAxisBounds: (payload: z.input<typeof setAxisBoundsPayloadZ>) => 
 export const setAxisTickSpacing: (
   payload: z.input<typeof setAxisTickSpacingPayloadZ>,
 ) => Action = /* @__PURE__ */ build("set_axis_tick_spacing", "setAxisTickSpacing");
-
-export const setAxisType: (payload: z.input<typeof setAxisTypePayloadZ>) => Action =
-  /* @__PURE__ */ build("set_axis_type", "setAxisType");
 
 export const setLineLabel: (payload: z.input<typeof setLineLabelPayloadZ>) => Action =
   /* @__PURE__ */ build("set_line_label", "setLineLabel");
@@ -706,10 +672,6 @@ export interface Handlers {
     state: Draft<LinePlot>,
     payload: SetRangeColorPayload,
   ) => HandlerResult;
-  setAxisTimeMode: (
-    state: Draft<LinePlot>,
-    payload: SetAxisTimeModePayload,
-  ) => HandlerResult;
   setAxisLabel: (state: Draft<LinePlot>, payload: SetAxisLabelPayload) => HandlerResult;
   setAxisLabelDirection: (
     state: Draft<LinePlot>,
@@ -727,7 +689,6 @@ export interface Handlers {
     state: Draft<LinePlot>,
     payload: SetAxisTickSpacingPayload,
   ) => HandlerResult;
-  setAxisType: (state: Draft<LinePlot>, payload: SetAxisTypePayload) => HandlerResult;
   setLineLabel: (state: Draft<LinePlot>, payload: SetLineLabelPayload) => HandlerResult;
   setLineColor: (state: Draft<LinePlot>, payload: SetLineColorPayload) => HandlerResult;
   setLineStrokeWidth: (
@@ -798,8 +759,6 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.setRangeT0(state, action.setRangeT0);
       case "set_range_color":
         return handlers.setRangeColor(state, action.setRangeColor);
-      case "set_axis_time_mode":
-        return handlers.setAxisTimeMode(state, action.setAxisTimeMode);
       case "set_axis_label":
         return handlers.setAxisLabel(state, action.setAxisLabel);
       case "set_axis_label_direction":
@@ -810,8 +769,6 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.setAxisBounds(state, action.setAxisBounds);
       case "set_axis_tick_spacing":
         return handlers.setAxisTickSpacing(state, action.setAxisTickSpacing);
-      case "set_axis_type":
-        return handlers.setAxisType(state, action.setAxisType);
       case "set_line_label":
         return handlers.setLineLabel(state, action.setLineLabel);
       case "set_line_color":

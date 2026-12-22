@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
@@ -98,7 +99,7 @@ var _ = Describe("Loader", func() {
 		GinkgoHelper()
 		t, diag := text.Parse(text.Text{Raw: source})
 		if diag != nil {
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		}
 		return t
 	}
@@ -142,7 +143,7 @@ hidden := fill(out8)
 			"Should accept",
 			func(ctx SpecContext, source string) {
 				diag := analyze(ctx, source)
-				Expect(diag.Empty()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 			Entry("a flow that starts it", "import m\n\ntrig == 1 => m.a"),
 			Entry(
@@ -253,7 +254,7 @@ export a := fill(out8)
 				ctx,
 				"import m\n\ntrig == 1 => m.a\ntrig == 1 => m.a.close",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			scopes := lo.Filter(
 				slices.Concat(i.Root.Strata...),
 				func(m ir.Member, _ int) bool {
@@ -274,7 +275,7 @@ export a := fill(out8)
 				ctx,
 				"import m\n\nu := m.a\ntrig == 1 => u\ntrig == 1 => u.close",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			keys := lo.Map(
 				slices.Concat(i.Root.Strata...),
 				func(m ir.Member, _ int) string { return m.Key() },
@@ -302,7 +303,7 @@ export waiter := starter(` + argument + `)
 			) {
 				sources["m"] = module + waiter("run", "a")
 				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", BeEmpty()),
 					HaveField("Path", Equal([]string{"close"})),
@@ -314,7 +315,7 @@ export waiter := starter(` + argument + `)
 			) {
 				sources["outer"] = "import m\n" + waiter("run.close", "m.a")
 				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", Equal([]string{"close"})),
 				))
@@ -375,7 +376,7 @@ export waiter := starter(` + argument + `)
 					parse("import m\n\nfunc g() i64 {\n\treturn m.f() + i64(trig)\n}"),
 					root,
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(root.ResolvedChannels()).
 					To(Equal(map[string]uint32{"trig": 100}))
 				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
@@ -399,7 +400,7 @@ export waiter := starter(` + argument + `)
 					symbol.WithModules(loader),
 				)
 				_, diag := text.Analyze(ctx, parse("import m\n\n"+flow), root)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(root.ResolvedChannels()).
 					To(Equal(map[string]uint32{"out": 101}))
 				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
@@ -414,7 +415,7 @@ export waiter := starter(` + argument + `)
 			func(ctx SpecContext) {
 				sources["m"] = `export func f() i64 { return 1 }`
 				diag := analyze(ctx, "import m\n\ntrig -> m.f() -> out")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -426,7 +427,7 @@ export waiter := starter(` + argument + `)
 					ctx,
 					"import (m math)\n\nm.limit -> out\nmath.inf -> outf",
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				var constants []string
 				for _, n := range i.Nodes {
 					if n.Type == "constant" {
@@ -448,13 +449,13 @@ export waiter := starter(` + argument + `)
 		It("Should bind an alias", func(ctx SpecContext) {
 			sources["m"] = `export func f() i64 { return 1 }`
 			diag := analyze(ctx, "import m as mm\n\ntrig -> mm.f() -> out")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should resolve a module by its full path", func(ctx SpecContext) {
 			sources["lib.sub.m"] = `export func f() i64 { return 1 }`
 			diag := analyze(ctx, "import lib.sub.m\n\ntrig -> m.f() -> out")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should need an alias for two modules with one name", func(ctx SpecContext) {
@@ -466,13 +467,13 @@ export waiter := starter(` + argument + `)
 				ctx,
 				"import (a.m b.m as bm)\n\ntrig -> m.f() -> out\ntrig -> bm.g() -> out",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should resolve a module's own imports", func(ctx SpecContext) {
 			sources["m"] = "import time\n\nexport func f() i64 ns { return time.now() }"
 			diag := analyze(ctx, "import m\n\ntrig -> m.f() -> out")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should analyze a module imported twice once", func(ctx SpecContext) {
@@ -483,7 +484,7 @@ export waiter := starter(` + argument + `)
 				ctx,
 				"import (a b)\n\ntrig -> a.f() -> out\ntrig -> b.g() -> out",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(loads["d"]).To(Equal(1))
 		})
 
@@ -577,7 +578,7 @@ export waiter := starter(` + argument + `)
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.s()")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(findMember(i.Root, "$m.s_0").Scope.Activations).To(HaveLen(1))
 			})
 
@@ -594,7 +595,7 @@ sequence main() {
 
 trig > 0 => main()
 `)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					Expect(findTopLevelScope(i, "main").Transitions).To(BeEmpty())
 					Expect(findTopLevelScope(i, "m.s").Activations).To(HaveLen(1))
 				},
@@ -604,7 +605,7 @@ trig > 0 => main()
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m as mm\n\ntrig > 0 => mm.s()")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(findMember(i.Root, "$m.s_0").Scope.Activations).To(HaveLen(1))
 			})
 
@@ -618,7 +619,7 @@ sequence s() { stage a { trig -> out8 } }
 
 trig > 0 => m.s()
 `)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					var keys []string
 					for _, member := range slices.Concat(i.Root.Strata...) {
 						if member.Scope != nil {
@@ -641,7 +642,7 @@ export sequence own() { stage a { trig > 0 => set(out8) } }`
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.set(out8)")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(findTopLevelScope(i, "$m.set_0").Activations).To(HaveLen(1))
 			})
 
@@ -651,7 +652,7 @@ export sequence own() { stage a { trig > 0 => set(out8) } }`
 					ctx SpecContext,
 				) {
 					i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.own()")
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					own := findMember(i.Root, "$m.own_0").Scope
 					Expect(own.Transitions).To(BeEmpty())
 					a := findMember(*own, "a").Scope
@@ -670,7 +671,7 @@ import m
 trig > 0 => m.own()
 trig > 0 => m.set(out8)
 `)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					a := findMember(*findMember(i.Root, "$m.own_0").Scope, "a").Scope
 					findMember(*a, "$m.set_0")
 					findMember(i.Root, "$m.set_1")
@@ -777,7 +778,7 @@ trig > 0 => m.set(out8)
 				ctx,
 				"import (m time)\n\ntrig -> time.wait(m.t * 2) -> out8",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(*diag).To(BeEmpty())
 		})
 	})
@@ -794,7 +795,7 @@ trig > 0 => m.set(out8)
 				parse("import a\n\ntrig -> a.f() -> out"),
 				root,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(text.LoadedPaths(root)).To(Equal([]string{"a", "d"}))
 		})
 
@@ -854,7 +855,7 @@ trig > 0 => m.set(out8)
 			root := newRoot()
 			root.Name, root.UserDefined = path, true
 			i, diag := text.AnalyzeModule(ctx, parse(source), root)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return i
 		}
 
@@ -871,7 +872,7 @@ func f() i64 { return 1 }
 export sequence s() { stage a { trig -> f() -> out } }
 `
 			i, diag := analyzeIR(ctx, "import lib.m\n\ntrig > 0 => m.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			nodeTypes := make([]string, 0, len(i.Nodes))
 			for _, n := range i.Nodes {
 				nodeTypes = append(nodeTypes, n.Type)
@@ -904,7 +905,7 @@ export sequence s() { stage a { trig > 0 => t() } }
 sequence t() { stage b { trig -> out8 } }
 `
 			i, diag := analyzeIR(ctx, "import lib.m\n\ntrig > 0 => m.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			s := findMember(i.Root, "$lib.m.s_0").Scope
 			Expect(s.Transitions).To(BeEmpty())
 			findMember(*findMember(*s, "a").Scope, "$lib.m.t_0")
@@ -932,7 +933,7 @@ sequence t() { stage b { trig -> out8 } }
 		) {
 			sources["m"] = `export func f() i64 { return 1 }`
 			i, diag := analyzeIR(ctx, "import m\n\ntrig -> m.f() -> out")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("m.f"))
 			Expect(nodeTypes(i)).To(ContainElement("m.f"))
 			f, found := i.Functions.Find("m.f")
@@ -946,7 +947,7 @@ sequence t() { stage b { trig -> out8 } }
 				ctx,
 				"import m\n\nfunc g() i64 { return m.f() }\n\ntrig -> g() -> out",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("g", "m.f"))
 		})
 
@@ -958,7 +959,7 @@ sequence t() { stage b { trig -> out8 } }
 				ctx,
 				"import (a b)\n\ntrig -> a.f() -> out\ntrig -> b.g() -> out",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("a.f", "b.g", "d.h"))
 		})
 
@@ -969,7 +970,7 @@ sequence t() { stage b { trig -> out8 } }
 				ctx,
 				"import (a.m b.m as bm)\n\ntrig -> m.f() -> out\ntrig -> bm.f() -> out",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(functionKeys(i)).To(ConsistOf("a.m.f", "b.m.f"))
 			Expect(nodeTypes(i)).To(ContainElements("a.m.f", "b.m.f"))
 		})
@@ -979,7 +980,7 @@ sequence t() { stage b { trig -> out8 } }
 		) {
 			sources["m"] = `export sequence s() { stage a { trig -> out8 } }`
 			i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			s := findMember(i.Root, "$m.s_0").Scope
 			Expect(s.Steps[0].Key()).To(Equal("a"))
 			Expect(s.Activations).To(HaveLen(1))
@@ -995,7 +996,7 @@ export func f() i64 { return 1 }
 export c := trig + 1
 `
 			i, diag := analyzeIR(ctx, "import m\n\nfunc g() i64 { return m.f() }")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(i.Root.Strata).ToNot(BeEmpty())
 			for _, member := range slices.Concat(i.Root.Strata...) {
 				Expect(member.Key()).To(HavePrefix("m."))
@@ -1007,7 +1008,7 @@ export c := trig + 1
 		) {
 			sources["m"] = `export stage t() { trig -> out8 }`
 			i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.t()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			t := findTopLevelScope(i, "m.t")
 			Expect(t.Activations).To(HaveLen(1))
 			var keys []string
@@ -1028,10 +1029,10 @@ export sequence s() { stage a { trig => sequence { stage b { trig -> out8 } } } 
 			i, diag := analyzeIR(ctx, `
 import m
 
-trig => sequence { stage c { trig -> out8 } }
+trig > 0 => sequence { stage c { trig -> out8 } }
 trig > 0 => m.s()
 `)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			var anonymous []ir.Scope
 			var walk func(s ir.Scope)
 			walk = func(s ir.Scope) {
@@ -1066,7 +1067,7 @@ trig > 0 => m.s()
 		) {
 			sources["m"] = `export b := trig`
 			i, diag := analyzeIR(ctx, "import m\n\nm.b -> out8")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(i.Nodes).To(HaveLen(2))
 			Expect(i.Nodes[0].Type).To(Equal("on"))
 			Expect(i.Nodes[0].Inputs[0].Value).To(Equal(uint32(100)))
@@ -1077,7 +1078,7 @@ trig > 0 => m.s()
 		) {
 			sources["m"] = `export c := trig + 1`
 			i, diag := analyzeIR(ctx, "import m\n\nm.c -> out8")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			var sources []string
 			for _, e := range i.Edges {
 				if e.Target.Node == "write_out8_0" {
@@ -1108,7 +1109,7 @@ export sequence s() {
 	stage a { trig -> total }
 }`
 			diag := analyze(ctx, "import m\n\ntrig > 0 => m.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		It("Should read a dependency's expression variable from a module", func(
@@ -1117,7 +1118,7 @@ export sequence s() {
 			sources["b"] = `export c := trig + 1`
 			sources["a"] = "import b\n\nexport stage s() { b.c -> out8 }"
 			i, diag := analyzeIR(ctx, "import a\n\ntrig > 0 => a.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			var sources []string
 			for _, e := range i.Edges {
 				if e.Target.Node == "write_out8_0" {
@@ -1137,7 +1138,7 @@ export sequence s() {
 	stage b { k -> out8 }
 }`
 			i, diag := analyzeIR(ctx, "import m\n\ntrig > 0 => m.s()")
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			keys := functionKeys(i)
 			Expect(keys).To(HaveLen(len(set.New(keys...))))
 		})
@@ -1171,7 +1172,7 @@ export sequence s() {
 
 			It("Should trigger an expression that reads one", func(ctx SpecContext) {
 				i, diag := analyzeIR(ctx, "import m\n\nm.c * 2 -> out8")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(triggerKeys(i, "expression_0")).To(ConsistOf(uint32(100)))
 			})
 
@@ -1179,7 +1180,7 @@ export sequence s() {
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m\n\nc := out\nm.c * 2 -> out8")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(triggerKeys(i, "expression_1")).To(ConsistOf(uint32(100)))
 			})
 
@@ -1187,7 +1188,7 @@ export sequence s() {
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m\n\nv := m.c * 2\nv -> out8")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(triggerKeys(i, "expression_1")).To(ConsistOf(uint32(100)))
 			})
 
@@ -1195,7 +1196,7 @@ export sequence s() {
 				ctx SpecContext,
 			) {
 				i, diag := analyzeIR(ctx, "import m\n\nm.f() -> out8")
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(triggerKeys(i, "m.f")).To(ConsistOf(uint32(100)))
 			})
 
@@ -1204,7 +1205,7 @@ export sequence s() {
 
 func read(ch chan u8) u8 { return ch }
 read(ch=m.c) -> out8`)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				n := MustBeOk(i.Nodes.Find("read_0"))
 				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
 				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
@@ -1217,7 +1218,7 @@ read(ch=m.c) -> out8`)
 					ctx,
 					"import m\n\nstage {\n\tv := m.c * 2\n\tv = m.c * 3\n}",
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				var dispType string
 				for _, n := range i.Nodes {
 					if strings.HasPrefix(n.Type, ir.DispatcherSyntheticPrefix) {
@@ -1275,7 +1276,7 @@ func g() i64 { return 2 }
 export sequence s() { stage a { trig -> out8 } }
 export stage t() { trig -> out8 }
 `)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			Expect(i.Symbols.FindChild("f").Exported).To(BeTrue())
 			Expect(i.Symbols.FindChild("g").Exported).To(BeFalse())
 			Expect(i.Symbols.FindChild("s").Exported).To(BeTrue())
@@ -1297,7 +1298,7 @@ export a := 1
 export b := trig
 export c := 1 + 2
 `)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			for _, name := range []string{"a", "b", "c"} {
 				Expect(i.Symbols.FindChild(name).Exported).To(BeTrue(), name)
 			}

@@ -26,6 +26,9 @@ import (
 
 var _ = Describe("Log delete reserve", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{
@@ -106,8 +109,8 @@ var _ = Describe("Log delete reserve", func() {
 			Expect(logs).To(BeNumerically(">=", 1))
 		})
 
-	It("Should sync a writer once its records pass 4 times a delete reserve that is "+
-		"set", func(ctx SpecContext) {
+	It("Should fire SyncDue of a writer once its records pass 4 times a delete "+
+		"reserve that is set", func(ctx SpecContext) {
 		largest := &atomic.Int64{}
 		fs = largestLogWriteFS{FS: fs, largest: largest}
 		db := MustSucceed(open(
@@ -145,6 +148,11 @@ var _ = Describe("Log delete reserve", func() {
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
+			}
 		}
 		Expect(largest.Load()).To(
 			BeNumerically("<", log.EntryLimitAt(log.DeleteReserve)),

@@ -10,6 +10,8 @@
 package compiler_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero"
 )
 
 var (
@@ -93,6 +96,34 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
 
+	DescribeTable("Should compile a valid module for a body that returns on some paths",
+		func(ctx SpecContext, name, expression string) {
+			base := channel.Channel{
+				Name:     name + "_base",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name,
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf(expression, base.Name),
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			r := wazero.NewRuntime(ctx)
+			defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
+			Expect(r.CompileModule(ctx, mod.WASM)).Error().ToNot(HaveOccurred())
+		},
+		Entry("a return in an if", "partial_if", "if %s > 0 { return %[1]s }"),
+		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
+	)
+
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
@@ -127,7 +158,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return base2 + 1",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -138,6 +169,40 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Channel.Key()).To(Equal(calc.Key()))
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 	})
+
+	It("Should compile an operation with no window duration that a channel resets",
+		func(ctx SpecContext) {
+			channels := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.BooleanT, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+			})).To(Succeed())
+			base, reset := channels[0], channels[1]
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base.Name,
+				Operations: []calculation.Operation{{
+					Variant: calculation.MaxOperation{
+						Window: calculation.Window{Reset: new(reset.Key())},
+					},
+				}},
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			Expect(mod.Dependencies.Reads.Slice()).
+				To(ContainElements(base.Key(), reset.Key()))
+			Expect(mod.Nodes).To(ContainElement(HaveField(
+				"Key",
+				"on_reset_"+reset.Key().String(),
+			)))
+		},
+	)
 
 	It("Should compile with multiple dependencies", func(ctx SpecContext) {
 		channels := []channel.Channel{
@@ -235,7 +300,7 @@ var _ = Describe("Compile", func() {
 			DataType:   telem.Int64T,
 			Expression: "return op_0 * 2",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -499,7 +564,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: "return " + base.Name + " * 2.0",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(Succeed())
 	})
@@ -514,7 +579,7 @@ var _ = Describe("Check", func() {
 		Expect(check(ctx, out, calculation.Calculation{
 			Expression: `return "a"`,
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: 5 * telem.Second},
+				Window: calculation.Window{Duration: new(5 * telem.Second)},
 			}}},
 		})).To(MatchError(ContainSubstring(
 			"type mismatch: str is not compatible with numeric in edge from " +
@@ -559,7 +624,7 @@ var _ = Describe("Check", func() {
 })
 
 var _ = Describe("HasDerivative", func() {
-	window := calculation.Window{Duration: telem.Second}
+	window := calculation.Window{Duration: new(telem.Second)}
 	DescribeTable("Should report whether the operations hold a derivative", func(
 		ops []calculation.Operation,
 		expected bool,

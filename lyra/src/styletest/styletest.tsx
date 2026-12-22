@@ -36,6 +36,21 @@ interface PointerPage extends Window {
   [PARKED_KEY]?: Position;
 }
 
+// WebKit runs the reactions of a promise that it settles outside a script, such as a
+// read of a Blob or a fetch body, only when the next script ends. When that script is
+// a ResizeObserver callback, a render that the reactions start resizes elements that
+// the observers measured, and WebKit reports a ResizeObserver loop. The callbacks of a
+// frame run before its observers, so a callback in each frame runs the reactions
+// before layout. It holds the browser's own requestAnimationFrame, so fake timers do
+// not stop it.
+const runReactionsBeforeObservers = (): void => {
+  const requestFrame = window.requestAnimationFrame.bind(window);
+  const run = (): void => {
+    requestFrame(run);
+  };
+  requestFrame(run);
+};
+
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
  */
@@ -46,6 +61,7 @@ export const setupBrowser = (): void => {
   motion.setAttribute(MOTION_ATTRIBUTE, "");
   motion.textContent = MOTION_RULES;
   document.head.append(host, motion);
+  runReactionsBeforeObservers();
   // The pointer stays where a spec left it, so the next spec's element would render
   // hovered. WebKit answers a hover only after its next frame and can draw none for
   // seconds, so the pointer moves only when a spec moved it. The pointer also stays

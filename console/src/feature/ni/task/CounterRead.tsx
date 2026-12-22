@@ -175,4 +175,5 @@ export const CounterRead = Task.wrapForm({
   deployConfigZ: deployCounterReadConfigZ,
   type: "ni_counter_read",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

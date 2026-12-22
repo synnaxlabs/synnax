@@ -58,6 +58,38 @@ var _ = Describe("ErrorProvider", func() {
 		Entry("on the domain layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
 	)
+	It("Should encode samples that a writer dropped as unstamped, and decode them "+
+		"back", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		const index, data cesium.ChannelKey = 1, 2
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
+			Start:  10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(data, telem.NewSeriesV[float64](1, 2, 3)),
+			nil,
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		err := w.Close(ctx)
+		Expect(err).To(MatchError(cesium.ErrSamplesDropped))
+		pld := codec.Encode(err, false)
+		Expect(pld.Type).To(Equal("sy.validation.unstamped"))
+		Expect(pld.Data).To(ContainSubstring("count 3"))
+		decoded := codec.Decode(pld)
+		Expect(decoded).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(validate.ErrValidation),
+			MatchError(pld.Data),
+		))
+		Expect(codec.Encode(decoded, false)).To(Equal(pld))
+	})
 	It("Should leave other validation errors to the validation provider", func() {
 		pld := codec.Encode(validate.Errorf("bad"), false)
 		Expect(pld).To(Equal(errors.Payload{Type: "sy.validation", Data: "bad"}))

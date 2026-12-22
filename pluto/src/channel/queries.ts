@@ -90,6 +90,8 @@ export const formPath = deep.path<z.infer<typeof formSchema>>();
  */
 const formOperationZ = calculation.windowZ.extend({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
+  /** The interval at which the operation resets, or zero for no timer. */
+  duration: TimeSpan.z,
 });
 
 type FormOperation = z.infer<typeof formOperationZ>;
@@ -296,7 +298,7 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return ops.map((op) =>
     op.type === "derivative"
       ? { ...ZERO_OPERATION, type: "derivative" }
-      : { type: op.type, reset: op.reset, duration: op.duration },
+      : { type: op.type, reset: op.reset, duration: op.duration ?? TimeSpan.ZERO },
   );
 };
 
@@ -311,7 +313,10 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
       if (op.type === "none") return [];
       if (op.type === "derivative") return [{ type: "derivative" }];
       const { type, duration, reset } = op;
-      return [reset == null ? { type, duration } : { type, duration, reset }];
+      const out: Record<string, unknown> = { type };
+      if (!TimeSpan.z.parse(duration).isZero) out.duration = duration;
+      if (reset != null) out.reset = reset;
+      return [out];
     }),
   );
 

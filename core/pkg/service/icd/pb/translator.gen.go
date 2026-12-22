@@ -921,11 +921,16 @@ func StatesListFromPB(pbs []*States) ([]icd.States, error) {
 
 // CANIdentifierToPB converts CANIdentifier to IdentifierCanPayload.
 func CANIdentifierToPB(r icd.CANIdentifier) (*IdentifierCanPayload, error) {
+	transportVal, err := TransportToPB(r.Transport)
+	if err != nil {
+		return nil, err
+	}
 	pb := &IdentifierCanPayload{
 		Id:              r.ID,
 		Extended:        r.Extended,
 		Fd:              r.Fd,
 		BitrateSwitched: r.BitrateSwitched,
+		Transport:       transportVal,
 	}
 	if r.Mask != nil {
 		pb.Mask = r.Mask
@@ -943,6 +948,13 @@ func CANIdentifierFromPB(pb *IdentifierCanPayload) (icd.CANIdentifier, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	if pb.Transport != nil {
+		r.Transport, err = TransportFromPB(pb.Transport)
+		if err != nil {
+			return icd.CANIdentifier{}, err
+		}
+	}
 	r.ID = pb.Id
 	r.Extended = pb.Extended
 	r.Fd = pb.Fd
@@ -2805,6 +2817,129 @@ func UnsignedRawValuesFromPB(pbs []*RawValueUnsignedPayload) ([]icd.UnsignedRawV
 	return result, nil
 }
 
+// FrameTransportToPB converts FrameTransport to TransportFramePayload.
+func FrameTransportToPB(r icd.FrameTransport) (*TransportFramePayload, error) {
+	pb := &TransportFramePayload{}
+	return pb, nil
+}
+
+// FrameTransportFromPB converts TransportFramePayload to FrameTransport.
+func FrameTransportFromPB(pb *TransportFramePayload) (icd.FrameTransport, error) {
+	var r icd.FrameTransport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// FrameTransportsToPB converts a slice of FrameTransport to TransportFramePayload.
+func FrameTransportsToPB(rs []icd.FrameTransport) ([]*TransportFramePayload, error) {
+	result := make([]*TransportFramePayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = FrameTransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FrameTransportsFromPB converts a slice of TransportFramePayload to FrameTransport.
+func FrameTransportsFromPB(pbs []*TransportFramePayload) ([]icd.FrameTransport, error) {
+	result := make([]icd.FrameTransport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = FrameTransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// J1939TransportToPB converts J1939Transport to TransportJ1939Payload.
+func J1939TransportToPB(r icd.J1939Transport) (*TransportJ1939Payload, error) {
+	pb := &TransportJ1939Payload{}
+	return pb, nil
+}
+
+// J1939TransportFromPB converts TransportJ1939Payload to J1939Transport.
+func J1939TransportFromPB(pb *TransportJ1939Payload) (icd.J1939Transport, error) {
+	var r icd.J1939Transport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// J1939TransportsToPB converts a slice of J1939Transport to TransportJ1939Payload.
+func J1939TransportsToPB(rs []icd.J1939Transport) ([]*TransportJ1939Payload, error) {
+	result := make([]*TransportJ1939Payload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = J1939TransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// J1939TransportsFromPB converts a slice of TransportJ1939Payload to J1939Transport.
+func J1939TransportsFromPB(pbs []*TransportJ1939Payload) ([]icd.J1939Transport, error) {
+	result := make([]icd.J1939Transport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = J1939TransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FastPacketTransportToPB converts FastPacketTransport to TransportFastPacketPayload.
+func FastPacketTransportToPB(r icd.FastPacketTransport) (*TransportFastPacketPayload, error) {
+	pb := &TransportFastPacketPayload{}
+	return pb, nil
+}
+
+// FastPacketTransportFromPB converts TransportFastPacketPayload to FastPacketTransport.
+func FastPacketTransportFromPB(pb *TransportFastPacketPayload) (icd.FastPacketTransport, error) {
+	var r icd.FastPacketTransport
+	if pb == nil {
+		return r, nil
+	}
+	return r, nil
+}
+
+// FastPacketTransportsToPB converts a slice of FastPacketTransport to TransportFastPacketPayload.
+func FastPacketTransportsToPB(rs []icd.FastPacketTransport) ([]*TransportFastPacketPayload, error) {
+	result := make([]*TransportFastPacketPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = FastPacketTransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// FastPacketTransportsFromPB converts a slice of TransportFastPacketPayload to FastPacketTransport.
+func FastPacketTransportsFromPB(pbs []*TransportFastPacketPayload) ([]icd.FastPacketTransport, error) {
+	result := make([]icd.FastPacketTransport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = FastPacketTransportFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // IdentifierToPB converts Identifier to Identifier.
 func IdentifierToPB(r icd.Identifier) (*Identifier, error) {
 	if r.Variant == nil {
@@ -3986,6 +4121,97 @@ func RawValuesFromPB(pbs []*RawValue) ([]icd.RawValue, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = RawValueFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TransportToPB converts Transport to Transport.
+func TransportToPB(r icd.Transport) (*Transport, error) {
+	if r.Variant == nil {
+		return nil, nil
+	}
+	pb := &Transport{}
+	switch v := r.Variant.(type) {
+	case icd.FrameTransport:
+		inner, err := FrameTransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_Frame{Frame: inner}
+	case icd.J1939Transport:
+		inner, err := J1939TransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_J1939{J1939: inner}
+	case icd.FastPacketTransport:
+		inner, err := FastPacketTransportToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Transport_FastPacket{FastPacket: inner}
+	default:
+		return nil, errors.Newf("Transport: unknown variant %T", r.Variant)
+	}
+	return pb, nil
+}
+
+// TransportFromPB converts Transport to Transport.
+func TransportFromPB(pb *Transport) (icd.Transport, error) {
+	var r icd.Transport
+	if pb == nil {
+		return r, nil
+	}
+	switch v := pb.Variant.(type) {
+	case *Transport_Frame:
+		inner, err := FrameTransportFromPB(v.Frame)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Transport_J1939:
+		inner, err := J1939TransportFromPB(v.J1939)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Transport_FastPacket:
+		inner, err := FastPacketTransportFromPB(v.FastPacket)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Transport: no variant set")
+	}
+	return r, nil
+}
+
+// TransportsToPB converts a slice of Transport to Transport.
+func TransportsToPB(rs []icd.Transport) ([]*Transport, error) {
+	result := make([]*Transport, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = TransportToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// TransportsFromPB converts a slice of Transport to Transport.
+func TransportsFromPB(pbs []*Transport) ([]icd.Transport, error) {
+	result := make([]icd.Transport, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = TransportFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

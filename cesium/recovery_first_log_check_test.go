@@ -39,6 +39,7 @@ var _ = Describe("Check: a root that lost log 1 or each head", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
+			heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -64,6 +65,7 @@ var _ = Describe("Check: a root that lost log 1 or each head", func() {
 		out := make(map[string][]byte)
 		var walk func(dir string)
 		walk = func(dir string) {
+			GinkgoHelper()
 			for _, info := range MustSucceed(fs.List(dir)) {
 				name := path.Join(dir, info.Name())
 				if info.IsDir() {

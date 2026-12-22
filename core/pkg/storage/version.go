@@ -125,6 +125,15 @@ func (b *Backups) checkOldLayout() error {
 	return err
 }
 
+// segmentsVersion is the first release whose time-series engine writes segments and
+// the pointer log. An update from an older release converts the old files. The "-0"
+// pre-release orders it before each 0.63.0 candidate.
+const segmentsVersion = "0.63.0-0"
+
+// converts reports whether an update from version from converts the old time-series
+// files.
+func converts(from string) bool { return version.Compare(from, segmentsVersion) < 0 }
+
 func (b *Backups) clearDeletes() error {
 	ts, err := b.openStore(cesiumDir)
 	if err != nil {

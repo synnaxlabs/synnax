@@ -55,7 +55,10 @@ type prefixedMessage struct {
 type textMessage struct {
 	name      string
 	delimiter []byte
-	fields    []textField
+	// prefix is the length of the prefix. An item that ends inside it holds no tagged
+	// value.
+	prefix int
+	fields []textField
 }
 
 type textField struct {
@@ -121,6 +124,7 @@ func newTextMessage(m TextMessage) (textMessage, error) {
 	msg := textMessage{
 		name:      m.Name,
 		delimiter: []byte(delimiter),
+		prefix:    len(m.Payload.Prefix),
 		fields:    make([]textField, len(fields)),
 	}
 	for i, f := range fields {
@@ -239,11 +243,11 @@ func (t *Text) route(name, prefix string, i int) error {
 // Decode finds the message that line belongs to and appends one sample for each of its
 // bindings to samples[message]. samples is as in JSON.Decode. The line splits into
 // items on the delimiter of its message. A delimited field reads the item at its
-// position, and a tagged field reads the rest of the first item whose longest tag of
-// the message is its tag. A value is a decimal number, with any spaces, tabs, or
-// carriage returns around it. An empty or missing item has no value. ok is false, and
-// Decode appends nothing, when line belongs to no message. A line of only spaces, tabs,
-// and carriage returns belongs to none.
+// position, and a tagged field reads the rest of the first item that does not end
+// inside the prefix and whose longest tag of the message is its tag. A value is a
+// decimal number, with any spaces, tabs, or carriage returns around it. An empty or
+// missing item has no value. ok is false, and Decode appends nothing, when line belongs
+// to no message. A line of only spaces, tabs, and carriage returns belongs to none.
 //
 // failures holds each field with no value and no default, whose value is not a number,
 // or whose value does not fit its channel. A failed field appends no sample, and the
@@ -269,20 +273,24 @@ func (t *Text) Decode(
 	}
 	m := &t.messages[message]
 	t.items = t.items[:0]
-	for rest := line; ; {
-		end := bytes.Index(rest, m.delimiter)
-		if end < 0 {
-			t.items = append(t.items, rest)
+	fixed := 0
+	for rest, at := line, 0; ; {
+		item, after, found := bytes.Cut(rest, m.delimiter)
+		t.items = append(t.items, item)
+		if at+len(item) <= m.prefix {
+			fixed++
+		}
+		if !found {
 			break
 		}
-		t.items = append(t.items, rest[:end])
-		rest = rest[end+len(m.delimiter):]
+		rest = after
+		at += len(item) + len(m.delimiter)
 	}
 	out := samples[message]
 	t.failures = t.failures[:0]
 	for i := range m.fields {
 		f := &m.fields[i]
-		value := f.value(t.items)
+		value := f.value(t.items, fixed)
 		sample, err := f.decode(out[i], value)
 		if err == nil {
 			out[i] = sample
@@ -304,10 +312,11 @@ func (t *Text) Decode(
 }
 
 // value returns the value of the field in items, the items of one line, or nil when
-// the line has none.
-func (f *textField) value(items [][]byte) []byte {
+// the line has none. A tagged field skips the first fixed items, which end inside the
+// prefix.
+func (f *textField) value(items [][]byte, fixed int) []byte {
 	if f.tagged {
-		for _, item := range items {
+		for _, item := range items[min(fixed, len(items)):] {
 			t := bytes.Trim(item, trimmed)
 			if bytes.HasPrefix(t, f.tag) && !f.claimed(t) {
 				return bytes.Trim(t[len(f.tag):], trimmed)

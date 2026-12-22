@@ -13,11 +13,16 @@
 #include <variant>
 #include <vector>
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/certificate/actions.gen.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/certificate/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
+
+#include "core/pkg/api/certificate/pb/certificate.pb.h"
+#include "core/pkg/transport/grpc/certificate/certificate.pb.h"
 
 namespace synnax::certificate {
 namespace {

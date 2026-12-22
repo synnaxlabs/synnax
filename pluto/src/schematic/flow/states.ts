@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { DataType } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 
@@ -21,12 +22,28 @@ export const CONTENTS: schematic.symbol.EnumerationState = {
   match: { type: "exact" },
 };
 
+/** The flow of a line. {@link showsState} says how it shows its channel. */
+export const FLOW: schematic.symbol.NumberState = {
+  type: "number",
+  key: "flow",
+  name: "Flow",
+  bounds: { lower: 0, upper: 100 },
+};
+
+/** The rate of a pump. */
 export const RATE: schematic.symbol.NumberState = {
   type: "number",
   key: "rate",
   name: "Rate",
   bounds: { lower: 0, upper: 100 },
 };
+
+/**
+ * @returns whether a line shows a channel of the data type as on or off. A line shows
+ * any other channel as a rate.
+ */
+export const showsState = (dataType: DataType): boolean =>
+  dataType.equals(DataType.BOOLEAN) || dataType.equals(DataType.UINT8);
 
 /** Returns the signed speed for a fraction of nominal flow. */
 export const speed = (fraction: number, nominal = 66): number => {

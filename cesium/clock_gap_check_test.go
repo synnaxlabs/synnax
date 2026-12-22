@@ -109,6 +109,7 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{gapData},
+					nil,
 					telem.NewRangeSeconds(692, 695),
 				)).To(Succeed())
 				kept = nil
@@ -158,6 +159,7 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{gapData},
+				nil,
 				telem.NewRangeSeconds(382, 433),
 			)).To(Succeed())
 			Expect(gapRead(ctx, db)).To(Equal(

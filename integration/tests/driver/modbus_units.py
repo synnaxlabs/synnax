@@ -11,12 +11,14 @@
 
 import sys
 from collections.abc import Callable
+from typing import Unpack
 
 from examples.modbus import ModbusGatewaySim, ModbusSerialSim
 from pydantic import ValidationError
 from pymodbus.client import ModbusTcpClient
 
 import synnax as sy
+from framework.test_case import Config
 from framework.utils import hold
 from synnax.modbus.server import Stats
 from tests.driver.simulator_case import SimulatorCase
@@ -45,8 +47,11 @@ class ModbusUnits(SimulatorCase):
     units_sim: type[ModbusGatewaySim] | type[ModbusSerialSim] = ModbusGatewaySim
     prefix = "modbus_unit"
 
-    def setup(self) -> None:
+    def __init__(self, **kwargs: Unpack[Config]) -> None:
+        super().__init__(**kwargs)
         self.tasks: list[sy.modbus.ReadTask | sy.modbus.WriteTask] = []
+
+    def setup(self) -> None:
         super().setup()
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
         unit_1 = self.client.modbus.servers.retrieve(name=self.units_sim.device_name)

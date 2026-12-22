@@ -9,7 +9,11 @@
 
 #pragma once
 
+#include <filesystem>
+#include <fstream>
+#include <memory>
 #include <string>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -23,6 +27,7 @@
 
 #include "driver/http/processor/processor.h"
 #include "driver/http/types/types.h"
+#include "driver/secret/secret.h"
 
 namespace driver::secret::testutil {
 /// @returns a new stored certificate of pem. Its private key secret holds private_key,
@@ -121,4 +126,45 @@ create_file_secret(const synnax::rack::Key rack, const std::string &filename) {
         x::uuid::UUID::parse(res.at("secrets").at(0).at("key").get<std::string>())
     );
 }
+
+/// @brief FileSecret is a file secret of a rack, in a secrets folder of its own that it
+/// deletes.
+class FileSecret {
+    std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                ("synnax-secret-" + x::uuid::create().to_string());
+    synnax::rack::Key rack;
+
+public:
+    const synnax::secret::Key key;
+
+    FileSecret(const synnax::rack::Key rack, const std::string &value):
+        rack(rack), key(create_file_secret(rack, "secret")) {
+        std::filesystem::create_directories(this->dir);
+        this->write(value);
+    }
+
+    ~FileSecret() {
+        std::error_code err;
+        std::filesystem::remove_all(this->dir, err);
+    }
+
+    FileSecret(const FileSecret &) = delete;
+    FileSecret &operator=(const FileSecret &) = delete;
+
+    /// @brief replaces the contents of the file with value.
+    void write(const std::string &value) const {
+        std::ofstream(this->dir / "secret") << value;
+    }
+
+    /// @brief deletes the file.
+    void remove() const { std::filesystem::remove(this->dir / "secret"); }
+
+    /// @returns a reader that reads the secret as the rack.
+    [[nodiscard]] secret::Reader reader(const synnax::Synnax &client) const {
+        return secret::Reader(
+            std::make_shared<synnax::Synnax>(rack_client_config(client, this->rack)),
+            secret::Config{.secrets_dir = this->dir, .rack = this->rack}
+        );
+    }
+};
 }

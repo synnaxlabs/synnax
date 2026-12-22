@@ -57,9 +57,6 @@ const (
 	// ActionTypeSetRangeColor is the Type of an Action that carries
 	// SetRangeColorPayload.
 	ActionTypeSetRangeColor = "set_range_color"
-	// ActionTypeSetAxisTimeMode is the Type of an Action that carries
-	// SetAxisTimeModePayload.
-	ActionTypeSetAxisTimeMode = "set_axis_time_mode"
 	// ActionTypeSetAxisLabel is the Type of an Action that carries SetAxisLabelPayload.
 	ActionTypeSetAxisLabel = "set_axis_label"
 	// ActionTypeSetAxisLabelDirection is the Type of an Action that carries
@@ -74,8 +71,6 @@ const (
 	// ActionTypeSetAxisTickSpacing is the Type of an Action that carries
 	// SetAxisTickSpacingPayload.
 	ActionTypeSetAxisTickSpacing = "set_axis_tick_spacing"
-	// ActionTypeSetAxisType is the Type of an Action that carries SetAxisTypePayload.
-	ActionTypeSetAxisType = "set_axis_type"
 	// ActionTypeSetLineLabel is the Type of an Action that carries SetLineLabelPayload.
 	ActionTypeSetLineLabel = "set_line_label"
 	// ActionTypeSetLineColor is the Type of an Action that carries SetLineColorPayload.
@@ -172,10 +167,12 @@ type SetChannelsPayload struct {
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 }
 
-// SetXChannelPayload replaces the single channel bound to the x-axis named by axis_key.
+// SetXChannelPayload sets the x-axis channel, absent to plot against time, and what the
+// axis plots against. The kind is time for no channel or a timestamp channel, and value
+// for any other channel. A change of channel or kind returns the axis bounds to auto.
 type SetXChannelPayload struct {
-	AxisKey XAxisKey    `json:"axis_key" msgpack:"axis_key"`
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	Kind    XAxisKind    `json:"kind" msgpack:"kind"`
 }
 
 // AddRangePayload appends the range reference to the plot's ranges. No-op when a
@@ -214,13 +211,6 @@ type SetRangeColorPayload struct {
 	Color color.Ref  `json:"color" msgpack:"color"`
 }
 
-// SetAxisTimeModePayload sets where the x axis named by key draws the ranges. A change
-// of mode returns the axis bounds to auto.
-type SetAxisTimeModePayload struct {
-	Key      XAxisKey  `json:"key" msgpack:"key"`
-	TimeMode *TimeMode `json:"time_mode,omitzero" msgpack:"time_mode,omitempty"`
-}
-
 // SetAxisLabelPayload sets the label rendered along the axis identified by key.
 type SetAxisLabelPayload struct {
 	Key   AxisKey `json:"key" msgpack:"key"`
@@ -253,14 +243,6 @@ type SetAxisBoundsPayload struct {
 type SetAxisTickSpacingPayload struct {
 	Key         AxisKey `json:"key" msgpack:"key"`
 	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
-}
-
-// SetAxisTypePayload sets the axis tick label style. Null resets it to the default,
-// which the Console derives (linear, or time for a timestamp-bound x-axis) at render
-// time.
-type SetAxisTypePayload struct {
-	Key  AxisKey   `json:"key" msgpack:"key"`
-	Type *TickType `json:"type,omitzero" msgpack:"type,omitempty"`
 }
 
 // SetLineLabelPayload sets the label of the line identified by key. Null resets it to
@@ -392,13 +374,11 @@ type Action struct {
 	SetRanges             *SetRangesPayload             `json:"set_ranges,omitzero" msgpack:"set_ranges,omitempty"`
 	SetRangeT0            *SetRangeT0Payload            `json:"set_range_t0,omitzero" msgpack:"set_range_t0,omitempty"`
 	SetRangeColor         *SetRangeColorPayload         `json:"set_range_color,omitzero" msgpack:"set_range_color,omitempty"`
-	SetAxisTimeMode       *SetAxisTimeModePayload       `json:"set_axis_time_mode,omitzero" msgpack:"set_axis_time_mode,omitempty"`
 	SetAxisLabel          *SetAxisLabelPayload          `json:"set_axis_label,omitzero" msgpack:"set_axis_label,omitempty"`
 	SetAxisLabelDirection *SetAxisLabelDirectionPayload `json:"set_axis_label_direction,omitzero" msgpack:"set_axis_label_direction,omitempty"`
 	SetAxisLabelLevel     *SetAxisLabelLevelPayload     `json:"set_axis_label_level,omitzero" msgpack:"set_axis_label_level,omitempty"`
 	SetAxisBounds         *SetAxisBoundsPayload         `json:"set_axis_bounds,omitzero" msgpack:"set_axis_bounds,omitempty"`
 	SetAxisTickSpacing    *SetAxisTickSpacingPayload    `json:"set_axis_tick_spacing,omitzero" msgpack:"set_axis_tick_spacing,omitempty"`
-	SetAxisType           *SetAxisTypePayload           `json:"set_axis_type,omitzero" msgpack:"set_axis_type,omitempty"`
 	SetLineLabel          *SetLineLabelPayload          `json:"set_line_label,omitzero" msgpack:"set_line_label,omitempty"`
 	SetLineColor          *SetLineColorPayload          `json:"set_line_color,omitzero" msgpack:"set_line_color,omitempty"`
 	SetLineStrokeWidth    *SetLineStrokeWidthPayload    `json:"set_line_stroke_width,omitzero" msgpack:"set_line_stroke_width,omitempty"`
@@ -498,11 +478,6 @@ func Reduce(state LinePlot, actions ...Action) (LinePlot, error) {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetRangeColor.Handle(state)
-		case ActionTypeSetAxisTimeMode:
-			if a.SetAxisTimeMode == nil {
-				return LinePlot{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.SetAxisTimeMode.Handle(state)
 		case ActionTypeSetAxisLabel:
 			if a.SetAxisLabel == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
@@ -528,11 +503,6 @@ func Reduce(state LinePlot, actions ...Action) (LinePlot, error) {
 				return LinePlot{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetAxisTickSpacing.Handle(state)
-		case ActionTypeSetAxisType:
-			if a.SetAxisType == nil {
-				return LinePlot{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.SetAxisType.Handle(state)
 		case ActionTypeSetLineLabel:
 			if a.SetLineLabel == nil {
 				return LinePlot{}, union.MissingPayload(a.Type)
@@ -708,11 +678,6 @@ func NewSetRangeColorAction(p SetRangeColorPayload) Action {
 	return Action{Type: ActionTypeSetRangeColor, SetRangeColor: &p}
 }
 
-// NewSetAxisTimeModeAction wraps a SetAxisTimeModePayload in an Action envelope.
-func NewSetAxisTimeModeAction(p SetAxisTimeModePayload) Action {
-	return Action{Type: ActionTypeSetAxisTimeMode, SetAxisTimeMode: &p}
-}
-
 // NewSetAxisLabelAction wraps a SetAxisLabelPayload in an Action envelope.
 func NewSetAxisLabelAction(p SetAxisLabelPayload) Action {
 	return Action{Type: ActionTypeSetAxisLabel, SetAxisLabel: &p}
@@ -736,11 +701,6 @@ func NewSetAxisBoundsAction(p SetAxisBoundsPayload) Action {
 // NewSetAxisTickSpacingAction wraps a SetAxisTickSpacingPayload in an Action envelope.
 func NewSetAxisTickSpacingAction(p SetAxisTickSpacingPayload) Action {
 	return Action{Type: ActionTypeSetAxisTickSpacing, SetAxisTickSpacing: &p}
-}
-
-// NewSetAxisTypeAction wraps a SetAxisTypePayload in an Action envelope.
-func NewSetAxisTypeAction(p SetAxisTypePayload) Action {
-	return Action{Type: ActionTypeSetAxisType, SetAxisType: &p}
 }
 
 // NewSetLineLabelAction wraps a SetLineLabelPayload in an Action envelope.

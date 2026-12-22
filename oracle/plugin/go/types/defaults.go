@@ -671,31 +671,7 @@ func scalarFill(
 			Expr:   strconv.FormatFloat(d.FloatValue, 'g', -1, 64),
 		}, true
 	case resolution.ValueKindIdent:
-		if expr, defaulted, ok := emptyVariant(d.IdentValue, typeRef, data); ok {
-			// The wrapper holds the active variant behind a nil-able interface, so
-			// the fill targets that field rather than the wrapper itself.
-			fill := defaultFillData{
-				GoName: goName + ".Variant",
-				Expr:   expr,
-			}
-			if defaulted {
-				fill.Setup = []string{"v0 := " + expr, "v0.SetDefaults()"}
-				fill.Expr = "v0"
-			}
-			return fill, true
-		}
-		ev, ok := validation.ResolveEnumVariant(d.IdentValue, typeRef, data.table)
-		if !ok {
-			return defaultFillData{}, false
-		}
-		form := resolution.MustForm[resolution.EnumForm](ev.Type)
-		if form.IsIntEnum && ev.Variant.IntValue() == 0 {
-			return defaultFillData{}, false
-		}
-		return defaultFillData{
-			GoName: goName,
-			Expr:   enumConstRef(typeRef, ev, data),
-		}, true
+		return identFill(goName, typeRef, d.IdentValue, data)
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
@@ -703,6 +679,41 @@ func scalarFill(
 		panic(fmt.Sprintf("unknown value kind %d", d.Kind))
 	}
 	return defaultFillData{}, false
+}
+
+// identFill returns the fill of the field goName of type typeRef with the default
+// ident, an enum member or a union variant, and false when the field needs no fill.
+func identFill(
+	goName string,
+	typeRef resolution.TypeRef,
+	ident string,
+	data *templateData,
+) (defaultFillData, bool) {
+	if expr, defaulted, ok := emptyVariant(ident, typeRef, data); ok {
+		// The wrapper holds the active variant behind a nil-able interface, so
+		// the fill targets that field rather than the wrapper itself.
+		fill := defaultFillData{
+			GoName: goName + ".Variant",
+			Expr:   expr,
+		}
+		if defaulted {
+			fill.Setup = []string{"v0 := " + expr, "v0.SetDefaults()"}
+			fill.Expr = "v0"
+		}
+		return fill, true
+	}
+	ev, ok := validation.ResolveEnumVariant(ident, typeRef, data.table)
+	if !ok {
+		return defaultFillData{}, false
+	}
+	form := resolution.MustForm[resolution.EnumForm](ev.Type)
+	if form.IsIntEnum && ev.Variant.IntValue() == 0 {
+		return defaultFillData{}, false
+	}
+	return defaultFillData{
+		GoName: goName,
+		Expr:   enumConstRef(typeRef, ev, data),
+	}, true
 }
 
 // emptyVariant renders the empty Go variant struct that a bare-name union default such

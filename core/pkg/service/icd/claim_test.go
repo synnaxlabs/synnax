@@ -173,6 +173,16 @@ var _ = Describe("CANClaims", func() {
 			icd.CANIdentifier{ID: 0x00F, Mask: new(uint32(0x00F))},
 			uint32(0x10F),
 		),
+		Entry(
+			"a J1939 group at two priorities",
+			icd.CANIdentifier{
+				ID:        0x18FECA00,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.J1939Transport{}},
+			},
+			icd.CANIdentifier{ID: 0x0CFECA00, Extended: true},
+			uint32(0x0CFECA00),
+		),
 	)
 
 	DescribeTable(
@@ -199,6 +209,19 @@ var _ = Describe("CANClaims", func() {
 				Mask: new(uint32(0x700)),
 			},
 			icd.CANIdentifier{ID: 0x2FF},
+		),
+		Entry(
+			"a fast packet at two priorities",
+			icd.CANIdentifier{
+				ID:        0x0DF80500,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.FastPacketTransport{}},
+			},
+			icd.CANIdentifier{
+				ID:        0x09F80500,
+				Extended:  true,
+				Transport: icd.Transport{Variant: icd.FastPacketTransport{}},
+			},
 		),
 	)
 

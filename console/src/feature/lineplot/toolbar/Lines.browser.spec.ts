@@ -49,27 +49,30 @@ const createChannel = async (): Promise<channel.Channel> =>
     isIndex: true,
   });
 
-const renderLinesTab = async (xChannel: channel.Key = 0) => {
+// renderLinesTab renders the lines tab of a plot of a new index channel against x, a
+// value channel, or against time when x is undefined.
+const renderLinesTab = async (x?: channel.Channel) => {
   const ch = await createChannel();
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
     linePlot: {
       name,
-      channels: { x1: xChannel, y1: [ch.key] },
+      channels: { x1: x?.key, y1: [ch.key] },
+      axes: { x1: { key: "x1", kind: lineplot.xAxisKindOf(x?.dataType) } },
       ranges: [RECENT],
     },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Lines"));
-  const lineKey = lineplot.lineKey(handle.key, {
-    yAxis: "y1",
-    yChannel: ch.key,
-    xChannel,
-  });
+  const lineKey = lineplot.lineKey(
+    handle.key,
+    { yAxis: "y1", yChannel: ch.key },
+    x?.key,
+  );
   return { ...handle, ch, lineKey };
 };
 
-describe("lineplot download CSV with plotted lines", () => {
+describe("lineplot download with plotted lines", () => {
   it("resolves static and dynamic ranges and opens the modal with the line channels", async () => {
     const ch = await createChannel();
     const name = uniqueName("plot");
@@ -88,8 +91,8 @@ describe("lineplot download CSV with plotted lines", () => {
       preloadedState: (key) => createPreloadedState(key),
     });
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "csv"));
-    expect(await screen.findByText(`Download data for ${name} as CSV`)).toBeDefined();
+    fireEvent.click(getIconButton(result.container, "download-data"));
+    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
     await waitFor(() => expect(isPlutoDisabled(findButton("Download"))).toBe(false));
   });
 });
@@ -179,7 +182,7 @@ describe("lineplot/toolbar/Lines", () => {
       dataType: DataType.FLOAT32,
       index: index.key,
     });
-    await renderLinesTab(x.key);
+    await renderLinesTab(x);
     await screen.findByText("Medium detail");
     await waitFor(() => expect(screen.queryByText("Min/max")).toBeNull());
   });

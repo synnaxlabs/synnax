@@ -10,14 +10,21 @@
 package udp_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -29,14 +36,14 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(udp.OpenService(ctx, udp.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
 		}))
 		ic = icd.ICD{Name: "Pump"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		Expect(services.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return services.ICD.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
 	})
 
@@ -47,7 +54,7 @@ var _ = Describe("Service", func() {
 	})
 
 	It("Should reference the ICD of each read entry and write target", func() {
-		Expect(db.References("icd")).To(ContainElements(
+		Expect(services.DB.References("icd")).To(ContainElements(
 			HaveField("ID", gorp.ReferenceID{
 				Table: "udp_read_config", Name: "entries.icd",
 			}),
@@ -58,7 +65,7 @@ var _ = Describe("Service", func() {
 	})
 
 	It("Should reference the socket of each read and write task", func() {
-		Expect(db.References("udp_socket")).To(ContainElements(
+		Expect(services.DB.References("udp_socket")).To(ContainElements(
 			HaveField("ID", gorp.ReferenceID{
 				Table: "udp_read_config", Name: "device",
 			}),
@@ -72,32 +79,77 @@ var _ = Describe("Service", func() {
 		ctx SpecContext,
 	) {
 		gone := uuid.New()
-		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-			"entries": []any{map[string]any{
-				"icd":      ic.Key,
-				"messages": []any{map[string]any{"message": gone}},
-			}},
-		})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError("entries.0.messages.0.message: the ICD Pump does not have "+
-				"the message"),
-		))
+		Expect(
+			svc.Read.Prepare(ctx, services.DB, uuid.New(), "Pump", msgpack.EncodedJSON{
+				"entries": []any{map[string]any{
+					"icd":      ic.Key,
+					"messages": []any{map[string]any{"message": gone}},
+				}},
+			}),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("entries.0.messages.0.message: the ICD Pump does not have "+
+					"the message"),
+			))
 	})
 
 	It("Should check each target of a write task config against its ICD", func(
 		ctx SpecContext,
 	) {
 		gone := uuid.New()
-		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-			"targets": []any{map[string]any{
-				"icd":     ic.Key,
-				"message": map[string]any{"message": gone},
-			}},
-		})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(
-				"targets.0.message.message: the ICD Pump does not have the message",
-			),
-		))
+		Expect(
+			svc.Write.Prepare(ctx, services.DB, uuid.New(), "Pump", msgpack.EncodedJSON{
+				"targets": []any{map[string]any{
+					"icd":     ic.Key,
+					"message": map[string]any{"message": gone},
+				}},
+			}),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"targets.0.message.message: the ICD Pump does not have the message",
+				),
+			))
 	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		svc := MustOpen(udp.OpenService(ctx, udp.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		return bustestutil.Devices{
+			Services: services,
+			Stores:   []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				d := socket.Socket{
+					Key:   key,
+					Rack:  rack,
+					Name:  "Sensor",
+					Local: net.BindAddress{Port: new(uint16(4000))},
+				}
+				return svc.Sockets.NewWriter(tx).Create(ctx, &d)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := socket.NewSetAction(socket.SetPayload(set))
+				return svc.Sockets.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"local", "port"}, Value: 4001},
+)

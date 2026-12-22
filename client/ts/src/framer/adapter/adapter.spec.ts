@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeSeries, DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import type { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter, WriteAdapter } from "@/framer/adapter";
-import { Frame, NotFoundError } from "@/index";
+import { channel } from "@/channel";
+import {
+  type ChannelRetriever,
+  type CrudeSamples,
+  ReadAdapter,
+  WriteAdapter,
+} from "@/framer/adapter";
+import { Frame, NotFoundError, ValidationError } from "@/index";
 import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
@@ -292,6 +297,154 @@ describe("WriteFrameAdapter", () => {
       timeCh: () => timeCh,
       dataCh: () => dataCh,
     });
+  });
+});
+
+describe("writes to a bytes channel", () => {
+  const KEY = 1;
+  // The first sample is shorter than a length prefix and is not valid UTF-8.
+  const SAMPLES = [new Uint8Array([0xff, 0x00, 0xfe]), new Uint8Array([1, 2, 3, 4, 5])];
+  const [SAMPLE] = SAMPLES;
+  const payload = channel.payloadZ.parse({
+    key: KEY,
+    name: "blob",
+    dataType: DataType.BYTES,
+    leaseholder: 1,
+    virtual: true,
+  });
+  let adapter: WriteAdapter;
+
+  beforeAll(async () => {
+    adapter = await WriteAdapter.open(async () => [payload], [KEY]);
+  });
+
+  // Returns the samples that a reader of the encoded frame gets.
+  const decoded = (frame: Frame): unknown[] => [
+    ...new Frame(adapter.codec.decode(adapter.encode(frame))).get(KEY),
+  ];
+
+  it("should write one Uint8Array as one sample", async () => {
+    expect(decoded(await adapter.adapt(KEY, SAMPLE))).toEqual([SAMPLE]);
+    expect(decoded(await adapter.adapt([KEY], [SAMPLE]))).toEqual([SAMPLE]);
+    expect(decoded(await adapter.adapt({ [KEY]: SAMPLE }))).toEqual([SAMPLE]);
+  });
+
+  it("should write a list of Uint8Array as one sample each", async () => {
+    expect(decoded(await adapter.adapt(KEY, SAMPLES))).toEqual(SAMPLES);
+  });
+
+  it("should write back the values of latest and at", async () => {
+    const read = new Frame([KEY], [new Series(SAMPLES)]);
+    const latest = read.latest() as Record<string, CrudeSeries>;
+    expect(decoded(await adapter.adapt(latest))).toEqual([SAMPLES[1]]);
+    expect(decoded(await adapter.adapt(read.at(0, true)))).toEqual([SAMPLE]);
+  });
+
+  it("should refuse an ArrayBuffer whose encoding is malformed", async () => {
+    await expect(adapter.adapt(KEY, SAMPLE.buffer)).rejects.toThrow(
+      "the length prefixes of the samples do not cover the bytes exactly",
+    );
+  });
+});
+
+describe("writes to a json channel", () => {
+  const KEY = 1;
+  const FLOAT_KEY = 2;
+  const SAMPLE = { valve: "open", limits: [1, 2] };
+  const create = (
+    key: channel.Key,
+    name: channel.Name,
+    dataType: DataType,
+  ): channel.Payload =>
+    channel.payloadZ.parse({ key, name, dataType, leaseholder: 1, virtual: true });
+  const channels = new Map([
+    [KEY, create(KEY, "state", DataType.JSON)],
+    [FLOAT_KEY, create(FLOAT_KEY, "pressure", DataType.FLOAT32)],
+  ]);
+  let adapter: WriteAdapter;
+
+  beforeAll(async () => {
+    adapter = await WriteAdapter.open(
+      async (lookups) => lookups.map((l) => channels.get(Number(l))!),
+      [KEY, FLOAT_KEY],
+    );
+  });
+
+  // Adapts data for one channel in each form that write takes.
+  const FORMS: [string, (key: channel.Key, data: CrudeSamples) => Promise<Frame>][] = [
+    ["one channel", async (key, data) => await adapter.adapt(key, data)],
+    ["a list of channels", async (key, data) => await adapter.adapt([key], [data])],
+    ["a record", async (key, data) => await adapter.adapt({ [key]: data })],
+  ];
+
+  describe.each(FORMS)("as %s", (_, adapt) => {
+    const samples = async (data: CrudeSamples): Promise<unknown[]> => [
+      ...(await adapt(KEY, data)).get(KEY),
+    ];
+
+    it.each([
+      ["an object", SAMPLE],
+      ["an empty object", {}],
+      ["an object with a length", { length: 2 }],
+      ["an object with the fields of a series", { data: [1], dataType: "float32" }],
+      ["an object with the fields of a frame", { keys: [1], series: [] }],
+    ])("should write %s as one sample", async (_, sample) => {
+      expect(await samples(sample)).toEqual([sample]);
+    });
+
+    it("should write a list as one sample for each item", async () => {
+      expect(await samples([SAMPLE, {}])).toEqual([SAMPLE, {}]);
+      expect(await samples([])).toEqual([]);
+    });
+
+    it("should write a list inside a list as one sample", async () => {
+      expect(await samples([[1, 2]])).toEqual([[1, 2]]);
+    });
+
+    it("should write the samples of a series", async () => {
+      expect(await samples(new Series([SAMPLE, {}]))).toEqual([SAMPLE, {}]);
+    });
+
+    it("should refuse a frame", async () => {
+      const frame = new Frame([KEY], [new Series([SAMPLE])]);
+      await expect(adapt(KEY, frame as unknown as CrudeSamples)).rejects.toThrow(
+        "cannot write a Frame as the samples of the json channel state",
+      );
+    });
+
+    it("should refuse an object for a channel that is not json", async () => {
+      const res = adapt(FLOAT_KEY, SAMPLE);
+      await expect(res).rejects.toThrow(ValidationError);
+      await expect(res).rejects.toThrow(
+        "cannot write an object as the samples of the float32 channel pressure",
+      );
+    });
+  });
+
+  it("should write back an object that latest or at returns", async () => {
+    const read = new Frame([KEY], [new Series([{ a: 1 }, SAMPLE])]);
+    const latest = read.latest() as Record<string, CrudeSeries>;
+    expect([...(await adapter.adapt(latest)).get(KEY)]).toEqual([SAMPLE]);
+    expect([...(await adapter.adapt(read.at(0, true))).get(KEY)]).toEqual([{ a: 1 }]);
+  });
+
+  it.each([[[1, 2]], [[]]])(
+    "should write back the array %j that at returns when it is wrapped in a list",
+    async (sample) => {
+      const read = new Frame([KEY], [new Series([sample])]);
+      const value = read.at(0, true)[KEY];
+      expect(value).toEqual(sample);
+      for (const [, adapt] of FORMS)
+        expect([...(await adapt(KEY, [value])).get(KEY)]).toEqual([sample]);
+    },
+  );
+
+  it("should write a null value as one sample", async () => {
+    const value = { [KEY]: null } as unknown as Record<string, CrudeSeries>;
+    const listed = { [KEY]: [null] };
+    const res = (await adapter.adapt(value)).get(KEY);
+    expect(res.length).toEqual(1);
+    expect([...res]).toEqual([...(await adapter.adapt(listed)).get(KEY)]);
   });
 });
 

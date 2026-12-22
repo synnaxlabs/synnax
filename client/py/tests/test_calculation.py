@@ -277,3 +277,23 @@ class TestCalculationClient:
         client.calculations.delete(created.key)
         assert client.calculations.retrieve(keys=[created.key]) == []
         assert client.channels.retrieve(out.key).key == out.key
+
+
+class TestWindow:
+    """Tests the duration rules of a calculation window."""
+
+    def test_no_duration(self) -> None:
+        """Should keep no duration when none is given."""
+        assert calculation.Window().duration is None
+
+    @pytest.mark.parametrize("duration", [0, -1])
+    def test_refuse_duration_of_zero_or_less(self, duration: int) -> None:
+        """Should refuse a duration of 0 or less."""
+        with pytest.raises(ValueError, match="greater than 0"):
+            calculation.Window(duration=sy.TimeSpan(duration))
+
+    def test_positive_duration(self) -> None:
+        """Should keep a positive duration."""
+        assert calculation.Window(duration=sy.TimeSpan.SECOND).duration == (
+            sy.TimeSpan.SECOND
+        )

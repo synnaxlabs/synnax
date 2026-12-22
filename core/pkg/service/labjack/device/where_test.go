@@ -10,8 +10,6 @@
 package device_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -57,28 +55,7 @@ var _ = Describe("Where", Ordered, func() {
 		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w device.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(device.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(device.MatchWhere(device.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(device.MatchWhere, "name")
 
 	DescribeTable("Should reject an unknown model",
 		func(w device.Where, path string) {

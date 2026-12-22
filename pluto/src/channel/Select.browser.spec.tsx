@@ -89,6 +89,51 @@ describe("Channel select", () => {
     expect(trigger?.classList.contains("custom")).toBe(true);
   });
 
+  describe("deleted channels", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    it("should say that the single select's channel is deleted", async () => {
+      const ch = await newVirtualChannel(client);
+      await client.channels.delete(ch.key);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect
+        .element(c.getByRole("button", { name: "Channel" }))
+        .toHaveTextContent("Deleted channel");
+    });
+
+    it("should say that a channel is deleted once the Core deletes it", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(ch.name, { exact: true })).toBeVisible();
+      await client.channels.delete(ch.key);
+      await expect.element(c.getByText("Deleted channel")).toBeVisible();
+    });
+
+    it("should name a deleted channel beside a live one in the multiple select", async () => {
+      const [kept, gone] = await Promise.all([
+        newVirtualChannel(client),
+        newVirtualChannel(client),
+      ]);
+      await client.channels.delete(gone.key);
+      const c = await render(
+        <div style={{ width: 800 }}>
+          <Channel.SelectMultiple value={[kept.key, gone.key]} onChange={vi.fn()} />
+        </div>,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(kept.name, { exact: true })).toBeVisible();
+      await expect.element(c.getByText("Deleted channel")).toBeVisible();
+      await expect.element(c.getByText(gone.key.toString())).not.toBeInTheDocument();
+    });
+  });
+
   describe("paths", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });

@@ -115,8 +115,8 @@ interface Draft {
   fields: icd.JSONField[];
   /** The new enumerations that fields link. */
   enumerations: ICD.UnnamedEnumeration[];
-  /** The key of the field in fields that indexes a new message. */
-  index?: icd.FieldKey;
+  /** The key of the field in fields that times a new message. */
+  time?: icd.FieldKey;
   /**
    * The pointer of the field that each document of a new message holds. Absent when the
    * message reads every document of the topic.
@@ -149,11 +149,11 @@ interface DraftInputs {
   shapeOf: (pointer: string) => string | undefined;
 }
 
-/** @param index - The pointer of the leaf that indexes the message. */
+/** @param time - The pointer of the leaf that times the message. */
 const createDraft = (
   topic: string,
   leaves: Leaf[] = [],
-  index?: string,
+  time?: string,
   present?: string,
   defaults?: DraftInputs,
 ): Draft => {
@@ -172,7 +172,7 @@ const createDraft = (
     topic,
     fields,
     enumerations: read.flatMap(({ enumeration }) => enumeration ?? []),
-    index: fields.find(({ pointer }) => pointer === index)?.key,
+    time: fields.find(({ pointer }) => pointer === time)?.key,
     present,
     inputs,
   };
@@ -330,7 +330,7 @@ const createMessage = (
   return { ...message, payload: { format: "json", fields, match } };
 };
 
-type Read = Pick<icd.ReadMessage, "message" | "index" | "bindings">;
+type Read = Pick<icd.ReadMessage, "message" | "time" | "bindings">;
 
 /** A message of an ICD that a topic reads. */
 interface TopicRead {
@@ -361,13 +361,13 @@ interface AddTopicsResult {
   /**
    * The bindings that each held entry gains, by entry key. A read with no position is a
    * new message that the entry reads after its others. An entry whose message is gone
-   * reads the new one. An entry whose message had no fields gains the index.
+   * reads the new one. An entry whose message had no fields gains the time field.
    */
   held: {
     key: string;
     read?: number;
     message?: icd.MessageKey;
-    index?: icd.FieldKey;
+    time?: icd.FieldKey;
     bindings: icd.ReadBinding[];
   }[];
 }
@@ -406,7 +406,7 @@ const planICD = (name: string, drafts: Draft[], bind: Bind): NewICD => {
       icd: key,
       read: {
         message: messages[i].key,
-        index: d.index,
+        time: d.time,
         bindings: bind(d, d.fields, messages[i].key),
       },
     })),
@@ -474,15 +474,15 @@ const placeOf = (
 
 /**
  * @returns the field of fields that holds the values of f, a field of draft. Only a
- * timestamp field at its pointer holds the index.
+ * timestamp field at its pointer holds the time field.
  */
 const holderOf = (
   fields: icd.JSONField[],
   f: icd.JSONField,
-  { index }: Draft,
+  { time }: Draft,
 ): icd.JSONField | undefined =>
   fields.find((h) =>
-    f.key === index
+    f.key === time
       ? h.pointer === f.pointer && h.type === "timestamp"
       : ICD.Reuse.covers(h, f.pointer),
   );
@@ -551,11 +551,11 @@ interface Placement {
 /**
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
- * inserts, so a field whose pointer the message held before the add gets no binding. An
- * index whose pointer the message holds names and binds the held field. A draft that
- * starts to read a held message appends the fields it lacks, and binds the field that
- * holds each field of the draft. Drafts that add a value at one pointer to one message
- * add one field, which each of them binds.
+ * inserts, so a field whose pointer the message held before the add gets no binding. A
+ * time field whose pointer the message holds names and binds the held field. A draft
+ * that starts to read a held message appends the fields it lacks, and binds the field
+ * that holds each field of the draft. Drafts that add a value at one pointer to one
+ * message add one field, which each of them binds.
  */
 const placeDrafts = ({
   drafts,
@@ -590,17 +590,17 @@ const placeDrafts = ({
       const planned = draft.fields.map(
         (f) => earlier.find(({ pointer }) => pointer === f.pointer) ?? f,
       );
-      const index =
-        planned[draft.fields.findIndex(({ key }) => key === draft.index)]?.key;
+      const time =
+        planned[draft.fields.findIndex(({ key }) => key === draft.time)]?.key;
       const appended = ICD.appendFields(inserterOf(key), extended, planned);
       placed.push(...appended);
       const fields = ICD.jsonFields(grow(key, extended, appended));
-      const boundKey = (key: icd.FieldKey) => ICD.boundKey(fields, planned, index, key);
+      const boundKey = (key: icd.FieldKey) => ICD.boundKey(fields, planned, time, key);
       const bound = new Set(planned.map(({ key }) => boundKey(key)));
       placement.held.push({
         key: entry.key,
         read,
-        index: index == null ? undefined : boundKey(index),
+        time: time == null ? undefined : boundKey(time),
         bindings: bind(
           draft,
           fields.filter(({ key }) => bound.has(key)),
@@ -609,7 +609,7 @@ const placeDrafts = ({
       });
       continue;
     }
-    const { index } = draft;
+    const { time } = draft;
     if (reused != null) {
       const appended = ICD.appendFields(
         inserterOf(key),
@@ -622,10 +622,10 @@ const placeDrafts = ({
       const holders = new Set(
         draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
       );
-      const stamp = draft.fields.find(({ key }) => key === index);
+      const stamp = draft.fields.find(({ key }) => key === time);
       const started: Read = {
         message: grown.key,
-        index: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
+        time: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
         bindings: bind(
           draft,
           fields.filter(({ key }) => holders.has(key)),
@@ -647,14 +647,14 @@ const placeDrafts = ({
       placement.reads.push({
         topic: draft.topic,
         icd: key,
-        read: { message: created.key, index: draft.index, bindings },
+        read: { message: created.key, time: draft.time, bindings },
       });
     else
       placement.held.push({
         key: entry.key,
         read,
         message: created.key,
-        index: draft.index,
+        time: draft.time,
         bindings,
       });
   }
@@ -750,7 +750,13 @@ const addTopics = async ({
 };
 
 const SourceItem = (props: Tree.ItemRenderProps<string>) => (
-  <EntryItem {...props} path={root.config.entries[props.itemKey]} />
+  <EntryItem
+    {...props}
+    path={root.config.entries[props.itemKey]}
+    channel={
+      deep.variant(root.config.entries[props.itemKey], "type", "sparkplug").channel
+    }
+  />
 );
 
 /** @returns the props that the panels of a message of a topic share. */
@@ -760,15 +766,14 @@ const useMessageProps = (
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
-  const messages = PForm.useFieldValue(path.messages);
+  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
-    indexChannel:
-      ICD.Stored.of(device.properties.read, storedSource({ topic, messages }), read)
-        ?.index ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Arrival time",
   };
 };
@@ -1036,7 +1041,7 @@ const Entries: FC<EntriesProps> = ({
   const { push } = PForm.useFieldList(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const stored = device.properties.read;
-  const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const {
     tree,
@@ -1064,7 +1069,7 @@ const Entries: FC<EntriesProps> = ({
           ? ICD.Stored.channels(stored, storedSource(entry), entry.messages[0].message)
           : (ICD.Stored.of(stored, storedSource(entry), read)?.channels ?? {});
       const written = writtenChannels(ctx.get(root.config.entries).value);
-      return ICD.Stored.bindingsOf(channels, [field], written, dataTypes)[0];
+      return ICD.Stored.bindingsOf(channels, [field], written, storedChannels)[0];
     },
     messageName: (entry, held) =>
       nextMessageName(ctx.get(plainPath(entry)).value, held),
@@ -1139,7 +1144,7 @@ const Entries: FC<EntriesProps> = ({
         ICD.Stored.channels(stored, storedSource(entry), message),
         fields,
         written,
-        dataTypes,
+        storedChannels,
       );
     };
     const { added, held: grown } =
@@ -1164,21 +1169,21 @@ const Entries: FC<EntriesProps> = ({
         if (!reused.has(message)) made.current.add(message);
     for (const { message } of grown)
       if (message != null && !reused.has(message)) made.current.add(message);
-    grown.forEach(({ key, read: position, message, index, bindings }) => {
+    grown.forEach(({ key, read: position, message, time, bindings }) => {
       const reads = plainPath(key).messages;
       if (position == null) {
-        const added = icd.readMessageZ.parse({ message, index, bindings });
+        const added = icd.readMessageZ.parse({ message, time, bindings });
         return ctx.set(reads, [...ctx.get(reads).value, added]);
       }
       const read = reads[position];
-      // The index and bindings of a deleted message name fields it no longer has.
+      // The time field and bindings of a deleted message name fields it no longer has.
       if (message != null)
-        ctx.set(read, icd.readMessageZ.parse({ message, index, bindings }));
+        ctx.set(read, icd.readMessageZ.parse({ message, time, bindings }));
       else {
         const { value } = ctx.get(read);
         ctx.set(read, {
           ...value,
-          index: index ?? value.index,
+          time: time ?? value.time,
           bindings: [...value.bindings, ...bindings],
         });
       }

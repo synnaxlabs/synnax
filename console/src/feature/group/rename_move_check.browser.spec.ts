@@ -25,7 +25,11 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
+import {
+  findLastButton,
+  findLastEnabledButton,
+  findModalWithText,
+} from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -212,10 +216,11 @@ describe("channel folder rename and move checks", () => {
     await createChannel(folder);
     await renderChannelTree(top);
     await renameRow(folder.name, sibling.name);
-    await screen.findByRole("dialog");
-    await screen.findByText("Failed to rename group");
+    await findModalWithText("Failed to rename group");
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     await findTreeRow(folder.name);
     expect(countRows(sibling.name)).toBe(1);
     expect(await nameOf(folder, createTestClient())).toBe(folder.name);

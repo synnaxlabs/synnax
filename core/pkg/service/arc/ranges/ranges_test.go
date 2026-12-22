@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -635,7 +636,7 @@ var _ = Describe("Analyzer hooks", func() {
 				"sensor -> f()"
 			parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
 			_, diags := text.Analyze(ctx, parsed, buildRoot())
-			Expect(diags.Ok()).To(BeTrue())
+			Expect(diags).To(HaveNoDiagnostics())
 		},
 	)
 })

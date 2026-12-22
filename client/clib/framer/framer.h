@@ -37,8 +37,8 @@ typedef enum {
 
 /// @brief allocates options for synnax_writer_open with every option at its default:
 /// no channels, no start, absolute authority on every channel, an empty subject name,
-/// SYNNAX_WRITER_MODE_DEFAULT, auto commit on, and an auto index persist interval of
-/// 1 s.
+/// SYNNAX_WRITER_MODE_DEFAULT, auto commit on, an auto index persist interval of 1 s,
+/// no time groups, no time_of channel, and arrival timing off.
 /// @returns the options, or NULL when the allocation fails. Free them with
 /// synnax_writer_options_free.
 SYNNAX_EXPORT SynnaxWriterOptions *synnax_writer_options_new(void);
@@ -121,12 +121,33 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
     SynnaxError *err
 );
 
-/// @brief sets whether the Core makes the timestamps of an index channel that a write
-/// leaves out: 0 needs every index in each write, and any other value lets the Core
-/// make them.
-SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index(
+/// @brief sets the time groups: each group holds channels that take one time, the time
+/// of the index channel of the channels, and a write names a group by its position,
+/// from 0. channels holds the keys of every group in order, and group_sizes the number
+/// of keys in each group, so group i takes the next group_sizes[i] keys. The call
+/// replaces the groups that the options hold, and a group_count of 0 clears them. The
+/// setter copies both arrays. A NULL array that the counts need is a validation error.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions *options,
-    int32_t auto_index,
+    const uint32_t *channels,
+    const uint32_t *group_sizes,
+    size_t group_count,
+    SynnaxError *err
+);
+
+/// @brief sets the channel whose stored timestamps the channels of the writer take. 0
+/// names no channel, the default.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_time_of(
+    SynnaxWriterOptions *options,
+    uint32_t time_of,
+    SynnaxError *err
+);
+
+/// @brief sets whether the Core stamps each write when it arrives: 0 takes the time
+/// from each write, and any other value makes the Core refuse a write that holds time.
+SYNNAX_EXPORT int32_t synnax_writer_options_set_arrival_timed(
+    SynnaxWriterOptions *options,
+    int32_t arrival_timed,
     SynnaxError *err
 );
 
@@ -145,13 +166,15 @@ SYNNAX_EXPORT int32_t synnax_writer_open(
 );
 
 /// @brief writes sample_count samples to each of channel_count channels (channel-major,
-/// data_type is a DataType name); also writes timestamps to index_channel when nonzero.
-/// data must hold exactly channel_count*sample_count*density bytes, validated against
-/// data_size. Fixed-width types only; use synnax_writer_write_strings for the string
-/// type.
+/// data_type is a DataType name). When timestamps is not NULL, it holds sample_count
+/// timestamps, the time of time group group: a position of a group added with
+/// synnax_writer_options_set_time_groups. NULL timestamps writes no time, and group is
+/// then unused. data must hold exactly channel_count*sample_count*density bytes,
+/// validated against data_size. Fixed-width types only; use
+/// synnax_writer_write_strings for the string type.
 SYNNAX_EXPORT int32_t synnax_writer_write(
     SynnaxWriter *writer,
-    uint32_t index_channel,
+    uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     size_t channel_count,
@@ -164,10 +187,11 @@ SYNNAX_EXPORT int32_t synnax_writer_write(
 
 /// @brief writes sample_count string samples to each of channel_count channels. data is
 /// a uint32-LE length-prefixed buffer of channel_count*sample_count strings
-/// of byte length data_size; every read is bounds-checked against data_size.
+/// of byte length data_size; every read is bounds-checked against data_size. group and
+/// timestamps work as in synnax_writer_write.
 SYNNAX_EXPORT int32_t synnax_writer_write_strings(
     SynnaxWriter *writer,
-    uint32_t index_channel,
+    uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     size_t channel_count,

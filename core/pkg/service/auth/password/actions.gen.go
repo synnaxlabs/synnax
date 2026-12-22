@@ -17,7 +17,7 @@ import "github.com/synnaxlabs/x/union"
 const ActionTypeSetUsername = "set_username"
 
 // SetUsernamePayload changes the username of the password. The Core refuses a username
-// that another user holds.
+// that breaks the username rule, or that another user holds in any letter case.
 type SetUsernamePayload struct {
 	Username string `json:"username" msgpack:"username"`
 }

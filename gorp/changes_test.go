@@ -290,7 +290,10 @@ var _ = Describe("Changes", func() {
 		DescribeTable("Should keep a record that tx also writes outside f not derived",
 			func(ctx SpecContext, outsideFirst bool) {
 				tx := DeferClose(db.OpenTx())
-				outside := func() { Expect(create("a")(ctx, tx)).To(Succeed()) }
+				outside := func() {
+					GinkgoHelper()
+					Expect(create("a")(ctx, tx)).To(Succeed())
+				}
 				if outsideFirst {
 					outside()
 				}
@@ -329,6 +332,7 @@ var _ = Describe("Changes", func() {
 
 		It("Should panic for a DB", func() {
 			derive := func() {
+				GinkgoHelper()
 				Expect(gorp.Derive(db, func() error { return nil })).To(Succeed())
 			}
 			Expect(

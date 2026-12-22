@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -237,6 +238,87 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *port.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key port.Key, a port.Action) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the port table", func() {
+			Expect(port.HashedTables()).To(ConsistOf("serial_port"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection",
+			func(ctx SpecContext, a port.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("path", set([]string{"path"}, "/dev/ttyUSB1")),
+			Entry("baud rate", set([]string{"line", "baud_rate"}, 115200)),
+			Entry("data bits", set([]string{"line", "data_bits"}, 7)),
+			Entry("parity", set([]string{"line", "parity"}, port.ParityEven)),
+			Entry("stop bits", set([]string{"line", "stop_bits"}, port.StopBitsTwo)),
+			Entry(
+				"flow control",
+				set([]string{"line", "flow_control"}, port.FlowControlHardware),
+			),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that leaves the connection",
+			func(ctx SpecContext, a port.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry(
+				"the channels of reads",
+				set(
+					[]string{"reads"},
+					map[string]port.ReadChannels{"entry#message": {}},
+				),
+			),
+			Entry(
+				"the channels of writes",
+				set([]string{"writes"}, map[string]port.WriteChannel{"target#cmd": {}}),
+			),
+		)
+
+		It("Should not change when the port moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, set([]string{"group"}, g.Key))
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no port and a missing port alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the port and its status", func(ctx SpecContext) {
 			s := create(ctx)
@@ -406,7 +488,6 @@ var _ = Describe("Channels", func() {
 			},
 			Reads: map[string]port.ReadChannels{
 				"entry#message": {
-					Index:    ch[0],
 					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
 				},
 			},
@@ -466,14 +547,6 @@ var _ = Describe("Channels", func() {
 			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
 	})
 
-	It("Should clear a deleted index channel", func(ctx SpecContext) {
-		p := createWithChannels(ctx)
-		deleteChannel(ctx, ch[0])
-		read := retrieve(ctx, p.Key).Reads["entry#message"]
-		Expect(read.Index).To(BeZero())
-		Expect(read.Channels).To(HaveLen(2))
-	})
-
 	It("Should clear a deleted command channel", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		deleteChannel(ctx, ch[3])
@@ -484,7 +557,6 @@ var _ = Describe("Channels", func() {
 		p := createWithChannels(ctx)
 		reads := map[string]port.ReadChannels{
 			"entry#other": {
-				Index:    ch[0],
 				Channels: map[string]channel.Key{"/alt": ch[2]},
 			},
 		}
@@ -510,7 +582,6 @@ var _ = Describe("Channels", func() {
 	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		read := port.ReadChannels{
-			Index:    ch[0],
 			Channels: map[string]channel.Key{"/alt": ch[2]},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

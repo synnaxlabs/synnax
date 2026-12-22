@@ -12,6 +12,7 @@ from playwright.sync_api import Locator
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Valve, stored_node
+from framework.utils import create_indexed_pair
 from x import random_name
 
 
@@ -48,26 +49,16 @@ class ChannelsAndClipboard(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         self.base = f"clipboard_{random_name()}"
-        state_index = self.client.channels.create(
-            name=f"{self.base}_state_time", is_index=True
+        self.state_ch = create_indexed_pair(
+            self.client, f"{self.base}_state", data_type=sy.DataType.UINT8
         )
-        self.state_ch = self.client.channels.create(
-            name=f"{self.base}_state",
-            data_type=sy.DataType.UINT8,
-            index=state_index.key,
-        )
-        cmd_index = self.client.channels.create(
-            name=f"{self.base}_cmd_time", is_index=True
-        )
-        self.cmd_ch = self.client.channels.create(
-            name=f"{self.base}_cmd",
-            data_type=sy.DataType.UINT8,
-            index=cmd_index.key,
+        self.cmd_ch = create_indexed_pair(
+            self.client, f"{self.base}_cmd", data_type=sy.DataType.UINT8
         )
         self.created = [
-            state_index.key,
+            self.state_ch.index,
             self.state_ch.key,
-            cmd_index.key,
+            self.cmd_ch.index,
             self.cmd_ch.key,
         ]
 
@@ -149,7 +140,7 @@ class ChannelsAndClipboard(ConsoleCase):
             lambda s: len(_added(s, before)) == 1, what="the symbol the drop made"
         )
         made = _added(stored, before)[0].config
-        assert made.variant == "value", f"Expected a value, got {made.variant}"
+        assert made.variant == "readout", f"Expected a readout, got {made.variant}"
         assert getattr(made, "channel", None) == state, "Expected the state bound"
 
     def test_paste_properties(

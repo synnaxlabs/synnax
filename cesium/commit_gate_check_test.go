@@ -97,7 +97,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(512<<10),
 				cesium.WithLogDeleteReserve(64<<10),
@@ -163,6 +163,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 				if err := db.DeleteTimeRange(
 					ctx,
 					all,
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					ends <- err
@@ -174,7 +175,10 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		}()
 		// The first log goes once the log switches files and a checkpoint covers it.
 		// Run removes it, so the stop waits for that.
-		firstLog := func() bool { return MustSucceed(fs.Exists(log.Name(1))) }
+		firstLog := func() bool {
+			GinkgoHelper()
+			return MustSucceed(fs.Exists(log.Name(1)))
+		}
 		end := BeNil()
 		if stops {
 			Eventually(clock.synced.Load).WithTimeout(30 * time.Second).

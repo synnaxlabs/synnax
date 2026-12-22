@@ -67,7 +67,9 @@ describe("Project", () => {
         name: "Schematic",
       });
       await client.projects.delete(proj.key);
-      await expect(client.projects.retrieve(proj.key)).rejects.toThrow();
+      await expect(client.projects.retrieve(proj.key)).rejects.toThrow(
+        new NotFoundError(`project with key ${proj.key} not found`),
+      );
     });
   });
   describe("retrieve", () => {

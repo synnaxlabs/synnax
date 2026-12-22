@@ -138,12 +138,6 @@ func (aip *AnalogInputPort) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (aip AnalogInputPorts) EncodeOrc(w *orc.Writer) error {
-	if aip.Index != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*aip.Index))
-	} else {
-		w.Bool(false)
-	}
 	if aip.Temperature != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*aip.Temperature))
@@ -163,23 +157,6 @@ func (aip AnalogInputPorts) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (aip *AnalogInputPorts) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			aip.Index = &hv
-		}
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -230,12 +207,6 @@ func (aip *AnalogInputPorts) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (aoc AnalogOutputChannels) EncodeOrc(w *orc.Writer) error {
-	if aoc.StateIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*aoc.StateIndex))
-	} else {
-		w.Bool(false)
-	}
 	if aoc.Command != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*aoc.Command))
@@ -253,23 +224,6 @@ func (aoc AnalogOutputChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (aoc *AnalogOutputChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			aoc.StateIndex = &hv
-		}
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -382,12 +336,6 @@ func (aop *AnalogOutputPort) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (cic CounterInputChannels) EncodeOrc(w *orc.Writer) error {
-	if cic.Index != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*cic.Index))
-	} else {
-		w.Bool(false)
-	}
 	if cic.Channel != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*cic.Channel))
@@ -399,23 +347,6 @@ func (cic CounterInputChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (cic *CounterInputChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			cic.Index = &hv
-		}
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -760,12 +691,6 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (dic DigitalInputChannels) EncodeOrc(w *orc.Writer) error {
-	if dic.Index != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*dic.Index))
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(dic.Lines != nil)
 	if dic.Lines != nil {
 		w.Uint32(uint32(len(dic.Lines)))
@@ -779,23 +704,6 @@ func (dic DigitalInputChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (dic *DigitalInputChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			dic.Index = &hv
-		}
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -829,12 +737,6 @@ func (dic *DigitalInputChannels) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (doc DigitalOutputChannels) EncodeOrc(w *orc.Writer) error {
-	if doc.StateIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*doc.StateIndex))
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(doc.Lines != nil)
 	if doc.Lines != nil {
 		w.Uint32(uint32(len(doc.Lines)))
@@ -850,23 +752,6 @@ func (doc DigitalOutputChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (doc *DigitalOutputChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			doc.StateIndex = &hv
-		}
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {

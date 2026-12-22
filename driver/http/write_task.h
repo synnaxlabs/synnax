@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -57,34 +58,59 @@ struct RetryConfig {
 class WriteTaskSink final : public common::Sink {
     using Clock = std::chrono::steady_clock;
 
-    /// @brief the latest command of an endpoint that failed with a temporary error.
+    /// @brief a message of an endpoint.
+    struct Message {
+        Request request;
+        /// @brief the fields of the writer once the endpoint accepts request.
+        driver::icd::Writer::Fields fields;
+        /// @brief the channels whose commands the endpoint has not accepted.
+        std::set<synnax::channel::Key> channels;
+    };
+
+    /// @brief a message that failed with a temporary error.
     struct Retry {
-        /// @brief the request to send again. Empty when nothing waits.
-        std::optional<Request> request;
-        /// @brief the error of the last send of request.
+        Message message;
+        /// @brief the error of the last send of message.
         x::errors::Error err;
         Clock::time_point next;
         Clock::time_point deadline;
         x::telem::TimeSpan wait;
-        /// @brief true while the retry thread sends request.
-        bool sending = false;
-        /// @brief the error of the last command that the task dropped, until the
-        /// endpoint accepts a later one.
-        x::errors::Error dropped;
+    };
+
+    struct Endpoint {
+        /// @brief the request of each message, with no body, from the last start.
+        Request request;
+        /// @brief holds only commands that the endpoint accepted, or that wait for the
+        /// first command of another field. So a message that fails leaves nothing
+        /// behind.
+        driver::icd::Writer writer;
+        /// @brief the latest message, while the endpoint has not accepted it.
+        std::optional<Retry> retry;
+        /// @brief the channels whose last command the task dropped.
+        std::set<synnax::channel::Key> dropped;
+        /// @brief the error of the last drop.
+        x::errors::Error drop_err;
+        /// @brief true when the endpoint may get a command again after the device may
+        /// have run it.
+        bool idempotent = false;
+        /// @brief true while a write or a stop uses the endpoint, so that no retry
+        /// starts.
+        bool claimed = false;
+
+        /// @brief drops the commands of retry.
+        void drop();
     };
 
     std::shared_ptr<Processor> processor;
-    /// @brief the request of each enabled endpoint, parallel to writers.
-    std::vector<Request> requests;
-    /// @brief the message writer of each enabled endpoint.
-    std::vector<driver::icd::Writer> writers;
+    device::RequestBuilder builder;
     RetryConfig retry_cfg;
-    /// @brief guards retries and stopping.
+    /// @brief guards the members below.
     std::mutex mu;
-    /// @brief wakes the retry thread and a write that waits for a retry to finish.
+    /// @brief wakes the retry thread, and a write or a stop that waits for retrying.
     std::condition_variable cv;
-    /// @brief the retry of each enabled endpoint, parallel to writers.
-    std::vector<Retry> retries;
+    std::vector<Endpoint> endpoints;
+    /// @brief the endpoint whose retry is on the wire, or null.
+    Endpoint *retrying = nullptr;
     /// @brief the error of a retry that failed for a reason that is not temporary,
     /// until write() or flush() returns it.
     x::errors::Error held_err;
@@ -99,16 +125,20 @@ class WriteTaskSink final : public common::Sink {
     void drop_retries(std::unique_lock<std::mutex> &lock);
 
 public:
-    /// @param cmd_keys the command channels of the enabled endpoints.
+    /// @param commands the command channels of the enabled endpoints.
     /// @param processor the shared HTTP processor for executing requests.
-    /// @param requests the request of each enabled endpoint, parallel to writers.
+    /// @param builder builds the request of each enabled endpoint on each start,
+    /// parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
+    /// @param idempotent true for each enabled endpoint that may get a command again
+    /// after the device may have run it, as idempotent_endpoints returns them.
     /// @param retry_cfg how the sink sends a command again after a temporary failure.
     WriteTaskSink(
-        std::vector<synnax::channel::Key> cmd_keys,
+        const std::vector<synnax::channel::Channel> &commands,
         std::shared_ptr<Processor> processor,
-        std::vector<Request> requests,
+        device::RequestBuilder builder,
         std::vector<driver::icd::Writer> writers,
+        std::vector<bool> idempotent,
         RetryConfig retry_cfg = {}
     );
 
@@ -122,7 +152,13 @@ public:
     /// frame, and the other endpoints still send theirs. After a temporary failure,
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
-    /// command, or the retry window ends.
+    /// command, or the retry window ends. A newer message that still holds the command
+    /// of another field keeps the end of that window. A command that reached the
+    /// device is sent again only when its endpoint is idempotent, or after a 408, 425,
+    /// 429, or 503, since the device may have run it. Otherwise the sink drops each
+    /// command of the request, of the later requests of its endpoint in frame, and of a
+    /// waiting retry of that endpoint. After a drop, each field goes back to its
+    /// command before the dropped one.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a
@@ -138,10 +174,12 @@ public:
 
     /// @brief implements common::Sink to show the error of a retry that failed for a
     /// reason that is not temporary. Without one, it shows the commands that the sink
-    /// dropped after the retry window and the commands that wait for a retry.
+    /// dropped and the commands that wait for a retry.
     [[nodiscard]] common::Warning held_warning() override;
 
-    /// @brief implements common::Sink to forget the retries of the last run.
+    /// @brief implements common::Sink to build the requests with the credentials that
+    /// the server has now, and to forget the retries before this start.
+    /// @returns the error of the build.
     x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
 
     /// @brief implements common::Sink to drop the commands that wait for a retry, and
@@ -153,7 +191,8 @@ public:
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
-/// @param reader reads the secrets and certificates of the server of the task.
+/// @param reader reads the secrets and certificates of the server of the task, here and
+/// on each start.
 /// @returns the configured result paired with an error, which is the error of
 /// build_writers when an endpoint cannot send its message.
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(
@@ -163,30 +202,43 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const secret::Reader &reader
 );
 
+/// @brief the message writers of the enabled write endpoints, and the command channels
+/// that they send.
+struct Writers {
+    /// @brief one writer per enabled endpoint, in order.
+    std::vector<driver::icd::Writer> writers;
+    /// @brief the command channels of the enabled endpoints.
+    std::vector<synnax::channel::Channel> commands;
+};
+
 /// @brief builds the message writer of each write endpoint from the message of its ICD.
 /// @param client the client that retrieves the ICDs and the command channels of the
 /// endpoints.
 /// @param endpoints the endpoints to build writers for.
-/// @returns one writer per enabled endpoint, in order. Returns CONFIGURATION_ERROR that
-/// names the endpoint when it sends no message, when its ICD does not exist, or when
-/// driver::icd::Writer rejects its message. Returns the error of a failed retrieve as
-/// is.
-[[nodiscard]] std::pair<std::vector<driver::icd::Writer>, x::errors::Error>
-build_writers(
+/// @returns the writers and the command channels of the enabled endpoints. Returns
+/// CONFIGURATION_ERROR that names the endpoint when it sends no message, when its ICD
+/// does not exist, or when driver::icd::Writer rejects its message. Returns the error
+/// of a failed retrieve as is.
+[[nodiscard]] std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );
 
+/// @returns true for each enabled endpoint that may get a command again after the
+/// device may have run it: an endpoint marked idempotent, or one whose method is.
+[[nodiscard]] std::vector<bool>
+idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints);
+
 /// @brief builds the request of each enabled write endpoint. A request carries the
-/// content type of the message format of its writer.
+/// content type of the format of its message.
 /// @param conn the resolved server connection.
 /// @param endpoints the endpoints to build requests for.
-/// @param writers the writer of each enabled endpoint, in order, as build_writers
-/// returns them.
+/// @param formats the message format of each enabled endpoint, in order, as the format
+/// of its writer returns it.
 /// @returns one request per enabled endpoint, in order.
 [[nodiscard]] std::vector<Request> build_requests(
     const device::ConnectionConfig &conn,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints,
-    const std::vector<driver::icd::Writer> &writers
+    const std::vector<std::string> &formats
 );
 }

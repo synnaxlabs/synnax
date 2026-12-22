@@ -455,13 +455,28 @@ describe("Log toolbar channels tab", () => {
     });
   });
 
-  it("removes the row of a deleted channel", async () => {
+  it("keeps the row of a deleted channel and says that it is deleted", async () => {
     const deleted = await createChannel();
-    await renderChannels([entry(deleted)]);
+    const { key } = await renderChannels([entry(deleted, { alias: "pressure" })]);
     await waitFor(() => expect(channelRows()).toHaveLength(1));
-    // The Core removes the channel from the log, so its row goes.
     await client.channels.delete(deleted);
-    await waitFor(() => expect(channelRows()).toHaveLength(0));
+    expect(await screen.findByText("Deleted channel")).toBeDefined();
+    expect(await screen.findByDisplayValue("pressure")).toBeDefined();
+    expect((await client.logs.retrieve({ key })).channels).toHaveLength(1);
+  });
+
+  it("names the channel again once one is made at its path", async () => {
+    const name = id.create();
+    const deleted = await createChannel(DataType.FLOAT32, name);
+    const { key } = await renderChannels([entry(deleted, { alias: "pressure" })]);
+    await waitFor(() => expect(channelRows()).toHaveLength(1));
+    await client.channels.delete(deleted);
+    await screen.findByText("Deleted channel");
+    const made = await createChannel(DataType.FLOAT32, name);
+    expect(await screen.findByText(name)).toBeDefined();
+    const { channels } = await client.logs.retrieve({ key });
+    expect(channels).toHaveLength(1);
+    expect(channels[0]).toMatchObject({ channel: made, alias: "pressure" });
   });
 });
 

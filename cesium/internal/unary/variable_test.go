@@ -36,31 +36,21 @@ var _ = Describe("Variable-length channel", func() {
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				fs = openFS()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      GenerateChannelKey(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.StringT,
-						Index:    indexDB.Channel().Key,
+						Index:    GenerateChannelKey(),
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 			})
 
 			Describe("Write + Read", func() {
 				It("Should write and read string data", func(ctx SpecContext) {
-					Expect(unary.Write(ctx, indexDB, 10*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 10*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 10*telem.SecondTS,
 						telem.NewSeriesV("hello", "world", "foo"),
 					)).To(Succeed())
 					frame := MustSucceed(
@@ -87,7 +77,7 @@ var _ = Describe("Variable-length channel", func() {
 					defer func() { Expect(jsonDB.Close()).To(Succeed()) }()
 					jsonDB.SetIndex(indexDB.Index())
 
-					Expect(unary.Write(ctx, indexDB, 20*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 20*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(20, 21),
 					)).To(Succeed())
 					jsonSeries := MustSucceed(telem.NewJSONSeriesV(
@@ -95,7 +85,7 @@ var _ = Describe("Variable-length channel", func() {
 						map[string]any{"num": 42},
 					))
 					Expect(
-						unary.Write(ctx, jsonDB, 20*telem.SecondTS, jsonSeries),
+						WriteUnary(ctx, jsonDB, 20*telem.SecondTS, jsonSeries),
 					).To(Succeed())
 					frame := MustSucceed(
 						ReadUnary(
@@ -122,10 +112,10 @@ var _ = Describe("Variable-length channel", func() {
 					defer func() { Expect(bytesDB.Close()).To(Succeed()) }()
 					bytesDB.SetIndex(indexDB.Index())
 
-					Expect(unary.Write(ctx, indexDB, 30*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 30*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(30, 31, 32),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, bytesDB, 30*telem.SecondTS,
+					Expect(WriteUnary(ctx, bytesDB, 30*telem.SecondTS,
 						telem.NewSeriesV([]byte{1, 2, 3}, []byte{4, 5}, []byte{6}),
 					)).To(Succeed())
 					frame := MustSucceed(
@@ -140,10 +130,10 @@ var _ = Describe("Variable-length channel", func() {
 					Expect(samples).To(Equal([][]byte{{1, 2, 3}, {4, 5}, {6}}))
 				})
 				It("Should write and read empty strings", func(ctx SpecContext) {
-					Expect(unary.Write(ctx, indexDB, 40*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 40*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(40, 41, 42),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 40*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 40*telem.SecondTS,
 						telem.NewSeriesV("", "nonempty", ""),
 					)).To(Succeed())
 					frame := MustSucceed(
@@ -161,10 +151,10 @@ var _ = Describe("Variable-length channel", func() {
 				It(
 					"Should write and read strings containing newlines",
 					func(ctx SpecContext) {
-						Expect(unary.Write(ctx, indexDB, 50*telem.SecondTS,
+						Expect(WriteUnary(ctx, indexDB, 50*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(50, 51),
 						)).To(Succeed())
-						Expect(unary.Write(ctx, dataDB, 50*telem.SecondTS,
+						Expect(WriteUnary(ctx, dataDB, 50*telem.SecondTS,
 							telem.NewSeriesV("line1\nline2", "no newline"),
 						)).To(Succeed())
 						frame := MustSucceed(
@@ -197,10 +187,10 @@ var _ = Describe("Variable-length channel", func() {
 							indexSeries[i] = telem.TimeStamp(700+i) * telem.SecondTS
 							values[i] = "sample"
 						}
-						Expect(unary.Write(ctx, idx, indexSeries[0],
+						Expect(WriteUnary(ctx, idx, indexSeries[0],
 							telem.NewSeriesV(indexSeries...),
 						)).To(Succeed())
-						Expect(unary.Write(ctx, data, indexSeries[0],
+						Expect(WriteUnary(ctx, data, indexSeries[0],
 							telem.NewSeriesV(values...),
 						)).To(Succeed())
 
@@ -258,10 +248,10 @@ var _ = Describe("Variable-length channel", func() {
 							indexSeries[i] = telem.TimeStamp(900+i) * telem.SecondTS
 							values[i] = "rebuild-sample"
 						}
-						Expect(unary.Write(ctx, seedIdx, indexSeries[0],
+						Expect(WriteUnary(ctx, seedIdx, indexSeries[0],
 							telem.NewSeriesV(indexSeries...),
 						)).To(Succeed())
-						Expect(unary.Write(ctx, seedData, indexSeries[0],
+						Expect(WriteUnary(ctx, seedData, indexSeries[0],
 							telem.NewSeriesV(values...),
 						)).To(Succeed())
 						Expect(seedData.Close()).To(Succeed())
@@ -320,7 +310,7 @@ var _ = Describe("Variable-length channel", func() {
 
 						// Seed the index with enough timestamps to back two data
 						// domains.
-						Expect(unary.Write(ctx, idx, 800*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx, 800*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(800, 801, 802, 803, 804, 805),
 						)).To(Succeed())
 
@@ -381,7 +371,7 @@ var _ = Describe("Variable-length channel", func() {
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						idx, data := openPair(ctx, subFS, rec, 0)
 
-						Expect(unary.Write(ctx, idx, 1000*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx, 1000*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(1000, 1001, 1002, 1003, 1004),
 						)).To(Succeed())
 
@@ -434,7 +424,7 @@ var _ = Describe("Variable-length channel", func() {
 
 						// Seed the index across both commits so both resolve against
 						// the same domain.
-						Expect(unary.Write(ctx, idx2, 600*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx2, 600*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(600, 601, 602, 603, 604),
 						)).To(Succeed())
 
@@ -489,7 +479,7 @@ var _ = Describe("Variable-length channel", func() {
 				It(
 					"Should track alignment correctly across writes",
 					func(ctx SpecContext) {
-						Expect(unary.Write(ctx, indexDB, 60*telem.SecondTS,
+						Expect(WriteUnary(ctx, indexDB, 60*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(60, 61, 62, 63, 64),
 						)).To(Succeed())
 						w := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
@@ -527,7 +517,7 @@ var _ = Describe("Variable-length channel", func() {
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						idx, data := openPair(ctx, subFS, rec, 0)
 
-						Expect(unary.Write(ctx, idx, 700*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx, 700*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(700, 701, 702, 703, 704),
 						)).To(Succeed())
 
@@ -592,7 +582,7 @@ var _ = Describe("Variable-length channel", func() {
 							0,
 						)
 
-						Expect(unary.Write(ctx, idx, 800*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx, 800*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(800, 801, 802, 803),
 						)).To(Succeed())
 
@@ -640,7 +630,7 @@ var _ = Describe("Variable-length channel", func() {
 							0,
 						)
 
-						Expect(unary.Write(ctx, idx, 900*telem.SecondTS,
+						Expect(WriteUnary(ctx, idx, 900*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(900, 901, 902, 903, 904, 905),
 						)).To(Succeed())
 
@@ -686,15 +676,15 @@ var _ = Describe("Variable-length channel", func() {
 
 			Describe("Iterator", func() {
 				It("Should iterate forward through data", func(ctx SpecContext) {
-					Expect(unary.Write(ctx, indexDB, 100*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 100*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(100, 101, 102, 103, 104),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 100*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 100*telem.SecondTS,
 						telem.NewSeriesV("a", "b", "c", "d", "e"),
 					)).To(Succeed())
-					iter := MustSucceed(dataDB.OpenIterator(unary.IterRange(
-						(100 * telem.SecondTS).Range(105 * telem.SecondTS),
-					)))
+					iter := MustSucceed(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: (100 * telem.SecondTS).Range(105 * telem.SecondTS),
+					}))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 					f := iter.Value()
@@ -705,9 +695,9 @@ var _ = Describe("Variable-length channel", func() {
 					Expect(iter.Close()).To(Succeed())
 				})
 				It("Should iterate backward through data", func(ctx SpecContext) {
-					iter := MustSucceed(dataDB.OpenIterator(unary.IterRange(
-						(100 * telem.SecondTS).Range(105 * telem.SecondTS),
-					)))
+					iter := MustSucceed(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: (100 * telem.SecondTS).Range(105 * telem.SecondTS),
+					}))
 					Expect(iter.SeekLast(ctx)).To(BeTrue())
 					Expect(iter.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
 					f := iter.Value()
@@ -718,9 +708,9 @@ var _ = Describe("Variable-length channel", func() {
 					Expect(iter.Close()).To(Succeed())
 				})
 				It("Should read a sub-range of a domain", func(ctx SpecContext) {
-					iter := MustSucceed(dataDB.OpenIterator(unary.IterRange(
-						(101 * telem.SecondTS).Range(104 * telem.SecondTS),
-					)))
+					iter := MustSucceed(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: (101 * telem.SecondTS).Range(104 * telem.SecondTS),
+					}))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 					f := iter.Value()
@@ -731,23 +721,23 @@ var _ = Describe("Variable-length channel", func() {
 					Expect(iter.Close()).To(Succeed())
 				})
 				It("Should iterate across multiple domains", func(ctx SpecContext) {
-					Expect(unary.Write(ctx, indexDB, 200*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 200*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(200, 201, 202),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 200*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 200*telem.SecondTS,
 						telem.NewSeriesV("x", "y", "z"),
 					)).To(Succeed())
 
-					Expect(unary.Write(ctx, indexDB, 203*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 203*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(203, 204),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 203*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 203*telem.SecondTS,
 						telem.NewSeriesV("w", "v"),
 					)).To(Succeed())
 
-					iter := MustSucceed(dataDB.OpenIterator(unary.IterRange(
-						(200 * telem.SecondTS).Range(205 * telem.SecondTS),
-					)))
+					iter := MustSucceed(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: (200 * telem.SecondTS).Range(205 * telem.SecondTS),
+					}))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					var all []string
 					for iter.Next(ctx, telem.TimeSpanMax) {
@@ -766,10 +756,10 @@ var _ = Describe("Variable-length channel", func() {
 
 			Describe("Delete", func() {
 				It("Should delete data in a time range", func(ctx SpecContext) {
-					Expect(unary.Write(ctx, indexDB, 300*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 300*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(300, 301, 302, 303, 304),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, dataDB, 300*telem.SecondTS,
+					Expect(WriteUnary(ctx, dataDB, 300*telem.SecondTS,
 						telem.NewSeriesV("del0", "del1", "del2", "del3", "del4"),
 					)).To(Succeed())
 
@@ -811,10 +801,10 @@ var _ = Describe("Variable-length channel", func() {
 					}))
 					gcDB.SetIndex(indexDB.Index())
 
-					Expect(unary.Write(ctx, indexDB, 500*telem.SecondTS,
+					Expect(WriteUnary(ctx, indexDB, 500*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(500, 501, 502, 503, 504),
 					)).To(Succeed())
-					Expect(unary.Write(ctx, gcDB, 500*telem.SecondTS,
+					Expect(WriteUnary(ctx, gcDB, 500*telem.SecondTS,
 						telem.NewSeriesV("gc0", "gc1", "gc2", "gc3", "gc4"),
 					)).To(Succeed())
 

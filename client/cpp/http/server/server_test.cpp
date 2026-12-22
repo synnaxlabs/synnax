@@ -63,7 +63,6 @@ TEST(Server, RoundTrips) {
                     .query = {{.parameter = "units", .value = "si"}},
                 },
             .pointer = "/t",
-            .index = 1,
             .channel = 2,
         }
     );
@@ -132,8 +131,8 @@ TEST(Server, RequiresAuthSecret) {
 TEST(Server, RejectsDuplicateReadChannel) {
     auto j = valid_server();
     j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 2}},
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"channel", 2}},
+        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"channel", 2}},
     });
     x::json::Parser parser(j);
     Server::parse(parser);
@@ -146,8 +145,8 @@ TEST(Server, RejectsDuplicateReadChannel) {
 TEST(Server, RejectsDuplicateReadKey) {
     auto j = valid_server();
     j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 3}},
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"channel", 2}},
+        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"channel", 3}},
     });
     x::json::Parser parser(j);
     Server::parse(parser);

@@ -257,6 +257,14 @@ var (
 			Internal: true,
 		},
 		{
+			Key:      uuid.MustParse("05456004-502b-4cbe-a7aa-54b2160c5ce7"),
+			Role:     driverKey,
+			Name:     "Driver Enumeration View Access",
+			Objects:  []resource.ID{{Type: resource.TypeEnumeration}},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
 			Key:      uuid.MustParse("fa60df70-3bd5-4621-911c-5c6d436caf0f"),
 			Role:     driverKey,
 			Name:     "Driver Secret View Access",

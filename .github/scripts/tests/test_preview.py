@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import yaml
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "preview.sh"
 
@@ -77,6 +78,20 @@ FAKE_FLOCK = """#!/usr/bin/env bash
 echo "flock $*" >> "$FAKE_DIR/calls"
 """
 
+FAKE_SYSTEMD_RUN = """#!/usr/bin/env bash
+echo "systemd-run $*" >> "$FAKE_DIR/calls"
+"""
+
+# The settings template that the SSM agent ships, cut to the lines that matter.
+AGENT_TEMPLATE = """{
+    "Mds": {
+        "CommandWorkersLimit" : 5,
+        "CommandWorkerBufferLimit" : 5,
+        "StopTimeoutMillis" : 20000
+    }
+}
+"""
+
 
 class Host:
     """A fake preview host with Docker, the AWS CLI, and flock on PATH."""
@@ -87,19 +102,18 @@ class Host:
         self.logs = path / "logs"
         self.logs.mkdir()
         self.sites.mkdir()
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for name, body in (
-            ("docker", FAKE_DOCKER),
-            ("aws", FAKE_AWS),
-            ("flock", FAKE_FLOCK),
-            ("sleep", "#!/bin/sh\n"),
-        ):
-            fake = bin_dir / name
-            fake.write_text(body)
-            fake.chmod(0o755)
+        stubs = {
+            "docker": FAKE_DOCKER,
+            "aws": FAKE_AWS,
+            "flock": FAKE_FLOCK,
+            "systemd-run": FAKE_SYSTEMD_RUN,
+            "sleep": "#!/bin/sh\n",
+        }
+        bin_dir = write_stubs(path / "bin", stubs)
         (path / "calls").touch()
         (path / "containers").touch()
+        self.agent_config = path / "amazon-ssm-agent.json"
+        Path(f"{self.agent_config}.template").write_text(AGENT_TEMPLATE)
         env_file = path / "preview.env"
         env_file.write_text(
             "PREVIEW_DOMAIN=preview.example.com\n"
@@ -120,12 +134,14 @@ class Host:
             "PREVIEW_DEVICES_MEMORY=2g\n"
             f"PREVIEW_LOGS={self.logs}\n"
         )
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "PREVIEW_ENV": str(env_file),
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            PREVIEW_ENV=str(env_file),
+            PREVIEW_AGENT_CONFIG=str(self.agent_config),
+            # The specs mark with small times, which a real deploy never sends.
+            PREVIEW_STALE_SECONDS=str(10**10),
+        )
 
     def notices(self) -> list[str]:
         path = self.sites / "notices"
@@ -243,6 +259,38 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.docker() == []
+
+    def test_should_skip_a_deploy_ci_stopped_waiting_for(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1600)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode != 0
+        assert "stale" in result.stderr
+        assert host.docker() == []
+        assert not host.mark(12).exists()
+
+    def test_should_skip_a_deploy_older_than_the_last(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image-b", "sample", "none", "200").returncode == 0
+        result = host.run("up", "12", "image-a", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "newer run" in result.stderr
+        assert "docker pull --quiet image-a" not in host.docker()
+
+    def test_should_skip_a_deploy_older_than_a_down(self, host: Host) -> None:
+        host.ready()
+        assert host.run("down", "12", "200").returncode == 0
+        result = host.run("up", "12", "image", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "removed" in result.stderr
+
+    def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
+        host.ready()
+        del host.env["PREVIEW_STALE_SECONDS"]
+        at = str(int(time.time()) - 1400)
+        result = host.run("up", "12", "image", "sample", "none", at)
+        assert result.returncode == 0, result.stderr
 
     def test_should_take_the_lock_first(self, host: Host) -> None:
         host.ready()
@@ -413,11 +461,13 @@ class TestDevices:
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
+# A command sender that prints the command it would send.
+SENDER = '#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n'
 
 
 class TestWorkflowSwitch:
     """Tests that the Driver and the devices join a deploy only when PREVIEW_DEVICES is
-    on and a Driver is found."""
+    on or the pull request has the preview/devices label, and a Driver is found."""
 
     @pytest.fixture
     def jobs(self) -> dict[str, Any]:
@@ -438,15 +488,37 @@ class TestWorkflowSwitch:
     def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
         return next(s for s in job["steps"] if match in yaml.safe_dump(s))
 
-    def test_should_read_the_switch_from_the_variable(
+    def test_should_read_the_switch_from_the_variable_or_the_label(
         self, build: dict[str, Any], deploy: dict[str, Any]
     ) -> None:
         for job in (build, deploy):
-            assert job["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+            assert " ".join(job["env"]["DEVICES"].split()) == (
+                "${{ vars.PREVIEW_DEVICES == 'true' || "
+                "contains(github.event.pull_request.labels.*.name, "
+                "'preview/devices') }}"
+            )
 
     def test_should_get_the_driver_only_when_on(self, build: dict[str, Any]) -> None:
         step = self.step(build, "preview_driver.sh")
         assert step["if"] == "env.DEVICES == 'true'"
+
+    def test_should_build_the_core_when_on(self, build: dict[str, Any]) -> None:
+        step = self.step(build, "Copy the Core image of main")
+        assert step["if"].endswith("env.DEVICES != 'true'")
+
+    def test_should_redeploy_when_the_devices_label_changes(
+        self, build: dict[str, Any]
+    ) -> None:
+        condition = " ".join(build["if"].split())
+        assert "github.event.action != 'unlabeled' &&" not in condition
+        assert "github.event.label.name == 'preview/devices'" in condition
+        assert "github.event.pull_request.state == 'open'" in condition
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        group = " ".join(workflow["concurrency"]["group"].split())
+        assert (
+            "!(github.event.pull_request.state == 'open' && "
+            "github.event.label.name == 'preview/devices')"
+        ) in group
 
     def test_should_embed_the_driver_only_when_found(
         self, build: dict[str, Any]
@@ -493,31 +565,35 @@ class TestWorkflowSwitch:
         assert deploy["runs-on"] == "ubuntu-latest"
         assert deploy["permissions"]["id-token"] == "write"
 
-    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
-        """Runs the deploy step's script with a fake command sender, and returns the
-        command it would send."""
-        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
-        sender.parent.mkdir(parents=True)
-        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
-        sender.chmod(0o755)
-        step = self.step(deploy, "run_preview_command.sh")
-        assert "up" in step["run"]
-        env = {
-            **os.environ,
-            "PR": "12",
-            "IMAGE": f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
-            "MARK": "human 1764000000",
-            "DRIVER_FOUND": found,
-        }
+    @staticmethod
+    def send(step: dict[str, Any], tmp_path: Path, **values: str) -> str:
+        """Runs the step's script with a fake command sender and values added to the
+        environment, and returns the command it would send."""
+        write_stubs(
+            tmp_path / ".github" / "scripts", {"run_preview_command.sh": SENDER}
+        )
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", step["run"]],
             cwd=tmp_path,
-            env=env,
+            env={**os.environ, **values},
             capture_output=True,
             text=True,
             check=True,
         )
         return result.stdout
+
+    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
+        """Returns the command the deploy step would send."""
+        step = self.step(deploy, "run_preview_command.sh")
+        assert "up" in step["run"]
+        return self.send(
+            step,
+            tmp_path,
+            PR="12",
+            IMAGE=f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
+            MARK="human 1764000000",
+            DRIVER_FOUND=found,
+        )
 
     def test_should_send_an_up_command_the_document_admits_without_devices(
         self, deploy: dict[str, Any], tmp_path: Path
@@ -533,6 +609,14 @@ class TestWorkflowSwitch:
         command = self.command(deploy, tmp_path, "true")
         assert command.endswith("-1-devices")
         assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_send_a_down_command_the_document_admits(
+        self, jobs: dict[str, Any], tmp_path: Path
+    ) -> None:
+        step = self.step(jobs["teardown"], "preview down")
+        command = self.send(step, tmp_path, PR="12", CLOSED_AT="2026-12-17T22:00:00Z")
+        assert command == "/usr/local/bin/preview down 12 1797544800"
+        assert re.fullmatch(allowed_pattern(), command)
 
     def test_should_admit_no_other_argument_after_up(self) -> None:
         image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
@@ -625,11 +709,14 @@ class TestSeed:
             if ast.unparse(c.func) == "client.tasks.configure"
             and isinstance(c.args[0], ast.Call)
         ]
-        assert configured == [
-            "opcua.ReadTask",
-            "modbus.ReadTask",
+        assert sorted(configured) == [
             "http.ReadTask",
+            "modbus.ReadTask",
             "mqtt.ReadTask",
+            "opcua.ReadTask",
+            "sy.labjack.ReadTask",
+            "sy.ni.AnalogReadTask",
+            "sy.ni.DigitalReadTask",
         ]
 
     def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
@@ -662,6 +749,7 @@ class TestCap:
         result = host.run("up", "14", "image", "sample")
         assert result.returncode == 0, result.stderr
         assert self.evicted(host) == ["evicted 12"]
+        assert "flock 8" in host.calls()
         assert not host.site(12).exists()
         removed = [c for c in host.docker() if c.startswith("docker rm --force")]
         assert removed == [
@@ -913,6 +1001,24 @@ class TestUpgrade:
             f"docker update --cpus 0.25 synnax-pr-{pr}" for pr in (12, 13)
         ]
 
+    def test_should_raise_the_agent_buffer(self, host: Host) -> None:
+        assert host.run("upgrade").returncode == 0
+        assert host.agent_config.read_text() == AGENT_TEMPLATE.replace(
+            '"CommandWorkerBufferLimit" : 5', '"CommandWorkerBufferLimit" : 100'
+        )
+
+    def test_should_not_restart_the_agent(self, host: Host) -> None:
+        assert host.run("upgrade").returncode == 0
+        assert not any(c.startswith("systemd-run ") for c in host.calls())
+
+    def test_should_keep_the_agent_config_when_the_template_has_no_buffer(
+        self, host: Host
+    ) -> None:
+        host.agent_config.write_text("current\n")
+        Path(f"{host.agent_config}.template").write_text("{}\n")
+        assert host.run("upgrade").returncode != 0
+        assert host.agent_config.read_text() == "current\n"
+
 
 class TestDown:
     """Tests for removing the Core for a pull request."""
@@ -931,6 +1037,17 @@ class TestDown:
         ]
         assert not host.site(12).exists()
         assert not host.mark(12).exists()
+
+    def test_should_keep_a_preview_deployed_after_the_close(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "300").returncode == 0
+        host.site(12).write_text("route")
+        assert host.run("down", "12", "200").returncode == 0
+        assert host.site(12).exists()
+
+    def test_should_reject_an_invalid_close_time(self, host: Host) -> None:
+        assert host.run("down", "12", "soon").returncode != 0
+        assert host.docker() == []
 
 
 class TestSweep:
@@ -1029,6 +1146,15 @@ class TestNotices:
         assert result.returncode == 0, result.stderr
         assert host.notices() == ["12 expired"]
 
+    @pytest.mark.parametrize("args", [("notices",), ("ack", "12", AT)])
+    def test_should_not_wait_for_a_deploy(
+        self, host: Host, args: tuple[str, ...]
+    ) -> None:
+        self.write(host, f"12 {AT} expired")
+        assert host.run(*args).returncode == 0
+        assert (host.sites / ".notices.lock").exists()
+        assert not (host.sites / ".lock").exists()
+
     def test_should_delete_the_file_with_the_last_notice(self, host: Host) -> None:
         self.write(host, f"12 {AT} expired")
         assert host.run("ack", "12", AT).returncode == 0
@@ -1071,8 +1197,7 @@ esac
 def console_host(host: Host) -> Host:
     docker = host.path / "bin" / "docker"
     docker.rename(host.path / "bin" / "docker-base")
-    docker.write_text(CONSOLE_DOCKER)
-    docker.chmod(0o755)
+    write_stubs(host.path / "bin", {"docker": CONSOLE_DOCKER})
     return host
 
 
@@ -1240,25 +1365,19 @@ class Poster:
         scripts.mkdir()
         for script in (POST, POST.parent / "gh_api.sh"):
             (scripts / script.name).write_text(script.read_text())
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for fake, body in (
-            (scripts / "run_preview_command.sh", FAKE_RUN),
-            (bin_dir / "gh", FAKE_GH),
-        ):
-            fake.write_text(body)
-        for fake in (*scripts.iterdir(), bin_dir / "gh"):
-            fake.chmod(0o755)
+        write_stubs(scripts, {"run_preview_command.sh": FAKE_RUN})
+        for script in scripts.iterdir():
+            script.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"gh": FAKE_GH})
         (path / "calls").touch()
         self.script = scripts / POST.name
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "INSTANCE": "i-1",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GH_API_RETRY_DELAY": "0",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            INSTANCE="i-1",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GH_API_RETRY_DELAY="0",
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

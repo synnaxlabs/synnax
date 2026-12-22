@@ -13,6 +13,7 @@ import { schema, type Store } from "@/server/db";
 import { badRequest, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
 import { type Denial, DENIAL_MESSAGES, deny } from "@/server/license/deny";
+import { refresh, scheme } from "@/server/license/fingerprint";
 import { sign, type Signer } from "@/server/license/sign";
 
 /**
@@ -36,7 +37,7 @@ export interface DecideArgs {
 
 /**
  * decide applies the seat rules to an activation request. A machine that already
- * holds a seat, found by any shared host hash, keeps it.
+ * holds a seat, found by any shared host hash of either scheme, keeps it.
  */
 export const decide = ({
   license,
@@ -68,9 +69,11 @@ export type Result =
   | { ok: false; reason: Denial };
 
 /**
- * activate grants or refreshes a seat for a machine and signs its license key. The seat
- * check and the ledger write run in one transaction under a row lock on the license,
- * so concurrent requests cannot oversubscribe it. A denial is recorded as an event and
+ * activate grants or refreshes a seat for a machine and signs its license key. A held
+ * seat stores the request's hashes, as {@link refresh} returns them. The seat stores
+ * the scheme of the signed key, which {@link reissue} signs again. The seat check and
+ * the ledger write run in one transaction under a row lock on the license, so
+ * concurrent requests cannot oversubscribe it. A denial is recorded as an event and
  * returned, not thrown.
  */
 export const activate = async (
@@ -109,6 +112,7 @@ export const activate = async (
             .values({
               license: lic.key,
               fingerprint,
+              fingerprintScheme: scheme(fingerprint),
               name,
               firstSeen: now,
               lastSeen: now,
@@ -116,7 +120,12 @@ export const activate = async (
             .returning()
         : await tx
             .update(schema.activation)
-            .set({ lastSeen: now, name })
+            .set({
+              lastSeen: now,
+              name,
+              fingerprint: refresh(decision.existing.fingerprint, fingerprint),
+              fingerprintScheme: scheme(fingerprint),
+            })
             .where(eq(schema.activation.key, decision.existing.key))
             .returning();
     await tx.insert(schema.event).values({
@@ -164,7 +173,12 @@ export const reissue = async (
   if (!decision.ok) throw badRequest(DENIAL_MESSAGES[decision.reason]);
   const signed = await sign(
     signer,
-    build({ license: row.license, fingerprint: row.activation.fingerprint, now }),
+    build({
+      license: row.license,
+      fingerprint: row.activation.fingerprint,
+      scheme: row.activation.fingerprintScheme,
+      now,
+    }),
   );
   await store.query
     .update(schema.activation)

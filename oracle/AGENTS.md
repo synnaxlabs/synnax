@@ -79,8 +79,13 @@ or generator logic and schemas disagree.
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
   entry of its version directory: the `versions` gate passes a shipped chain only with
-  it, so a rename still fails. Delete the marker once a stable release ships without the
-  chain.
+  it. Delete the marker once a stable release ships without the chain.
+- **A resource whose live file moves to another path is renamed.** Move the live file
+  and its version files to the new path, and leave a `renamed` file as the only entry of
+  the old version directory. The file holds the new live import path, such as
+  `schemas/synnax/metadata`. The `versions` gate then checks each shipped version of the
+  old chain against the same version at the new path. Delete the marker once a stable
+  release ships the chain at its new path.
 - **Version files pin every versioned dependency.** A stored reference (a range's color)
   and a `@go marshal omit` field (a task's status) both import a pinned version file
   (`import "schemas/x/versions/color/v0"`), and the version package resolves them there.
@@ -177,7 +182,8 @@ or generator logic and schemas disagree.
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has
   `@resource type`. `@go entry "name"` also emits `CustomTypeName`, which sets the Gorp
-  key prefix, so the name is storage: never change it. A computed or composite key stays
+  key prefix, so the name is storage: change it only with a Core migration that moves
+  the stored rows and the table's migration record. A computed or composite key stays
   hand-written.
 
 ## Field optionality
@@ -442,8 +448,13 @@ minor-version boundary: the Driver's version-mismatch status carries the status
 actions may edit. A path to any other field fails, so a Core-owned field such as `key`
 gets no tag. Go generates a `Patch` method for the document and for every struct that a
 `@patch` field reaches, in the version package that declares the struct. A struct with a
-hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
-no `Patch` method. Only a whole set changes it, and that set runs the decoder.
+type parameter that has no default fails generation there.
+
+A struct that Go does not write to JSON as its fields, such as `color.Color`, declares
+`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
+runs the decoder. Leave the tag off a struct that Go writes as its fields, such as
+`border.Radius`, even when its decoder takes short forms: the client's diff sends a path
+to each field that differs, and the Core would refuse it.
 
 A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
 insert or remove of one value keeps a concurrent edit of another value.

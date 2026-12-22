@@ -383,7 +383,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should give the cluster a read for each bound field of its tasks",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				index, data := createIndexed(ctx, telem.Float64T)
+				_, data := createIndexed(ctx, telem.Float64T)
 				m := reading()
 				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
 				run(ctx)
@@ -392,7 +392,6 @@ var _ = Describe("DeviceMigration", func() {
 						Topic:   "plant",
 						Message: m.Key,
 						Pointer: "/v",
-						Index:   index.Key(),
 						Channel: data.Key(),
 					}},
 				))
@@ -411,7 +410,7 @@ var _ = Describe("DeviceMigration", func() {
 			},
 		)
 
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
 			virt := channel.Channel{
 				Name:     "virt_" + uuid.New().String()[:8],
@@ -424,7 +423,14 @@ var _ = Describe("DeviceMigration", func() {
 			m := reading()
 			storeRead(ctx, dev, oneTopic("plant", single(ctx, m, virt)))
 			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(Equal(
+				[]kcluster.Read{{
+					Topic:   "plant",
+					Message: m.Key,
+					Pointer: "/v",
+					Channel: virt.Key(),
+				}},
+			))
 		})
 
 		It("Should keep the record key of a read", func(ctx SpecContext) {
@@ -562,7 +568,6 @@ var _ = Describe("DeviceMigration", func() {
 						RecordKey: new("pump#1"),
 						Message:   msg,
 						Pointer:   "/v",
-						Index:     index.Key(),
 						Channel:   data.Key(),
 					}},
 				))

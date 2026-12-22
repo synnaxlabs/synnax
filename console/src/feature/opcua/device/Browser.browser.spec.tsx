@@ -538,3 +538,36 @@ describe("Browser limits", () => {
     expect(statuses).toHaveLength(1);
   });
 });
+
+describe("Browser shared nodes", () => {
+  it("should open the children of a shared node under the parent that opens it", async () => {
+    const { client, scan, container } = await renderBrowser();
+    const expand = async (name: string, index: number, channels: string[]) => {
+      const browse = await answerNextCommand(client, scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: channels.map(variable) },
+      });
+      fireEvent.click((await screen.findAllByText(name))[index]);
+      await browse.answered;
+    };
+    await expand("TankPressure", 0, ["Shared"]);
+    await expand("PumpSpeed", 0, ["Shared"]);
+    await expand("Shared", 0, ["Leaf"]);
+    await expand("Shared", 1, ["Leaf"]);
+    await expand("Leaf", 1, ["Deep"]);
+    await screen.findByText("Deep");
+    const rows = () =>
+      [...container.querySelectorAll("[draggable=true]")].map((r) => r.textContent);
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "TankPressure",
+        "Shared",
+        "Leaf",
+        "PumpSpeed",
+        "Shared",
+        "Leaf",
+        "Deep",
+      ]),
+    );
+  });
+});

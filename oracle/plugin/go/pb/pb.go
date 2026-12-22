@@ -2101,7 +2101,6 @@ func (p *Plugin) elementArrayConversion(
 	data *templateData,
 	goField, pbField string,
 ) (forward, backward string, hasError, hasBackwardError bool) {
-	elemResolved, ok := elemType.Resolve(data.table)
 	// An alias element converts as the type it stands for.
 	elem, elemRef, dealiased := resolution.Dealias(elemType, data.table)
 	if dealiased && resolution.DropsUnknown(elem) {
@@ -2125,20 +2124,8 @@ func (p *Plugin) elementArrayConversion(
 		}
 	}
 
-	if uuidGoName, isUUID := p.uuidElemGoName(
-		elemType,
-		elemResolved,
-		ok,
-		data,
-	); isUUID {
-		data.AddExternal("uuid")
-		data.AddExternal("github.com/samber/lo")
-		return fmt.Sprintf(
-				"lo.Map(%s, func(u %s, _ int) string { return uuid.UUID(u).String() })",
-				goField,
-				uuidGoName,
-			),
-			uuidArrayBackward(uuidGoName, pbField), false, true
+	if f, b, isUUID := p.uuidArrayConversion(elemType, data, goField, pbField); isUUID {
+		return f, b, false, true
 	}
 
 	// Distinct element types over primitive bases require per-element casts:
@@ -2156,14 +2143,8 @@ func (p *Plugin) elementArrayConversion(
 	}
 
 	if name := dealiasPrimitive(elemType, data.table).Name; narrowPrimitive(name) {
-		data.AddExternal("github.com/samber/lo")
-		protoType := primitiveToProtoType(name)
-		goType := p.primitiveGoType(name, data)
-		return fmt.Sprintf(
-				"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
-				goField, goType, protoType, protoType,
-			),
-			narrowArrayBackward(goType, pbField, data), false, true
+		f, b := p.narrowArrayConversion(name, data, goField, pbField)
+		return f, b, false, true
 	}
 
 	// A primitive that protobuf retypes converts element by element.
@@ -2173,6 +2154,45 @@ func (p *Plugin) elementArrayConversion(
 	}
 
 	return goField, pbField, false, false
+}
+
+// uuidArrayConversion returns the conversion of an array of UUID elements, and false
+// when elemType is not a UUID.
+func (p *Plugin) uuidArrayConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string, ok bool) {
+	elemResolved, resolved := elemType.Resolve(data.table)
+	uuidGoName, isUUID := p.uuidElemGoName(elemType, elemResolved, resolved, data)
+	if !isUUID {
+		return "", "", false
+	}
+	data.AddExternal("uuid")
+	data.AddExternal("github.com/samber/lo")
+	return fmt.Sprintf(
+			"lo.Map(%s, func(u %s, _ int) string { return uuid.UUID(u).String() })",
+			goField,
+			uuidGoName,
+		),
+		uuidArrayBackward(uuidGoName, pbField), true
+}
+
+// narrowArrayConversion returns the conversion of an array of the primitive name, which
+// protobuf holds in a wider type.
+func (p *Plugin) narrowArrayConversion(
+	name string,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	protoType := primitiveToProtoType(name)
+	goType := p.primitiveGoType(name, data)
+	return fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+			goField, goType, protoType, protoType,
+		),
+		narrowArrayBackward(goType, pbField, data)
 }
 
 // castArrayConversion returns the element-by-element cast conversion of an array of a

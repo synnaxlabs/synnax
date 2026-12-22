@@ -1277,7 +1277,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					slowSvc := openService(ctx, slow)
 					ch := channel.Channel{
@@ -1328,7 +1333,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
@@ -1342,8 +1352,8 @@ var _ = Describe("Writer", func() {
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					// The delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					// The delete fails when its log append fails.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,
@@ -1454,8 +1464,8 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should delete a channel that an iterator reads, while the iterator "+
-					"is open",
+				"Should fail an open iterator with the key of a channel at its next call "+
+					"after the delete of the channel lands, and keep the data it read",
 				func(ctx SpecContext) {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
@@ -1466,33 +1476,53 @@ var _ = Describe("Writer", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
+					key := uint32(ch.Key())
 					tw := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{uint32(ch.Key())},
-							Clock:    uint32(ch.Key()),
+							Channels: []cesium.ChannelKey{key},
+							Clock:    key,
 							Start:    10 * telem.SecondTS,
 						}),
 					)
 					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
-						uint32(ch.Key()),
+						key,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
 					Expect(tw.Close(ctx)).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: []cesium.ChannelKey{uint32(ch.Key())},
+						Channels: []cesium.ChannelKey{key},
 					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+					read := i.Value().Get(key)
+					Expect(read.Len()).To(BeEquivalentTo(3))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 					})).To(Succeed())
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchKeys(ch.Key())).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
-					Expect(i.Close()).To(Succeed())
+					Eventually(func(g Gomega) {
+						g.Expect(MustSucceed(dist.Storage.TS.Keys())).
+							ToNot(ContainElement(
+								SatisfyAll(
+									HaveField("Key", key),
+									HaveField("Deleted", BeFalse()),
+								),
+							))
+					}).Should(Succeed())
+					Expect(i.SeekFirst(ctx)).To(BeFalse())
+					Expect(i.Close()).To(SatisfyAll(
+						MatchError(cesium.ErrChannelNotFound),
+						MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
+					))
+					Expect(read.Series[0]).To(MatchSeriesDataV(
+						10*telem.SecondTS,
+						11*telem.SecondTS,
+						12*telem.SecondTS,
+					))
 				},
 			)
 		})
@@ -2463,6 +2493,75 @@ var _ = Describe("Writer", func() {
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.Name).To(Equal(name))
+		})
+	})
+
+	Describe("DataTypeChanged", Ordered, func() {
+		var (
+			db      *gorp.DB
+			svc     *channel.Service
+			seen    []telem.DataType
+			hookErr error
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			dist := testutil.NewNode(ctx)
+			db = dist.DB
+			svc = openService(ctx, dist, channel.ServiceConfig{
+				DataTypeChanged: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					key channel.Key,
+					dt telem.DataType,
+				) error {
+					var ch channel.Channel
+					if err := svc.NewRetrieve().
+						Where(channel.MatchKeys(key)).
+						Entry(&ch).
+						Exec(ctx, tx); err != nil {
+						return err
+					}
+					seen = append(seen, dt, ch.DataType)
+					return hookErr
+				},
+			})
+		})
+		BeforeEach(func() { seen, hookErr = nil, nil })
+		createVirtual := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+
+		It("Should run in the transaction after the data type changes", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(Succeed())
+			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
+		})
+
+		It("Should fail the change when the hook fails", func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			hookErr = errors.New("hook failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(MatchError(hookErr))
+			var res channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.DataType).To(Equal(telem.Int64T))
 		})
 	})
 

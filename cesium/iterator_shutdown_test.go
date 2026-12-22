@@ -76,6 +76,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 			Expect(seek(ctx)).To(BeTrue())
 			var values []int64
 			emit := func(fr cesium.Frame) error {
+				GinkgoHelper()
 				for _, s := range fr.Get(2).Series {
 					values = append(values, s.Unmarshal[int64]()...)
 				}

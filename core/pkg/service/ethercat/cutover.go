@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -90,8 +89,6 @@ type legacySlave struct {
 	OpMode            *legacyOpModeChoice `json:"op_mode"`
 	StartupParameters []jsontext.Value    `json:"startup_parameters"`
 	Settings          jsontext.Value      `json:"settings"`
-	ReadIndex         channel.Key         `json:"read_index"`
-	WriteStateIndex   channel.Key         `json:"write_state_index"`
 	Read              legacyChannels      `json:"read"`
 	Write             legacyChannels      `json:"write"`
 }

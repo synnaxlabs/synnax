@@ -148,14 +148,14 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
     return write_target(ic, v, key);
 }
 
-/// @returns a write task named name that sends commands, the frames of the channel
-/// with key, through sender to the device that acquire opens.
+/// @returns a write task named name that sends commands, the frames of channel, through
+/// sender to the device that acquire opens.
 inline std::unique_ptr<common::WriteTask> write_task(
     const std::shared_ptr<task::Context> &ctx,
     const std::string &name,
     Acquire acquire,
     Sender sender,
-    const synnax::channel::Key key,
+    const synnax::channel::Channel &channel,
     std::vector<x::telem::Frame> commands
 ) {
     synnax::task::Task t;
@@ -168,11 +168,11 @@ inline std::unique_ptr<common::WriteTask> write_task(
         std::make_unique<Sink>(
             std::move(acquire),
             std::move(sender),
-            std::vector<synnax::channel::Key>{key}
+            std::vector{channel}
         ),
         std::make_shared<pipeline::testutil::WriterFactory>(),
         pipeline::testutil::simple_streamer_factory(
-            {key},
+            {channel.key},
             std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
         )
     );
@@ -265,7 +265,7 @@ inline std::unique_ptr<common::WriteTask> setpoint_task(
         name,
         std::move(acquire),
         std::move(sender),
-        2,
+        channel(2, x::telem::FLOAT64_T, 0),
         std::move(commands)
     );
 }

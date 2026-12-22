@@ -1096,7 +1096,11 @@ func (b *testValueBuilder) baseEmbeds(
 }
 
 func (b *testValueBuilder) primitiveExpr(typ resolution.Type) (string, error) {
-	primName, goTypeCast, err := b.resolveLeafPrim(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -1313,12 +1317,6 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 		return b.formatComposite(mapType, []string{entry}), nil
 	}
 	return fmt.Sprintf("%s{%s}", mapType, entry), nil
-}
-
-func (b *testValueBuilder) resolveLeafPrim(
-	typ resolution.Type,
-) (string, string, error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
 }
 
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {

@@ -14,7 +14,11 @@ import {
   resource,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  holdResponses,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -27,7 +31,9 @@ import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  configure,
   fireEvent,
+  getConfig,
   render,
   screen,
   waitFor,
@@ -39,7 +45,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Access } from "@/platform/access";
 import { Link } from "@/platform/link";
@@ -528,6 +534,41 @@ describe("Tree.Tree", () => {
       await waitFor(() => expect(screen.getByText(last)).toBeTruthy());
     });
 
+    it("should find a row that lands above a sweep that outlasts the timeout", async () => {
+      const folder = await client.groups.create({
+        parent: parentID,
+        name: uniqueName("child-000"),
+      });
+      const leaf = await client.groups.create({
+        parent: group.resourceID(folder.key),
+        name: uniqueName("leaf"),
+      });
+      onTestFinished(async () => await client.groups.delete([leaf.key, folder.key]));
+      const { container } = await renderTree(parentID);
+      await findTreeRow(folder.name);
+      const tree = container.querySelector<HTMLElement>(".lyra-tree");
+      if (tree == null) throw new Error("tree not found");
+      const { release } = holdResponses(
+        client,
+        (target, req) =>
+          target === "/group/retrieve" && JSON.stringify(req).includes(folder.key),
+      );
+      // The leaf lands once the sweep from the top has unmounted the rows around it.
+      let swept = false;
+      const onScroll = () => {
+        swept ||= tree.scrollTop === 0;
+        if (swept && tree.scrollTop > 30 * ITEM_HEIGHT) release();
+      };
+      tree.addEventListener("scroll", onScroll);
+      onTestFinished(() => tree.removeEventListener("scroll", onScroll));
+      expandTreeRow(folder.name);
+      // One attempt sweeps the tree for longer than this timeout.
+      const { asyncUtilTimeout } = getConfig();
+      configure({ asyncUtilTimeout: 50 });
+      onTestFinished(() => configure({ asyncUtilTimeout }));
+      expect(await findTreeRow(leaf.name)).toBeTruthy();
+    });
+
     it("should hold every row at the same height", async () => {
       const { container } = await renderTree(parentID);
       await screen.findByText(names[0]);
@@ -596,6 +637,12 @@ describe("Tree.Tree", () => {
       expect(screen.queryByText(names[PAGE_SIZE])).toBeNull();
       fireEvent.click(more);
       await findTreeRow(names[PAGE_SIZE]);
+      expect(screen.queryByText(SHOW_MORE)).toBeNull();
+    });
+
+    it("should find a row on a page that is not loaded yet", async () => {
+      await renderPaged();
+      expect(await findTreeRow(names[PAGE_SIZE])).toBeTruthy();
       expect(screen.queryByText(SHOW_MORE)).toBeNull();
     });
 
@@ -948,6 +995,34 @@ describe("Tree.Tree", () => {
     expect(
       await retrieveChildGroupKeys(client, group.resourceID(source.key)),
     ).not.toContain(moved.key);
+  });
+
+  it("should highlight only a row that accepts the dragged resource", async () => {
+    const container = await client.groups.create({
+      scope: "channel",
+      name: uniqueName("container"),
+    });
+    const parent = group.resourceID(container.key);
+    const create = async (name: string) =>
+      await client.groups.create({ parent, name: uniqueName(name) });
+    const dragged = await create("dragged");
+    const accepting = await create("accepting");
+    const refusing = await create("refusing");
+    await renderTree(parent, {
+      group: createGroupItem({
+        canDrop: ({ destination }) => destination.id.key === accepting.key,
+      }),
+    });
+    await screen.findByText(refusing.name);
+    const dragOver = (name: string): boolean => {
+      const row = getTreeRow(name);
+      fireEvent.dragOver(row, { dataTransfer: new DataTransfer() });
+      return row.hasAttribute("data-drag-over");
+    };
+    fireEvent.dragStart(getTreeRow(dragged.name), { dataTransfer: new DataTransfer() });
+    expect(dragOver(accepting.name)).toBe(true);
+    expect(dragOver(refusing.name)).toBe(false);
+    expect(dragOver(dragged.name)).toBe(false);
   });
 
   describe("copying", () => {

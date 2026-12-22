@@ -73,7 +73,9 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		Expect(svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(SatisfyAll(
 			MatchError(control.ErrUnauthorized),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"cannot access time range %v because writer [l]<l> holds it",
+				"channel <%d>: cannot access time range %v because writer [l]<l> "+
+					"holds it",
+				uint32(idx),
 				cfg.Start.SpanRange(telem.Nanosecond),
 			))),
 		))

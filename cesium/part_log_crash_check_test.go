@@ -1,0 +1,236 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+)
+
+// partedSwitchWait bounds the wait for the head of a switch, which a fault of the
+// profile can fail.
+const partedSwitchWait = 2 * time.Second
+
+// partedEngine moves the clock of its database past the switch interval after each
+// commit, and waits for the head of that switch. Each segment seals at its first write,
+// and each switch moves the sealed segments to a part, so each commit reaches a part.
+type partedEngine struct {
+	crash.Engine
+	fs    xfs.FS
+	clock *timetestutil.Clock
+	parts *atomic.Int64
+}
+
+func (e *partedEngine) Commit(
+	ctx context.Context,
+	r crash.Record,
+	want crash.Ack,
+) (crash.Ack, error) {
+	ack, err := e.Engine.Commit(ctx, r, want)
+	if err != nil {
+		return ack, err
+	}
+	before, _ := partedNewest(e.fs)
+	deadline := time.Now().Add(partedSwitchWait)
+	for e.clock.Pending() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	e.clock.Advance(25 * time.Hour)
+	for time.Now().Before(deadline) {
+		if g, parts := partedNewest(e.fs); g > before {
+			e.parts.Add(int64(parts))
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return ack, nil
+}
+
+// partedNewest returns the generation of the newest head in fs that reads, and the
+// number of part files in fs.
+func partedNewest(fs xfs.FS) (uint64, int) {
+	entries, err := fs.List("")
+	if err != nil {
+		return 0, 0
+	}
+	var newest uint64
+	parts := 0
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasSuffix(name, ".part") {
+			parts++
+		}
+		hex, ok := strings.CutSuffix(name, ".head")
+		if !ok {
+			continue
+		}
+		g, err := strconv.ParseUint(hex, 16, 64)
+		if err != nil || g <= newest {
+			continue
+		}
+		if _, _, err = checkpoint.Read(fs, g); err == nil {
+			newest = g
+		}
+	}
+	return newest, parts
+}
+
+// partedRunKeys are the run keys of each entry. A fault of SyncErrors can fail each
+// write of a workload before its first switch, so one key can name no part.
+var partedRunKeys = []uint64{0, 1, 4, 5}
+
+// partedOptions returns the options of a DB on clock with a part at each switch. It
+// reads each write back under a profile with read faults.
+func partedOptions(
+	clock *timetestutil.Clock,
+	profile crash.Profile,
+) []func() cesium.Option {
+	opts := []func() cesium.Option{
+		cesium.WithPointerLog,
+		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(5, 6)) },
+		func() cesium.Option {
+			return cesium.WithLogDeleteReserve(log.MinDeleteReserve)
+		},
+		func() cesium.Option {
+			return cesium.WithLogFileSize(8 * log.MinDeleteReserve)
+		},
+		func() cesium.Option { return cesium.WithPartSize(1) },
+		func() cesium.Option { return cesium.WithFileSizeCap(1) },
+		func() cesium.Option { return cesium.WithClock(clock) },
+	}
+	if faultsReads(profile) {
+		opts = append(opts, cesium.WithReadsChecked)
+	}
+	return opts
+}
+
+// runParted runs the harness on the pointer log with a part at each switch, and returns
+// its counts and the number of part files that the heads of the workload named.
+func runParted(
+	ctx context.Context,
+	runKey uint64,
+	ack crash.Ack,
+	profile crash.Profile,
+	ordered bool,
+) (crash.Result, int64) {
+	GinkgoHelper()
+	var (
+		parts, skips atomic.Int64
+		workload     atomic.Bool
+		held         crashIdentity
+	)
+	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+		GinkgoHelper()
+		// The first call opens the workload. Its disk calls open the recoveries of
+		// their images before it returns.
+		first := workload.CompareAndSwap(false, true)
+		clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
+		opts := append(
+			partedOptions(clock, profile),
+			held.option,
+		)
+		eng, err := openCrashEngine(ack, opts...)(ctx, fs)
+		if profile == crash.RepeatedReadFaults && err != nil &&
+			strings.Contains(err.Error(), "Open skipped a directory with its key") {
+			// Both reads of a channel file failed, so the open skipped the channel and
+			// keeps its files. An open after a crash, with no read fault, must have the
+			// channel whole.
+			disk, ok := fs.(*fault.FS)
+			Expect(ok).To(BeTrue(), "%T", fs)
+			Expect(len(disk.ReadFaults())).To(BeNumerically(">", 1))
+			skips.Add(1)
+			fs = MustSucceed(disk.Crash(fault.CrashConfig{RunKey: runKey}))
+			eng, err = openCrashEngine(ack, opts...)(ctx, fs)
+		}
+		if err != nil || !first {
+			return eng, err
+		}
+		return &partedEngine{Engine: eng, fs: fs, clock: clock, parts: &parts}, nil
+	}
+	res := MustSucceed(crash.Run(ctx, crash.Config{
+		Open:           open,
+		RunKey:         runKey,
+		Commits:        8,
+		Stride:         1,
+		Profile:        profile,
+		EntriesOrdered: ordered,
+		Corrupt: func(err error) bool {
+			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
+				return false
+			}
+			return errors.Is(err, place.ErrCorrupt) || skipped(err)
+		},
+	}))
+	if n := skips.Load(); n > 0 {
+		AddReportEntry("opens that skipped a channel", n)
+	}
+	return res, parts.Load()
+}
+
+var _ = Describe("Check: the crash harness on the pointer log with a part at each "+
+	"switch", func() {
+	DescribeTable("Should keep each acked commit that parts hold",
+		func(ctx SpecContext, ack crash.Ack, profile crash.Profile) {
+			var parts int64
+			for _, key := range partedRunKeys {
+				_, n := runParted(ctx, key, ack, profile, false)
+				parts += n
+			}
+			Expect(parts).To(BeNumerically(">", 0), "parts that the workloads named")
+		},
+		Entry("Durable, Strict", crash.Durable, crash.Strict),
+		Entry("Durable, Partial", crash.Durable, crash.Partial),
+		Entry("Durable, SyncErrors", crash.Durable, crash.SyncErrors),
+		Entry("Durable, FullDisk", crash.Durable, crash.FullDisk),
+		Entry("Durable, OneTimeReadFaults", crash.Durable, crash.OneTimeReadFaults),
+		Entry("Durable, OldCorruption", crash.Durable, crash.OldCorruption),
+		Entry("Durable, NewCorruption", crash.Durable, crash.NewCorruption),
+		Entry(
+			"Durable, RepeatedReadFaults",
+			crash.Durable,
+			crash.RepeatedReadFaults,
+		),
+		Entry("Visible, Partial", crash.Visible, crash.Partial),
+	)
+
+	DescribeTable("Should keep each acked commit that parts hold under Mixed",
+		func(ctx SpecContext, ack crash.Ack, ordered bool) {
+			var parts, unsynced, readFaults int64
+			for _, key := range partedRunKeys {
+				res, n := runParted(ctx, key, ack, crash.Mixed, ordered)
+				parts += n
+				unsynced += int64(res.Unsynced)
+				readFaults += int64(res.ReadFaults)
+			}
+			Expect(parts).To(BeNumerically(">", 0), "parts that the workloads named")
+			Expect(unsynced).To(BeNumerically(">", 0), "unsynced images")
+			Expect(readFaults).To(BeNumerically(">", 0), "read faults")
+		},
+		Entry("Durable", crash.Durable, false),
+		Entry("Durable, ordered", crash.Durable, true),
+	)
+})

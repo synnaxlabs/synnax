@@ -60,6 +60,7 @@ const retime = (s: Series, tr: TimeRange): Series =>
     alignment: s.alignment,
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
+    trusted: true,
   });
 
 /**

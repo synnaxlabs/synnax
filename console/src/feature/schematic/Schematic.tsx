@@ -116,8 +116,10 @@ const Internal = (): ReactElement => {
       >
         {isCurrentlyEditable && <Diagram.Background />}
         {isCurrentlyEditable && <EditCommands />}
-        {isCurrentlyEditable && <Layers.Panel />}
-        <Controls />
+        <Diagram.Overlay>
+          {isCurrentlyEditable && <Layers.Panel />}
+          <Controls />
+        </Diagram.Overlay>
       </Base.Schematic>
       <Legend />
     </Controller>

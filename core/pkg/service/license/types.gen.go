@@ -101,8 +101,10 @@ func (s State) IsValid() bool {
 	}
 }
 
-// Fingerprint identifies the machine the Core runs on: the sorted Argon2id hex digests
-// of the hardware addresses of its non-loopback, non-point-to-point network interfaces.
+// Fingerprint identifies the machine the Core runs on: hex digests of the hardware
+// addresses of its non-loopback, non-point-to-point network interfaces. The bare
+// Argon2id digests (scheme 1) come first, then the PBKDF2 digests after the prefix "2:"
+// (scheme 2), each list in the same order of addresses.
 type Fingerprint []string
 
 // Info is what the Core knows about its license.

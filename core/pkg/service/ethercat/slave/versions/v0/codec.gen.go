@@ -1221,18 +1221,6 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	if s.ReadIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*s.ReadIndex))
-	} else {
-		w.Bool(false)
-	}
-	if s.WriteStateIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*s.WriteStateIndex))
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(s.ReadBindings != nil)
 	if s.ReadBindings != nil {
 		w.Uint32(uint32(len(s.ReadBindings)))
@@ -1371,40 +1359,6 @@ func (s *Slave) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			s.ReadIndex = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			s.WriteStateIndex = &hv
 		}
 	}
 	{

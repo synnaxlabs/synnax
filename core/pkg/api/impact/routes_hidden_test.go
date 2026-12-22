@@ -35,7 +35,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -44,6 +43,7 @@ var _ = Describe(
 	Ordered,
 	func() {
 		var (
+			r     = &records{}
 			layer *service.Layer
 			db    *gorp.DB
 			proj  project.Project
@@ -62,21 +62,11 @@ var _ = Describe(
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())
+			*r = records{db: db, layer: layer, proj: proj.Key}
 		})
 
-		createChannel := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
-			GinkgoHelper()
-			ch := channel.Channel{
-				Name:     name,
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    g,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch
-		}
+		createChannel, createFolder := r.createChannel, r.createFolder
+		deleteShown := r.deleteShown
 		createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 			GinkgoHelper()
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
@@ -100,46 +90,6 @@ var _ = Describe(
 				return layer.Task.NewWriter(tx).Create(ctx, &tsk)
 			})).To(Succeed())
 			return tsk
-		}
-		createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-			GinkgoHelper()
-			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-			if parent != nil {
-				g.Parent = new(parent.ResourceID())
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			return g
-		}
-		// deleteShown creates a channel named name in folder g, shows it in a
-		// schematic, and deletes it, so a tombstone keeps its path. It returns the
-		// channel and the schematic.
-		deleteShown := func(
-			ctx SpecContext,
-			name string,
-			g group.Group,
-		) (channel.Channel, schematic.Key) {
-			GinkgoHelper()
-			ch := createChannel(ctx, name, &g.Key)
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
-			s := schematic.Schematic{
-				Name:    "pid",
-				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Schematic.NewWriter(tx).Create(ctx, &s); err != nil {
-					return err
-				}
-				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(Succeed())
-			return ch, s.Key
 		}
 		createUser := func(
 			ctx SpecContext,

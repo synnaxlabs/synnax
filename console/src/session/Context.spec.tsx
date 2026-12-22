@@ -141,8 +141,11 @@ describe("Session.useSettled", () => {
 
   it("should keep its client when it caches the cluster key", async () => {
     const { store, clients } = await renderSettled();
-    expect(Session.Core.selectClusterKey(store.getState())).toBeDefined();
     expect(clients.size).toBe(1);
+    const [client] = clients;
+    expect(Session.Core.selectClusterKey(store.getState())).toBe(
+      client.connection.status.details.clusterKey,
+    );
   });
 
   it("should settle when the Core denies the stream of changes", async () => {

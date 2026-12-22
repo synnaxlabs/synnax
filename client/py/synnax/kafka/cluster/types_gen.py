@@ -59,7 +59,6 @@ class Read(BaseModel):
             records included.
         message: Is the ICD message that the values of the records hold.
         pointer: Is the JSON Pointer to the value in the message.
-        index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
@@ -67,7 +66,6 @@ class Read(BaseModel):
     record_key: str | None = Field(default=None, min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: payload.Pointer = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 

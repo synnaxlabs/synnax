@@ -276,11 +276,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     // Set again, so the time since each change reads as the alarm history says.
     await client.statuses.set(alarms(await pageNow()));
-    await session.moveTo(capture.NAV_PARK);
-    // Live values draw on wall time, which virtual ticks outrun.
-    await session.settleWall(2500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session, { wall: 2500 });
   } finally {
     await client.close();
     await world.stop();

@@ -738,10 +738,10 @@ def run_summary(
             turns += event.get("num_turns", 0)
             ms += event.get("duration_ms", 0)
             usage = event.get("usage")
-            for key in TOKENS:
-                n = usage.get(key) if isinstance(usage, dict) else None
-                if type(n) is int:
-                    tokens[key] += n
+            if isinstance(usage, dict):
+                for key in TOKENS:
+                    if type(n := usage.get(key)) is int:
+                        tokens[key] += n
         elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         if kind not in ("assistant", "user"):
@@ -1444,7 +1444,7 @@ def deliver(argv: Sequence[str]) -> int:
             "--body-file",
             str(body_file),
         ]
-        cmd += [arg for label in dict.fromkeys(labels) for arg in ("--label", label)]
+        cmd += [arg for label in labels for arg in ("--label", label)]
         if opts.draft:
             cmd.append("--draft")
         url = r.run(cmd, writes=True)

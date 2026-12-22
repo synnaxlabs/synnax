@@ -83,4 +83,10 @@ describe("License.resolveBinding", () => {
       "other",
     );
   });
+
+  it("should match a scheme 2 license against the prefixed host hashes", () => {
+    const lic = { ...BASE, fingerprints: ["b"], fingerprintScheme: 2 };
+    expect(License.resolveBinding(lic, ["a", "2:b"])).toBe("host");
+    expect(License.resolveBinding(lic, ["b", "2:a"])).toBe("other");
+  });
 });

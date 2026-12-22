@@ -7,12 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/defer/defer.h"
+
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
 namespace {
@@ -38,13 +46,66 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
     if (!net_writer->send(req).ok()) net_writer->close_send();
-    auto [_, res_exc] = net_writer->receive();
+    auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
-    return {std::move(writer), res_exc};
+    if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
+    const auto groups = cfg.time_groups.size();
+    const auto clocks = static_cast<std::size_t>(res.clocks_size());
+    if (clocks != groups) {
+        auto err = writer.close(
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "the writer declares " + std::to_string(groups) +
+                    " time groups, but the Core sent " + std::to_string(clocks) +
+                    " clocks. A Core older than this client cannot take time groups"
+            )
+        );
+        return {std::move(writer), err};
+    }
+    writer.group_clocks.assign(res.clocks().begin(), res.clocks().end());
+    return {std::move(writer), x::errors::NIL};
 }
 
+struct Writer::Ack {
+    std::mutex mu;
+    std::condition_variable cv;
+    /// @brief the command whose response exec waits for.
+    std::optional<std::int32_t> command;
+    std::optional<grpc::framer::WriterResponse> res;
+    /// @brief true once wait() stops reading.
+    bool done = false;
+    /// @brief the responses that the Core still owes to a set_authority sent
+    /// without ack. The Core answers every set_authority, so exec and wait() skip
+    /// them.
+    std::size_t unacked = 0;
+
+    /// @brief reports whether res answers a set_authority sent without ack, and
+    /// counts it read. Requires mu.
+    bool skip(const grpc::framer::WriterResponse &res) {
+        if (this->unacked == 0 ||
+            res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
+            return false;
+        this->unacked--;
+        return true;
+    }
+    /// @brief true once wait() reads an error response. The Core then refuses
+    /// every later write without a response, so write returns the error.
+    std::atomic<bool> failed = false;
+};
+
+Writer::Writer(): pending(std::make_unique<Ack>()) {}
+
+Writer::~Writer() = default;
+
+Writer::Writer(Writer &&) noexcept = default;
+
+Writer &Writer::operator=(Writer &&) noexcept = default;
+
 Writer::Writer(std::unique_ptr<WriterStream> s, WriterConfig cfg, Codec codec):
-    cfg(std::move(cfg)), codec(std::move(codec)), stream(std::move(s)) {}
+    pending(std::make_unique<Ack>()),
+    cfg(std::move(cfg)),
+    codec(std::move(codec)),
+    stream(std::move(s)) {}
 
 x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto [pb, pb_err] = this->subject.to_proto();
@@ -57,7 +118,10 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_enable_auto_commit(this->enable_auto_commit);
     f->set_auto_index_persist_interval(this->auto_index_persist_interval.nanoseconds());
     f->set_err_on_unauthorized(this->err_on_unauthorized);
-    f->set_auto_index(this->auto_index);
+    f->set_arrival_timed(this->arrival_timed);
+    f->set_time_of(this->time_of);
+    for (const auto &group: this->time_groups)
+        f->add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
     return x::errors::NIL;
 }
 
@@ -125,7 +189,8 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
     this->cached_write_req->set_command(command(WriterCommand::Write));
-    if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
+    if (const auto err = this->codec.encode(fr, this->codec_data, this->group_clocks))
+        return err;
     this->cached_write_req->set_buffer(
         this->codec_data.data(),
         this->codec_data.size()
@@ -198,6 +263,11 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
     }
     if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
     std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (read_lock.owns_lock()) {
+        // wait() can read the response and stop before this call takes the lock.
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->done) read_lock.unlock();
+    }
     if (!read_lock.owns_lock()) {
         // wait() reads the stream, so it hands over the response.
         std::unique_lock ack_lock(this->pending->mu);

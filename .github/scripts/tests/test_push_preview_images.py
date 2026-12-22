@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "push_preview_images.sh"
 
@@ -40,18 +40,17 @@ class Runner:
         (path / "calls").touch()
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "GITHUB_OUTPUT": str(self.output),
-            "REGISTRY": REGISTRY,
-            "IMAGES": str(path / "images"),
-            "PR": "12",
-            "SHA": SHA,
-            "GITHUB_RUN_ID": "99",
-            "GITHUB_RUN_ATTEMPT": "2",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            GITHUB_OUTPUT=str(self.output),
+            REGISTRY=REGISTRY,
+            IMAGES=str(path / "images"),
+            PR="12",
+            SHA=SHA,
+            GITHUB_RUN_ID="99",
+            GITHUB_RUN_ATTEMPT="2",
+        )
 
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

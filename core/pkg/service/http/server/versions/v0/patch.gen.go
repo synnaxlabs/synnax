@@ -57,8 +57,6 @@ func (r *Read) Patch(c patch.Cursor) error {
 		return r.Request.Patch(c)
 	case "pointer":
 		return patch.Value(&r.Pointer, c.Next())
-	case "index":
-		return patch.Value(&r.Index, c.Next())
 	case "channel":
 		return patch.Value(&r.Channel, c.Next())
 	default:

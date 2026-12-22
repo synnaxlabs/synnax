@@ -37,6 +37,7 @@ import { Device } from "@/platform/device";
 import {
   findLastButton,
   findLastEnabledButton,
+  findModalWithText,
   isModalDrawn,
   pressEscape,
 } from "@/platform/modals/testutil";
@@ -447,8 +448,7 @@ describe("folder impact dialog", () => {
       // The tree shows the folder open and empty, but the Core holds a channel in it.
       await createChannel(folder);
       await pressInMenu("Delete", folder, parent);
-      const dialog = await screen.findByRole("dialog");
-      await within(dialog).findByText("Failed to delete group");
+      await findModalWithText("Failed to delete group");
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
         folder.name,
       );

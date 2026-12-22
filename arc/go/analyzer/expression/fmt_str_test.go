@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -109,7 +110,7 @@ var _ = Describe("Format String Analyzer Diagnostics", func() {
 	expectSuccess := func(specCtx SpecContext, code string) {
 		GinkgoHelper()
 		diags := analyze(specCtx, code)
-		Expect(diags.Ok()).To(BeTrue(), diags.String())
+		Expect(diags).To(HaveNoDiagnostics())
 	}
 
 	wrap := func(body string) string {
@@ -317,7 +318,7 @@ trig -> f()`
 		ast := MustSucceed(parser.Parse(code))
 		ctx := acontext.NewRoot(specCtx, ast, fmtResolver())
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		Expect(ctx.FmtStrings).To(HaveLen(1))
 		var starts [][2]int
 		for _, segments := range ctx.FmtStrings {

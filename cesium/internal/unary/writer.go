@@ -466,28 +466,6 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 	return w, nil
 }
 
-// Write writes series to db in a domain that starts at start.
-func Write(
-	ctx context.Context,
-	db *DB,
-	start telem.TimeStamp,
-	series telem.Series,
-) (err error) {
-	w, err := db.OpenWriter(ctx, WriterConfig{Start: start})
-	if err != nil {
-		return db.wrapError(err)
-	}
-	w.SetDomainStart(start)
-	defer func() {
-		err = db.wrapError(errors.Combine(err, w.Close(ctx)))
-	}()
-	if _, _, err = w.write(ctx, series, 0, Stamps{}, derived, nil); err != nil {
-		return err
-	}
-	_, err = w.Commit(ctx)
-	return err
-}
-
 // WriteUnless validates and writes series, unless skip returns true for the channel. It
 // derives the alignment from the channel's own sample position in the current domain,
 // so only an index channel of a writer that stores uses it. Data channels and unstored

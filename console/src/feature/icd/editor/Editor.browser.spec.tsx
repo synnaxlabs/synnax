@@ -627,6 +627,7 @@ describe("ICD editor", () => {
             extended: false,
             fd: false,
             bitrateSwitched: false,
+            transport: { type: "frame" },
           },
         },
       },
@@ -701,6 +702,7 @@ describe("ICD editor", () => {
             extended: false,
             fd: true,
             bitrateSwitched: true,
+            transport: { type: "frame" },
           },
         },
       },
@@ -822,7 +824,10 @@ describe("ICD editor", () => {
   });
 
   describe("CAN identifier", () => {
-    const renderCAN = async (extended: boolean = false): Promise<icd.ICD> => {
+    const renderCAN = async (
+      extended: boolean = false,
+      transport: icd.TransportType = "frame",
+    ): Promise<icd.ICD> => {
       const ic = await createICD([
         {
           ...createMessage([]),
@@ -835,6 +840,7 @@ describe("ICD editor", () => {
               extended,
               fd: false,
               bitrateSwitched: false,
+              transport: { type: transport },
             },
           },
         },
@@ -907,6 +913,73 @@ describe("ICD editor", () => {
       await pressInPage(id, "Escape");
       await waitFor(() => expect(id.value).toBe("0x100"));
       expect(id.getAttribute("aria-invalid")).toBeNull();
+    });
+
+    it.each([
+      ["J1939", "j1939"],
+      ["NMEA 2000 fast packet", "fast_packet"],
+    ])(
+      "should store %s with an extended ID and no CAN FD, and lock both",
+      async (name, type) => {
+        const ic = await renderCAN();
+        const fd = screen.getByLabelText<HTMLInputElement>("CAN FD");
+        fireEvent.click(fd);
+        await waitFor(() => expect(fd.checked).toBe(true));
+        fireEvent.click(screen.getByLabelText("Bitrate switch"));
+        await waitFor(async () =>
+          expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+            identifier: { fd: true, bitrateSwitched: true },
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name }));
+        await waitFor(async () =>
+          expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+            identifier: {
+              id: 0x100,
+              extended: true,
+              fd: false,
+              bitrateSwitched: false,
+              transport: { type },
+            },
+          }),
+        );
+        expect(screen.getByLabelText("Extended ID")).toHaveProperty("disabled", true);
+        expect(fd.disabled).toBe(true);
+      },
+    );
+
+    it("should unlock the frame flags when the transport is a single frame again", async () => {
+      const ic = await renderCAN(true);
+      fireEvent.click(screen.getByRole("button", { name: "J1939" }));
+      const fd = screen.getByLabelText<HTMLInputElement>("CAN FD");
+      await waitFor(() => expect(fd.disabled).toBe(true));
+      fireEvent.click(screen.getByRole("button", { name: "Single frame" }));
+      await waitFor(() => expect(fd.disabled).toBe(false));
+      expect(screen.getByLabelText("Extended ID")).toHaveProperty("disabled", false);
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+          identifier: { extended: true, transport: { type: "frame" } },
+        }),
+      );
+    });
+
+    it("should let a person fix a J1939 message that another client saved with a standard ID", async () => {
+      const ic = await renderCAN(false, "j1939");
+      await screen.findByText("a J1939 message needs an extended identifier");
+      const extended = screen.getByLabelText<HTMLInputElement>("Extended ID");
+      expect(extended.disabled).toBe(false);
+      fireEvent.click(extended);
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+          identifier: { extended: true, transport: { type: "j1939" } },
+        }),
+      );
+      expect(extended.disabled).toBe(true);
+      await waitFor(() =>
+        expect(
+          screen.queryByText("a J1939 message needs an extended identifier"),
+        ).toBeNull(),
+      );
     });
 
     it("should refuse a mask that is not a hex number", async () => {

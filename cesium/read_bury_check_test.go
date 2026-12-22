@@ -104,7 +104,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 				}
 			}()
 		}
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, telem.TimeRange{
 			Start: 0,
 			End:   telem.TimeStamp(commits*per + 1),
 		})).To(Succeed())

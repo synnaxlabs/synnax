@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -30,6 +31,7 @@ type writeResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
+	servers      *server.Service
 	writes       write.Resolver
 	ins          alamos.Instrumentation
 }
@@ -74,14 +76,18 @@ func (r writeResolver) resolve(
 	return nil, r.check(ctx, snap, cfg, keep)
 }
 
-// hash writes to h the payload of the ICD message that each enabled endpoint of cfg
-// sends, so an edit to the format of one changes the config hash of the task.
+// hash writes to h how the Driver connects to the server of cfg, and the payload of the
+// ICD message that each enabled endpoint of cfg sends, so an edit to either changes the
+// config hash of the task.
 func (r writeResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 	h *content.Hash,
 ) error {
+	if err := r.servers.Hash(ctx, snap, h, cfg.Device); err != nil {
+		return err
+	}
 	writes, err := writesOf(cfg)
 	if err != nil {
 		return err

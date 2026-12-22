@@ -227,14 +227,14 @@ func taskConfigs(
 		storedReads  []ReadConfig
 		storedWrites []WriteConfig
 	)
-	if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig]().
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})), &storedReads).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig]().
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})), &storedWrites).
@@ -334,8 +334,8 @@ type binding struct {
 }
 
 // bind adds the channel maps of the legacy device d, with properties p, to the server
-// stored under key as bindings. A read takes the index of its channel. A binding that
-// does not give one valid value drops with a warning.
+// stored under key as bindings. A binding that does not give one valid value drops with
+// a warning.
 func (m move) bind(
 	ctx context.Context,
 	d device.Device,
@@ -348,7 +348,7 @@ func (m move) bind(
 		return err
 	}
 	kept, order := m.slot(d, key, bindings, chs)
-	return m.apply(ctx, d, key, chs, kept, order)
+	return m.apply(ctx, d, key, kept, order)
 }
 
 // parse returns the bindings of the channel maps of d whose keys name a location.
@@ -429,7 +429,6 @@ func (m move) apply(
 	ctx context.Context,
 	d device.Device,
 	key server.Key,
-	chs map[channel.Key]channel.Channel,
 	kept map[location]binding,
 	order []location,
 ) error {
@@ -437,7 +436,7 @@ func (m move) apply(
 	var cfg server.Server
 	for _, loc := range order {
 		b := kept[loc]
-		next, reason := m.add(key, cfg, b, chs[b.channel].Index())
+		next, reason := m.add(key, cfg, b)
 		if reason == "" {
 			set := server.SetPayload{Path: []string{"reads"}, Value: next.Reads}
 			if b.loc.write {
@@ -529,7 +528,6 @@ func (m move) add(
 	srv server.Key,
 	cfg server.Server,
 	b binding,
-	index channel.Key,
 ) (server.Server, string) {
 	var o taskOverride
 	overrides := m.overrides[srv][b.loc].used()
@@ -549,13 +547,9 @@ func (m move) add(
 		cfg.Writes = append(slices.Clip(cfg.Writes), b.write(o))
 		return cfg, ""
 	}
-	if index == 0 {
-		return cfg, "the channel has no index"
-	}
 	cfg.Reads = append(slices.Clip(cfg.Reads), server.Read{
 		Key:      b.channel.String(),
 		Location: b.location(o),
-		Index:    index,
 		Channel:  b.channel,
 	})
 	return cfg, ""

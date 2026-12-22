@@ -952,6 +952,66 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[2].message, "Task running");
 }
 
+/// @brief a source with one float64 channel that returns one value with each read, and
+/// the error of the read in a script.
+class TareSource final : public Source {
+    std::vector<std::pair<double, x::errors::Error>> script;
+    size_t reads = 0;
+
+    [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
+        return synnax::framer::WriterConfig();
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
+        synnax::channel::Channel ch;
+        ch.key = 1;
+        ch.data_type = x::telem::FLOAT64_T;
+        return {ch};
+    }
+
+public:
+    explicit TareSource(std::vector<std::pair<double, x::errors::Error>> script):
+        script(std::move(script)) {}
+
+    ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (this->reads >= this->script.size()) return {};
+        const auto &[value, err] = this->script[this->reads++];
+        fr.emplace(1, x::telem::Series(value));
+        return {.error = err};
+    }
+};
+
+/// @brief it should tare a frame that comes with a temporary read error, as it tares
+/// a frame with no error.
+TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = create_context();
+    auto breaker_config = x::breaker::default_config("tare");
+    breaker_config.base_interval = x::telem::MILLISECOND;
+    ReadTask read_task(
+        t,
+        ctx,
+        breaker_config,
+        std::make_unique<TareSource>(std::vector<std::pair<double, x::errors::Error>>{
+            {5.0, errors::TEMPORARY_HARDWARE_ERROR},
+            {7.0, x::errors::NIL},
+        }),
+        factory
+    );
+    synnax::task::Command tare{.type = "tare"};
+    read_task.exec(tare, cancel);
+    read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
+    read_task.stop("stop_cmd", true);
+    EXPECT_EQ(factory->writes->at(0).at<double>(1, 0), 0.0);
+    EXPECT_EQ(factory->writes->at(1).at<double>(1, 0), 2.0);
+}
+
 /// @brief it should send no queued status while the stop of a removed task waits on
 /// hardware.
 TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {

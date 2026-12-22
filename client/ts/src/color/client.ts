@@ -80,7 +80,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   private readonly dispatcher: actions.Controller<Key, Named, Action>;
   /** Builds requests that move named colors between palettes. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor({ unary, cache }: ClientConfig) {

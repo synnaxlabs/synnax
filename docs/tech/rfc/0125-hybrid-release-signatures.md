@@ -4,7 +4,8 @@
 - **Date**: 2026-12-04
 - **Related**: [RFC 0058 - Release workflow](0058-release-workflow.md),
   [RFC 0062 - Account and licensing](0062-account-and-licensing.md),
-  [RFC 0102 - Deployment updates](0102-deployment-updates.md)
+  [RFC 0102 - Deployment updates](0102-deployment-updates.md),
+  [RFC 0133 - FIPS mode](0133-fips-mode.md)
 
 ## 0 Summary
 
@@ -12,6 +13,9 @@ Every release file gets a second signature, made with ML-DSA-87, next to the min
 (Ed25519) signature it has today. A new Core and a new Console install a file only when
 both signatures are valid. The minisign files do not change, so each stable release
 still updates to the first release that adds the second signature.
+
+_(Amended by [RFC 0133](0133-fips-mode.md), see §8: the Ed25519 half of a new verifier
+is an Ed25519 statement, not the minisign signature.)_
 
 ## 1 Motivation
 
@@ -222,3 +226,32 @@ each.
 The Driver self-update (RFC 0102 phase 10) is not built. When it is, it checks both
 halves from the start, and its C++ library choice belongs to that phase. Apple and
 Windows code signing, TLS, and license keys are other SY-7225 issues.
+
+## 8 Amendment: Ed25519 statements
+
+Minisign hashes with BLAKE2b, which FIPS 140-3 does not approve. So RFC 0133 §2.6
+replaces the Ed25519 half that a new verifier checks.
+
+- **Statement**: Each release also signs the statement of §3.0 with Ed25519, in the same
+  compact form, with the header `{"alg":"Ed25519","kid":"1","typ":"synnax-release"}` and
+  the same payload. Pure Ed25519, over `<header>.<payload>`.
+- **Storage**: A `<name>.ed25519` release asset for Core and Driver binaries, and
+  `ed25519_signature` in `latest.json` for Console and Desktop bundles, next to the
+  ML-DSA half of §3.1. Each holds one statement per line. The Core's copy of the
+  manifest keeps the field.
+- **Verifiers**: The Core checks the Ed25519 and the ML-DSA statements in both modes and
+  no longer reads the `.sig` file. A missing or failed half fails with `ErrSignature`,
+  as §2.1 requires. A release with no Ed25519 statement is refused, as §3.4 refuses one
+  with no ML-DSA statement; the user installs it by hand. The Console moves to the same
+  check in RFC 0133 phase 29.
+- **Key**: A new Ed25519 key, separate from the minisign key. Its seed is 32 random
+  bytes in base64 in the secret `RELEASE_ED25519_KEY` of `release-signing`. Its public
+  key `wgkDiRGa4D0nkhcFBL81lK7EPCUzXLSZBrn7dwtSbpU=` has key ID `1`.
+- **Signing jobs**: `sign-statements` in `build.synnax.yaml` runs one leg per algorithm
+  for Core and Driver binaries; each leg reads only its own key. `sign-console` and
+  `sign-desktop` sign the Ed25519 statements of the bundles next to their minisign
+  signatures, so they hold only Ed25519 keys. The manifest jobs still read only the
+  ML-DSA key. No job holds keys of both halves, so §3.5 still holds.
+- **Old Cores and Consoles**: Releases keep the `.sig` files and the minisign
+  `signature` field byte for byte, so §2.2 and the upgrade table of §3.4 still hold. Old
+  verifiers skip the new files and fields.

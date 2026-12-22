@@ -16,8 +16,6 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (aip *AnalogInputPorts) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "index":
-		return patch.OptionalValue(&aip.Index, c.Next())
 	case "temperature":
 		return patch.OptionalValue(&aip.Temperature, c.Next())
 	case "channels":

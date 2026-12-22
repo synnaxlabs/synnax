@@ -15,6 +15,7 @@
         }
       ],
       "icd": "http_write",
+      "idempotent": false,
       "key": "ep-write-put",
       "message": {
         "bindings": [
@@ -44,6 +45,7 @@
         }
       ],
       "icd": "http_write",
+      "idempotent": false,
       "key": "ep-write-patch",
       "message": {
         "bindings": [

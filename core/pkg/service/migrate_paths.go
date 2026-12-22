@@ -52,7 +52,7 @@ func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migratio
 				return err
 			}
 			w := statuses.NewWriter(tx)
-			if err = p.arcs(ctx, tx, w); err != nil {
+			if err := p.arcs(ctx, tx, w); err != nil {
 				return err
 			}
 			return p.calculations(ctx, tx, w)
@@ -149,7 +149,7 @@ func (p *pathPass) arc(
 	if err != nil {
 		return false, err
 	}
-	if err = p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
+	if err := p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
 		return false, err
 	}
 	slices.Sort(reads)
@@ -200,11 +200,11 @@ func (p *pathPass) calculations(
 		name := names[c.Output]
 		kept := res
 		kept.References = slices.Concat(res.References, unreadable)
-		if err = p.reportKept(ctx, w, noun, name, "", kept); err != nil {
+		if err := p.reportKept(ctx, w, noun, name, "", kept); err != nil {
 			return err
 		}
 		written := p.rewritten(res)
-		if err = p.reportRepeats(ctx, w, noun, name, set.New(written...)); err != nil {
+		if err := p.reportRepeats(ctx, w, noun, name, set.New(written...)); err != nil {
 			return err
 		}
 		reads, err := rw.Reads(ctx, src, res)

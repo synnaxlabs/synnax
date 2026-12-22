@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -29,6 +30,7 @@ func (e *engine) pushDead(dead []state.Dead) {
 	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
+	e.askDelete()
 }
 
 // covered unlinks, off the step of the log, the file of each dead segment whose record
@@ -70,9 +72,10 @@ type readCount struct {
 }
 
 // register registers the publish count of the state for a read, which then loads with
-// State.Load, and returns it. Until unregister, cover keeps each dead segment whose
-// Count is past the count. A segment that free took before the call has a Count at most
-// one past it, and Load waits out that request.
+// State.Load, and returns it. Until unregister, cover keeps each dead segment, dropped
+// part, and directory of a dropped key whose count is past the count. A file that free
+// took before the call has a count at most one past it, and Load waits out that
+// request.
 func (e *engine) register() uint64 {
 	e.cover.Lock()
 	defer e.cover.Unlock()
@@ -86,7 +89,7 @@ func (e *engine) register() uint64 {
 }
 
 // unregister drops a read of count, which register returned, and unlinks on the
-// executor each dead segment that the log covers and that no read may use after it.
+// executor each file that free takes after it.
 func (e *engine) unregister(count uint64) {
 	e.cover.Lock()
 	i, found := slices.BinarySearchFunc(
@@ -98,7 +101,7 @@ func (e *engine) unregister(count uint64) {
 		e.cover.Unlock()
 		panic(errors.Newf("cesium: unregister of count %d, which no read holds", count))
 	}
-	var free []state.Dead
+	var free freed
 	if e.cover.reads[i].reads--; e.cover.reads[i].reads == 0 {
 		e.cover.reads = slices.Delete(e.cover.reads, i, i+1)
 		if i == 0 {
@@ -109,79 +112,153 @@ func (e *engine) unregister(count uint64) {
 	e.unlinkLater(free)
 }
 
+// freed is what free takes out of cover for an unlink: the files of dead segments, the
+// directories of dropped keys, and the parts that switches dropped.
+type freed struct {
+	dead  []state.Dead
+	dirs  []ChannelKey
+	parts []uint64
+}
+
 // free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. After close, it
-// takes none, and the next Open removes the files. The caller holds e.cover, and passes
-// the result to unlink.
-func (e *engine) free() []state.Dead {
+// read may use: no read holds it or a count below that of the segment. A segment of an
+// old data file also waits for countOldFiles. It also takes each dropped part that no
+// read may use in the same way, and has the part cache forget it, and each directory
+// that is due. After close, it takes none, and the next Open removes the files. The
+// caller holds e.cover, and passes the result to unlinkLater.
+func (e *engine) free() freed {
 	if e.cover.closed {
-		return nil
+		return freed{}
 	}
-	var free []state.Dead
+	var f freed
 	waiting := e.cover.dead[:0]
 	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.held[d.Segment] == 0 &&
-			(len(e.cover.reads) == 0 || e.cover.reads[0].count >= d.Count) {
-			free = append(free, d)
+		if d.Sequence < e.cover.covered && e.cover.unread(d.Count) &&
+			(d.File == 0 || e.cover.counted) {
+			f.dead = append(f.dead, d)
 			e.cover.unlinking[d.Key]++
 		} else {
 			waiting = append(waiting, d)
 		}
 	}
 	e.cover.dead = waiting
-	return free
+	e.cover.parts = slices.DeleteFunc(e.cover.parts, func(p retired) bool {
+		if !e.cover.unread(p.count) {
+			return false
+		}
+		e.ckpt.Cache().Forget(p.id)
+		f.parts = append(f.parts, p.id)
+		e.cover.partUnlinks++
+		return true
+	})
+	for key := range e.cover.dropped {
+		if e.cover.takeDir(key) {
+			f.dirs = append(f.dirs, key)
+		}
+	}
+	return f
+}
+
+// unread reports whether no read registered a count below count, so no read may use
+// what the step that ended at count took out of the published state. The caller holds
+// the lock.
+func (c *cover) unread(count uint64) bool {
+	return len(c.reads) == 0 || c.reads[0].count >= count
+}
+
+// retired is a part that a switch dropped from both of the last two heads, with the
+// publish count of the step that took it out of the published state.
+type retired struct {
+	id, count uint64
 }
 
 // cover holds the dead segments whose files wait until the log covers the record that
 // took them out of the state, so no crash cuts that record while the file is gone, and
-// until no read may use them. Every entry below covered is covered. Its lock is never
-// held while waiting on the owner of the state or across an unlink. The push of the
-// owner takes it to append and free, which do no I/O, so the owner never waits on a
-// read or an unlink.
+// until no read may use them. It also holds the parts that switches dropped until no
+// read may use them. Every entry below covered is covered. Its lock is never held while
+// waiting on the owner of the state or across an unlink. The push of the owner takes it
+// to append and free, which do no I/O, so the owner never waits on a read or an unlink.
 type cover struct {
 	sync.Mutex
+	// marking orders the Drop marks in dropped with the writes of check files: dropDir
+	// holds it to mark a key, and the check pass holds it from its look at the mark to
+	// the close of a check file, so a check file is whole and closed before the mark or
+	// never made. It is taken before the lock of cover, and held across file I/O, which
+	// the lock of cover never is.
+	marking sync.Mutex
 	covered uint64
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order, and held
-	// counts the reads that froze each segment.
+	// reads holds the publish counts that reads registered, in rising order.
 	reads []readCount
-	held  map[uint64]int
 	// unlinking counts the unlinks of each key that have not ended: its segments that
 	// free took, and the removal of its directory. unlinked is closed and replaced each
 	// time an unlink ends.
 	unlinking map[ChannelKey]int
 	unlinked  chan struct{}
-	// dropped holds the keys that a Drop took out of the state and whose directory
-	// removal has not ended.
-	dropped set.Set[ChannelKey]
+	// dropped holds each key that a Drop took out of the state and whose directory has
+	// not gone.
+	dropped map[ChannelKey]droppedKey
 	// failed holds the dropped keys whose directory a removal on the executor failed to
 	// remove, until removeDeleted marks them torn.
 	failed set.Set[ChannelKey]
-	// closed is true once the engine closes. From then on, free takes no segment.
+	// closed is true once the engine closes. From then on, free takes no file.
 	closed bool
+	// oldFiles counts, for each old data file, the version 0 segments that name it and
+	// that no unlink has taken. A conversion can split one old file into several
+	// segments, so only the unlink of the last one removes the file. Until counted is
+	// true, free keeps each dead segment that names an old data file, so countOldFiles
+	// counts it.
+	oldFiles map[oldFile]int
+	counted  bool
+	// parts holds the parts that switches dropped, whose files reads may still use.
+	// partUnlinks counts the unlinks of parts that have not ended.
+	parts       []retired
+	partUnlinks int
+}
+
+// droppedKey is a key that a Drop took out of the state and whose directory has not
+// gone.
+type droppedKey struct {
+	// count is a publish count from which no Load sees the key. No Dead names the
+	// segment of a record in a part, so the directory waits for the reads below it.
+	count uint64
+	// taken is true once takeDir gave the directory to a removal. Only a later dropDir
+	// tries a removal that failed again.
+	taken bool
+}
+
+// oldFile is old data file n of key.
+type oldFile struct {
+	key ChannelKey
+	n   uint16
 }
 
 func newCover() cover {
 	return cover{
 		advanced:  make(chan struct{}),
-		held:      map[uint64]int{},
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
-		dropped:   make(set.Set[ChannelKey]),
+		dropped:   map[ChannelKey]droppedKey{},
 		failed:    make(set.Set[ChannelKey]),
+		oldFiles:  map[oldFile]int{},
 	}
 }
 
 // takeDir reports whether the directory of key is due: a Drop took key out of the
-// state, and no segment of key is dead or in an unlink. When it is due, takeDir counts
-// its removal as an unlink of key. The caller holds the lock.
+// state, no read may use a file in it, no segment of key is dead or in an unlink, and
+// no removal took it since the last dropDir. When it is due, takeDir counts its removal
+// as an unlink of key. The caller holds the lock.
 func (c *cover) takeDir(key ChannelKey) bool {
-	if !c.dropped.Contains(key) || c.unlinking[key] > 0 ||
+	d, dropped := c.dropped[key]
+	if !dropped || d.taken || !c.unread(d.count) ||
+		c.unlinking[key] > 0 ||
 		slices.ContainsFunc(c.dead, func(d state.Dead) bool { return d.Key == key }) {
 		return false
 	}
+	d.taken = true
+	c.dropped[key] = d
 	c.unlinking[key] = 1
 	return true
 }
@@ -196,7 +273,7 @@ func (c *cover) ended() {
 func (c *cover) waitAll() {
 	for {
 		c.Lock()
-		busy, unlinked := len(c.unlinking) > 0, c.unlinked
+		busy, unlinked := len(c.unlinking) > 0 || c.partUnlinks > 0, c.unlinked
 		c.Unlock()
 		if !busy {
 			return
@@ -205,39 +282,22 @@ func (c *cover) waitAll() {
 	}
 }
 
-// hold keeps the files of the segments of ch, a Channel that a read froze, until
-// unhold.
-func (e *engine) hold(ch *state.Channel) {
-	e.cover.Lock()
-	defer e.cover.Unlock()
-	for seg := range ch.All() {
-		e.cover.held[seg.ID]++
-	}
-}
-
-// unhold drops a hold of the segments of ch, and unlinks on the executor each dead
-// segment that the log covers and that no read may use after it.
-func (e *engine) unhold(ch *state.Channel) {
-	e.cover.Lock()
-	for seg := range ch.All() {
-		if e.cover.held[seg.ID]--; e.cover.held[seg.ID] == 0 {
-			delete(e.cover.held, seg.ID)
-		}
-	}
-	free := e.free()
-	e.cover.Unlock()
-	e.unlinkLater(free)
-}
-
-// unlinkLater unlinks dead, which free took, on the executor, then removes each
-// directory that is due, and sends each failure to the error handler. It asks Run to
-// mark torn each key whose directory stays.
-func (e *engine) unlinkLater(dead []state.Dead) {
-	if len(dead) == 0 {
+// unlinkLater unlinks what free took on the executor, then removes each directory that
+// is due, and sends each failure to the error handler. It asks Run to mark torn each
+// key whose directory stays.
+func (e *engine) unlinkLater(f freed) {
+	if len(f.dead) == 0 && len(f.dirs) == 0 && len(f.parts) == 0 {
 		return
 	}
 	e.exec(func() {
-		dirs, err := e.unlink(dead)
+		if err := e.unlinkParts(f.parts); err != nil {
+			e.errorHandler(errors.Mark(
+				errors.Wrap(err, "failed to remove a part that a switch dropped"),
+				ErrCleanFailed,
+			))
+		}
+		dirs, err := e.unlink(f.dead)
+		dirs = append(dirs, f.dirs...)
 		if err != nil {
 			e.errorHandler(errors.Mark(
 				errors.Wrap(err, "failed to unlink the file of a dead segment"),
@@ -274,16 +334,27 @@ func (e *engine) takeFailed() []ChannelKey {
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
-// its file. It tries every removal, then ends the unlink of each segment, and returns
-// the keys whose directory is due. The orphan pass of the next Open removes a file that
-// unlink fails to remove.
+// its check file, and its file once no other segment names the file. It tries every
+// removal, then ends the unlink of each segment, and returns the keys whose directory
+// is due. The orphan pass of the next Open removes a segment or check file that unlink
+// fails to remove. An old data file stays.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
+	if len(dead) == 0 {
+		return nil, nil
+	}
 	var err error
 	for _, d := range dead {
-		if segErr := errors.Join(
-			e.closeHandle(d.Key, d.Segment),
-			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		); segErr != nil {
+		segErr := e.closeHandle(d.Key, d.Segment)
+		if e.lastOfFile(d) {
+			segErr = errors.Join(
+				segErr,
+				e.dataFS(d.File).Remove(dataFileName(d.Key, d.Segment, d.File)),
+			)
+		}
+		if d.Checked {
+			segErr = errors.Join(segErr, e.fs.Remove(checkName(d.Key, d.Segment)))
+		}
+		if segErr != nil {
 			err = errors.Join(err, errors.Wrapf(
 				segErr,
 				"segment %d of channel %d",
@@ -308,14 +379,83 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	return dirs, err
 }
 
-// dropDir removes the directory of key, which a Drop that the log covers took out of
-// the state, once no segment of key is dead or in an unlink: at once, or after the last
-// unlink. Until the removal ends, dropping reports true for key.
-func (e *engine) dropDir(key ChannelKey) error {
+// countOldFiles adds the deaths that replay queued to the live counts. No new delete
+// can start until the orphan pass ends. A failed scan leaves the files of each key
+// it could not count, or all old files when files is nil.
+func (e *engine) countOldFiles(files map[oldFile]int, unread set.Set[ChannelKey]) {
+	for f := range files {
+		if unread.Contains(f.key) {
+			delete(files, f)
+		}
+	}
 	e.cover.Lock()
-	e.cover.dropped.Add(key)
+	if files == nil {
+		files = make(map[oldFile]int)
+	} else {
+		for _, d := range e.cover.dead {
+			if d.File != 0 && !unread.Contains(d.Key) {
+				files[oldFile{key: d.Key, n: d.File}]++
+			}
+		}
+	}
+	e.cover.oldFiles, e.cover.counted = files, true
+	free := e.free()
+	e.cover.Unlock()
+	e.unlinkLater(free)
+}
+
+// lastOfFile reports whether no other segment names the file of d: always for a segment
+// file, and for an old data file once the unlink of each version 0 segment that names
+// it has taken it.
+func (e *engine) lastOfFile(d state.Dead) bool {
+	if d.File == 0 {
+		return true
+	}
+	f := oldFile{key: d.Key, n: d.File}
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	n := e.cover.oldFiles[f]
+	if n == 0 {
+		return false
+	}
+	if n > 1 {
+		e.cover.oldFiles[f] = n - 1
+		return false
+	}
+	delete(e.cover.oldFiles, f)
+	return true
+}
+
+// unlinkParts removes the file of each part of ids, which free took, then syncs the
+// root, and ends their unlinks. It tries every removal. The next Open removes a part
+// that unlinkParts fails to remove.
+func (e *engine) unlinkParts(ids []uint64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var err error
+	for _, id := range ids {
+		err = errors.Join(err, e.fs.Remove(checkpoint.PartName(id)))
+	}
+	err = errors.Join(err, e.fs.SyncDir(""))
+	e.cover.Lock()
+	e.cover.partUnlinks -= len(ids)
+	e.cover.ended()
+	e.cover.Unlock()
+	return err
+}
+
+// dropDir removes the directory of key, which a Drop that the log covers took out of
+// the state, once no read may use a file in it and no segment of key is dead or in an
+// unlink: at once, or after the last such read or unlink. Until the removal ends,
+// dropping reports true for key.
+func (e *engine) dropDir(key ChannelKey) error {
+	e.cover.marking.Lock()
+	e.cover.Lock()
+	e.cover.dropped[key] = droppedKey{count: e.state.Count()}
 	due := e.cover.takeDir(key)
 	e.cover.Unlock()
+	e.cover.marking.Unlock()
 	if !due {
 		return nil
 	}
@@ -326,11 +466,15 @@ func (e *engine) dropDir(key ChannelKey) error {
 // after its directory went, or of a directory that keeps the files of an undo.
 var errUnsynced = errors.New("files removed before a failed sync")
 
-// removeDir removes the directory of key with the files in it, as removeLogDir does,
-// and ends its unlink, which takeDir counted. A key whose files fail to go stays
-// dropped until a later removal or the next Open. A failed sync after its files went is
-// marked with errUnsynced.
+// removeDir closes the read handles of key, removes its directory with the files in it,
+// as removeLogDir does, and ends its unlink, which takeDir counted. No unlink of a Dead
+// closed the handles of a segment that only a part held. It sends a failed close to the
+// error handler. A key whose files fail to go stays dropped until a later dropDir or
+// the next Open. A failed sync after its files went is marked with errUnsynced.
 func (e *engine) removeDir(key ChannelKey) error {
+	if err := e.closeHandles(key); err != nil {
+		e.errorHandler(removeFailedError(key, err))
+	}
 	kept, err := removeLogDir(e.fs, keyToDirName(key))
 	gone := err == nil || errors.Is(err, errUnsynced)
 	if err == nil && !kept {
@@ -341,7 +485,7 @@ func (e *engine) removeDir(key ChannelKey) error {
 	e.cover.Lock()
 	delete(e.cover.unlinking, key)
 	if gone {
-		e.cover.dropped.Remove(key)
+		delete(e.cover.dropped, key)
 	}
 	e.cover.ended()
 	e.cover.Unlock()
@@ -353,5 +497,6 @@ func (e *engine) removeDir(key ChannelKey) error {
 func (e *engine) dropping(key ChannelKey) bool {
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	return e.cover.dropped.Contains(key)
+	_, dropped := e.cover.dropped[key]
+	return dropped
 }

@@ -30,3 +30,13 @@ var _ = Describe("LoadEncryptionKey", func() {
 		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
 	})
 })
+
+var _ = Describe("WriteFile", func() {
+	It("Should replace the file with one readable only by its owner", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "root-password")
+		Expect(os.WriteFile(path, []byte("old"), 0o644)).To(Succeed())
+		Expect(secret.WriteFile(path, "new")).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(Equal([]byte("new")))
+		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
+	})
+})

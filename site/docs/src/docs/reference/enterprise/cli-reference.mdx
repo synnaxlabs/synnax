@@ -70,8 +70,10 @@ Turns off TLS. Users still log in. Do not use it in production.
 
 <Field.Item name="--fips" env="SYNNAX_FIPS">
 
-Restricts password hashing to PBKDF2. The Core refuses passwords stored with another
-algorithm until an administrator sets them again.
+Refuses password hashes that NIST does not approve: Argon2id and bcrypt. The Core stores
+new passwords with PBKDF2 with or without this flag. Without it, the Core stores an
+Argon2id or bcrypt password again with PBKDF2 at the user's next login. With it, an
+administrator must set such a password again.
 
 </Field.Item>
 
@@ -88,8 +90,10 @@ Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
 
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
-Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
-stops. Use it for tests and development, not for production.
+Keeps all data in memory. The Core loses all data when it stops. It writes no data to
+disk, but it still writes a log file when you set `--log-file-path`. Use it for tests
+and development, not for production. Without `--password`, the Core prints a random root
+password to standard error at each start.
 
 </Field.Item>
 
@@ -176,10 +180,13 @@ The username of the root user. The Core applies it at every start. See
 
 </Field.Item>
 
-<Field.Item name="--password" type="string" default='"seldon"' env="SYNNAX_PASSWORD">
+<Field.Item name="--password" type="string" env="SYNNAX_PASSWORD">
 
-The password of the root user. At every start, the Core sets the root password to this
-value. See [the root user](/reference/enterprise/users#the-root-user).
+The password of the root user. When you set it, the Core sets the root password to this
+value at every start. Without it, a new Core writes a random password to the
+`root-password` file in its data directory, and an existing Core keeps its root
+password. A Core with `--mem` prints the random password to standard error and writes no
+file. See [the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
@@ -201,14 +208,16 @@ portal. When `--license-key` is also set, the key wins. See
 
 <Field.Item name="--secrets-key" type="string" env="SYNNAX_SECRETS_KEY">
 
-The base64 key that encrypts stored secrets. Prefer the environment variable.
+The base64 key that encrypts stored secrets and password hashes. Without it, the Core
+cannot log anyone in. Prefer the environment variable.
 
 </Field.Item>
 
 <Field.Item name="--secrets-key-file" type="path" env="SYNNAX_SECRETS_KEY_FILE">
 
-A file that holds the base64 key that encrypts stored secrets. Defaults to `secrets.key`
-in the data directory.
+A file that holds the base64 key that encrypts stored secrets and password hashes.
+Without it, the Core cannot log anyone in. Defaults to `secrets.key` in the data
+directory.
 
 </Field.Item>
 
@@ -302,6 +311,16 @@ update. The Core still refuses data that a newer Core opened. See
 
 </Field.Item>
 
+<Field.Item name="--check-reads" env="SYNNAX_CHECK_READS">
+
+Checks each block of stored samples that a read reads against the checksum that the Core
+stored when it wrote the block. A read of a damaged block then fails with an error, and
+other reads go on. Without it, a read of a damaged block returns wrong data with no
+error. The Core always stores checksums, so you can turn the check on or off at any
+start. It makes reads slower.
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
@@ -357,9 +376,20 @@ The number of worker threads for task operations in the embedded Driver, from 1 
 
 </Field.Item>
 
-<Field.Item name="--log-file-path" type="path" default='"./synnax-logs/synnax.log"' env="SYNNAX_LOG_FILE_PATH">
+<Field.Item name="--log-file-path" type="path" default='""' env="SYNNAX_LOG_FILE_PATH">
 
-The file where the Core writes its logs.
+The file where the Core writes its logs, as JSON. When it is empty, the Core writes logs
+only to standard output. When the folder of the file does not exist, the Core creates
+it. Only the user that runs the Core can open that folder and its files. On Windows,
+SYSTEM and the local Administrators group can too. On Linux and macOS, the folder has
+mode `0700` and each file has mode `0600`.
+
+In the Docker image, the Core runs as the `nonroot` user. The entrypoint creates the
+folder of a path that `--log-file-path` or `SYNNAX_LOG_FILE_PATH` sets, but not of a
+path that a config file sets. Put that path in a folder that `nonroot` can write.
+
+A log file and its old files use up to `--log-file-max-size` ×
+(`--log-file-max-backups` + 1) MB of disk, which is 300 MB with the defaults.
 
 </Field.Item>
 
@@ -428,7 +458,6 @@ Example files:
   "node-cert": "node.crt",
   "node-key": "node.key",
   "username": "synnax",
-  "password": "seldon",
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
@@ -441,7 +470,7 @@ Example files:
   "task-poll-interval": "1s",
   "task-shutdown-timeout": "30s",
   "task-worker-count": 4,
-  "log-file-path": "./synnax-logs/synnax.log",
+  "log-file-path": "",
   "log-file-max-size": 50,
   "log-file-max-backups": 5,
   "log-file-max-age": 30,
@@ -464,7 +493,7 @@ ca-cert: ca.crt
 node-cert: node.crt
 node-key: node.key
 username: synnax
-password: seldon
+# password: your-password
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
@@ -477,7 +506,7 @@ task-op-timeout: 60s
 task-poll-interval: 1s
 task-shutdown-timeout: 30s
 task-worker-count: 4
-log-file-path: ./synnax-logs/synnax.log
+log-file-path: ""
 log-file-max-size: 50
 log-file-max-backups: 5
 log-file-max-age: 30
@@ -499,7 +528,7 @@ ca-cert = "ca.crt"
 node-cert = "node.crt"
 node-key = "node.key"
 username = "synnax"
-password = "seldon"
+# password = "your-password"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
@@ -512,7 +541,7 @@ task-op-timeout = "60s"
 task-poll-interval = "1s"
 task-shutdown-timeout = "30s"
 task-worker-count = 4
-log-file-path = "./synnax-logs/synnax.log"
+log-file-path = ""
 log-file-max-size = 50
 log-file-max-backups = 5
 log-file-max-age = 30
@@ -685,7 +714,7 @@ The `update` command updates the Core to a new version. Run it as an administrat
 <UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
-minisign and ML-DSA signatures. It does not install a file unless both are valid. To
+Ed25519 and ML-DSA signatures. It does not install a file unless both are valid. To
 update without internet access, download the binary on another computer and pass it with
 `--file`:
 
@@ -730,8 +759,11 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command restores the data as the
-owner of the data folder, so that user owns the restored files.
+update. An undo to before the update that converted the telemetry files to the pointer
+log loses the telemetry written after that update, so the command asks first. `--yes`
+skips the question. With no terminal, the command stops unless you pass `--yes`. For the
+Linux service, run it with `sudo`. The command restores the data as the owner of the
+data folder, so that user owns the restored files.
 
 ### update history
 
@@ -762,7 +794,8 @@ from an older backup. Stop the Core first. Without `--data`, the command uses th
 folder of the [Core service](#service), or `synnax-data` when there is no service.
 
 Without arguments, the command lists each channel that has data but no channel record,
-with the bytes of its data. It skips a channel that has a delete in progress:
+with the bytes of its data. It skips a channel that has a delete in progress, and each
+clock that holds the timestamps of other channels:
 
 ```bash
 synnax purge
@@ -774,14 +807,76 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress, or
-when a key is the index of a channel that keeps its data. Purge an index channel
-together with the channels that use it. A key with no data stays as it is, and the
-command names it.
+The command removes nothing when a key has a channel record or a delete in progress,
+when a key is the index of a channel that keeps its data, or when a key is a clock that
+holds the timestamps of other channels. Purge an index channel together with the
+channels that use it. A key with no data stays as it is, and the command names it. The
+command also removes each clock with no channel record when the channels that it removes
+were the last channels to use the clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
 
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
+## Repair
+
+The `repair` command repairs the stored data that a Core refuses to open. Stop the Core
+first. Without `--data`, the command uses the data folder of the
+[Core service](#service), or `synnax-data` when there is no service. The command says
+what it keeps and asks before it writes.
+
+With no flag, the command finds the damage of the telemetry files, such as a bad frame
+of the storage log or a part of a checkpoint that does not read:
+
+```bash
+synnax repair
+```
+
+It lists the data that it rebuilds, the data that it cannot place, the files that it
+sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
+no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
+`.damaged` to the name of each bad log or part. The next start of the Core can delete
+the data that the repair cannot place. To keep it, copy the files that the list names
+before you answer. It also repairs a part that does not read when the Core can start,
+and it changes nothing when it finds no damage.
+
+The command refuses while an update of the data has not finished. Start the Core to undo
+the update, then run the command again. When damaged data fails an update to a new
+version, run the command with the new version, then run
+[`synnax update retry`](#update-retry).
+
+Give `--adopt` or `--convert` when the telemetry files belong to a database other than
+the one that the metadata store records. Each changes nothing when the two agree.
+
+After an undo of an update, use `--convert`. It moves the files of the new storage
+layout aside, with names that end in `.undone`, and the next start converts the old
+files again. The data then lacks the telemetry written between the update and the undo,
+which stays in the `.undone` files:
+
+```bash
+synnax repair --convert
+```
+
+After a lost or restored metadata store, or after a start on another telemetry folder,
+use `--adopt`. It keeps every telemetry file, and records their database in the metadata
+store. Do not use it after an undo of an update: the data then lacks the telemetry that
+the older Core wrote after the undo:
+
+```bash
+synnax repair --adopt
+```
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--adopt` -> keep the telemetry files, and record their database in the metadata
+  store.
+- `--convert` -> move the files of the new storage layout aside, so the next start
+  converts the old files again.
+- `--yes` -> repair without asking. Without a terminal, the command needs it.
 - `--data` -> the folder where the Core keeps its data.
 
 <Divider.Divider x />
@@ -825,12 +920,12 @@ synnax service install --listen=synnax.example.com:9090 --auto-cert
 
 These flags have different defaults for a service:
 
-| Flag              | Linux                             | Windows                                 |
-| ----------------- | --------------------------------- | --------------------------------------- |
-| Config file       | `/etc/synnax/config.yaml`         | `C:\ProgramData\Synnax\config.yaml`     |
-| `--data`          | `/var/lib/synnax/data`            | `C:\ProgramData\Synnax\data`            |
-| `--certs-dir`     | `/var/lib/synnax/certs`           | `C:\ProgramData\Synnax\certs`           |
-| `--log-file-path` | `/var/lib/synnax/logs/synnax.log` | `C:\ProgramData\Synnax\logs\synnax.log` |
+| Flag              | Linux                         | Windows                                 |
+| ----------------- | ----------------------------- | --------------------------------------- |
+| Config file       | `/etc/synnax/config.yaml`     | `C:\ProgramData\Synnax\config.yaml`     |
+| `--data`          | `/var/lib/synnax/data`        | `C:\ProgramData\Synnax\data`            |
+| `--certs-dir`     | `/var/lib/synnax/certs`       | `C:\ProgramData\Synnax\certs`           |
+| `--log-file-path` | `""` (journald keeps the log) | `C:\ProgramData\Synnax\logs\synnax.log` |
 
 Two flags are only for `install`:
 

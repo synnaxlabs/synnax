@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,10 +28,32 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
 const minLogFileSize = 8 * log.DeleteReserve
+
+// heldIdentity returns the option that holds the identity of the database whose files
+// fs holds when Open applies the option, as the Core holds the identity that it stored,
+// so that a reopen passes the identity check of the pointer log. A spec of that check
+// states its own identity in a later option. It holds no identity for a root that no
+// head names.
+func heldIdentity(fs fs.FS) cesium.Option {
+	return lateOption(func() cesium.Option {
+		GinkgoHelper()
+		id, _ := MustSucceed2(cesium.RootIdentity(fs))
+		return cesium.WithIdentity(id)
+	})
+}
+
+// lateOption returns the option that build returns, built when Open applies it, so that
+// a list of options made before an Open reads the state of the Open.
+func lateOption[O ~func(P), P any](build func() O) O {
+	return func(p P) { build()(p) }
+}
 
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
@@ -40,6 +63,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
 			cesium.WithLogFileSize(minLogFileSize),
+			heldIdentity(fs),
 		}, opts...)...,
 	))
 }
@@ -49,6 +73,53 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
+// a day after now. Run arms it in a goroutine of its own, so a spec that counts the
+// timers of clock, or moves clock past a day, waits for it first. Nothing may move
+// clock between the start of Run and the call.
+func awaitSwitchArmed(clock *timetestutil.Clock) {
+	GinkgoHelper()
+	Eventually(clock.Deadlines).
+		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
+}
+
+// headTaken is the debug log of the engine as the state takes the parts of a head. The
+// publish count has moved by then, so the next call of a parked read loads again.
+const headTaken = "the state takes the parts of a head"
+
+// switchHead moves fake past the switch interval of the DB that logs to logs, and waits
+// until the state takes the parts of the next head. The file of the head reads whole
+// before the state takes its parts, so a wait on the file ends too early.
+func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
+	GinkgoHelper()
+	taken := func() int { return logs.FilterMessage(headTaken).Len() }
+	before := taken()
+	fake.Advance(25 * time.Hour)
+	Eventually(taken).Should(BeNumerically(">", before))
+}
+
+// heads sees each head whose parts the state of a DB takes, from the debug log of its
+// engine.
+type heads struct{ logs *observer.ObservedLogs }
+
+// watchHeads returns the option that makes a DB log to the returned heads.
+func watchHeads() (cesium.Option, *heads) {
+	ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+	return cesium.WithInstrumentation(ins), &heads{logs: logs}
+}
+
+// switchTwice moves clock a day on before each of two switches of the pointer log of
+// the DB that logs to h, and waits until the state takes the parts of each head. The
+// first switch seals a segment that no writer holds past its bound, and the second
+// moves its record to a part when the sealed records pass the part size.
+func switchTwice(clock *timetestutil.Clock, h *heads) {
+	GinkgoHelper()
+	for range 2 {
+		awaitSwitchArmed(clock)
+		switchHead(clock, h.logs)
+	}
 }
 
 // createWithIndex creates an index channel with key index and a data channel with key

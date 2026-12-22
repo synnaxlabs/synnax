@@ -97,7 +97,7 @@ func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -144,7 +144,7 @@ func waitCheckDelete(
 ) <-chan error {
 	done := make(chan error, 1)
 	tr := telem.TimeRange{Start: start * telem.SecondTS, End: end * telem.SecondTS}
-	go func() { done <- db.DeleteTimeRange(ctx, keys, tr) }()
+	go func() { done <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
 	return done
 }
 

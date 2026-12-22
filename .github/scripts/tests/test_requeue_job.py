@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / ".github" / "scripts" / "requeue_job.sh"
@@ -54,11 +53,7 @@ def notes(*messages: str) -> list[dict[str, str]]:
 class Harness:
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
     def jobs(self, *jobs: dict[str, Any]) -> None:
         self.gh.serve("api --paginate", {"jobs": list(jobs)})

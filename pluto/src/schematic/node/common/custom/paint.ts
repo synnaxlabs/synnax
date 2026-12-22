@@ -15,7 +15,8 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
-import { MUTED, VALVES } from "@/schematic/node/common/custom/builtin";
+import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
+import { Options } from "@/schematic/node/common/options";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -43,11 +44,6 @@ export interface PaintContext {
   nodeColor?: color.Color;
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
-  /**
-   * mutedEntryColor is the color of the entry of driven equipment at rest, such as a
-   * shut valve or a stopped pump, when it has no color.
-   */
-  mutedEntryColor: color.Color;
   /** gray returns the gray of the theme that `theme` paint of a role draws. */
   gray: (role: schematic.symbol.GrayRole) => color.Color;
   /** defaulted holds the keys of the states whose node sets their default. */
@@ -121,27 +117,22 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
 };
 
 /**
- * @returns the value that state draws at value. A driven valve whose channel has no
- * data draws as shut, in its color and its looks. Any other state draws its match.
+ * @returns the value that state draws at value. Driven equipment whose channel has no
+ * data draws at rest, in the looks of its rest entry. Any other state draws its match.
  */
 export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
-  const shut =
+  const rest =
     state.type === "enumeration" && state.enumeration != null
-      ? MUTED.get(state.enumeration)
+      ? AT_REST.get(state.enumeration)
       : undefined;
   const v = typeof value === "number" ? value : value.get(state.key);
-  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
+  return rest != null && v != null && Number.isNaN(v) ? rest : matched(state, value);
 };
 
 // sourced says whether state has a source in value. A number is the value of every
 // state.
 const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
   typeof value === "number" || value.has(state.key);
-
-const isValve = (state: schematic.symbol.State): boolean =>
-  state.type === "enumeration" &&
-  state.enumeration != null &&
-  VALVES.has(state.enumeration);
 
 const entryColor = (
   state: schematic.symbol.State | undefined,
@@ -153,17 +144,12 @@ const entryColor = (
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
   const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
   const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
-  if (own != null) return own;
-  // A valve with no source shows no state, so it never draws muted.
-  return sourced(state, ctx.value) && muted === value
-    ? ctx.mutedEntryColor
-    : ctx.defaultEntryColor;
+  return own ?? ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
@@ -203,9 +189,8 @@ const resolvePaint = (
   if (paint == null) return undefined;
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
-  // The line gray of equipment at rest is meant to recede, so the band never lifts it.
   // A gray of the theme is already the gray the theme gives its role.
-  if (c === ctx.mutedEntryColor || paint.type === "theme") return c;
+  if (paint.type === "theme") return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
@@ -351,7 +336,6 @@ const usePaintContext = (
     enumerations,
     nodeColor: node,
     defaultEntryColor: node ?? t.colors.gray.l11,
-    mutedEntryColor: t.colors.gray.l8,
     gray: (role) => grayOf(role, t),
   };
 };
@@ -385,6 +369,38 @@ export const useUnmatched = (
     const v = matched(state, value);
     return !loaded.entries.some((e) => e.value === v);
   });
+};
+
+/** What a readout of a state shows. */
+export interface EntryNames {
+  /**
+   * The name of the entry that the value selects, or null when none matches. Blank with
+   * no state, with no data, and while the enumeration loads.
+   */
+  name: string | null;
+  /** The names of every entry of the enumeration. Empty while it loads. */
+  names: string[];
+}
+
+const NO_NAMES: EntryNames = { name: "", names: [] };
+
+/** Returns the names that the enumeration of state gives a readout. */
+export const useEntryNames = (
+  state: schematic.symbol.State | undefined,
+  value: StateValues,
+): EntryNames => {
+  const enumerations = useEnumerations(state == null ? undefined : { states: [state] });
+  if (state?.type !== "enumeration" || enumerations == null) return NO_NAMES;
+  const entries =
+    (state.enumeration == null
+      ? undefined
+      : enumerations.get(state.enumeration)?.entries) ?? [];
+  const names = entries.map(Options.optionName);
+  const v = typeof value === "number" ? value : value.get(state.key);
+  if (v == null || Number.isNaN(v)) return { name: "", names };
+  const selected = matched(state, value);
+  const entry = entries.find((e) => e.value === selected);
+  return { name: entry == null ? null : Options.optionName(entry), names };
 };
 
 const NO_PAINTS: Paint[] = [];

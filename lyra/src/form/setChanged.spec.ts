@@ -174,6 +174,34 @@ describe("setChanged", () => {
     expect(form.value().config.channels).toEqual([{ key: "1", port: 2 }]);
   });
 
+  it("should set an object whole when its type changes", () => {
+    const { form, set, remove } = renderForm();
+    const command = { type: "channel", channel: 7 };
+    act(() =>
+      Form.setChanged(
+        form,
+        deep.target("config.command"),
+        { type: "create", name: "a_cmd" },
+        command,
+      ),
+    );
+    expect(set.mock.calls).toEqual([["config.command", command]]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("should set only the fields that differ when the type is the same", () => {
+    const { form, set } = renderForm();
+    act(() =>
+      Form.setChanged(
+        form,
+        deep.target("config.command"),
+        { type: "channel", channel: 7 },
+        { type: "channel", channel: 8 },
+      ),
+    );
+    expect(set.mock.calls).toEqual([["config.command.channel", 8]]);
+  });
+
   it("should set a list without keys whole", () => {
     const { form, set } = renderForm();
     act(() => Form.setChanged(form, path.config.tags, ["x"], ["x", "y"]));

@@ -19,6 +19,9 @@ const NOOP = alamos.Instrumentation.NOOP;
 
 export const exampleProps = z.object({ x: z.number() });
 
+const KEY = aether.createContextKey<number>("key");
+const KEY2 = aether.createContextKey<number>("key2");
+
 interface InternalState {
   contextValue: number;
 }
@@ -33,8 +36,8 @@ class ExampleLeaf extends aether.Leaf<typeof exampleProps, InternalState> {
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
     this.seen = {
-      key: ctx.getOptional<number>("key") ?? undefined,
-      key2: ctx.getOptional<number>("key2") ?? undefined,
+      key: ctx.getOptional(KEY) ?? undefined,
+      key2: ctx.getOptional(KEY2) ?? undefined,
     };
     this.internal.contextValue = this.seen.key ?? 0;
   }
@@ -81,7 +84,7 @@ class ContextSetterComposite extends aether.Composite<
 
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
-    ctx.set("key", this.state.x);
+    ctx.set(KEY, this.state.x);
   }
 
   override afterDelete(): void {
@@ -106,9 +109,9 @@ class SecondaryContextSetter extends aether.Composite<
 
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
-    const v = ctx.getOptional<number>("key");
+    const v = ctx.getOptional(KEY);
     this.seen = { key: v ?? undefined };
-    if (v != null) ctx.set("key2", v + 1);
+    if (v != null) ctx.set(KEY2, v + 1);
   }
 
   get testingChildCtxValues(): Map<string, any> {
@@ -125,8 +128,7 @@ class ConditionalReader extends aether.Leaf<typeof exampleProps> {
 
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
-    this.seen =
-      this.state.x > 0 ? (ctx.getOptional<number>("key") ?? undefined) : undefined;
+    this.seen = this.state.x > 0 ? (ctx.getOptional(KEY) ?? undefined) : undefined;
   }
 }
 
@@ -139,7 +141,7 @@ class ShadowingSetter extends aether.Composite<typeof exampleProps, {}, ExampleL
 
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
-    ctx.set("key", this.state.x * 10);
+    ctx.set(KEY, this.state.x * 10);
   }
 }
 
@@ -151,7 +153,7 @@ class InstanceSetter extends aether.Composite<typeof exampleProps, {}, ExampleLe
 
   override afterUpdate(ctx: aether.Context): void {
     this.updatef(ctx);
-    ctx.set("key", 7);
+    ctx.set(KEY, 7);
   }
 }
 
@@ -161,7 +163,7 @@ class FailingReader extends aether.Leaf<typeof exampleProps> {
   override schema = exampleProps;
 
   override afterUpdate(ctx: aether.Context): void {
-    ctx.getOptional<number>("key");
+    ctx.getOptional(KEY);
     this.updatef();
     if (this.state.x < 0) throw new Error("bad");
   }
@@ -428,6 +430,17 @@ describe("Aether Worker", () => {
       const v = createContextSetter("test");
       update(v, ["test"], 2);
       expect(v.testingChildCtxValues.get("key")).toEqual(2);
+    });
+
+    it("should store a value under the string of its key", () => {
+      expect(KEY).toEqual("key");
+    });
+
+    it("should reject a value that does not match the key type", () => {
+      const setWrongType = (ctx: aether.Context): void =>
+        // @ts-expect-error - KEY holds a number.
+        ctx.set(KEY, "a string");
+      expect(setWrongType).toBeInstanceOf(Function);
     });
 
     it("should not re-run a child whose first update failed", () => {
@@ -1025,14 +1038,14 @@ const runNode = (state: { x: number; id: string }, ctx: aether.Context): void =>
   if (b == null) throw new Error(`missing behavior for ${state.id}`);
   const reads: Record<string, number> = {};
   for (const k of activeReadKeys(b, state.x)) {
-    const v = ctx.getOptional<number>(k);
+    const v = ctx.getOptional(aether.createContextKey<number>(k));
     if (v != null) reads[k] = v;
   }
   const published: Record<string, number> = {};
   for (const k of b.publishes) {
     const v = publishedValue(state.x, k, reads);
     published[k] = v;
-    ctx.set(k, v);
+    ctx.set(aether.createContextKey<number>(k), v);
   }
   recorded.set(state.id, { reads, published });
 };

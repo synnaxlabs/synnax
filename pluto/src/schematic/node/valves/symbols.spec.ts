@@ -10,11 +10,13 @@
 import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { Node } from "@/schematic/node";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Valves } from "@/schematic/node/valves";
 
 type Handles = Record<string, location.Outer>;
 
+const GROUPED = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
 const LINE: Handles = { "1": "left", "2": "right" };
 const ANGLED: Handles = { "1": "bottom", "2": "right" };
 const THREE_WAY: Handles = { "1": "bottom", "2": "left", "3": "right" };
@@ -144,7 +146,7 @@ describe("piston and positioner actuators", () => {
     (actuator) => {
       const names = BODIES.map((body) => `${body}_${actuator}`);
       expect(names.filter((name) => Valves.BUILTINS[name] == null)).toEqual([]);
-      expect(names.filter((name) => !Valves.GROUP.symbols.includes(name))).toEqual([]);
+      expect(names.filter((name) => !GROUPED.includes(name))).toEqual([]);
     },
   );
 
@@ -271,18 +273,16 @@ describe("Valves.ALIASES", () => {
   );
 });
 
-describe("Valves.GROUP", () => {
+describe("the valves group", () => {
   it("should leave each alias out of the symbols toolbar", () => {
-    expect(
-      Valves.GROUP.symbols.filter((name) => Object.hasOwn(Valves.ALIASES, name)),
-    ).toEqual([]);
+    expect(GROUPED.filter((name) => Object.hasOwn(Valves.ALIASES, name))).toEqual([]);
   });
 
   it("should offer each valve that is not an alias", () => {
     const names = Object.keys(Valves.BUILTINS).filter(
       (name) => !Object.hasOwn(Valves.ALIASES, name),
     );
-    expect(Valves.GROUP.symbols).toEqual(names);
+    expect(GROUPED).toEqual(names);
   });
 });
 

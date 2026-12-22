@@ -176,26 +176,7 @@ func createNested(
 			Group:       &folder,
 		},
 	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		w := channelSvc.NewWriter(tx)
-		for i := range chs {
-			if err := w.Create(ctx, &chs[i]); err != nil {
-				return err
-			}
-		}
-		return nil
-	})).To(Succeed())
-	DeferCleanup(func(ctx SpecContext) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := channelSvc.NewWriter(tx)
-			for _, k := range channel.KeysFromChannels(chs) {
-				if err := w.Delete(ctx, k, false); err != nil {
-					return err
-				}
-			}
-			return nil
-		})).To(Succeed())
-	})
+	createChannels(ctx, chs)
 	return chs[0], chs[1]
 }
 

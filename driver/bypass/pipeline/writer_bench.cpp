@@ -60,6 +60,12 @@ synnax::channel::Key base_key(const int thread) {
     return static_cast<synnax::channel::Key>(1 + thread * 1000);
 }
 
+/// @returns the key of the index of the channels of the writer on thread, above the
+/// data keys of every thread.
+synnax::channel::Key index_key(const int thread) {
+    return static_cast<synnax::channel::Key>(1'000'000 + thread);
+}
+
 /// @brief the bus and control mirror that every writer thread of one run shares.
 struct Rig {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
@@ -73,17 +79,26 @@ struct Rig {
     Rig(const uint32_t channels,
         const int64_t update_hz,
         const bool subscribed,
+        const bool grouped,
         int threads) {
         std::vector<synnax::channel::Key> all;
         std::vector<synnax::channel::Channel> records;
-        for (int t = 0; t < threads; t++)
+        for (int t = 0; t < threads; t++) {
             for (uint32_t c = 0; c < channels; c++) {
                 all.push_back(base_key(t) + c);
                 synnax::channel::Channel ch;
                 ch.key = base_key(t) + c;
+                if (grouped) ch.index = index_key(t);
                 records.push_back(ch);
                 this->states->apply(transfer(base_key(t) + c, writer_subject(t)));
             }
+            if (!grouped) continue;
+            synnax::channel::Channel index;
+            index.key = index_key(t);
+            index.is_index = true;
+            index.index = index.key;
+            records.push_back(index);
+        }
         this->bus->register_channels(records);
         if (subscribed) {
             this->sub = this->bus->subscribe(all);
@@ -130,6 +145,7 @@ public:
             static_cast<uint32_t>(state.range(0)),
             state.range(1),
             state.range(2) != 0,
+            state.range(3) != 0,
             state.threads()
         );
     }
@@ -148,11 +164,19 @@ public:
 
 /// @brief the cost of a write that hands its frame to the writer, as the acquisition
 /// pipeline does. Each iteration fills the frame with new series. Args: channels per
-/// frame, control updates per second, and whether a subscriber reads.
+/// frame, control updates per second, whether a subscriber reads, and whether the
+/// channels share an index and write as one time group with one time per frame.
 BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
-    const synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
+    const auto channels = static_cast<uint32_t>(state.range(0));
+    const bool grouped = state.range(3) != 0;
+    synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
+    if (grouped) {
+        cfg.time_groups.emplace_back();
+        for (uint32_t ch = 0; ch < channels; ch++)
+            cfg.time_groups.back().push_back(base_key(t) + ch);
+    }
     driver::bypass::pipeline::Writer writer(
         std::make_unique<driver::bypass::pipeline::Forwarder>(
             std::make_shared<NullFactory>(),
@@ -164,11 +188,17 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
         rig->states->writer_id(),
         nullptr
     );
-    const auto channels = static_cast<uint32_t>(state.range(0));
     x::telem::Frame frame;
     for (auto _: state) {
         for (uint32_t ch = 0; ch < channels; ch++)
             frame.emplace(base_key(t) + ch, x::telem::Series(std::vector<float>{1.0f}));
+        if (grouped)
+            frame.emplace_time(
+                0,
+                x::telem::Series(
+                    std::vector<x::telem::Timestamp>{x::telem::Timestamp(1)}
+                )
+            );
         auto err = writer.write_and_clear(frame);
         benchmark::DoNotOptimize(err);
     }
@@ -176,7 +206,7 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
 }
 
 BENCHMARK_REGISTER_F(WriterBench, WriteAndClear)
-    ->ArgsProduct({{10, 100}, {0, 100}, {0, 1}})
+    ->ArgsProduct({{10, 100, 1000}, {0, 100}, {0, 1}, {0, 1}})
     ->Threads(1)
     ->Threads(4)
     ->Threads(16)

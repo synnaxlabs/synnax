@@ -12,6 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduler } from "@/scheduler";
 import { TimeSpan } from "@/telem";
 
+/** @returns a mock and its throttle by 100ms. */
+const createThrottled = () => {
+  const fn = vi.fn();
+  return { fn, throttled: scheduler.throttle(fn, TimeSpan.milliseconds(100)) };
+};
+
 describe("throttle", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -21,8 +27,7 @@ describe("throttle", () => {
   });
 
   it("should run the first call on the next task", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     expect(fn).not.toHaveBeenCalled();
     vi.advanceTimersByTime(0);
@@ -31,8 +36,7 @@ describe("throttle", () => {
   });
 
   it("should run the calls of one task once with the latest arguments", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     throttled(20);
     throttled(30);
@@ -42,8 +46,7 @@ describe("throttle", () => {
   });
 
   it("should throttle repeated calls during the wait period", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(0);
     throttled(20);
@@ -54,8 +57,7 @@ describe("throttle", () => {
   });
 
   it("should run a trailing call with the latest arguments", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(0);
     throttled(20);
@@ -67,8 +69,7 @@ describe("throttle", () => {
   });
 
   it("should schedule the trailing call after only the remaining wait time", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(90);
     throttled(20);
@@ -80,8 +81,7 @@ describe("throttle", () => {
   });
 
   it("should not schedule multiple trailing calls", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(0);
     throttled(20);
@@ -95,8 +95,7 @@ describe("throttle", () => {
   });
 
   it("should run on the next task once the wait period has passed", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(100);
     throttled(20);
@@ -107,8 +106,7 @@ describe("throttle", () => {
   });
 
   it("should run on the next task after the clock moves backwards", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(10);
     vi.advanceTimersByTime(0);
     vi.setSystemTime(Date.now() - 1000);
@@ -119,8 +117,7 @@ describe("throttle", () => {
   });
 
   it("should preserve null arguments", () => {
-    const fn = vi.fn();
-    const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+    const { fn, throttled } = createThrottled();
     throttled(null);
     vi.advanceTimersByTime(0);
     throttled(20);
@@ -158,8 +155,7 @@ describe("throttle", () => {
 
   describe("cancel", () => {
     it("should drop a pending call", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       throttled.cancel();
       vi.advanceTimersByTime(200);
@@ -167,8 +163,7 @@ describe("throttle", () => {
     });
 
     it("should drop a pending trailing call", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       vi.advanceTimersByTime(0);
       throttled(20);
@@ -179,8 +174,7 @@ describe("throttle", () => {
     });
 
     it("should allow a new call after cancellation", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       throttled.cancel();
       throttled(20);
@@ -200,8 +194,7 @@ describe("throttle", () => {
 
   describe("flush", () => {
     it("should run a pending call at once with the latest arguments", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       throttled(20);
       throttled.flush();
@@ -212,8 +205,7 @@ describe("throttle", () => {
     });
 
     it("should run a pending trailing call without waiting for the period", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       vi.advanceTimersByTime(0);
       throttled(20);
@@ -223,8 +215,7 @@ describe("throttle", () => {
     });
 
     it("should start the wait period at the flushed call", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled(10);
       throttled.flush();
       throttled(20);
@@ -236,8 +227,7 @@ describe("throttle", () => {
     });
 
     it("should be a no-op when no call is pending", () => {
-      const fn = vi.fn();
-      const throttled = scheduler.throttle(fn, TimeSpan.milliseconds(100));
+      const { fn, throttled } = createThrottled();
       throttled.flush();
       expect(fn).not.toHaveBeenCalled();
     });

@@ -186,27 +186,18 @@ const configureDevice = async (
 ): Promise<void> => {
   const ao = dev.channels;
   const before = deep.copy(ao);
-  let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(ao.stateIndex);
-  if (!shouldCreateStateIndex)
-    try {
-      await client.channels.retrieve(ao.stateIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
   const identifier = channel.escapeInvalidName(dev.identifier ?? "");
+  const stateIndexName = `${identifier}_ao_state_time`;
+  const found = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      Object.values(ao.channels).map(({ state }) => planner.retrieveVisible(state)),
+      stateIndexName,
+    ),
+  );
+  let created: channel.Key = 0;
+  let modified = false;
   try {
-    if (shouldCreateStateIndex) {
-      modified = true;
-      const stateIndex = await client.channels.create({
-        name: `${identifier}_ao_state_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      ao.stateIndex = stateIndex.key;
-      for (const pair of Object.values(ao.channels)) pair.state = 0;
-    }
     const commandsToCreate: CommandedChannel[] = [];
     const statesToCreate: CommandedChannel[] = [];
     for (const channel of Task.firstPerPort(commanded, portOf)) {
@@ -232,10 +223,15 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
+      let stateIndex = found;
+      if (primitive.isZero(stateIndex)) {
+        created = await Task.createSharedIndex(client, stateIndexName);
+        stateIndex = created;
+      }
       const states = await client.channels.create(
         statesToCreate.map((c) => ({
           name: analogOutputStateName(c, dev),
-          index: ao.stateIndex,
+          index: stateIndex,
           dataType: "float32",
         })),
       );
@@ -279,7 +275,7 @@ const configureDevice = async (
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, "analogOutput", before, ao);
+      await Device.writeChannels(client, dev.key, "analogOutput", before, ao, created);
   }
 };
 
@@ -317,4 +313,5 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

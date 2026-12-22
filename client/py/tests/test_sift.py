@@ -160,6 +160,31 @@ class TestSiftUpload:
         assert sy.sift.UploadDetails.model_validate(stat.details).positions == []
         client.statuses.delete(key)
 
+    @pytest.mark.parametrize("form", ["tuple", "mapping"])
+    def test_crude_time_range(
+        self,
+        client: sy.Synnax,
+        sift_environment: sy.sift.environment.Environment,
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+        form: str,
+    ) -> None:
+        """Should upload a time range given as a tuple or a mapping."""
+        _, data = indexed_pair
+        end = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        start = end - sy.TimeSpan.SECOND
+        tr: sy.telem.CrudeTimeRange = (
+            (start, end) if form == "tuple" else {"start": start, "end": end}
+        )
+        key = sy.sift.upload(
+            client.tasks,
+            sift_environment,
+            asset="Stand 1",
+            channels=[data.key],
+            time_range=tr,
+        )
+        assert key.startswith("sift_upload:")
+        client.statuses.delete(key)
+
 
 class TestSiftEnvironmentResource:
     """Tests for the typed Sift environment resource."""

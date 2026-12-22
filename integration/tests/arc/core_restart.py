@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import dataclasses
-import socket
 
 import synnax as sy
 from framework import cores, drivers
@@ -42,12 +40,6 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 VENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return int(s.getsockname()[1])
-
-
 class CoreRestart(TestCase):
     """A running Arc keeps its stage while its Core restarts under a standalone
     Driver, and moves on once the Core is back, with no new start command
@@ -65,22 +57,12 @@ class CoreRestart(TestCase):
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
         self.set_manual_timeout(240)
-        connection = dataclasses.replace(
-            self.synnax_connection,
-            server_address="localhost",
-            port=_free_port(),
-            secure=False,
-            ca_cert=None,
-        )
-        self._core = cores.Process(
+        self._core = cores.start_isolated(
             binary=core_binary,
-            core=cores.Core(
-                connection=connection, log_path=self.results_dir / "core.log"
-            ),
-            persisted=True,
-            driver_disabled=True,
+            login=self.synnax_connection,
+            log_path=self.results_dir / "core.log",
         )
-        self._core.wait_ready()
+        connection = self._core.core.connection
         self._driver = drivers.Process(
             binary=driver_binary,
             connection=connection,

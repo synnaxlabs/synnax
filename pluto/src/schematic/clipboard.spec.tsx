@@ -47,7 +47,7 @@ const MIME = "web application/synnax-schematic+json";
 
 const client = createTestClient();
 
-const tank = (label: string) => ({ variant: "tank" as const, label: { label } });
+const tank = (name: string) => ({ name, config: { variant: "tank" as const } });
 
 const pipe = (
   key: string,
@@ -62,9 +62,9 @@ const pipe = (
 
 const GRAPH: Pick<schematic.New, "nodes" | "edges"> = {
   nodes: [
-    { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
-    { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
-    { key: "n3", position: { x: 200, y: 200 }, config: tank("Tank") },
+    { key: "n1", position: { x: 0, y: 0 }, ...tank("Pump") },
+    { key: "n2", position: { x: 100, y: 100 }, ...tank("Valve") },
+    { key: "n3", position: { x: 200, y: 200 }, ...tank("Tank") },
   ],
   edges: [pipe("e1", "n1", "n2")],
 };
@@ -142,8 +142,7 @@ describe("schematic clipboard", () => {
     it("writes the selected nodes and edges with their configs on copy", async () => {
       const e = pipe("e1", "n1", "n2");
       const live = {
-        states: [{ key: "rate", source: { type: "local" as const, value: -40 } }],
-        glow: "flowing" as const,
+        states: [{ key: "flow", source: { type: "local" as const, value: -40 } }],
         stalenessTimeout: 8000000000,
       };
       const schem = await createSchematic({
@@ -164,14 +163,14 @@ describe("schematic clipboard", () => {
       ]);
       expect(payload.edges.map((e: schematic.Edge) => e.key)).toEqual(["e1"]);
       const n1 = payload.nodes.find((n: schematic.Node) => n.key === "n1");
-      expect(n1.config).toMatchObject(tank("Pump"));
+      expect(n1).toMatchObject(tank("Pump"));
       expect(payload.edges[0].config).toEqual({
         ...live,
         variant: "pipe",
         bends: [],
         segments: [],
         strokeWidth: 2,
-        label: { text: "", level: "small", positions: [] },
+        label: { text: "", hidden: false, level: "small", positions: [] },
       });
       // Centroid of n1 (0,0) and n2 (100,100) = (50,50).
       expect(payload.anchor).toEqual({ x: 50, y: 50 });
@@ -319,9 +318,7 @@ describe("schematic clipboard", () => {
 
     it("pastes a copy of a locked node unlocked", async () => {
       const schem = await createSchematic({
-        nodes: [
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), locked: true },
-        ],
+        nodes: [{ key: "n1", position: { x: 0, y: 0 }, ...tank("Pump"), locked: true }],
         edges: [],
       });
       const result = await renderClipboard(schem, { selected: ["n1"] });
@@ -339,14 +336,14 @@ describe("schematic clipboard", () => {
             locked: true,
             config: { variant: "group_box" },
           },
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
+          { key: "n1", position: { x: 0, y: 0 }, ...tank("Pump"), parent: "g1" },
           {
             key: "n2",
             position: { x: 100, y: 0 },
-            config: tank("Valve"),
+            ...tank("Valve"),
             parent: "g1",
           },
-          { key: "n3", position: { x: 300, y: 0 }, config: tank("Tank") },
+          { key: "n3", position: { x: 300, y: 0 }, ...tank("Tank") },
         ],
         edges: [pipe("e1", "n1", "n2")],
       });
@@ -366,8 +363,8 @@ describe("schematic clipboard", () => {
     it("moves the corners of a pasted pipe by the paste offset", async () => {
       const schem = await createSchematic({
         nodes: [
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump") },
-          { key: "n2", position: { x: 100, y: 100 }, config: tank("Valve") },
+          { key: "n1", position: { x: 0, y: 0 }, ...tank("Pump") },
+          { key: "n2", position: { x: 100, y: 100 }, ...tank("Valve") },
         ],
         edges: [
           {
@@ -393,11 +390,11 @@ describe("schematic clipboard", () => {
             zIndex: -1,
             config: { variant: "group_box" },
           },
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
+          { key: "n1", position: { x: 0, y: 0 }, ...tank("Pump"), parent: "g1" },
           {
             key: "n2",
             position: { x: 100, y: 100 },
-            config: tank("Valve"),
+            ...tank("Valve"),
             parent: "g1",
           },
         ],
@@ -419,7 +416,7 @@ describe("schematic clipboard", () => {
       const schem = await createSchematic({
         nodes: [
           { key: "g1", position: { x: 0, y: 0 }, config: { variant: "group_box" } },
-          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
+          { key: "n1", position: { x: 0, y: 0 }, ...tank("Pump"), parent: "g1" },
         ],
         edges: [],
       });
@@ -463,7 +460,7 @@ describe("schematic clipboard", () => {
             {
               key: "n1",
               position: { x: 40, y: 40 },
-              config: tank("Pump"),
+              ...tank("Pump"),
               parent: "c",
             },
           ],
@@ -490,10 +487,7 @@ describe("schematic clipboard", () => {
           },
         };
         const schem = await createSchematic({
-          nodes: [
-            wide,
-            { key: "n1", position: { x: 40, y: 40 }, config: tank("Pump") },
-          ],
+          nodes: [wide, { key: "n1", position: { x: 40, y: 40 }, ...tank("Pump") }],
           edges: [],
         });
         const result = await renderClipboard(schem, {
@@ -516,8 +510,9 @@ describe("schematic clipboard", () => {
           {
             key: "n1",
             position: { x: 0, y: 0 },
+            name: "Tank",
             config: {
-              ...tank("Tank"),
+              variant: "tank",
               strokeColor: { type: "named", key: kept.key },
               fillColor: { type: "named", key: deleted.key },
             },
@@ -562,7 +557,7 @@ describe("schematic clipboard", () => {
             version: 1,
             nodes: [{ key: "old", position: { x: 0, y: 0 } }],
             edges: [],
-            configs: { old: { variant: "value" } },
+            configs: { old: { variant: "readout" } },
             anchor: { x: 0, y: 0 },
           }),
         }),

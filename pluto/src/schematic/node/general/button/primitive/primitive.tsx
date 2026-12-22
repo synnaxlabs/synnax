@@ -69,6 +69,8 @@ interface ButtonProps extends Partial<
   Pick<schematic.ButtonNodeConfig, "orientation" | "size" | "mode" | "onClickDelay">
 > {
   label?: schematic.ButtonNodeConfig["label"];
+  /** text is what the button reads. */
+  text?: string;
   fillColor?: color.Crude;
   className?: string;
   disabled?: boolean;
@@ -83,6 +85,7 @@ export const Button = ({
   onMouseUp,
   orientation = "left",
   label,
+  text,
   fillColor,
   size = "medium",
   mode = "fire",
@@ -133,7 +136,7 @@ export const Button = ({
         direction={label?.direction}
         onClickDelay={mode === "momentary" ? 0 : new TimeSpan(delay ?? 0)}
       >
-        {label?.label ?? ""}
+        {text}
       </Base.Button>
       <Handle.Rectangle
         orientation={orientation}

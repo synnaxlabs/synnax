@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -226,6 +227,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
             return refuse("channel " + std::to_string(cb->channel) + " does not exist");
         w.channels.push_back(cb->channel);
         w.last.emplace_back(ch->second.data_type, 1);
+        w.previous.emplace_back(ch->second.data_type, 1);
         bindings.push_back({.field = cb->field, .data_type = ch->second.data_type});
     }
     std::optional<std::string> problem;
@@ -272,6 +274,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
     if (problem) return refuse(*problem);
     if (err) return {Writer{}, err};
     w.commands.resize(w.channels.size());
+    w.updated.resize(w.channels.size());
     return {std::move(w), x::errors::NIL};
 }
 
@@ -300,49 +303,140 @@ std::size_t Writer::gather(const x::telem::Frame &fr) {
     return n;
 }
 
-bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
+bool Writer::apply(const std::size_t row, Result &result) {
+    std::swap(this->last, this->previous);
     bool good = false;
     for (std::size_t b = 0; b < this->channels.size(); b++) {
-        const auto cmd = this->command(b, row);
-        if (!cmd.has_value()) continue;
-        if (auto err = std::visit(
-                [&](auto &e) { return e.check(b, *cmd->series, cmd->index); },
-                this->encoder
-            )) {
-            if (!refused) refused = err;
-            continue;
+        if (const auto cmd = this->command(b, row); cmd.has_value()) {
+            const auto err = this->check(b, *cmd->series, cmd->index);
+            if (!err) {
+                set_last(this->last[b], *cmd->series, cmd->index);
+                this->updated[b] = true;
+                good = true;
+                continue;
+            }
+            if (!result.refused) result.refused = err;
+            if (!std::ranges::contains(result.refused_channels, this->channels[b]))
+                result.refused_channels.push_back(this->channels[b]);
         }
-        set_last(this->last[b], *cmd->series, cmd->index);
-        good = true;
+        if (this->updated[b]) this->last[b].copy_from(this->previous[b]);
+        this->updated[b] = false;
     }
     return good;
 }
 
-Writer::Result Writer::write(const x::telem::Frame &fr, const Send &send) {
+Writer::Result
+Writer::write(const x::telem::Frame &fr, const Send &send, x::telem::Frame *taken) {
     const auto rows = this->gather(fr);
     Result result;
-    for (std::size_t row = 0; row < rows; row++)
-        if (this->apply(row, result.refused) && !result.error)
-            result.error = this->encode(send);
+    for (std::size_t row = 0; row < rows && !result.error; row++) {
+        if (!this->apply(row, result)) continue;
+        if (!this->ready()) {
+            for (std::size_t b = 0; b < this->channels.size(); b++)
+                if (this->updated[b])
+                    this->waiting.try_emplace(b, this->previous[b].deep_copy());
+            continue;
+        }
+        result.error = this->send_ready(send);
+        if (result.error) this->take_back(fr, taken);
+        this->waiting.clear();
+    }
     return result;
 }
 
-x::errors::Error Writer::keep(const x::telem::Frame &fr) {
+void Writer::take_back(const x::telem::Frame &fr, x::telem::Frame *taken) {
+    std::swap(this->last, this->previous);
+    this->drop_waiting(fr, taken);
+}
+
+x::errors::Error Writer::check(
+    const std::size_t binding,
+    const x::telem::Series &s,
+    const std::size_t i
+) {
+    return std::visit([&](auto &e) { return e.check(binding, s, i); }, this->encoder);
+}
+
+bool Writer::has_good_command(const x::telem::Frame &fr, const std::size_t binding) {
+    for (const auto &[key, s]: fr)
+        if (key == this->channels[binding])
+            for (std::size_t i = 0; i < s.size(); i++)
+                if (!this->check(binding, s, i)) return true;
+    return false;
+}
+
+void Writer::drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken) {
+    for (auto &[b, before]: this->waiting) {
+        const auto channel = this->channels[b];
+        if (taken != nullptr && !taken->contains(channel) &&
+            !this->has_good_command(fr, b))
+            taken->emplace(channel, this->last[b].deep_copy());
+        this->last[b] = std::move(before);
+        this->updated[b] = true;
+    }
+    this->waiting.clear();
+}
+
+Writer::Result Writer::keep(const x::telem::Frame &fr) {
     const auto rows = this->gather(fr);
-    x::errors::Error refused;
+    Result result;
     for (std::size_t row = 0; row < rows; row++)
-        this->apply(row, refused);
-    return refused;
+        this->apply(row, result);
+    return result;
+}
+
+Writer::Fields Writer::fields() const {
+    Fields fields;
+    fields.reserve(this->last.size());
+    for (const auto &l: this->last)
+        fields.push_back(l.deep_copy());
+    return fields;
+}
+
+Writer::Fields Writer::sent_fields() const {
+    auto fields = this->fields();
+    for (const auto &[b, before]: this->waiting)
+        fields[b] = before.deep_copy();
+    return fields;
+}
+
+std::set<synnax::channel::Key> Writer::commanded() const {
+    std::set<synnax::channel::Key> keys;
+    for (std::size_t b = 0; b < this->channels.size(); b++)
+        if (this->updated[b] || this->waiting.contains(b))
+            keys.insert(this->channels[b]);
+    return keys;
+}
+
+bool Writer::binds(const x::telem::Frame &fr) const {
+    return std::ranges::any_of(this->channels, [&fr](const auto channel) {
+        return fr.contains(channel);
+    });
+}
+
+void Writer::restore(Fields fields) {
+    this->last = std::move(fields);
+    this->updated.assign(this->updated.size(), true);
+    this->waiting.clear();
 }
 
 void Writer::reset() {
     for (auto &l: this->last)
         l.clear();
+    this->updated.assign(this->updated.size(), true);
+    this->waiting.clear();
+}
+
+bool Writer::ready() {
+    return std::visit([this](auto &e) { return e.ready(this->last); }, this->encoder);
 }
 
 x::errors::Error Writer::encode(const Send &send) {
-    if (!std::visit([this](auto &e) { return e.ready(this->last); }, this->encoder))
-        return x::errors::NIL;
+    if (!this->ready()) return x::errors::NIL;
+    return this->send_ready(send);
+}
+
+x::errors::Error Writer::send_ready(const Send &send) {
     if (auto err = std::visit(
             [&](auto &e) { return e.encode(this->last, this->payload); },
             this->encoder

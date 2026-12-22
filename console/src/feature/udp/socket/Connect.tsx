@@ -77,12 +77,7 @@ export const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
+  const { form, save, status, variant } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
@@ -136,7 +131,7 @@ export const Connect = ({
       <PlatformDevice.ConnectFooter
         reason={reason}
         variant={variant}
-        message={stat.description}
+        message={status.description}
         onConnect={() => save()}
         onCancel={() => close()}
         onBack={onBack}

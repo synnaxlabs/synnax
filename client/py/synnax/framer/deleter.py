@@ -12,7 +12,7 @@ from pydantic import BaseModel
 import synnax.channel.payload as channel
 from alamos import Instrumentation, trace
 from freighter import UnaryClient
-from synnax.telem import TimeRange
+from synnax.telem import CrudeTimeRange, TimeRange
 
 
 class _Request(BaseModel):
@@ -42,11 +42,11 @@ class Deleter:
     def delete(
         self,
         channels: channel.Params,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
     ) -> None:
         refs = channel.lookups(channels)
         req = _Request(
-            bounds=tr,
+            bounds=TimeRange(tr),
             keys=[r for r in refs if not isinstance(r, str)],
             names=[r for r in refs if isinstance(r, str)],
         )

@@ -32,6 +32,7 @@ var _ = Describe("Writer", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     aead,
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -69,7 +70,7 @@ var _ = Describe("Writer", func() {
 			p := retrieve(ctx, alice)
 			Expect(p.Username).To(Equal(name))
 			Expect(p.Created).ToNot(BeZero())
-			Expect(p.Hash).To(HavePrefix("$argon2id$"))
+			Expect(open(p)).To(HavePrefix("$pbkdf2-sha512$"))
 		})
 		It(
 			"Should replace the subject's password and keep its key",

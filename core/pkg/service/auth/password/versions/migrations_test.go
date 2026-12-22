@@ -21,8 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	passwordv0 "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions/v0"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	authv1 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v1"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -72,6 +74,7 @@ var _ = Describe("MoveLegacy", func() {
 	It("Should give each user its password and drop the orphan", func(ctx SpecContext) {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -100,6 +103,7 @@ var _ = Describe("MoveLegacy", func() {
 			Migrations: userversions.Migrations,
 		})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
 			DB:         db,
 			WeakHashes: new(true),
 		}))
@@ -133,5 +137,38 @@ var _ = Describe("MoveLegacy", func() {
 				Exec(ctx, db),
 		).To(Succeed())
 		Expect(second).To(ConsistOf(first))
+	})
+})
+
+var _ = Describe("NewMigrations", func() {
+	It("Should pin the migration chain keys in order", func() {
+		keys := lo.Map(
+			versions.NewMigrations(secrettestutil.NewCipher()),
+			func(m gorp.Migration, _ int) string { return m.Key() },
+		)
+		Expect(keys).To(Equal([]string{"v0.encrypt_hashes"}))
+		Expect(lo.Uniq(keys)).To(HaveLen(len(keys)))
+	})
+	It("Should encrypt a stored hash under the given AEAD", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
+		p := passwordv0.Password{Key: uuid.New(), Hash: hash}
+		Expect(gorp.WrapWriter[passwordv0.Key, *passwordv0.Password](db).Set(ctx, &p)).
+			To(Succeed())
+		aead := secrettestutil.NewCipher()
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "test",
+			Migrations: versions.NewMigrations(aead),
+		})).To(Succeed())
+		var migrated passwordv0.Password
+		Expect(gorp.BindValue(
+			gorp.NewRetrieve[passwordv0.Key, *passwordv0.Password]().
+				Where(gorp.MatchKeys[passwordv0.Key, *passwordv0.Password](p.Key)),
+			&migrated,
+		).Exec(ctx, db)).To(Succeed())
+		Expect(migrated.Hash).ToNot(Equal(hash))
+		Expect(aead.Open(nil, nil, migrated.Hash, p.Key[:])).To(Equal(hash))
 	})
 })

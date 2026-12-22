@@ -52,7 +52,8 @@ describe("TCP.Server.CHANNELS", async () => {
       before,
     );
     const stored = await client.tcp.servers.retrieve({ key: server.key });
-    expect(stored.reads).toEqual(reads);
+    // The record stores no index: each channel holds its own.
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field.key } } });
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });
 

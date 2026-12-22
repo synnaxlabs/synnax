@@ -258,17 +258,17 @@ var _ = Describe("Restrict", func() {
 	Describe("A delete that an NI device the user cannot see refuses", func() {
 		var (
 			token string
-			index channel.Channel
+			temp  channel.Channel
 			dev   nidevice.Device
 		)
 		BeforeEach(func(ctx SpecContext) {
-			index = channel.Channel{
+			temp = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float32T,
+				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &index)
+				return svc.Channel.NewWriter(tx).Create(ctx, &temp)
 			})).To(Succeed())
 			dev = nidevice.Device{
 				Rack:         svc.Rack.EmbeddedKey,
@@ -276,7 +276,7 @@ var _ = Describe("Restrict", func() {
 				Serial:       new(uuid.New().String()),
 				ResourceName: uuid.New().String(),
 				Model:        "PXI-6255",
-				AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
+				AnalogInput:  nidevice.AnalogInputPorts{Temperature: new(temp.Key())},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NI.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -293,7 +293,7 @@ var _ = Describe("Restrict", func() {
 				svc.User,
 				u.Key,
 				[]access.Action{access.ActionRetrieve, access.ActionDelete},
-				channel.ResourceID(index.Key()),
+				channel.ResourceID(temp.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "secret"}
 			hash := MustSucceed(svc.Password.Hash(creds.Password))
@@ -310,7 +310,7 @@ var _ = Describe("Restrict", func() {
 		deleteOf := func() apiimpact.Change {
 			return apiimpact.Change{
 				Variant: apiimpact.DeleteChange{
-					Records: []resource.ID{channel.ResourceID(index.Key())},
+					Records: []resource.ID{channel.ResourceID(temp.Key())},
 				},
 			}
 		}
@@ -320,8 +320,8 @@ var _ = Describe("Restrict", func() {
 				Expect(send()).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"cannot delete channel "+index.Name+" because the ni_device "+
-							"that uses it as its analog_input.index is not visible to "+
+						"cannot delete channel "+temp.Name+" because the ni_device "+
+							"that uses it as its analog_input.temperature is not visible to "+
 							"you; ask someone who can see it to remove the use",
 					)),
 					Not(MatchError(ContainSubstring(dev.Key.String()))),
@@ -329,7 +329,7 @@ var _ = Describe("Restrict", func() {
 			},
 			Entry("on the channel delete route", func() error {
 				return post(token, "/api/v1/channel/delete", apichannel.DeleteRequest{
-					Keys: channel.Keys{index.Key()},
+					Keys: channel.Keys{temp.Key()},
 				}, nil)
 			}),
 			Entry("on an apply with no plan", func() error {

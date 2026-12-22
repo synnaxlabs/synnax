@@ -97,7 +97,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 		open := func(fs xfs.FS, opts ...cesium.Option) (*cesium.DB, func() error) {
 			GinkgoHelper()
 			db := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithClock(clock),
@@ -107,6 +107,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+			awaitSwitchArmed(clock)
 			return db, shut
 		}
 		db, shut := open(

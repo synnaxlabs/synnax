@@ -22,9 +22,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// detach returns msgs, which read messages of ic, without each binding or index of a
-// field that its message lacks. It leaves a read of a message that ic lacks, and a
-// binding or index that names no field, for the checks to report. detach reports
+// detach returns msgs, which read messages of ic, without each binding or time field of
+// a field that its message lacks. It leaves a read of a message that ic lacks, and a
+// binding or time field that names no field, for the checks to report. detach reports
 // whether it changed msgs.
 func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
@@ -48,11 +48,9 @@ func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 			changed = true
 			out[j].Bindings = bound
 		}
-		if rm.Index != nil {
-			if !held(*rm.Index) {
-				changed = true
-				out[j].Index = nil
-			}
+		if rm.Time != nil && !held(*rm.Time) {
+			changed = true
+			out[j].Time = nil
 		}
 	}
 	if !changed {

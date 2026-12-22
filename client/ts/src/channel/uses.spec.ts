@@ -40,7 +40,7 @@ const createSchematic = async (ch: channel.Channel) => {
       {
         key: "value",
         position: { x: 0, y: 0 },
-        config: { variant: "value", channel: ch.key },
+        config: { variant: "readout", channel: ch.key },
       },
     ],
   });

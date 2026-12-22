@@ -165,6 +165,19 @@ describe("Tree toggling", () => {
       expect(parentRow().getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByText("child")).toBeTruthy();
     });
+
+    it.each([
+      ["Shift", { shiftKey: true }],
+      ["Control", { ctrlKey: true }],
+      ["Meta", { metaKey: true }],
+    ])("should select a node without expanding it on a %s click", (key, mods) => {
+      render(<Component />);
+      fireEvent.keyDown(window, { key, ...mods });
+      fireEvent.click(parentRow(), mods);
+      expect(parentRow().getAttribute("aria-selected")).toBe("true");
+      expect(parentRow().getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByText("child")).toBeNull();
+    });
   });
 
   describe("on the caret", () => {

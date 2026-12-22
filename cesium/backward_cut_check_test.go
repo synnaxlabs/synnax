@@ -70,10 +70,15 @@ var _ = Describe(
 				// The delete keeps the index, so the data of the second domain starts
 				// at the third sample of its first group.
 				Expect(
-					db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
-						Start: 30,
-						End:   32,
-					}),
+					db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						nil,
+						telem.TimeRange{
+							Start: 30,
+							End:   32,
+						},
+					),
 				).To(Succeed())
 				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 					Bounds:        telem.TimeRange{Start: 10, End: 40},

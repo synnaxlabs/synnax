@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from synnax import lineplot, ranger
+from tests.channel import create_indexed
 from x import telem
 
 
@@ -26,7 +27,8 @@ class TestLinePlot:
         assert p.axes.x1.label_direction == "x"
         assert p.legend.position.root.x == "left"
         assert p.title.level == "h4"
-        assert p.channels.x1 == 0
+        assert p.channels.x1 is None
+        assert p.axes.x1.kind == lineplot.TimeXAxisKind()
         assert p.ranges == []
 
     def test_round_trip(self) -> None:
@@ -60,7 +62,8 @@ class TestLinePlot:
         assert p.channels.y1 == [2, 3]
         assert p.lines[0].detail == "high"
         assert p.lines[0].color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
-        assert p.lines[0].x_channel == 0
+        assert p.channels.x1 == 1
+        assert p.axes.x1.kind == lineplot.TimeXAxisKind()
         assert p.rules[0].line_width == 1
         assert p.ranges[0] == ranger.KeyRef(key=range_key)
         assert p.ranges[1] == ranger.WindowRef(
@@ -144,6 +147,42 @@ class TestClient:
             ],
         )
         assert [p.name for p in plots] == ["Multi 1", "Multi 2"]
+
+    def test_set_x_channel(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should build the x-axis kind from the data type of the channel."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT32)
+        p = client.line_plots.create(name="X", project=project.key)
+        client.line_plots.set_x_channel(p.key, data.key)
+        retrieved = client.line_plots.retrieve(key=p.key)
+        assert retrieved.channels.x1 == data.key
+        assert retrieved.axes.x1.kind == lineplot.ValueXAxisKind()
+        client.line_plots.set_x_channel(p.key, idx.key)
+        retrieved = client.line_plots.retrieve(key=p.key)
+        assert retrieved.axes.x1.kind == lineplot.TimeXAxisKind()
+        client.line_plots.set_x_channel(p.key)
+        assert client.line_plots.retrieve(key=p.key).channels.x1 is None
+
+    def test_set_x_channel_not_found(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should raise a NotFoundError for a channel that does not exist."""
+        p = client.line_plots.create(name="Missing", project=project.key)
+        with pytest.raises(sy.NotFoundError):
+            client.line_plots.set_x_channel(p.key, 1 << 30)
+        assert client.line_plots.retrieve(key=p.key).channels.x1 is None
+
+    def test_set_x_channel_keeps_time_mode(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should keep the time mode of a plot when the channel is a timestamp."""
+        idx, _ = create_indexed(client, sy.DataType.FLOAT32)
+        p = sy.LinePlot(name="Relative", project=project.key)
+        p.axes.x1.kind = lineplot.TimeXAxisKind(mode="relative")
+        p = client.line_plots.create(p)
+        client.line_plots.set_x_channel(p.key, idx.key)
+        retrieved = client.line_plots.retrieve(key=p.key)
+        assert retrieved.channels.x1 == idx.key
+        assert retrieved.axes.x1.kind == lineplot.TimeXAxisKind(mode="relative")
 
     def test_dispatch(
         self, client: sy.Synnax, project: sy.Project, virtual_channel: sy.Channel

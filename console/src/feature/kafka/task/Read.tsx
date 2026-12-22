@@ -217,14 +217,14 @@ const useMessageProps = (
   path: deep.Path<ReadRecord>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { index, bindings } = PForm.useFieldValue(path.messages[read]);
+  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, topic, path);
   return {
     path,
     read,
     prefix,
-    // A new index field keeps the channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
   };
 };
@@ -486,7 +486,7 @@ const writeAdditions = (
   }
   const messages = new Map(held.map((m) => [m.key, m]));
   return added.map((addition) => {
-    const { message, reused, appended = [], index, fields } = addition;
+    const { message, reused, appended = [], time, fields } = addition;
     if (reused !== true) return addition;
     const prior = messages.get(message.key);
     if (prior == null) return null;
@@ -495,11 +495,11 @@ const writeAdditions = (
     messages.set(message.key, now);
     if (placed.length === appended.length) return addition;
     const bound = (key: icd.FieldKey) =>
-      ICD.boundKey(ICD.jsonFields(now), appended, index, key);
+      ICD.boundKey(ICD.jsonFields(now), appended, time, key);
     return {
       ...addition,
       appended: placed,
-      index: index == null ? undefined : bound(index),
+      time: time == null ? undefined : bound(time),
       fields: fields.flatMap((key) => bound(key) ?? []),
     };
   });
@@ -532,7 +532,7 @@ const Records: FC<RecordsProps> = ({
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const stored = storedOf(device);
-  const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -574,7 +574,7 @@ const Records: FC<RecordsProps> = ({
         channels,
         [field],
         writtenChannels(all),
-        dataTypes,
+        storedChannels,
       )[0];
     },
     messageName: (key, held) => {
@@ -748,8 +748,8 @@ const Records: FC<RecordsProps> = ({
         const appended: icd.JSONField[] = [];
         format.batch(() => appended.push(...ICD.appendFields(format, held, fields)));
         const now = [...ICD.jsonFields(held), ...appended];
-        const bound = (key: icd.FieldKey, index?: icd.FieldKey) =>
-          ICD.boundKey(now, fields, index, key);
+        const bound = (key: icd.FieldKey, time?: icd.FieldKey) =>
+          ICD.boundKey(now, fields, time, key);
         for (const { record, read, fields: keys } of bindings) {
           const path = pathOf(record).messages[read].bindings;
           ctx.set(path, [
@@ -762,14 +762,14 @@ const Records: FC<RecordsProps> = ({
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
-          const { index } = read;
+          const { time } = read;
           ctx.set(path, [
             ...ctx.get(path).value,
             {
               ...read,
-              index: index == null ? undefined : bound(index, index),
+              time: time == null ? undefined : bound(time, time),
               bindings: read.bindings.flatMap((binding) => {
-                const field = bound(binding.field, index);
+                const field = bound(binding.field, time);
                 return field == null ? [] : [{ ...binding, field }];
               }),
             },

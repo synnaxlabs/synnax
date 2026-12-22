@@ -134,7 +134,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 			return false, false, err
 		}
 	}
-	if err = windows.SetNamedSecurityInfo(
+	if err := windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -157,7 +157,7 @@ func untrustedAccess(
 ) (inherited, explicit bool, err error) {
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
-		if err = windows.GetAce(dacl, i, &ace); err != nil {
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
 			return false, false, err
 		}
 		switch ace.Header.AceType {

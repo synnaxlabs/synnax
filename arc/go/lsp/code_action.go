@@ -192,7 +192,9 @@ func hoistDeclarationsQuickFix(
 	var edits []protocol.TextEdit
 	inserts := make(map[int]string)
 	for _, m := range moves {
-		edits = append(edits, protocol.TextEdit{Range: lineRange(m.Start, m.End)})
+		edits = append(edits, protocol.TextEdit{
+			Range: lineRange(m.Start-m.Blank, m.End),
+		})
 		inserts[m.Anchor] += linesOf(snap.Content, m.Start, m.End)
 	}
 	for _, anchor := range slices.Sorted(maps.Keys(inserts)) {

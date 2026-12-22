@@ -242,9 +242,6 @@ interface Channels<V> {
 
 export interface Properties {
   identifier: string;
-  readIndex: channel.Key;
-  thermocoupleIndex: channel.Key;
-  writeStateIndex: channel.Key;
   [AI_PORT_TYPE]: Channels<channel.Key>;
   [AO_PORT_TYPE]: Channels<Device.CommandStatePair>;
   [DI_PORT_TYPE]: Channels<channel.Key>;

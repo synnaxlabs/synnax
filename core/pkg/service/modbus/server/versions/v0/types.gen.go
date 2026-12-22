@@ -1221,8 +1221,6 @@ type Read struct {
 	Key string `json:"key" msgpack:"key"`
 	// Location is the value that the channel holds.
 	Location Location `json:"location" msgpack:"location"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -1232,7 +1230,6 @@ type Read struct {
 func (r Read) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("key", r.Key)
-	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
 	return v.Error()

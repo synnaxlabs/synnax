@@ -33,34 +33,13 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				"Stand "+rand.Text(),
 				resource.TypeChannel,
 			))
-			chs := make([]channel.Channel, 0, 2)
-			chs = append(chs, channel.Channel{
+			createChannels(ctx, []channel.Channel{{
 				Name:        name,
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Leaseholder: node.KeyFree,
 				Group:       &stand.Key,
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for i := range chs {
-					if err := w.Create(ctx, &chs[i]); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					for _, k := range channel.KeysFromChannels(chs) {
-						if err := w.Delete(ctx, k, false); err != nil {
-							return err
-						}
-					}
-					return nil
-				})).To(Succeed())
-			})
+			}})
 			raw := "func f() f32 { return " + name + " }"
 			key := importOlderArc(ctx, "arc", "paths", raw)
 			Expect(storedText(ctx, key)).To(Equal(raw))
@@ -73,15 +52,12 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
-			chs = append(chs, channel.Channel{
+			createChannels(ctx, []channel.Channel{{
 				Name:        name,
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Leaseholder: node.KeyFree,
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &chs[1])
-			})).To(Succeed())
+			}})
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedMoved(name, stand.Name, renamed))
 		})

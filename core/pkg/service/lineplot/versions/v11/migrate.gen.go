@@ -21,6 +21,10 @@ import (
 )
 
 func autoMigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error) {
+	channels, err := MigrateChannels(ctx, old.Channels)
+	if err != nil {
+		return LinePlot{}, err
+	}
 	ranges, err := lo.MapErr(old.Ranges, func(v rangerv1.Ref, _ int) (ranger.Ref, error) {
 		return ranger.MigrateRef(ctx, v)
 	})
@@ -31,64 +35,76 @@ func autoMigrateLinePlot(ctx context.Context, old v10.LinePlot) (LinePlot, error
 	if err != nil {
 		return LinePlot{}, err
 	}
+	lines, err := lo.MapErr(old.Lines, func(v v10.Line, _ int) (Line, error) {
+		return MigrateLine(ctx, v)
+	})
+	if err != nil {
+		return LinePlot{}, err
+	}
+	rules, err := lo.MapErr(old.Rules, func(v v10.Rule, _ int) (Rule, error) {
+		return MigrateRule(ctx, v)
+	})
+	if err != nil {
+		return LinePlot{}, err
+	}
 	return LinePlot{
 		Key:      old.Key,
 		Name:     old.Name,
 		Title:    old.Title,
 		Legend:   old.Legend,
-		Channels: old.Channels,
+		Channels: channels,
 		Ranges:   ranges,
 		Axes:     axes,
-		Lines:    old.Lines,
-		Rules:    old.Rules,
+		Lines:    lines,
+		Rules:    rules,
 		Group:    old.Group,
 		Project:  old.Project,
 	}, nil
 }
 
-func autoMigrateAxes(ctx context.Context, old v10.Axes) (Axes, error) {
-	x1, err := MigrateAxis(ctx, old.X1)
-	if err != nil {
-		return Axes{}, err
-	}
-	x2, err := MigrateAxis(ctx, old.X2)
-	if err != nil {
-		return Axes{}, err
-	}
-	y1, err := MigrateAxis(ctx, old.Y1)
-	if err != nil {
-		return Axes{}, err
-	}
-	y2, err := MigrateAxis(ctx, old.Y2)
-	if err != nil {
-		return Axes{}, err
-	}
-	y3, err := MigrateAxis(ctx, old.Y3)
-	if err != nil {
-		return Axes{}, err
-	}
-	y4, err := MigrateAxis(ctx, old.Y4)
-	if err != nil {
-		return Axes{}, err
-	}
-	return Axes{
-		X1: x1,
-		X2: x2,
-		Y1: y1,
-		Y2: y2,
-		Y3: y3,
-		Y4: y4,
+func autoMigrateChannels(_ context.Context, old v10.Channels) (Channels, error) {
+	return Channels{
+		Y1: old.Y1,
+		Y2: old.Y2,
+		Y3: old.Y3,
+		Y4: old.Y4,
 	}, nil
 }
 
-func autoMigrateAxis(_ context.Context, old v10.Axis) (Axis, error) {
-	return Axis{
-		Key:            old.Key,
-		Label:          old.Label,
-		LabelDirection: old.LabelDirection,
-		LabelLevel:     old.LabelLevel,
-		ManualBounds:   old.ManualBounds,
-		TickSpacing:    old.TickSpacing,
-		Type:           old.Type,
+func autoMigrateAxes(_ context.Context, old v10.Axes) (Axes, error) {
+	return Axes{}, nil
+}
+
+func autoMigrateLine(_ context.Context, old v10.Line) (Line, error) {
+	return Line{
+		Key:         old.Key,
+		YAxis:       old.YAxis,
+		YChannel:    old.YChannel,
+		Label:       old.Label,
+		Color:       old.Color,
+		StrokeWidth: old.StrokeWidth,
+		Aggregation: old.Aggregation,
+		Detail:      old.Detail,
 	}, nil
+}
+
+func autoMigrateRule(ctx context.Context, old v10.Rule) (Rule, error) {
+	axis, err := autoMigrateAxisKey(ctx, old.Axis)
+	if err != nil {
+		return Rule{}, err
+	}
+	return Rule{
+		Key:       old.Key,
+		Label:     old.Label,
+		Color:     old.Color,
+		Axis:      axis,
+		LineWidth: old.LineWidth,
+		LineDash:  old.LineDash,
+		Units:     old.Units,
+		Position:  old.Position,
+	}, nil
+}
+
+func autoMigrateAxisKey(_ context.Context, old v10.AxisKey) (AxisKey, error) {
+	return AxisKey(old), nil
 }

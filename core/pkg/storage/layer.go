@@ -124,6 +124,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the source of the engine.
 	Random rand.Source
+	// ClockKeys returns n new clock keys for the time-series engine, which no channel
+	// and no other clock has. An open of a writer that needs a new clock returns its
+	// error.
+	//
+	// [OPTIONAL] - Without it, an open that needs a new clock fails.
+	ClockKeys func(ctx context.Context, n int) ([]cesium.ChannelKey, error)
 	// Executor runs each step of the owners of the time-series engine and each sync of
 	// its files.
 	//
@@ -141,9 +147,14 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1 MiB.
 	LogDeleteReserve telem.Size
+	// PartSize is the size of the sealed segment records in a head of the pointer log
+	// layout at which a switch of the log moves them to a part.
+	//
+	// [OPTIONAL] - Defaults to 8 MiB.
+	PartSize telem.Size
 	// PointerLogEnabled opens the time-series engine on its pointer log layout.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// ReadsChecked makes each data read of the time-series engine check the checksum of
 	// each block that it reads. It needs PointerLogEnabled.
@@ -162,7 +173,8 @@ type LayerConfig struct {
 	UpdateBackupDisabled *bool
 	// UpdateDisabled makes Open refuse data that Version did not commit, so the open
 	// neither updates the data nor undoes an update. A dev Version opens any data. Open
-	// also refuses a directory that holds no data, before it writes anything there.
+	// also refuses a directory that holds no data, before it writes anything there, and
+	// damaged time-series files, which it repairs otherwise.
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
@@ -177,6 +189,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
 	ErrorHandler func(error)
+	// ClearHandler gets the marker of each kind of fault of ErrorHandler that cleared,
+	// such as cesium.ErrCheckpointFailed, which it also gets at the first checkpoint of
+	// each open. It must not block.
+	//
+	// [OPTIONAL] - Defaults to none.
+	ClearHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -189,7 +207,7 @@ func defaultLayerConfig() LayerConfig {
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
-		PointerLogEnabled:    new(false),
+		PointerLogEnabled:    new(true),
 		ReadsChecked:         new(false),
 	}
 }
@@ -206,6 +224,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.TSFS = override.Nil(cfg.TSFS, other.TSFS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.Random = override.Nil(cfg.Random, other.Random)
+	cfg.ClockKeys = override.Nil(cfg.ClockKeys, other.ClockKeys)
 	cfg.Executor = override.Nil(cfg.Executor, other.Executor)
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.ReadsChecked = override.Nil(cfg.ReadsChecked, other.ReadsChecked)
@@ -214,6 +233,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		cfg.LogDeleteReserve,
 		other.LogDeleteReserve,
 	)
+	cfg.PartSize = override.Numeric(cfg.PartSize, other.PartSize)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
 		cfg.UpdateBackupDisabled,
@@ -221,6 +241,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
+	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
@@ -265,6 +286,7 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"ts_engine":              cfg.TSEngine.String(),
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
+		"reads_checked":          cfg.ReadsChecked,
 		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
@@ -306,7 +328,9 @@ type Layer struct {
 // returns an error when a newer Core last opened the directory, when its time-series
 // data is in a layout that only a newer Core reads, when a Restore on it did not
 // finish, when an update to LayerConfig.Version failed before, or while the disk of its
-// key-value store is not mounted.
+// key-value store is not mounted. It repairs damaged time-series files once, and sends
+// a RepairedError to LayerConfig.ErrorHandler, but it refuses files whose heads and
+// logs are lost.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -318,8 +342,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l = &Layer{}
 	var (
-		update *Update
-		ts     *cesium.DB
+		update  *Update
+		ts      *cesium.DB
+		backups *Backups
 	)
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() {
@@ -363,7 +388,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if !*cfg.InMemory {
-		if update, err = checkData(cfg, kvFS, tsFS); !ok(err, nil) {
+		if backups, update, err = checkData(cfg, kvFS, tsFS); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -383,11 +408,37 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
-	// Open the time-series engine.
-	if ts, err = openTS(ctx, cfg, tsFS); !ok(err, nil) {
+	// The open of the engine can store an identity, so this read comes first.
+	var held uint64
+	if held, err = readIdentity(l.KV); !ok(err, nil) {
+		return nil, err
+	}
+	ts, err = openTS(ctx, cfg, tsFS, l.KV)
+	// A repair of a root whose heads are lost sets aside every segment file, so only
+	// a person starts it.
+	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
+	switch {
+	// With no identity held, no Core served the files of the pointer log, and the old
+	// files hold every sample, so a conversion again loses nothing.
+	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
+		errors.Is(err, cesium.ErrIdentity)):
+		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
+	case corrupt && *cfg.UpdateDisabled:
+		err = errors.Wrap(err, damageRefusal)
+	case corrupt:
+		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, held, err)
+	}
+	switch {
+	case errors.Is(err, cesium.ErrIdentity):
+		err = errors.Wrap(err, identityRefusal)
+	case errors.Is(err, cesium.ErrHeadsLost):
+		err = errors.Wrap(err, headsLostRefusal)
+	}
+	if !ok(err, nil) {
 		return nil, err
 	}
 	l.TS = ts
+	reportConversion(cfg, backups, tsFS, l.TS.Identity())
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.PointerLogEnabled = *cfg.PointerLogEnabled
@@ -522,7 +573,7 @@ Is there another Synnax node using the same directory?
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
 // disk that is not mounted. It undoes an update that did not commit, and starts an
 // update of data that an older Core opened.
-func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
+func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Backups, *Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
@@ -530,29 +581,36 @@ func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 		KVFS:            kvFS,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = backups.checkRestore(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Without its metadata, all the data would look new, or like data that no channel
 	// names.
 	if err = backups.checkMounted(); errors.Is(err, errNoData) {
-		return nil, errors.Mark(errors.Newf(
+		return nil, nil, errors.Mark(errors.Newf(
 			"%s. To start with no data, move the data directory away",
 			err.Error(),
 		), errNoData)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if *cfg.UpdateDisabled {
-		return nil, backups.checkCommitted(cfg.Version)
+		if err = backups.checkCommitted(cfg.Version); err != nil {
+			return nil, nil, err
+		}
+		return backups, nil, nil
 	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return backups.checkVersion(cfg)
+	update, err := backups.checkVersion(cfg)
+	if err != nil {
+		return nil, update, err
+	}
+	return backups, update, nil
 }
 
 // ErrLocked is returned when another process holds the data directory. An open after
@@ -632,25 +690,67 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
-func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {
+// report sends err to the error handler of cfg, when it has one.
+func (cfg LayerConfig) report(err error) {
+	if cfg.ErrorHandler != nil {
+		cfg.ErrorHandler(err)
+	}
+}
+
+// openTS opens the time-series engine on fs with the database identity that db stores,
+// so that an open of files that the metadata store does not record refuses. When the
+// engine makes or converts a database, db stores its new identity.
+func openTS(
+	ctx context.Context,
+	cfg LayerConfig,
+	fs xfs.FS,
+	db kv.DB,
+) (*cesium.DB, error) {
 	if cfg.TSEngine != TSEngineCesium {
 		return nil, errors.Newf(
 			"[storage] - unsupported time-series engine: %s",
 			cfg.TSEngine,
 		)
 	}
+	held, err := readIdentity(db)
+	if err != nil {
+		return nil, err
+	}
+	opts := tsOptions(cfg, fs, held, func(id uint64) error {
+		return writeIdentity(ctx, db, id)
+	})
+	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+}
+
+// tsOptions returns the options of the time-series engine of cfg on fs, for the
+// database identity held. The engine calls store with the identity of a database that
+// it makes.
+func tsOptions(
+	cfg LayerConfig,
+	fs xfs.FS,
+	held uint64,
+	store func(id uint64) error,
+) []cesium.Option {
 	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
+		cesium.WithIdentity(held),
+		cesium.WithIdentityStore(store),
 	}
 	if cfg.ErrorHandler != nil {
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
+	}
+	if cfg.ClearHandler != nil {
+		opts = append(opts, cesium.WithClearHandler(cfg.ClearHandler))
 	}
 	if cfg.Clock != nil {
 		opts = append(opts, cesium.WithClock(cfg.Clock))
 	}
 	if cfg.Random != nil {
 		opts = append(opts, cesium.WithRandom(cfg.Random))
+	}
+	if cfg.ClockKeys != nil {
+		opts = append(opts, cesium.WithClockKeys(cfg.ClockKeys))
 	}
 	if cfg.Executor != nil {
 		opts = append(opts, cesium.WithExecutor(cfg.Executor))
@@ -667,7 +767,10 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	if cfg.LogDeleteReserve != 0 {
 		opts = append(opts, cesium.WithLogDeleteReserve(cfg.LogDeleteReserve))
 	}
-	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+	if cfg.PartSize != 0 {
+		opts = append(opts, cesium.WithPartSize(cfg.PartSize))
+	}
+	return opts
 }
 
 // checkHoldsData returns an error that wraps validate.ErrValidation when dir holds no

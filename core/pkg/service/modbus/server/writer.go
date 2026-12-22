@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -31,40 +30,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// locationKey is a comparable form of a Location.
-type locationKey struct {
-	typ      LocationType
-	address  uint16
-	value    ValueType
-	dataType telem.NumericDataType
-	bit      uint8
-	length   uint16
-}
-
-func keyOf(l Location) locationKey {
-	var k locationKey
-	var value Value
-	switch v := l.Variant.(type) {
-	case CoilLocation:
-		k.typ, k.address = CoilLocationType, v.Address
-	case DiscreteInputLocation:
-		k.typ, k.address = DiscreteInputLocationType, v.Address
-	case HoldingRegisterLocation:
-		k.typ, k.address, value = HoldingRegisterLocationType, v.Address, v.Value
-	case InputRegisterLocation:
-		k.typ, k.address, value = InputRegisterLocationType, v.Address, v.Value
-	}
-	switch v := value.Variant.(type) {
-	case WholeValue:
-		k.value, k.dataType = WholeValueType, v.DataType
-	case BitValue:
-		k.value, k.bit = BitValueType, v.Bit
-	case StringValue:
-		k.value, k.length = StringValueType, v.Length
-	}
-	return k
-}
 
 // hostLabel matches one label of a hostname. It allows underscores, which Docker
 // service names and some Windows machine names hold and which getaddrinfo resolves.
@@ -84,8 +49,8 @@ func isHost(host string) bool {
 }
 
 // validateServer checks s against its schema. It also checks that a TCP host is a
-// hostname or an IP address, that every value ends at or before address 65535, that no
-// two reads share a location and an index, and that no two writes set one address.
+// hostname or an IP address, that every value ends at or before address 65535, and that
+// no two writes set one address.
 func validateServer(s Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -98,22 +63,13 @@ func validateServer(s Server) error {
 			"must be a hostname, an IPv4 address, or an IPv6 address",
 		)
 	}
-	type readKey struct {
-		location locationKey
-		index    channel.Key
-	}
-	reads := set.New[readKey]()
 	for i, r := range s.Reads {
-		path := "reads." + strconv.Itoa(i)
 		start, count := span(r.Location)
-		v.Ternary(path+".location", !fits(start, count), overrunMessage)
-		k := readKey{location: keyOf(r.Location), index: r.Index}
 		v.Ternary(
-			path,
-			reads.Contains(k),
-			"repeats the location and index of another read",
+			"reads."+strconv.Itoa(i)+".location",
+			!fits(start, count),
+			overrunMessage,
 		)
-		reads.Add(k)
 	}
 	var written writeSet
 	for i, w := range s.Writes {
@@ -319,7 +275,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -344,7 +300,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = validateServer(updated); err != nil {
+			if err := validateServer(updated); err != nil {
 				return nil, err
 			}
 			next = updated

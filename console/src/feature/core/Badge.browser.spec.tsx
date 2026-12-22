@@ -140,6 +140,16 @@ describe("Core.Badge", () => {
     expect(screen.queryByText("Core-user")).toBeNull();
   });
 
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const core = createCore("Local", { key: CORE_KEY, host: "::1" });
+    const { container } = await renderWithConsole(<Core.Badge />, {
+      preloadedState: createCoreState([core], CORE_KEY),
+    });
+    clickCoreBadge(container);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(`[::1]:${core.port}`)).toBeTruthy();
+  });
+
   it("should open the diagnostics dialog on click", async () => {
     const { container } = await renderWithConsole(<Core.Badge />);
     clickCoreBadge(container);

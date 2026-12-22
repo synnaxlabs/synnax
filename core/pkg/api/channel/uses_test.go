@@ -49,7 +49,7 @@ var _ = Describe("Uses", func() {
 		ch = createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		proj := project.Project{Name: "Uses"}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch.Key()
 		sch = schematic.Schematic{

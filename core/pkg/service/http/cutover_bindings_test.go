@@ -180,7 +180,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 		return s
 	}
 
-	It("Should bind each read field to its pointer and the index of its channel",
+	It("Should bind each read field to its pointer",
 		func(ctx SpecContext) {
 			store(ctx, []http.ReadEndpoint{
 				read("/status", bind(0, idx.Key()), bind(1, value.Key())),
@@ -196,14 +196,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 					Key:     idx.Key().String(),
 					Request: request,
 					Pointer: "/ts",
-					Index:   idx.Key(),
 					Channel: idx.Key(),
 				},
 				server.Read{
 					Key:     value.Key().String(),
 					Request: request,
 					Pointer: "/temp",
-					Index:   idx.Key(),
 					Channel: value.Key(),
 				},
 			))
@@ -343,6 +341,14 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Expect(move(ctx).Reads).To(BeEmpty())
 	})
 
+	It("Should keep a read of a virtual channel", func(ctx SpecContext) {
+		store(ctx, []http.ReadEndpoint{read("/status", bind(1, virtual.Key()))}, nil)
+		Expect(move(ctx).Reads).To(HaveExactElements(SatisfyAll(
+			HaveField("Pointer", "/temp"),
+			HaveField("Channel", virtual.Key()),
+		)))
+	})
+
 	DescribeTable("Should drop a binding",
 		func(
 			ctx SpecContext,
@@ -359,13 +365,6 @@ var _ = Describe("DeviceMigration bindings", func() {
 			func() ([]http.ReadEndpoint, []http.WriteEndpoint) {
 				return []http.ReadEndpoint{read("/status", bind(1, 9999))},
 					[]http.WriteEndpoint{write("/setpoint", 9999)}
-			}, 0, 0,
-		),
-		Entry("that reads a channel with no index",
-			func() ([]http.ReadEndpoint, []http.WriteEndpoint) {
-				return []http.ReadEndpoint{
-					read("/status", bind(1, virtual.Key())),
-				}, nil
 			}, 0, 0,
 		),
 		Entry("to a channel that another binding has",

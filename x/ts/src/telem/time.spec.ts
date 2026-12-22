@@ -1748,6 +1748,15 @@ describe("TimeSpan", () => {
       expect(ts.valueOf()).toBe(123456789000n);
     });
 
+    it("should parse a signed string of nanoseconds", () => {
+      expect(TimeSpan.z.parse("-42").valueOf()).toBe(-42n);
+    });
+
+    it("should fail on a string that is not a count of nanoseconds", () => {
+      for (const text of ["abc", "1.5", "", "1s"])
+        expect(TimeSpan.z.safeParse(text).success, text).toBe(false);
+    });
+
     it("should parse object with value property", () => {
       const ts = TimeSpan.z.parse({ value: 555555555n });
       expect(ts).toBeInstanceOf(TimeSpan);

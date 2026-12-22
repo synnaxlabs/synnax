@@ -29,6 +29,7 @@ cc_library(
         "//driver/errors",
         "//x/cpp/errors",
         "//x/cpp/payload",
+        "//x/cpp/strings",
         "//x/cpp/telem",
     ],
 )
@@ -88,7 +89,10 @@ cc_test(
 cc_test(
     name = "retrieve_test",
     srcs = ["retrieve_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":retrieve",
         "//client/cpp/channel",

@@ -313,18 +313,22 @@ func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 
 // window returns the duration of op's window, or zero when op has none.
 func window(op calculation.Operation) telem.TimeSpan {
+	var w calculation.Window
 	switch v := op.Variant.(type) {
 	case calculation.MinOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.MaxOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.AvgOperation:
-		return v.Duration
+		w = v.Window
 	case calculation.DerivativeOperation:
-		return 0
 	default:
 		panic(fmt.Sprintf("operation of unknown variant %T", op.Variant))
 	}
+	if w.Duration == nil {
+		return 0
+	}
+	return *w.Duration
 }
 
 // addLeads adds to leads the clocks of the primary input of the module at position i,
@@ -478,16 +482,22 @@ func (p *pacer) run(
 	switch req.Command {
 	case CommandSeekFirst:
 		p.clearErr()
-		ok, err = p.seek(p.bounds.Start, true)
+		ok, err = p.seek(p.bounds.Start, p.bounds)
 	case CommandSeekGE:
 		p.clearErr()
-		ok, err = p.seek(max(req.Stamp, p.bounds.Start), true)
+		ok, err = p.seek(req.Stamp, telem.TimeRange{
+			Start: max(req.Stamp, p.bounds.Start),
+			End:   p.bounds.End,
+		})
 	case CommandSeekLast:
 		p.clearErr()
-		ok, err = p.seek(p.bounds.End, false)
+		ok, err = p.seek(p.bounds.End, p.bounds)
 	case CommandSeekLE:
 		p.clearErr()
-		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
+		ok, err = p.seek(req.Stamp, telem.TimeRange{
+			Start: p.bounds.Start,
+			End:   min(req.Stamp, p.bounds.End-1) + 1,
+		})
 	case CommandNext:
 		if p.err != nil {
 			return false, p.err
@@ -509,7 +519,9 @@ func (p *pacer) run(
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
-	p.valid = ok && err == nil
+	// A seek leaves no data in view, as it does for stored channels.
+	moved := req.Command == CommandNext || req.Command == CommandPrev
+	p.valid = moved && ok && err == nil
 	return ok, err
 }
 
@@ -526,15 +538,12 @@ func (p *pacer) clearErr() {
 	}
 }
 
-// seek moves the read to at, forward when forward is true, and closes the open pass. It
-// returns true when a primary input has samples in the direction of the read.
-func (p *pacer) seek(at telem.TimeStamp, forward bool) (bool, error) {
+// seek moves the read to at, held within the bounds, and closes the open pass. It
+// returns true when a primary input has samples in tr.
+func (p *pacer) seek(at telem.TimeStamp, tr telem.TimeRange) (bool, error) {
+	at = min(max(at, p.bounds.Start), p.bounds.End)
 	p.cursor, p.prevStart, p.positioned, p.onSample = at, at, true, false
 	p.pass, p.pending = pass{}, framer.Frame{}
-	tr := telem.TimeRange{Start: at, End: p.bounds.End}
-	if !forward {
-		tr = telem.TimeRange{Start: p.bounds.Start, End: at}
-	}
 	if tr.Span() <= 0 {
 		return false, nil
 	}
@@ -560,7 +569,11 @@ func (p *pacer) next(
 	span telem.TimeSpan,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if !p.positioned || p.cursor >= p.bounds.End {
+	if !p.positioned {
+		return false, nil
+	}
+	if p.cursor >= p.bounds.End {
+		p.prevStart = p.bounds.End
 		return false, nil
 	}
 	if !p.onSample && span != AutoSpan {
@@ -573,7 +586,7 @@ func (p *pacer) next(
 		}
 		p.cursor = first.Start
 	}
-	p.onSample = true
+	p.onSample, p.prevStart = true, p.cursor
 	if !p.pass.open {
 		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
 			return false, err
@@ -740,7 +753,7 @@ func (p *pacer) leadChunks(
 // emit sends fr, kept to the requested calculations, and sets sent when it holds
 // samples.
 func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error) error {
-	fr = fr.KeepTimed(p.keep, p.untimed)
+	fr = fr.KeepTimed(p.keep, p.untimed, nil)
 	if fr.Count() == 0 {
 		return nil
 	}
@@ -947,7 +960,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		}
 		p.held = telem.TimeStampMax
 	}
-	out := fr.KeepTimed(p.keep, nil)
+	out := fr.KeepTimed(p.keep, nil, nil)
 	if p.pass.from < p.pass.start {
 		_, out = split(out, p.pass.start)
 	}

@@ -1522,6 +1522,7 @@ var _ = Describe("Writer limits", func() {
 
 			opened := make(chan *domain.Writer, 2)
 			open := func(start telem.TimeStamp) {
+				GinkgoHelper()
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 					Start: start,

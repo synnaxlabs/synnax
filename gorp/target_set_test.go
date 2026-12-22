@@ -28,6 +28,7 @@ type chainFormat struct {
 	Key   string
 	Enums []string
 	Links []string
+	Home  string
 }
 
 func (f chainFormat) GorpKey() string { return f.Key }
@@ -56,7 +57,7 @@ func keyRef[E gorp.Entry[string]](
 	})
 }
 
-var _ = Describe("OnTargetSet through a chain of Use references", func() {
+var _ = Describe("OnTargetSet through a chain of references", func() {
 	var (
 		db      *gorp.DB
 		enums   *gorp.Table[string, *chainEnum]
@@ -136,6 +137,12 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 				keyRef("links", "format", gorp.Use, func(f *chainFormat) []string {
 					return f.Links
 				}),
+				keyRef("home", "enum", gorp.Place, func(f *chainFormat) []string {
+					if f.Home == "" {
+						return nil
+					}
+					return []string{f.Home}
+				}),
 			},
 			OnTargetSet: formatHooks,
 		}))
@@ -158,11 +165,39 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
 		})
 
-	It("Should not follow a Place reference", func(ctx SpecContext) {
-		createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
-		createJob(ctx, &chainJob{Key: "j1", Placed: "f1"})
-		Expect(setEnum(ctx, "e1")).To(BeEmpty())
+	It("Should run the hook of an entry that uses an entry placed in the target", func(
+		ctx SpecContext,
+	) {
+		createFormat(ctx, &chainFormat{Key: "f1", Home: "e1"})
+		createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
+		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
 	})
+
+	DescribeTable(
+		"Should not run the hook of an entry that is only placed in the chain",
+		func(ctx SpecContext, format chainFormat) {
+			format.Key = "f1"
+			createFormat(ctx, &format)
+			createJob(ctx, &chainJob{Key: "j1", Placed: "f1"})
+			Expect(setEnum(ctx, "e1")).To(BeEmpty())
+		},
+		Entry("in an entry that uses the target", chainFormat{Enums: []string{"e1"}}),
+		Entry("in an entry placed in the target", chainFormat{Home: "e1"}),
+	)
+
+	It(
+		"Should run the hook once of an entry placed in one chain that uses a longer one",
+		func(ctx SpecContext) {
+			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
+			createFormat(ctx, &chainFormat{Key: "f2", Links: []string{"f1"}})
+			createJob(ctx, &chainJob{
+				Key:     "j1",
+				Formats: []string{"f2"},
+				Placed:  "f1",
+			})
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+		},
+	)
 
 	It("Should follow the tables that are open at each write", func(ctx SpecContext) {
 		createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
@@ -181,6 +216,14 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 			createFormat(ctx, &chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
 			Expect(setEnum(ctx, "e1")).To(Equal([]string{"format:f1", "job:j1"}))
+		})
+
+		It("Should pass through an entry placed in the target with no hook", func(
+			ctx SpecContext,
+		) {
+			createFormat(ctx, &chainFormat{Key: "f1", Home: "e1"})
+			createJob(ctx, &chainJob{Key: "j1", Formats: []string{"f1"}})
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
 		})
 
 		It("Should run each hook once through a cycle of Use references", func(

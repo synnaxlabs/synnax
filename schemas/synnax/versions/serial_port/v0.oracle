@@ -86,9 +86,6 @@ Line struct {
 }
 
 ReadChannels struct {
-    index    channel.Key = 0 {
-        @doc value "is the index channel of the message's fields."
-    }
     channels map<string, channel.Key> = {} {
         @doc value """
             maps the pointer of each JSON field, and the key of each other field, to the

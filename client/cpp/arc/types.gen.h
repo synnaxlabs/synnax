@@ -31,8 +31,26 @@
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/program/types.gen.h"
 #include "arc/cpp/text/types.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/service/arc/pb/arc.pb.h"
+
+namespace api::arc::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::arc::pb {
+class Arc;
+class ArcAutomationPayload;
+class ArcModulePayload;
+class Base;
+class Calculation;
+class Change;
+class Source;
+class SourceGraphPayload;
+class SourceTextPayload;
+class Where;
+}
 
 namespace synnax::arc {
 

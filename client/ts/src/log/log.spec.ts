@@ -98,30 +98,41 @@ describe("store", () => {
     expect(cached.corpse.name).toEqual(log.name);
   });
 
-  it("drops a deleted channel from the cached document", async () => {
+  it("keeps a deleted channel and moves to one made again with its name", async () => {
     await client.connect();
-    const [kept, deleted] = await client.channels.create([
-      { name: `log_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
-      { name: `log_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
+    const virtual = (name: string) => ({
+      name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    const [kept, dead] = await client.channels.create([
+      virtual(`log_${id.create()}`),
+      virtual(`log_${id.create()}`),
     ]);
     const project = await client.projects.create({ name: `log-${id.create()}` });
     const log = await client.logs.create({
       project: project.key,
       name: `log-${id.create()}`,
       channels: [
-        { channel: kept.key, color: { type: "fixed", value: "#000000" } },
-        { channel: deleted.key, color: { type: "fixed", value: "#000000" } },
+        { channel: kept.key, alias: "kept" },
+        { channel: dead.key, alias: "dead" },
       ],
     });
     await waitForStreamLive(client.connection);
-    await client.channels.delete(deleted.key);
+    await client.channels.delete(dead.key);
+    const stored = await client.logs.retrieve({ key: log.key });
+    expect(stored.channels).toEqual(log.channels);
+    const live = await client.channels.create(virtual(dead.name));
     await expect
       .poll(() =>
         expectLive(client.logs.watch(log.key).getCached()).channels.map(
-          ({ channel }) => channel,
+          ({ channel, alias }) => ({ channel, alias }),
         ),
       )
-      .toEqual([kept.key]);
+      .toEqual([
+        { channel: kept.key, alias: "kept" },
+        { channel: live.key, alias: "dead" },
+      ]);
   });
 
   describe("cache", () => {

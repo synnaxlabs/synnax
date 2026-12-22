@@ -34,6 +34,10 @@
       "tests": [{ "case": "hitl/nport_serial" }]
     },
     {
+      "sequence_name": "CAN",
+      "tests": [{ "case": "hitl/can" }]
+    },
+    {
       "sequence_name": "cRIO",
       "tests": [
         { "case": "hitl/crio_driver" },

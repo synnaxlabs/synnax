@@ -168,7 +168,7 @@ var _ = Describe("Old API breaker a4", func() {
 			MustSucceed(dispatchCalculation(AuthedCtx(ctx, u), req))
 			Expect(calculationOf(ctx, c.Output).Operations).To(Equal(
 				[]calculation.Operation{{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: telem.Second},
+					Window: calculation.Window{Duration: new(telem.Second)},
 				}}},
 			))
 		})
@@ -180,7 +180,7 @@ var _ = Describe("Old API breaker a4", func() {
 			c := createOne(ctx, input)
 			expression := fmt.Sprintf("return %s * 5", input.Name)
 			ops := []calculation.Operation{{Variant: calculation.MinOperation{
-				Window: calculation.Window{Duration: telem.Second},
+				Window: calculation.Window{Duration: new(telem.Second)},
 			}}}
 			MustSucceed(dispatchCalculation(
 				AuthedCtx(ctx, u),

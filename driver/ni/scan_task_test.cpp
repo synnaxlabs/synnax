@@ -72,6 +72,8 @@ public:
         std::string connects_to;
         /// @brief the link the resource provides. Empty for none.
         std::string provides;
+        /// @brief the NI MAX alias of the resource.
+        std::string alias = "Dev1";
     };
 
 private:
@@ -220,16 +222,16 @@ public:
     }
 
     NISYSCFGCFUNC GetResourceIndexedProperty(
-        NISysCfgResourceHandle,
+        NISysCfgResourceHandle handle,
         const NISysCfgIndexedProperty property,
         unsigned int,
         void *value
     ) override {
         // As on a simulated device, the resource name is not the NI-DAQmx name.
-        const char *v = property == NISysCfgIndexedPropertyExpertUserAlias
-                          ? "Dev1"
-                          : "\"3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12\"";
-        std::strcpy(static_cast<char *>(value), v);
+        const std::string v = property == NISysCfgIndexedPropertyExpertUserAlias
+                                ? this->at(handle).alias
+                                : "\"3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12\"";
+        std::strcpy(static_cast<char *>(value), v.c_str());
         return NISysCfg_OK;
     }
 
@@ -621,6 +623,98 @@ TEST(ScannerTest, testStoresAlias) {
     EXPECT_EQ(devices[0].alias, "Dev1");
     EXPECT_EQ(devices[0].resource_name, "3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12");
     EXPECT_FALSE(devices[0].identifier.has_value());
+}
+
+/// @brief it should keep the stored alias of a device whose alias reads empty, mark the
+/// device as disconnected until its alias reads again, and still store the other
+/// devices.
+TEST(ScannerTest, testKeepsStoredAliasWhenAliasReadsEmpty) {
+    const auto serial = unique_serial();
+    const auto other = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {.serial = serial, .product = "NI 9474", .alias = "cDAQ1Mod1"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    api->resources[0].alias = "";
+    api->resources.push_back(
+        {.serial = other, .product = "NI 9485", .alias = "cDAQ1Mod2"}
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 2);
+    std::ranges::sort(devices, {}, &synnax::ni::device::Device::model);
+    EXPECT_EQ(devices[0].serial, serial);
+    EXPECT_EQ(devices[0].alias, "cDAQ1Mod1");
+    EXPECT_FALSE(devices[0].status.value().details.connected);
+    EXPECT_EQ(devices[1].serial, other);
+    EXPECT_EQ(devices[1].alias, "cDAQ1Mod2");
+    EXPECT_TRUE(devices[1].status.value().details.connected);
+    api->resources[0].alias = "cDAQ2Mod1";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    devices = s.devices();
+    ASSERT_EQ(devices.size(), 2);
+    std::ranges::sort(devices, {}, &synnax::ni::device::Device::model);
+    EXPECT_EQ(devices[0].alias, "cDAQ2Mod1");
+    EXPECT_TRUE(devices[0].status.value().details.connected);
+}
+
+/// @brief it should warn once about a device whose alias keeps reading empty, and warn
+/// again when the alias reads empty after it read.
+TEST(ScannerTest, testWarnsOncePerEmptyAlias) {
+    const auto serial = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {.serial = serial, .product = "NI 9474", .alias = ""},
+    });
+    CoreScanner s(api);
+    const std::string warning = "device has an empty user alias, skipping: 9474 (" +
+                                serial + ")";
+    CaptureSink sink;
+    for (std::size_t i = 0; i < 3; i++)
+        ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = i}));
+    EXPECT_EQ(sink.warnings(warning), 1);
+    EXPECT_EQ(sink.count(warning), 2);
+    api->resources[0].alias = "cDAQ1Mod1";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 3}));
+    api->resources[0].alias = "";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 4}));
+    EXPECT_EQ(sink.warnings(warning), 2);
+}
+
+/// @brief it should not store a new device whose alias reads empty.
+TEST(ScannerTest, testSkipsNewDeviceWithEmptyAlias) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {.serial = unique_serial(), .product = "NI 9474", .alias = ""},
+            {.serial = unique_serial(), .product = "NI 9485"},
+        })
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(s.models(), std::vector<std::string>({"9485"}));
+}
+
+/// @brief it should store a chassis whose alias reads empty, and its module under it.
+TEST(ScannerTest, testStoresChassisWithEmptyAlias) {
+    CoreScanner s(
+        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {.serial = unique_serial(),
+             .product = "NI PXIe-1082",
+             .is_chassis = true,
+             .provides = "link",
+             .alias = ""},
+            {.serial = unique_serial(),
+             .product = "NI PXIe-4303",
+             .connects_to = "link"},
+        })
+    );
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    const auto chassis = ASSERT_NIL_P(
+        s.client->ni.chassis.retrieve(synnax::ni::chassis::Where{.rack = s.rack.key})
+    );
+    ASSERT_EQ(chassis.size(), 1);
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].chassis, chassis[0].key);
 }
 
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.

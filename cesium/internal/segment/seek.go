@@ -25,8 +25,9 @@ import (
 // lengths of at most one block and the tail. It reads the lengths through rd as Read
 // does, or as ReadStored does when rd is nil. When rd is not nil, it also checks each
 // trailer that it reads against the trailer's own checksum, and reads a trailer that
-// fails once more before it decides. It returns an error that wraps place.ErrCorrupt
-// when a trailer or a length does not fit the segment, or fails its check twice.
+// fails once more before it decides. A bare segment has no trailers, so SeekFrom walks
+// every length from from. It returns an error that wraps place.ErrCorrupt when a
+// trailer or a length does not fit the segment, or fails its check twice.
 func (s *Committed) SeekFrom(
 	rd *Reader,
 	r io.ReaderAt,
@@ -34,6 +35,9 @@ func (s *Committed) SeekFrom(
 	from int64,
 	k uint32,
 ) (int64, error) {
+	if s.Bare {
+		return s.walk(rd, r, buf, from, 0, k)
+	}
 	end := min((from/BlockSize+1)*BlockSize, s.Length)
 	x, n, err := s.walkTo(rd, r, buf, from, 0, k, end)
 	if err != nil || n == k {

@@ -21,8 +21,11 @@ import * as z from "zod";
 import { ICD } from "@/platform/icd";
 import {
   createEntry,
+  createModeEntry,
+  createModeField,
   expectRefused,
   pickNewMessage,
+  setField,
   typeText,
 } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
@@ -519,6 +522,49 @@ describe("ICD.Entries", () => {
     await screen.findByDisplayValue(`${device}_1_temperature_2`);
   });
 
+  it("should preview the names that deploying gives the channels of multiplexed fields", async () => {
+    const device = uniqueName("port");
+    const entry = await createModeEntry(
+      client,
+      createModeField("speed", 1, [1]),
+      createModeField("torque", 1, [2]),
+    );
+    const names = [`${device}_1_speed`, `${device}_1_torque`];
+    for (const name of names)
+      await client.channels.create({ name, dataType: DataType.UINT64, virtual: true });
+    await renderEntries({ device, entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^speed/ }));
+    await screen.findByDisplayValue(`${names[0]}_2`);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^torque/ }));
+    await screen.findByDisplayValue(`${names[1]}_2`);
+    await ICD.configureEntries(client, [entry], { name: device }, {});
+    const { bindings } = entry.messages[0];
+    const channels = await client.channels.retrieve(bindings.map((b) => b.channel));
+    expect(channels.map(({ name }) => name).toSorted()).toEqual(
+      names.map((name) => `${name}_2`),
+    );
+  });
+
+  it("should mark only a field that moves to another multiplexor value as a new channel", async () => {
+    const device = uniqueName("port");
+    const gear = createModeField("gear", 2, [1]);
+    const entry = await createModeEntry(
+      client,
+      gear,
+      createModeField("speed", 1, [1]),
+      createModeField("torque", 1, [2]),
+    );
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    const { message } = entry.messages[0];
+    await renderEntries({ device, entries: [entry], stored });
+    const moved = { ...gear, multiplexValues: [2] };
+    await setField(client, { icd: entry.icd, message }, moved);
+    await waitFor(() => expect(newMark("gear")).not.toBeNull());
+    expect(newMark("speed")).toBeNull();
+    expect(newMark("torque")).toBeNull();
+  });
+
   it("should preview the stored channel of a field that is turned off and on again", async () => {
     const device = uniqueName("port");
     const entry = await createEntry(client, TEMPERATURE);
@@ -530,6 +576,26 @@ describe("ICD.Entries", () => {
     await renderEntries({ device, entries: [clearBindings(entry)], stored });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(renamed);
+  });
+
+  it("should preview the stored channel of each multiplexed field that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const entry = await createModeEntry(
+      client,
+      createModeField("speed", 1, [1]),
+      createModeField("torque", 1, [2]),
+    );
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    // Names the planner cannot derive, so only the stored channels find them.
+    const renamed = [uniqueName("speed"), uniqueName("torque")];
+    for (const [i, { channel }] of entry.messages[0].bindings.entries())
+      await client.channels.rename(channel, renamed[i]);
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^speed/ }));
+    await screen.findByDisplayValue(renamed[0]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^torque/ }));
+    await screen.findByDisplayValue(renamed[1]);
   });
 
   it("should preview the stored index of a message that is turned off and on again", async () => {
@@ -549,7 +615,7 @@ describe("ICD.Entries", () => {
     });
     const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time, value] });
     const entry = await createEntry(client, payload);
-    entry.messages[0].index = time.key;
+    entry.messages[0].time = time.key;
     const stored: Task.StoredChannels["read"] = {};
     await ICD.configureEntries(client, [entry], { name: device }, stored);
     const index = entry.messages[0].bindings.find(({ field }) => field === time.key);

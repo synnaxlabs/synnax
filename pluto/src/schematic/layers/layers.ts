@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 
-import { Edge } from "@/schematic/edge";
+import { lineNameOf, nameOf } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
@@ -20,14 +20,6 @@ export const LINES = "lines";
 const linesKey = (group: string): string => `${LINES}:${group}`;
 
 const LINES_NAME = "Lines";
-const GROUP_NAME = Node.GroupBox.spec.name;
-// The name of a container that has no name of its own.
-const CONTAINER_NAME = "Container";
-
-// The name that a group box with no name of its own shows: Container for a container.
-const defaultNameOf = (config: Node.GroupBox.Config): string =>
-  config.wall == null ? GROUP_NAME : CONTAINER_NAME;
-const CUSTOM_NAME = "Custom symbol";
 
 /** Kind is what an item of the layers stands for. */
 export type Kind = "symbol" | "group" | "lines" | "line";
@@ -64,43 +56,6 @@ export type Zone = "before" | "after" | "inside";
 
 const isBox = (config: schematic.NodeConfig | undefined): boolean =>
   config?.variant === Node.GroupBox.VARIANT;
-
-/**
- * renameOf returns a function that gives the item a name, as the actions that set the
- * name of a group or the label of a symbol. A group or a container given its default
- * name keeps no name of its own.
- * @returns undefined when the item takes no name.
- */
-export const renameOf = (
-  key: string,
-  config: schematic.ElementConfig,
-): ((name: string) => schematic.Action[]) | undefined => {
-  if (config.variant === Node.GroupBox.VARIANT)
-    return (name) =>
-      schematic.setChanged({
-        key,
-        base: config,
-        next: { ...config, name: name === defaultNameOf(config) ? "" : name },
-      });
-  if (!Node.isConfig(config) || !("label" in config)) return undefined;
-  return (name) =>
-    schematic.setChanged({
-      key,
-      base: config,
-      next: { ...config, label: { ...config.label, label: name } },
-    });
-};
-
-const nameOf = (config: schematic.NodeConfig): string => {
-  if (config.variant === Node.GroupBox.VARIANT)
-    return config.name === "" ? defaultNameOf(config) : config.name;
-  if ("label" in config && config.label.label !== "") return config.label.label;
-  if (config.variant === "symbol")
-    return config.spec.type === "builtin"
-      ? (Node.builtinName(config.spec.name) ?? config.spec.name)
-      : CUSTOM_NAME;
-  return Node.resolveSpec(config.variant).name;
-};
 
 export interface BuildParams {
   nodes: readonly schematic.Node[];
@@ -178,25 +133,19 @@ export const build = ({ nodes, edges }: BuildParams): Tree => {
       items.push({
         key: n.key,
         kind: isBox(n.config) ? "group" : "symbol",
-        name: nameOf(n.config),
+        name: nameOf(n),
         locked: n.locked,
         pinned: pinned.has(n.key),
       });
-  for (const e of edges) {
-    const source = byKey.get(e.source.node);
-    const target = byKey.get(e.target.node);
+  for (const e of edges)
     items.push({
       key: e.key,
       kind: "line",
-      name:
-        source == null || target == null
-          ? Edge.resolveSpec(e.config.variant).name
-          : `${nameOf(source.config)} to ${nameOf(target.config)}`,
+      name: lineNameOf(e, byKey.get(e.source.node), byKey.get(e.target.node)),
       locked: false,
       pinned: pinned.has(e.key),
       variant: e.config.variant,
     });
-  }
   return { tree, items };
 };
 

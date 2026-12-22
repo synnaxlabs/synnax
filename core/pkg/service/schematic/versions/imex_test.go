@@ -89,7 +89,6 @@ var _ = Describe("DecodeImExEnvelope", func() {
 					StalenessConfig: versions.StalenessConfig{
 						StalenessTimeout: 5 * telem.Second,
 					},
-					Glow:        versions.GlowChanging,
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
 					Label:       versions.EdgeLabel{Level: text.LevelSmall},
@@ -145,7 +144,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(HaveValue(Equal(fixed(1))))
 		Expect(box.FillColor).To(BeNil())
-		value, ok := sch.Nodes[1].Config.Variant.(versions.ValueNodeConfig)
+		value, ok := sch.Nodes[1].Config.Variant.(versions.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.StrokeColor).To(HaveValue(Equal(fixed(2))))
 		Expect(value.TextColor).To(HaveValue(Equal(fixed(3))))

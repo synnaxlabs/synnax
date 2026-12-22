@@ -17,6 +17,7 @@
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -100,10 +101,11 @@ std::unique_ptr<task::Factory> create_factory() {
             .read_type = READ_TASK_TYPE,
             .write_type = WRITE_TASK_TYPE,
             .kind = INTEGRATION_NAME,
-            .connect =
-                [ports](const Device &dev, const transport::Report &report) {
-                    return ports->acquire(dev, report);
-                },
+            .connect = [ports](
+                           const std::shared_ptr<task::Context> &,
+                           const Device &dev,
+                           const transport::Report &report
+                       ) { return ports->acquire(dev, report); },
             .retrieve = retrieve,
             .report_status = report_status,
         }

@@ -68,14 +68,12 @@ class Read(BaseModel):
             the identifier alone in namespace 0.
         field: Is the path to a member of the node's structure value. Names join with
             '.', and '&' escapes the next character. Empty binds the whole value.
-        index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the node.
     """
 
     key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 

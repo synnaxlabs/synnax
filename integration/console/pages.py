@@ -120,6 +120,18 @@ class PagesClient(ResourceClient):
             pane_locator=pane.first,
         )
 
+    def show(self, page_class: type[T], name: str) -> T:
+        """Select a tab that another Console opened on the same panel, and wrap it.
+
+        :param page_class: The page class to wrap the page with.
+        :param name: Name of the open tab.
+        :returns: Instance of ``page_class`` wrapping the page.
+        """
+        self.layout.select_tab(name)
+        return page_class.from_open_page(
+            layout=self.layout, client=self.client, name=name
+        )
+
     def open_from_search(self, page_class: type[T], name: str) -> T:
         """Open an existing page by searching its name in the command palette.
 

@@ -15,24 +15,17 @@ import type { Diagram as Base } from "@/vis/diagram";
 export const inside = (root: HTMLElement | null, event: Event): boolean =>
   event.target instanceof Node && root?.contains(event.target) === true;
 
-export const nodeChangesToActions = (
-  changes: Base.NodeChange[],
-): schematic.Action[] => {
-  const actions: schematic.Action[] = [];
-  changes.forEach((ch) => {
+export const nodeChangesToActions = (changes: Base.NodeChange[]): schematic.Action[] =>
+  changes.flatMap((ch) => {
     switch (ch.type) {
       case "position":
-        actions.push(schematic.setNodePosition({ key: ch.key, position: ch.position }));
-        return;
+        return [schematic.setNodePosition({ key: ch.key, position: ch.position })];
       case "remove":
-        actions.push(schematic.removeNode({ key: ch.key }));
-        break;
-      case "select":
-        break;
+        return [schematic.removeNode({ key: ch.key })];
+      default:
+        return [];
     }
   });
-  return actions;
-};
 
 export const edgeChangesToActions = (changes: Base.EdgeChange[]): schematic.Action[] =>
   changes.flatMap((ch) => {

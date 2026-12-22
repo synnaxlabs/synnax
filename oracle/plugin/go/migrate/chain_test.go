@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/migrate"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +46,7 @@ func generateChain(resource, v0, v1, live string) map[string]string {
 		"schemas/synnax/"+resource+".oracle", resource,
 		analyzer.NewStandardFileLoader(root), table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 		Resolutions: table, RepoRoot: root, Versions: resolver,
 	}))
@@ -103,7 +104,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -215,7 +216,7 @@ Task struct {
 				"schemas/synnax/task.oracle", "task",
 				analyzer.NewStandardFileLoader(root), table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 				Resolutions: table, RepoRoot: root, Versions: resolver,
 			}))
@@ -293,7 +294,7 @@ Node struct extends base.Base {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -380,7 +381,7 @@ Node struct {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -473,7 +474,7 @@ Node struct {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -3038,7 +3039,7 @@ Tag struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -3083,7 +3084,7 @@ func generateMove(shared, nodeV0, nodeV1, live string, hand ...string) (string, 
 		"schemas/synnax/node.oracle", "node",
 		analyzer.NewStandardFileLoader(root), table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	resp, err := migrate.New().Generate(&plugin.Request{
 		Resolutions: table, RepoRoot: root, Versions: resolver,
 	})

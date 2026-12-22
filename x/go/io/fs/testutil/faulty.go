@@ -54,16 +54,21 @@ type options struct {
 	// fail holds the paths that fail, keyed by operation. An empty set fails its
 	// operation on every path.
 	fail map[FaultOp]set.Set[string]
+	// where holds, keyed by operation, the tests of the paths that fail.
+	where map[FaultOp]func(name string) bool
 	// after holds every failure back until this operation has run.
 	after FaultOp
-	// beforeWrite runs at the start of every File.Write.
+	// beforeWrite runs at the start of every File.Write and File.WriteAt.
 	beforeWrite func()
 	// beforeRemove runs at the start of every FS.Remove.
 	beforeRemove func()
 }
 
 func newOptions(opts ...FaultyFSOption) options {
-	o := options{fail: make(map[FaultOp]set.Set[string])}
+	o := options{
+		fail:  make(map[FaultOp]set.Set[string]),
+		where: make(map[FaultOp]func(string) bool),
+	}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -129,14 +134,20 @@ func WithFailClose(names ...string) FaultyFSOption {
 // WithFailSync fails Sync on each of the given paths. With no path, every Sync fails.
 func WithFailSync(names ...string) FaultyFSOption { return failOn(FaultOpSync, names) }
 
+// WithFailWhere fails op on each path for which match returns true, for a test that
+// cannot know the names of the files ahead of time.
+func WithFailWhere(op FaultOp, match func(name string) bool) FaultyFSOption {
+	return func(o *options) { o.where[op] = match }
+}
+
 // WithFailAfter holds every failure back until op has run at least once, so a test can
 // fail the second half of a sequence.
 func WithFailAfter(op FaultOp) FaultyFSOption {
 	return func(o *options) { o.after = op }
 }
 
-// WithBeforeWrite runs f at the start of every File.Write, and the write waits for f. A
-// test can use it to hold a write in progress.
+// WithBeforeWrite runs f at the start of every File.Write and File.WriteAt, and the
+// write waits for f. A test can use it to hold a write in progress.
 func WithBeforeWrite(f func()) FaultyFSOption {
 	return func(o *options) { o.beforeWrite = f }
 }
@@ -190,6 +201,9 @@ func (fs *FaultyFS) fault(op FaultOp, name string) error {
 	fs.mu.ran.Add(op)
 	if fs.mu.opts.after != "" && !fs.mu.ran.Contains(fs.mu.opts.after) {
 		return nil
+	}
+	if match, ok := fs.mu.opts.where[op]; ok && match(name) {
+		return ErrFault
 	}
 	names, ok := fs.mu.opts.fail[op]
 	if !ok || (len(names) > 0 && !names.Contains(name)) {
@@ -273,6 +287,16 @@ type faultyFile struct {
 	name string
 }
 
+// beforeWrite runs the function that WithBeforeWrite set, if any.
+func (fs *FaultyFS) beforeWrite() {
+	fs.mu.Lock()
+	before := fs.mu.opts.beforeWrite
+	fs.mu.Unlock()
+	if before != nil {
+		before()
+	}
+}
+
 func (f *faultyFile) ReadAt(p []byte, off int64) (int, error) {
 	if err := f.fs.fault(FaultOpReadAt, f.name); err != nil {
 		return 0, err
@@ -281,12 +305,7 @@ func (f *faultyFile) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (f *faultyFile) Write(p []byte) (int, error) {
-	f.fs.mu.Lock()
-	before := f.fs.mu.opts.beforeWrite
-	f.fs.mu.Unlock()
-	if before != nil {
-		before()
-	}
+	f.fs.beforeWrite()
 	if err := f.fs.fault(FaultOpWrite, f.name); err != nil {
 		return 0, err
 	}
@@ -294,6 +313,7 @@ func (f *faultyFile) Write(p []byte) (int, error) {
 }
 
 func (f *faultyFile) WriteAt(p []byte, off int64) (int, error) {
+	f.fs.beforeWrite()
 	if err := f.fs.fault(FaultOpWriteAt, f.name); err != nil {
 		return 0, err
 	}

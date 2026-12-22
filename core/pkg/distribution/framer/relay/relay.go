@@ -231,13 +231,15 @@ func (r *Relay) removeDemand(addr address.Address, state *demandState) {
 // returned disconnect once, before or after the responses close.
 func (r *Relay) connectToDelta(
 	ctx context.Context,
-	accepts func(Response) bool,
+	accepts func(Response) (Response, bool),
+	onDrop func(Response),
 	missedRequested bool,
 ) (*subscriber, observe.Disconnect, error) {
 	s := &subscriber{
 		responses:       make(chan Response, r.cfg.StreamerBufferSize),
 		missed:          make(chan struct{}, 1),
 		accepts:         accepts,
+		onDrop:          onDrop,
 		missedRequested: missedRequested,
 		addr: address.Newf(
 			"%s_%s",

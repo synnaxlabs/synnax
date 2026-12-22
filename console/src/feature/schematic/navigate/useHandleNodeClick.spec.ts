@@ -26,16 +26,20 @@ import { renderHookWithConsole, resolveFocusedTab, type TestStore } from "@/test
 
 interface RenderNavigateParams {
   configs?: Record<string, schematic.NodeConfig>;
+  /** The names of the nodes, by node key. */
+  names?: Record<string, string>;
   editable?: boolean;
 }
 
 const renderNavigateHook = async ({
   configs = {},
+  names = {},
   editable = false,
 }: RenderNavigateParams) => {
   const source = await createSchematic({
     nodes: Object.entries(configs).map(([key, config]) => ({
       key,
+      name: names[key],
       position: { x: 0, y: 0 },
       config,
     })),
@@ -60,7 +64,6 @@ const offPageConfig = (
 ): schematic.NodeConfig =>
   schematic.offPageReferenceNodeConfigZ.parse({
     variant: "off_page_reference",
-    label: { label: "Target Ref" },
     page,
     ...overrides,
   });
@@ -218,6 +221,7 @@ describe("Navigate.useHandleNodeClick", () => {
   it("raises an error status naming the reference when the target is missing", async () => {
     const { result } = await renderNavigateHook({
       configs: { n1: offPageConfig({ type: "schematic", key: uuid.create() }) },
+      names: { n1: "Target Ref" },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -235,6 +239,7 @@ describe("Navigate.useHandleNodeClick", () => {
   it("raises an error status naming the page type when a typed target is missing", async () => {
     const { result } = await renderNavigateHook({
       configs: { n1: offPageConfig({ type: "lineplot", key: uuid.create() }) },
+      names: { n1: "Target Ref" },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -249,14 +254,9 @@ describe("Navigate.useHandleNodeClick", () => {
     );
   });
 
-  it("leaves the name empty when the reference has no label", async () => {
+  it("names the kind of the symbol when the reference has no name", async () => {
     const { result } = await renderNavigateHook({
-      configs: {
-        n1: offPageConfig(
-          { type: "table", key: uuid.create() },
-          { label: { label: "" } },
-        ),
-      },
+      configs: { n1: offPageConfig({ type: "table", key: uuid.create() }) },
     });
     act(() => result.current.handler("n1", true));
     await waitFor(() =>
@@ -264,7 +264,7 @@ describe("Navigate.useHandleNodeClick", () => {
         result.current.notifications.statuses.some(
           (st) =>
             st.variant === "error" &&
-            st.name === "" &&
+            st.name === "Off page" &&
             st.message === "Failed to open table",
         ),
       ).toBe(true),

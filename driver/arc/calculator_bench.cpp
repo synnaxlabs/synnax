@@ -19,6 +19,7 @@
 #include "x/cpp/bench/bench.h"
 
 #include "driver/arc/calculator.h"
+#include "driver/arc/task.h"
 
 namespace driver::arc { namespace {
 /// @brief the first key of the channels in a frame that no calculation reads. No
@@ -67,7 +68,7 @@ Chain create_chain(const std::int64_t depth) {
             if (err) return {{}, err};
             std::vector<::arc::runtime::state::ChannelDigest> digests;
             for (const auto &c: channels)
-                digests.push_back({c.key, c.data_type, c.index, c.name});
+                digests.push_back(digest_of(c));
             return {digests, x::errors::NIL};
         },
         .report = [](const std::string &, const std::string &) {},
@@ -75,7 +76,7 @@ Chain create_chain(const std::int64_t depth) {
     auto [calculator, load_err] = Calculator::load(
         calculations.calculations,
         cfg,
-        ::arc::runtime::scheduler::noop_handler
+        {.on_error = ::arc::runtime::scheduler::noop_handler}
     );
     must(load_err);
     return {base.key, last, std::move(calculator)};
@@ -126,5 +127,126 @@ void BM_Compute(benchmark::State &state) {
 BENCHMARK(BM_Compute)
     ->ArgsProduct({{1, 40, 400}, {1, 3}, {0, 20}})
     ->ArgNames({"samples", "depth", "unread"})
+    ->Unit(benchmark::kMicrosecond);
+
+/// @brief a calculator for the sum of two int64 channels, each on its own index.
+struct Joined {
+    synnax::channel::Key a = 0;
+    synnax::channel::Key a_time = 0;
+    synnax::channel::Key b = 0;
+    synnax::channel::Key b_time = 0;
+    synnax::channel::Key sum = 0;
+    Calculator calculator;
+};
+
+Joined create_joined() {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto must = [](const x::errors::Error &err) {
+        if (err) throw std::runtime_error(err.message());
+    };
+    const auto indexed = [&](const std::string &name) {
+        auto [index, index_err] = client->channels.create(
+            make_unique_channel_name(name + "_time"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        );
+        must(index_err);
+        auto [data, data_err] = client->channels.create(
+            make_unique_channel_name(name),
+            x::telem::INT64_T,
+            index.key
+        );
+        must(data_err);
+        return std::pair{data, index};
+    };
+    const auto [a, a_time] = indexed("bench_a");
+    const auto [b, b_time] = indexed("bench_b");
+    auto [sum, sum_err] = create_calculated_channel(
+        *client,
+        make_unique_channel_name("bench_sum"),
+        "return " + a.name + " + " + b.name
+    );
+    must(sum_err);
+    auto [calculations, calculations_err] = client->arcs.calculations({sum.key});
+    must(calculations_err);
+    const ::arc::runtime::Config cfg{
+        .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
+            -> std::pair<
+                std::vector<::arc::runtime::state::ChannelDigest>,
+                x::errors::Error> {
+            auto [channels, err] = client->channels.retrieve(keys);
+            if (err) return {{}, err};
+            std::vector<::arc::runtime::state::ChannelDigest> digests;
+            for (const auto &c: channels)
+                digests.push_back(digest_of(c));
+            return {digests, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    auto [calculator, load_err] = Calculator::load(
+        calculations.calculations,
+        cfg,
+        {.on_error = ::arc::runtime::scheduler::noop_handler}
+    );
+    must(load_err);
+    return {a.key, a_time.key, b.key, b_time.key, sum.key, std::move(calculator)};
+}
+
+/// @brief computes the sum of two channels on two clocks, which a join pairs by sample
+/// time, on frames of range(0) samples of each channel and its index, stamped one
+/// millisecond apart.
+void BM_ComputeJoined(benchmark::State &state) {
+    auto joined = create_joined();
+    const auto n = static_cast<std::size_t>(state.range(0));
+    std::vector<std::int64_t> values(n);
+    for (std::size_t i = 0; i < n; i++)
+        values[i] = static_cast<std::int64_t>(i);
+    const x::telem::Series data(values);
+    std::uint64_t alignment = 0;
+    auto stamp = x::telem::Timestamp::now();
+    x::telem::Frame frame(8);
+    // The runtime skips data that it has read, so each frame comes after the last.
+    const auto next = [&]() -> x::telem::Frame & {
+        frame.clear();
+        x::telem::Series time(x::telem::TIMESTAMP_T, n);
+        for (std::size_t i = 0; i < n; i++) {
+            time.write(stamp);
+            stamp = stamp + x::telem::MILLISECOND;
+        }
+        time.alignment = x::telem::Alignment(alignment);
+        for (const auto &[key, index]: {
+                 std::pair{joined.a, joined.a_time},
+                 std::pair{joined.b, joined.b_time},
+             }) {
+            auto d = data.shallow_copy();
+            d.alignment = time.alignment;
+            d.clock = index;
+            auto t = time.shallow_copy();
+            t.clock = index;
+            frame.emplace(key, std::move(d));
+            frame.emplace(index, std::move(t));
+        }
+        alignment += n;
+        return frame;
+    };
+    for (int i = 0; i < 2; i++) {
+        auto &check = next();
+        joined.calculator.compute(check);
+        if (!check.contains(joined.sum))
+            throw std::runtime_error("calculator did not join the inputs");
+    }
+    x::bench::run_with_alloc_tracking(state, [&] {
+        joined.calculator.compute(next());
+        benchmark::DoNotOptimize(frame);
+    });
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+
+BENCHMARK(BM_ComputeJoined)
+    ->Arg(1)
+    ->Arg(40)
+    ->Arg(400)
+    ->ArgNames({"samples"})
     ->Unit(benchmark::kMicrosecond);
 }}

@@ -26,6 +26,8 @@ import { StateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
@@ -44,7 +46,7 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const options = Options.use(enumeration);
+  const { states: options } = Options.use(enumeration);
   const sink = Telem.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
@@ -71,7 +73,12 @@ export const Symbol = ({
         {stale ? <Staleness.Badge /> : null}
       </Control.State>
       {deleted && <Deleted.Item />}
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Primitive.Select
         value={target}
         onSend={set}
@@ -86,7 +93,7 @@ export const Symbol = ({
           stateChannel !== 0 && (
             <BasePrimitive.Readout
               size={size}
-              value={readback == null ? "-" : Primitive.optionName(readback)}
+              value={readback == null ? "-" : Options.optionName(readback)}
             />
           )
         }

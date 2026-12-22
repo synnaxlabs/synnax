@@ -48,6 +48,7 @@
 #include "driver/modbus/modbus.h"
 #endif
 
+#include "driver/bypass/clocks.h"
 #include "driver/bypass/outage.h"
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
@@ -108,9 +109,9 @@ status::Health
 spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 
 /// @brief returns the warning of a spool in dir whose drainer lost frames, segments,
-/// or samples of deleted channels, or whose segments the spool set aside. It also
-/// describes the cut bytes of segments that a crash or a power loss damaged, so this
-/// warning keeps them.
+/// or samples of deleted or uncontrolled channels, or whose segments the spool set
+/// aside. It also describes the cut bytes of segments that a crash or a power loss
+/// damaged, so this warning keeps them.
 status::Health spool_lost(
     const std::filesystem::path &dir,
     const spool::Losses &lost,
@@ -770,6 +771,12 @@ check_cluster(const synnax::Synnax &client, const x::uuid::UUID &cluster);
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
+
+/// @brief opens the channel clocks in the data directory of cfg. Call it only while
+/// this Driver holds the outbox, so no other Driver saves the same file.
+/// @returns the clocks, or null when they cannot load. The bus then keeps the clocks
+/// only in memory.
+std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg);
 
 /// @brief the warning that the rack status shows while its task manager waits for the
 /// Core. Not safe for concurrent use.

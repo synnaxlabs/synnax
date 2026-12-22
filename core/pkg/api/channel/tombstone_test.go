@@ -40,7 +40,7 @@ var _ = Describe("Tombstone", func() {
 			Virtual:  true,
 		}
 		proj := project.Project{Name: "tombstone"}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := channelSvc.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -86,7 +86,7 @@ var _ = Describe("Tombstone", func() {
 		BeforeEach(func(ctx SpecContext) {
 			dead = createChannel(ctx, telem.Float32T)
 			proj := project.Project{Name: "heal"}
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = dead.Key()
 			sch = schematic.Schematic{
@@ -132,7 +132,7 @@ var _ = Describe("Tombstone", func() {
 				Where(schematic.MatchKeys(sch.Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := stored.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			return value.Channel
 		}

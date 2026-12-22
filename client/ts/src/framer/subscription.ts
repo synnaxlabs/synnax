@@ -124,8 +124,8 @@ export interface Subscription {
   value: (key: channel.Key) => Snapshot;
   /**
    * @returns the Core's stamp of the channel's sample at alignment, else null. Points
-   * requests return null. A first call may return null while the index loads. The
-   * channel must be in the request.
+   * requests return null, and so does a sample whose read or stream brought no time.
+   * The channel must be in the request.
    */
   timeAt: (key: channel.Key, alignment: bigint) => TimeStamp | null;
   /**

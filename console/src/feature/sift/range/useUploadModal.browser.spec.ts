@@ -10,6 +10,7 @@
 import {
   access,
   type channel,
+  type ranger,
   sift,
   type task,
   TimeRange,
@@ -23,6 +24,7 @@ import {
   newIndexedPair,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import type { CrudeTimeRange } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -44,10 +46,40 @@ const createRange = async () =>
     timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
   });
 
-// The device list pages, so a search finds the device however many the Core holds.
-const selectDevice = async (name: string) => {
-  fireEvent.click(await findDialogTriggerByText("Select environment"));
+// Opens the dialog on one range or time span, and returns the statuses it raises.
+const openModal = async (
+  name: string,
+  source: ranger.Key | CrudeTimeRange,
+  c = client,
+): Promise<() => Status.NotificationSpec[]> => {
+  let statuses: Status.NotificationSpec[] = [];
+  await renderModalOpener(Sift.Range.useUploadModal, [{ name, source }], {
+    client: c,
+    extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
+  });
+  return () => statuses;
+};
+
+const listAssets = (assets: string[]): CommandAnswer => ({
+  data: { assets, last: assets.at(-1) ?? "" },
+});
+
+// Picks the device through the trigger that shows from, once scan answers its asset
+// list. The device list pages, so a search finds the device however many the Core
+// holds.
+const pickDevice = async (
+  scan: task.Task,
+  name: string,
+  answer: CommandAnswer,
+  from = "Select environment",
+) => {
+  const { answered } = await answerNextCommand(client, scan, {
+    type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
+    ...answer,
+  });
+  fireEvent.click(await findDialogTriggerByText(from));
   await pickOption(name, "Search environments...");
+  await answered;
 };
 
 const clickUpload = () =>
@@ -68,19 +100,16 @@ const QUEUED: CommandAnswer = {
   data: { status: "5c1e7a0b-2d3f-4e6a-8b9c-0d1e2f3a4b5c" },
 };
 
-// Picks the device, the asset Sift lists last, and the channel, then uploads.
+// Picks the device, the asset Sift lists last, and the channel, then uploads. Returns
+// once Upload is clicked, with a promise of the upload command that resolves once scan
+// answers it.
 const fillAndUpload = async (
   scan: task.Task,
   dev: sift.environment.Environment,
   ch: channel.Channel,
   answer: CommandAnswer = QUEUED,
 ) => {
-  const { answered: listed } = await answerNextCommand(client, scan, {
-    type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-    data: { assets: ["pad", "stand"], last: "stand" },
-  });
-  await selectDevice(dev.name);
-  await listed;
+  await pickDevice(scan, dev.name, listAssets(["pad", "stand"]));
   expect(await screen.findByText("stand")).toBeTruthy();
   fireEvent.click(screen.getByText("Select channels to upload"));
   await pickOption(ch.name, "Search channels...");
@@ -89,7 +118,7 @@ const fillAndUpload = async (
     ...answer,
   });
   clickUpload();
-  return await answered;
+  return { answered };
 };
 
 describe("Sift.Range.useUploadModal", () => {
@@ -112,21 +141,13 @@ describe("Sift.Range.useUploadModal", () => {
       ],
       actions: ["retrieve"],
     });
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client: restricted },
-    );
+    await openModal(rng.name, rng.key, restricted);
     expect(await findDialogTriggerByText(dev.name)).toBeTruthy();
   });
 
   it("should require a device, an asset, and channels", async () => {
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
+    await openModal(rng.name, rng.key);
     expect(await screen.findByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
     clickUpload();
     expect(await screen.findByText("Device is required")).toBeTruthy();
@@ -139,16 +160,8 @@ describe("Sift.Range.useUploadModal", () => {
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
     const rng = await createRange();
-    let statuses: Status.NotificationSpec[] = [];
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      {
-        client,
-        extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
-      },
-    );
-    const cmd = await fillAndUpload(scan, dev, data);
+    const statuses = await openModal(rng.name, rng.key);
+    const cmd = await (await fillAndUpload(scan, dev, data)).answered;
     expect(cmd.args).toEqual({
       environment: dev.key,
       range: rng.key,
@@ -157,7 +170,7 @@ describe("Sift.Range.useUploadModal", () => {
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
-      expect(statuses.map((s) => s.message)).toContain("Queued upload to Sift"),
+      expect(statuses().map((s) => s.message)).toContain("Queued upload to Sift"),
     );
   });
 
@@ -166,25 +179,10 @@ describe("Sift.Range.useUploadModal", () => {
     const first = await createSiftEnvironment(client, { rack: rack.key });
     const second = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
-    const { answered: listedFirst } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: ["stand"], last: "stand" },
-    });
-    await selectDevice(first.name);
-    await listedFirst;
+    await openModal(rng.name, rng.key);
+    await pickDevice(scan, first.name, listAssets(["stand"]));
     expect(await screen.findByText("stand")).toBeTruthy();
-    const { answered: listedSecond } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: ["pad"], last: "pad" },
-    });
-    fireEvent.click(await findDialogTriggerByText(first.name));
-    await pickOption(second.name, "Search environments...");
-    await listedSecond;
+    await pickDevice(scan, second.name, listAssets(["pad"]), first.name);
     expect(await findDialogTriggerByText("pad")).toBeTruthy();
     expect(screen.queryByText("stand")).toBeNull();
   });
@@ -194,32 +192,17 @@ describe("Sift.Range.useUploadModal", () => {
     const first = await createSiftEnvironment(client, { rack: rack.key });
     const second = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
-    let statuses: Status.NotificationSpec[] = [];
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      {
-        client,
-        extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
-      },
-    );
-    const { answered: listedFirst } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: ["stand"], last: "stand" },
-    });
-    await selectDevice(first.name);
-    await listedFirst;
+    const statuses = await openModal(rng.name, rng.key);
+    await pickDevice(scan, first.name, listAssets(["stand"]));
     expect(await screen.findByText("stand")).toBeTruthy();
-    const { answered: listedSecond } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      variant: "error",
-      message: "Sift is unreachable",
-    });
-    fireEvent.click(await findDialogTriggerByText(first.name));
-    await pickOption(second.name, "Search environments...");
-    await listedSecond;
+    await pickDevice(
+      scan,
+      second.name,
+      { variant: "error", message: "Sift is unreachable" },
+      first.name,
+    );
     await waitFor(() =>
-      expect(statuses.map((s) => s.message)).toContain("Failed to list Sift assets"),
+      expect(statuses().map((s) => s.message)).toContain("Failed to list Sift assets"),
     );
     expect(screen.queryByText("stand")).toBeNull();
   });
@@ -228,17 +211,8 @@ describe("Sift.Range.useUploadModal", () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
-    const { answered } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: [], last: "" },
-    });
-    await selectDevice(dev.name);
-    await answered;
+    await openModal(rng.name, rng.key);
+    await pickDevice(scan, dev.name, listAssets([]));
     fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: " Rig 2 " },
@@ -253,15 +227,11 @@ describe("Sift.Range.useUploadModal", () => {
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: "Hotfire plot", source: tr.numeric }],
-      { client },
-    );
+    await openModal("Hotfire plot", tr.numeric);
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
     const start = tr.start.toString("dateTime", "local");
     expect(screen.getByText(start, { exact: false })).toBeTruthy();
-    const cmd = await fillAndUpload(scan, dev, data);
+    const cmd = await (await fillAndUpload(scan, dev, data)).answered;
     expect(cmd.args).toEqual({
       environment: dev.key,
       timeRange: {
@@ -277,17 +247,8 @@ describe("Sift.Range.useUploadModal", () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
-    const { answered } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: ["stand"], last: "stand" },
-    });
-    await selectDevice(dev.name);
-    await answered;
+    await openModal(rng.name, rng.key);
+    await pickDevice(scan, dev.name, listAssets(["stand"]));
     await findDialogTriggerByText("stand");
     fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
@@ -306,11 +267,7 @@ describe("Sift.Range.useUploadModal", () => {
       uniqueName("sift_calc"),
     );
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
+    await openModal(rng.name, rng.key);
     fireEvent.click(await screen.findByText("Select channels to upload"));
     const search = await screen.findByPlaceholderText("Search channels...");
     fireEvent.change(search, { target: { value: data.name } });
@@ -325,25 +282,8 @@ describe("Sift.Range.useUploadModal", () => {
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
     const rng = await createRange();
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      { client },
-    );
-    const { answered: listed } = await answerNextCommand(client, scan, {
-      type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
-      data: { assets: ["stand"], last: "stand" },
-    });
-    await selectDevice(dev.name);
-    await listed;
-    expect(await screen.findByText("stand")).toBeTruthy();
-    fireEvent.click(screen.getByText("Select channels to upload"));
-    await pickOption(data.name, "Search channels...");
-    const { answered } = await answerNextCommand(client, scan, {
-      type: sift.UPLOAD_COMMAND_TYPE,
-      ...QUEUED,
-    });
-    clickUpload();
+    await openModal(rng.name, rng.key);
+    const { answered } = await fillAndUpload(scan, dev, data);
     expect(
       screen.getByRole("button", { name: /Upload/ }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -356,15 +296,7 @@ describe("Sift.Range.useUploadModal", () => {
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const [, data] = await newIndexedPair(client);
     const rng = await createRange();
-    let statuses: Status.NotificationSpec[] = [];
-    await renderModalOpener(
-      Sift.Range.useUploadModal,
-      [{ name: rng.name, source: rng.key }],
-      {
-        client,
-        extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
-      },
-    );
+    const statuses = await openModal(rng.name, rng.key);
     await fillAndUpload(scan, dev, data, {
       variant: "error",
       message: "Failed to upload to Sift",
@@ -372,12 +304,12 @@ describe("Sift.Range.useUploadModal", () => {
     });
     expect(await screen.findByText("range has no data")).toBeTruthy();
     expect(screen.getByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
-    expect(statuses).toEqual([]);
+    expect(statuses()).toEqual([]);
     // A retry that fails for another cause clears the earlier reason.
     await client.tasks.delete(scan.key);
     clickUpload();
     await waitFor(() =>
-      expect(statuses.map((s) => s.message)).toContain("Failed to upload to Sift"),
+      expect(statuses().map((s) => s.message)).toContain("Failed to upload to Sift"),
     );
     expect(screen.queryByText("range has no data")).toBeNull();
     expect(screen.getByText(`Upload ${rng.name} to Sift`)).toBeTruthy();

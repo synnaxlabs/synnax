@@ -10,17 +10,30 @@
 import "@/feature/arc/editor/Editor.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Arc, Panel as PPanel } from "@synnaxlabs/pluto";
 
-import { Graph } from "@/feature/arc/editor/Graph";
+import { TaskControls } from "@/feature/arc/editor/controls";
 import { Path } from "@/feature/arc/editor/path";
 import { Text } from "@/feature/arc/editor/Text";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 
+const GraphUnsupported = () => (
+  <>
+    <Status.Summary
+      center
+      variant="warning"
+      message="Graph Arcs are not supported"
+      description="A Core update converts graph Arcs to text. After you update the Core, open this Arc again."
+    />
+    <TaskControls.TaskControls />
+  </>
+);
+
 const Internal = () => {
   const mode = Arc.useMode();
-  return mode === "graph" ? <Graph /> : <Text />;
+  return mode === "graph" ? <GraphUnsupported /> : <Text />;
 };
 
 export const Editor: Panel.Content = () => {

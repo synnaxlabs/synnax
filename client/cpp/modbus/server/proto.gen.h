@@ -417,7 +417,6 @@ Read::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_location() = v;
     }
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -431,7 +430,6 @@ Read::from_proto(const ::service::modbus_server::pb::Read &pb) {
         if (err) return {{}, err};
         cpp.location = v;
     }
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }

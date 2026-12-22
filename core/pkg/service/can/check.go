@@ -115,9 +115,10 @@ func (c checker) read(
 	return nil
 }
 
-// write checks cfg. A listen-only bus sends no frames, and a CAN FD message needs a bus
-// with CAN FD. A message with no CAN identifier passes, and writeStart refuses
-// it. write goes on past each error that keep, when not nil, keeps.
+// write checks cfg. A listen-only bus sends no frames, a CAN FD message needs a bus
+// with CAN FD, and a write task sends only messages of one frame. A message with no
+// CAN identifier passes, and writeStart refuses it. write goes on past each error that
+// keep, when not nil, keeps.
 func (c checker) write(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -145,6 +146,9 @@ func (c checker) write(
 			continue
 		}
 		if err = pass(keep, checkFD(id, m, b)); err != nil {
+			return err
+		}
+		if err = pass(keep, checkSingleFrame(id, m)); err != nil {
 			return err
 		}
 	}
@@ -300,6 +304,25 @@ func pass(keep config.Keep, err error) error {
 		return nil
 	}
 	return err
+}
+
+// checkSingleFrame returns a validation error when a message with id can cross the bus
+// in more than one frame.
+func checkSingleFrame(id icd.CANIdentifier, m bound) error {
+	var kind string
+	switch id.Transport.Variant.(type) {
+	case icd.J1939Transport:
+		kind = "a J1939 message"
+	case icd.FastPacketTransport:
+		kind = "an NMEA 2000 fast packet"
+	default:
+		return nil
+	}
+	return validate.PathedError(validate.Errorf(
+		"message %s of ICD %s is %s, but a CAN write task sends only messages of one "+
+			"frame",
+		m.message.Name, m.icd.Name, kind,
+	), m.path...)
 }
 
 // checkFD returns a validation error when id is a CAN FD frame and b has no CAN FD.

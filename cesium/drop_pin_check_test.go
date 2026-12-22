@@ -40,10 +40,12 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
+			// A chunk of a fixed span holds two samples of one key.
+			cesium.WithChunkSize(2),
 		))
 		StartRun(db.Run)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -71,53 +73,65 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 
-	DescribeTable("Should finish a read whose bounds cut inside its pointers, and "+
-		"unlink the dropped directories after it", func(ctx SpecContext, both bool) {
-		write(ctx, 10, 11, 12)
-		write(ctx, 20, 21, 22)
-		// The bounds cut inside both pointers, so the read finds each cut through the
-		// stamps of the index.
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds: telem.TimeRange{
-				Start: 11 * telem.SecondTS,
-				End:   22 * telem.SecondTS,
-			},
-			Channels: []cesium.ChannelKey{data},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		dropped := []cesium.ChannelKey{data}
-		if both {
-			dropped = keys
-		}
-		Expect(db.Delete(dropped)).To(Succeed())
-		var got []int64
-		for iter.Next(ctx, cesium.AutoSpan) {
-			for _, s := range iter.Value().Get(data).Series {
-				for i := range int(s.Len()) {
-					got = append(got, s.ValueAt[int64](i))
-				}
+	DescribeTable(
+		"Should finish a call whose bounds cut inside its pointers, fail the "+
+			"next call, and unlink the dropped directories while the read stays open",
+		func(
+			ctx SpecContext,
+			both bool,
+		) {
+			write(ctx, 10, 11, 12)
+			write(ctx, 20, 21, 22)
+			// The bounds cut inside both pointers, so the read finds each cut through
+			// the stamps of the index.
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds: telem.TimeRange{
+					Start: 11 * telem.SecondTS,
+					End:   22 * telem.SecondTS,
+				},
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			dropped := []cesium.ChannelKey{data}
+			if both {
+				dropped = keys
 			}
-		}
-		Expect(iter.Error()).To(Succeed())
-		Expect(got).To(Equal([]int64{11, 12, 20, 21}))
-		Expect(iter.Close()).To(Succeed())
-		// The unlinks of the read run after it closes. The poll holds only names, so no
-		// failure message walks a file that an unlink still closes.
-		for _, k := range dropped {
-			dir := strconv.Itoa(int(k))
-			Eventually(func() ([]string, error) {
-				infos, err := fs.List(dir)
-				if errors.Is(err, os.ErrNotExist) {
-					return nil, nil
+			// The Delete comes after the first chunk, so the call reads the second
+			// pointer from its last load.
+			var got []int64
+			Expect(iter.NextChunks(ctx, 20*telem.Second, func(fr cesium.Frame) error {
+				for _, s := range fr.Get(data).Series {
+					got = append(got, s.Unmarshal[int64]()...)
 				}
-				names := make([]string, 0, len(infos))
-				for _, info := range infos {
-					names = append(names, info.Name())
+				if len(got) == 2 {
+					Expect(db.Delete(dropped)).To(Succeed())
 				}
-				return names, err
-			}).Should(BeEmpty(), "key %d", k)
-		}
-	},
+				return nil
+			})).To(BeTrue())
+			Expect(got).To(Equal([]int64{11, 12, 20, 21}))
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+			Expect(iter.Error()).To(SatisfyAll(
+				MatchError(cesium.ErrChannelNotFound),
+				MatchError(ContainSubstring(strconv.Itoa(int(data)))),
+			))
+			// The poll holds only names, so no failure message walks a file that an
+			// unlink still closes.
+			for _, k := range dropped {
+				dir := strconv.Itoa(int(k))
+				Eventually(func() ([]string, error) {
+					infos, err := fs.List(dir)
+					if errors.Is(err, os.ErrNotExist) {
+						return nil, nil
+					}
+					names := make([]string, 0, len(infos))
+					for _, info := range infos {
+						names = append(names, info.Name())
+					}
+					return names, err
+				}).Should(BeEmpty(), "key %d", k)
+			}
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+		},
 		Entry("in a Delete of the key alone", false),
 		Entry("in a Delete of the key and its index", true),
 	)
@@ -134,8 +148,8 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 	})
 
-	It("Should remove the files of a later Delete after a read loads past the Delete "+
-		"of its key and its index", func(ctx SpecContext) {
+	It("Should remove the files of a later Delete while a read that the Delete of its "+
+		"key and its index failed stays open", func(ctx SpecContext) {
 		write(ctx, 10, 11, 12)
 		idx2, other := GenerateChannelKey(), GenerateChannelKey()
 		others := []cesium.ChannelKey{idx2, other}
@@ -165,18 +179,18 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			}
 			return out
 		}).Should(ConsistOf(idx2, other))
-		// The read loads again past the Delete, which drops its clock and leaves it no
-		// live key.
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(data).Len()).To(BeEquivalentTo(3))
-		Expect(iter.Close()).To(Succeed())
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Error()).To(SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring(strconv.Itoa(int(data)))),
+		))
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
 		for _, k := range append(keys, other) {
 			Eventually(fs.Exists).
 				WithArguments(strconv.Itoa(int(k))).
 				Should(BeFalse(), "key %d", k)
 		}
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 	})
 })
 
@@ -186,7 +200,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -205,10 +219,11 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 	ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
 	dir := strconv.Itoa(int(breakData))
 
-	// Files go while Run runs, so a read that ends after Run stops leaves its segment
-	// file for the next Open to remove.
-	DescribeTable("Should remove the directory with its last segment file, refuse a "+
-		"channel of the key until then, and leave no key for the next Open", func(
+	// A call holds the segment file only until it ends, and Run waits for each call,
+	// so the directory goes while Run runs, also when the read closes after Run stops.
+	DescribeTable("Should remove the directory once the call that holds its last "+
+		"segment file ends, refuse a channel of the key until then, fail each later "+
+		"call of the read, and leave no key for the next Open", func(
 		ctx SpecContext,
 		stopFirst bool,
 	) {
@@ -225,23 +240,33 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			Channels: []cesium.ChannelKey{breakData},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(func() []cesium.ChannelKey { return stored(db) }).
-			Should(Equal([]cesium.ChannelKey{breakIdx}))
-		Expect(fs.Exists(dir)).To(BeTrue(), "the directory of a segment a read holds")
-		Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"cannot create the channel because its delete has not finished",
-			)),
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+			Eventually(func() []cesium.ChannelKey { return stored(db) }).
+				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Expect(
+				fs.Exists(dir),
+			).To(BeTrue(), "the directory of a segment a call holds")
+			Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot create the channel because its delete has not finished",
+				)),
+			))
+			return nil
+		})).To(BeTrue())
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Error()).To(SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring(dir)),
 		))
 		if stopFirst {
 			stop()
-			Expect(iter.Close()).To(Succeed())
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 			Expect(db.Close(ctx)).To(Succeed())
 		} else {
-			Expect(iter.Close()).To(Succeed())
-			Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		}
@@ -256,7 +281,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 	},
-		Entry("when the read ends while Run runs", false),
-		Entry("when the read ends after Run stops", true),
+		Entry("when the read closes while Run runs", false),
+		Entry("when the read closes after Run stops", true),
 	)
 })

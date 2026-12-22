@@ -24,7 +24,6 @@ const read = (overrides: Partial<kafka.cluster.Read> = {}): kafka.cluster.Read =
   topic: "plant",
   message: MESSAGE,
   pointer: "/v",
-  index: 1,
   channel: 2,
   ...overrides,
 });
@@ -54,16 +53,9 @@ describe("Kafka.Task.storedOf", () => {
       ],
     });
     expect(stored).toEqual({
-      [`plant##${MESSAGE}`]: { index: 1, channels: { "/v": 2, "/w": 3 } },
-      [`plant#pump-1#${MESSAGE}`]: { index: 1, channels: { "/v": 4 } },
+      [`plant##${MESSAGE}`]: { channels: { "/v": 2, "/w": 3 } },
+      [`plant#pump-1#${MESSAGE}`]: { channels: { "/v": 4 } },
     });
-  });
-
-  it("should keep the reads on the index of the first read of a message", () => {
-    const stored = Kafka.Task.storedOf({
-      reads: [read(), read({ pointer: "/w", index: 5, channel: 6 })],
-    });
-    expect(stored[`plant##${MESSAGE}`]).toEqual({ index: 1, channels: { "/v": 2 } });
   });
 
   it("should keep the first read of a pointer", () => {
@@ -85,9 +77,9 @@ describe("Kafka.Task.bind", () => {
     ...overrides,
   });
 
-  it("should store a read on the index of its channel", async () => {
+  it("should store a read of its channel", async () => {
     const cluster = await createKafkaCluster(client);
-    const { index, data } = await createIndexed();
+    const { data } = await createIndexed();
     await Kafka.Task.bind(client, cluster, [binding(data.key)]);
     const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
     expect(reads).toEqual([
@@ -95,7 +87,6 @@ describe("Kafka.Task.bind", () => {
         topic: "plant",
         message: MESSAGE,
         pointer: "/v",
-        index: index.key,
         channel: data.key,
       },
     ]);
@@ -115,7 +106,7 @@ describe("Kafka.Task.bind", () => {
     const { data: old } = await createIndexed();
     const { data } = await createIndexed();
     const cluster = await createKafkaCluster(client, {
-      reads: [read({ index: old.index, channel: old.key })],
+      reads: [read({ channel: old.key })],
     });
     await Kafka.Task.bind(client, cluster, [binding(data.key)]);
     const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
@@ -126,23 +117,32 @@ describe("Kafka.Task.bind", () => {
     const { data: other } = await createIndexed();
     const { data } = await createIndexed();
     const cluster = await createKafkaCluster(client, {
-      reads: [read({ pointer: "/w", index: other.index, channel: other.key })],
+      reads: [read({ pointer: "/w", channel: other.key })],
     });
     await Kafka.Task.bind(client, cluster, [binding(data.key)]);
     const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
     expect(reads.map(({ channel }) => channel)).toEqual([other.key, data.key]);
   });
 
-  it("should skip a channel with no index and a second read of a channel", async () => {
+  it("should store a read of a virtual channel", async () => {
     const cluster = await createKafkaCluster(client);
     const virtual = await client.channels.create({
       name: uniqueName("virtual"),
       dataType: DataType.FLOAT64,
       virtual: true,
     });
+    await Kafka.Task.bind(client, cluster, [binding(virtual.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ channel }) => channel)).toEqual([virtual.key]);
+  });
+
+  it("should skip a deleted channel and a second read of a channel", async () => {
+    const cluster = await createKafkaCluster(client);
+    const { data: deleted } = await createIndexed();
+    await client.channels.delete(deleted.key);
     const { data } = await createIndexed();
     await Kafka.Task.bind(client, cluster, [
-      binding(virtual.key),
+      binding(deleted.key),
       binding(data.key, { pointer: "/w" }),
       binding(data.key, { pointer: "/x" }),
     ]);

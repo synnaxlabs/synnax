@@ -12,6 +12,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
+import { url } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Connection as PlatformConnection } from "@/platform/connection";
@@ -97,7 +98,7 @@ export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null
         overflow="fade"
         className={CSS.BE("shell", "connection-address")}
       >
-        {core.host}:{core.port}
+        {url.formatAddress(core.host, Number(core.port))}
       </Text.Text>
       <Text.Text status={variant} className={CSS.BE("shell", "connection-status")}>
         {label}

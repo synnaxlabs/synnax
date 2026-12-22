@@ -38,7 +38,10 @@ const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.ent
 
 const useRedeployTooltip = () => {
   const entries = PForm.useFieldValue(ENTRIES);
-  return ICD.useRedeployTooltip(entries.map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    entries.map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export interface CreateReadParams<

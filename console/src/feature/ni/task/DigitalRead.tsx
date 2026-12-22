@@ -130,4 +130,5 @@ export const DigitalRead = Task.wrapForm({
   deployConfigZ: deployDigitalReadConfigZ,
   onConfigure,
   type: "ni_digital_read",
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

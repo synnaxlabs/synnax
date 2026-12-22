@@ -42,6 +42,7 @@ class TestAuthoritySchematicOverrideTeardown:
             "_modules": [],
             "_directories": [],
             "_cleanup_pages": [],
+            "proxies": [],
             "_project": None,
             "_error_message": None,
             "_status": STATUS.RUNNING,
@@ -53,5 +54,8 @@ class TestAuthoritySchematicOverrideTeardown:
         case.teardown()
         assert sim_daq.stopped
         assert case._status == STATUS.FAILED
-        assert case._error_message is not None
+        assert (
+            case._error_message
+            == "Failed to release schematic control: the page closed"
+        )
         assert "release schematic control" in case._error_message

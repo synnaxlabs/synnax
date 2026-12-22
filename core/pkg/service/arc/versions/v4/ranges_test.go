@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,7 +41,7 @@ var _ = Describe("CastRanges", func() {
 			got := v4.CastRanges(ctx, wrap(old))
 			Expect(got).To(Equal(wrap(want)))
 			diag := analyze(ctx, got)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		},
 		Entry("the issue's program",
 			"for i := range(n, i64(100)) {}",

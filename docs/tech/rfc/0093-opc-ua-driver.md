@@ -75,6 +75,8 @@ connects:
   takes effect without a restart.
 - **Backoff**: The breaker still opens after 3 failed connects. Its cooldown doubles
   from 5 s to 30 s and resets on a success. Callers still fail at once while it is open.
+  A write task with a waiting command may still connect while the last failure never
+  opened a channel, such as a server that is off, because that attempt holds no slot.
   One connect at a time per server stays.
 - **Failed logins**: A rejected login retries under the same breaker. A patch to
   open62541 closes the session when its activation fails, as the maintainer proposed on
@@ -95,13 +97,13 @@ connects:
 
 ### 2.2 Errors
 
-| Kind             | Causes                                                                                               | Effect                                                                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Connection       | Lost channel or session, timeout, rejected login                                                     | The task retries without a limit, at most 5 s apart, with the Modbus breaker settings. A write task warns and drops the command.        |
-| Security         | Certificate rejected or untrusted                                                                    | As RFC 0089: the breaker counts it, and the status names the certificate.                                                               |
-| Missing node     | `BadNodeIdUnknown`, `BadNotReadable`, `BadNotWritable`, `BadUserAccessDenied`, unknown namespace URI | §2.4, at start too. A PLC that is still loading its program answers this way, so the task starts and the node recovers when it appears. |
-| Value at runtime | Bad or Uncertain status on one node                                                                  | §2.4. The task keeps running.                                                                                                           |
-| Rejected command | Bad status on a written node, or a value that does not convert                                       | The task writes the other nodes, warns with the status of each channel, and keeps running.                                              |
+| Kind             | Causes                                                                                               | Effect                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection       | Lost channel or session, timeout, rejected login                                                     | The task retries without a limit, at most 5 s apart, with the Modbus breaker settings. A write task warns, tries again at most 1 s apart, and drops a command older than 5 s (§5.7). |
+| Security         | Certificate rejected or untrusted                                                                    | As RFC 0089: the breaker counts it, and the status names the certificate.                                                                                                            |
+| Missing node     | `BadNodeIdUnknown`, `BadNotReadable`, `BadNotWritable`, `BadUserAccessDenied`, unknown namespace URI | §2.4, at start too. A PLC that is still loading its program answers this way, so the task starts and the node recovers when it appears.                                              |
+| Value at runtime | Bad or Uncertain status on one node                                                                  | §2.4. The task keeps running.                                                                                                                                                        |
+| Rejected command | Bad status on a written node, or a value that does not convert                                       | The task writes the other nodes, warns with the status of each channel, and keeps running.                                                                                           |
 
 The pipeline reports an uncaught exception as a task error instead of only logging it,
 and it retries a Core outage in a loop.
@@ -328,5 +330,42 @@ made the same call. The final field list goes to its OPC UA entry (RFC 0081 §4.
 
 **5.7 Write commands drop while disconnected.** A queued command could run minutes late
 on live hardware. Modbus does the same (RFC 0091 §2.4). The trade is real: a command
-that arrives during the breaker's wait queues in the streamer and runs when the wait
-ends, at most 5 s late. Every integration shares this pipeline behavior.
+that arrives while the hardware takes none can still run up to 5 s late. Every
+integration shares this pipeline behavior.
+
+The limit is the age of the command (`common::MAX_COMMAND_AGE`), not the length of the
+breaker's wait, because the streamer holds each command that arrives during a wait and
+an outage has many waits. `pipeline::Control` stamps each command when it arrives.
+Healthy hardware gets each command in order. After a temporary error, or behind hardware
+that is slower than its commands:
+
+- **Newest command**: The pipeline keeps only the newest command of each channel, and
+  writes it again at most 1 s apart.
+- **Too old**: A command older than 5 s is dropped before its write starts. A connect
+  inside the write can add to the age: up to 2 s for a TCP, UDP, or WebSocket device,
+  and up to 3 s for a Modbus server. An OPC UA connect that takes more than 1 s sends
+  nothing, so the pipeline checks the age again.
+- **Status**: "Dropped command" names each channel whose last command was dropped.
+  "Skipped earlier commands" names each channel whose newest command replaced one with
+  another value, such as the 1 of a pulse of 1 then 0. Each stays until the hardware
+  takes a later command of the channel.
+
+HTTP write tasks keep their own 10 s window, because they send in the background. The
+window starts at the first failure, after up to 10 s behind a slow request. A bus target
+with a period sends its newest values at each period.
+
+The limit ends where the Driver hands a command to the operating system. When a link
+goes silent with no error, such as with a pulled cable, the system keeps what the Driver
+wrote and delivers it when the link returns:
+
+- **Modbus**: A write with no reply closes its connection and discards the request, so
+  none arrives late.
+- **OPC UA and HTTP**: A write that was on the wire when the link went silent can still
+  arrive.
+- **TCP and WebSocket**: No reply tells the Driver that the link is silent. Each command
+  arrives late until the system or the ping closes the connection. This is open work.
+
+The limit also drops an abort that a program sends once, so it is not a safety function.
+A device must go to its safe state by itself when it loses its controller, as the
+outputs of a Siemens ET 200MP do. A program must send an abort again and again until a
+sensor shows its effect: each one gets its own 5 s.

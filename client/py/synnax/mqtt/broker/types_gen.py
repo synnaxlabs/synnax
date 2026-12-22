@@ -113,7 +113,6 @@ class PlainRead(BaseModel):
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: payload.Pointer = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -125,7 +124,6 @@ class SparkplugRead(BaseModel):
     edge_node: str = Field(min_length=1)
     device: str = ""
     tag: str = Field(min_length=1)
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 

@@ -120,11 +120,13 @@ describe("log/Base", () => {
       expect(screen.getByTestId("overlay")).toBeDefined();
     });
 
-    it("should give children the count of new lines", () => {
-      setupAether({ empty: false, newLines: 4 });
-      const Count = (): ReactElement => <span>{Log.useNewLines()} new</span>;
-      renderLog({ children: <Count /> });
-      expect(screen.getByText("4 new")).toBeDefined();
+    it("should tell children that lines arrived unseen", () => {
+      setupAether({ empty: false, unseen: true });
+      const Dot = (): ReactElement => (
+        <span>{Log.useUnseen() ? "unseen" : "seen"}</span>
+      );
+      renderLog({ children: <Dot /> });
+      expect(screen.getByText("unseen")).toBeDefined();
     });
 
     it("should not render children when empty", () => {

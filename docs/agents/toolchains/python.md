@@ -65,8 +65,7 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `framer.Streamer` (see the root namespace rule). The core type may share the package
   name: `channel.Channel`.
 - The top-level `synnax/__init__.py` flattens the public SDK surface; name collisions
-  resolve with import aliases (`from synnax.task import Status as TaskStatus`), never by
-  renaming the source class.
+  resolve with import aliases, never by renaming the source class.
 - A public function takes the `Crude*` form of a value, such as `CrudeTimeSpan`, and
   converts it inside. It returns the specific type, such as `TimeSpan`, never the crude
   form.

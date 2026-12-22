@@ -86,6 +86,19 @@ var _ = Describe("ImEx", func() {
 		},
 	)
 
+	It(
+		"Should give the CAN messages of a file that 0.62.0 exported the frame transport",
+		func(ctx SpecContext) {
+			write := MustSucceed(svc.Decode(
+				ctx,
+				LoadEnvelope("testdata/released/v0.62.0/can.json"),
+			))
+			id := MustSucceed(write(ctx, tx, imex.ImportOptions{}))
+			ic := retrieveICD(ctx, svc, tx, MustSucceed(uuid.Parse(id.Key)))
+			Expect(canIdentifiers(ic.Messages)).To(Equal(releasedCANIdentifiers))
+		},
+	)
+
 	Describe("Enumerations", func() {
 		// carried is the part of an ICD file that holds its enumerations.
 		type carried struct {

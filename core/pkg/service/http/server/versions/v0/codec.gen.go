@@ -146,7 +146,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.String(rv.Pointer)
-	w.Uint32(uint32(rv.Index))
 	w.Uint32(uint32(rv.Channel))
 	return nil
 }
@@ -162,13 +161,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	}
 	if rv.Pointer, err = r.String(); err != nil {
 		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rv.Index = channel.Key(rawV)
 	}
 	{
 		rawV, err := r.Uint32()

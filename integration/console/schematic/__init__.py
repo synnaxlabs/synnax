@@ -11,6 +11,7 @@ from console.schematic.button import Button
 from console.schematic.custom_symbol import CustomSymbol
 from console.schematic.light import Light
 from console.schematic.off_page_reference import OffPageReference
+from console.schematic.readout import Readout
 from console.schematic.schematic import (
     SCHEMATIC_VERSION,
     AlignmentType,
@@ -20,9 +21,7 @@ from console.schematic.schematic import (
 )
 from console.schematic.select import Select
 from console.schematic.setpoint import Setpoint
-from console.schematic.state_indicator import StateIndicator
 from console.schematic.symbol import Properties, Symbol
-from console.schematic.value import Value
 from console.schematic.valve import Valve
 
 __all__ = [
@@ -34,12 +33,11 @@ __all__ = [
     "Light",
     "OffPageReference",
     "Properties",
+    "Readout",
     "Schematic",
     "Select",
     "Setpoint",
-    "StateIndicator",
     "Symbol",
-    "Value",
     "Valve",
     "stored_node",
 ]

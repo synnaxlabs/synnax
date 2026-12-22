@@ -34,6 +34,22 @@ export interface BaseChannelZ extends BaseChannelZSchema {}
 /** BaseChannel carries the fields every OPC UA channel shares. */
 export const baseChannelZ: BaseChannelZ = baseChannelZSchema;
 export interface BaseChannel extends z.infer<typeof baseChannelZ> {}
+const timeNodeZSchema = z.object({
+  /** nodeId is the OPC UA node ID of the node that gives the time. */
+  nodeId: z.string().default(""),
+  /** nodeName is the browse name of the node. */
+  nodeName: z.string().default(""),
+  /**
+   * field is the path to a member of the node's structure value. Names join with '.',
+   * and '&' escapes the next character. Empty reads the whole value.
+   */
+  field: z.string().default(""),
+});
+type TimeNodeZSchema = typeof timeNodeZSchema;
+export interface TimeNodeZ extends TimeNodeZSchema {}
+/** TimeNode is the OPC UA node that gives the time of each read of a task. */
+export const timeNodeZ: TimeNodeZ = timeNodeZSchema;
+export interface TimeNode extends z.infer<typeof timeNodeZ> {}
 
 const scanConfigZSchema = task.scanConfigZ;
 type ScanConfigZSchema = typeof scanConfigZSchema;
@@ -84,7 +100,6 @@ export const SAMPLING_SCHEMAS: {
 
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
-  isIndex: z.boolean().default(false),
   field: z.string().default(""),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
@@ -108,6 +123,7 @@ const readConfigZSchema = task.readConfigZ
     device: zod.nullToUndefined(opcuaServer.keyZ),
     sampling: samplingZ.prefault({ type: "unary" }),
     channels: readChannelZ.array().default(() => []),
+    time: zod.nullToUndefined(timeNodeZ),
     nanFillEnabled: z.boolean().default(false),
   })
   .refine(

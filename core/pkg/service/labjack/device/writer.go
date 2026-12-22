@@ -10,6 +10,7 @@
 package device
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -63,14 +65,134 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 // firstMux80Port is the lowest analog input port that a Mux80 adds to a T7.
 const firstMux80Port = 48
 
-// keys returns the port names of m in order.
+// keys returns the port names of m in port order.
 func keys[K ~string, V any](m map[K]V) []string {
 	names := make([]string, 0, len(m))
 	for k := range m {
 		names = append(names, string(k))
 	}
-	slices.Sort(names)
+	slices.SortFunc(names, ComparePorts)
 	return names
+}
+
+// ComparePorts orders two port names by their letters, then by their number, so that
+// AIN2 comes before AIN10.
+func ComparePorts(a, b string) int {
+	aPrefix, aNumber := splitPort(a)
+	bPrefix, bNumber := splitPort(b)
+	if c := strings.Compare(aPrefix, bPrefix); c != 0 {
+		return c
+	}
+	return cmp.Compare(aNumber, bNumber)
+}
+
+// splitPort splits a port name into its letters and its number, or -1 when it has
+// none.
+func splitPort(port string) (string, int) {
+	i := strings.LastIndexFunc(
+		port,
+		func(r rune) bool { return r < '0' || r > '9' },
+	) + 1
+	n, err := strconv.Atoi(port[i:])
+	if err != nil {
+		return port, -1
+	}
+	return port[:i], n
+}
+
+// PortChannel is a channel that a port of a device writes into: the channel of an
+// input, or the state channel of an output.
+type PortChannel struct {
+	// Field is the path of the map that holds the port, such as ports.analog_input.
+	Field string
+	// Port is the name of the port.
+	Port string
+	// Channel is the key of the channel.
+	Channel channel.Key
+	// Drop removes the channel from the port: an input leaves the device, and an output
+	// keeps its command.
+	Drop func()
+}
+
+// PortChannels returns the channels that the ports of p write into, the inputs first,
+// each map in port order. It skips an output with no state channel.
+func PortChannels(p PortsVariant) []PortChannel {
+	switch p := p.(type) {
+	case T4Ports:
+		return slices.Concat(
+			inputChannels("ports.analog_input", p.AnalogInput),
+			inputChannels("ports.digital_input", p.DigitalInput),
+			stateChannels("ports.analog_output", p.AnalogOutput),
+			stateChannels("ports.digital_output", p.DigitalOutput),
+		)
+	case T7Ports:
+		return slices.Concat(
+			inputChannels("ports.analog_input", p.AnalogInput),
+			inputChannels("ports.digital_input", p.DigitalInput),
+			stateChannels("ports.analog_output", p.AnalogOutput),
+			stateChannels("ports.digital_output", p.DigitalOutput),
+		)
+	case T8Ports:
+		return slices.Concat(
+			inputChannels("ports.analog_input", p.AnalogInput),
+			inputChannels("ports.digital_input", p.DigitalInput),
+			stateChannels("ports.analog_output", p.AnalogOutput),
+			stateChannels("ports.digital_output", p.DigitalOutput),
+		)
+	}
+	return nil
+}
+
+func inputChannels[P ~string](field string, m map[P]channel.Key) []PortChannel {
+	out := make([]PortChannel, 0, len(m))
+	for _, port := range keys(m) {
+		out = append(out, PortChannel{
+			Field:   field,
+			Port:    port,
+			Channel: m[P(port)],
+			Drop:    func() { delete(m, P(port)) },
+		})
+	}
+	return out
+}
+
+func stateChannels[P ~string](
+	field string,
+	m map[P]channel.CommandStatePair,
+) []PortChannel {
+	out := make([]PortChannel, 0, len(m))
+	for _, port := range keys(m) {
+		if m[P(port)].State == nil {
+			continue
+		}
+		out = append(out, PortChannel{
+			Field:   field,
+			Port:    port,
+			Channel: *m[P(port)].State,
+			Drop: func() {
+				pair := m[P(port)]
+				pair.State = nil
+				m[P(port)] = pair
+			},
+		})
+	}
+	return out
+}
+
+// refuseRepeatedChannels rejects a channel that two ports write into. A command channel
+// may serve several outputs, since no port writes into it.
+func refuseRepeatedChannels(v *validate.Validator, p PortsVariant) {
+	holders := make(map[channel.Key]string)
+	for _, pc := range PortChannels(p) {
+		if pc.Channel == 0 {
+			continue
+		}
+		if first, ok := holders[pc.Channel]; ok {
+			v.Ternaryf(pc.Field, true, "%s holds the channel of %s", pc.Port, first)
+			continue
+		}
+		holders[pc.Channel] = pc.Port
+	}
 }
 
 // refuseSharedPins rejects a digital port that is both an input and an output, and on a
@@ -125,8 +247,9 @@ func refuseMux80AddressLines(v *validate.Validator, p T7Ports) {
 }
 
 // validateDevice rejects an invalid device, one whose ports are for another model, one
-// that gives a pin two roles, a T7 that maps a Mux80 port while no Mux80 is attached,
-// and a T7 that maps a Mux80 address line while one is attached.
+// whose ports write into one channel twice, one that gives a pin two roles, a T7 that
+// maps a Mux80 port while no Mux80 is attached, and a T7 that maps a Mux80 address line
+// while one is attached.
 func validateDevice(d Device) error {
 	if err := d.Validate(); err != nil {
 		return err
@@ -135,6 +258,7 @@ func validateDevice(d Device) error {
 		return err
 	}
 	v := validate.New()
+	refuseRepeatedChannels(v, d.Ports.Variant)
 	switch p := d.Ports.Variant.(type) {
 	case T4Ports:
 		refuseSharedPins(
@@ -193,7 +317,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 }
 
 // update applies change to the device stored under key and stores the result. A rename
-// or rack move updates the status, or writes it as unknown when it is missing.
+// or rack move updates the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

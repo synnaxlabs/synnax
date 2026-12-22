@@ -37,7 +37,6 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
     nodeName,
     channel: 0,
     disabled: false,
-    isIndex: false,
     dataType: "float32",
     name: "",
     field: "",
@@ -93,14 +92,12 @@ describe("Read with typed servers", () => {
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
     const { reads } = await client.opcua.servers.retrieve({ key: server.key });
-    const { index } = await client.channels.retrieve(keys[0]);
     expect(reads).toEqual(
       expect.arrayContaining(
         channels.map(({ nodeId }, i) => ({
           key: String(keys[i]),
           node: nodeId,
           field: "",
-          index,
           channel: keys[i],
         })),
       ),

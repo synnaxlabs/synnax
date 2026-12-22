@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,15 +36,7 @@ import (
 var _ = Describe("Text holder", func() {
 	create := func(ctx SpecContext, a arc.Arc) arc.Key {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		return key
 	}
 	named := func(raw string) arc.Arc {
@@ -296,7 +289,7 @@ var _ = Describe("Text holder", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
 				t := createText(ctx, "func f() f32 {\n    return "+ch.Name+"\n}")
-				Eventually(func(g Gomega) []channel.Key {
+				Eventually(ctx, func(g Gomega) []channel.Key {
 					var a arc.Arc
 					g.Expect(svc.NewRetrieve().
 						Where(arc.MatchKeys(t)).
@@ -321,6 +314,7 @@ var _ = Describe("Text holder", func() {
 				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name)).ID).
 					To(Equal(int(ch.Key())))
 			},
+			SpecTimeout(time.Minute),
 		)
 
 		It("Should return query.ErrNotFound for an Arc that does not exist", func(

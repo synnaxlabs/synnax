@@ -452,7 +452,7 @@ func (r *runSync) sync(ctx context.Context) (err error) {
 		return err
 	}
 	r.forgetDeleted(labeled, unlabeled)
-	if err = r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
+	if err := r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
 		return err
 	}
 	waiting, err := r.putUnlabeled(ctx, unlabeled, start, sent, since)

@@ -273,7 +273,6 @@ const DiagnosticsModal = () => {
         description: `Saved to ${Status.inlineCode(path)}.`,
       });
     }, "Failed to export diagnostics");
-  const history = diagnostics?.history;
   return (
     <Modal.Frame className={CSS.B("diagnostics")}>
       <Modal.Header icon={<Icon.Hardware />}>Diagnostics</Modal.Header>
@@ -282,20 +281,22 @@ const DiagnosticsModal = () => {
           <Status.Summary variant={STATE_VARIANTS[status.state]} level="h4">
             {STATE_MESSAGES[status.state]}
           </Status.Summary>
-          {diagnostics != null && history != null && (
+          {diagnostics != null && (
             <Description.List>
               <Field label="Version">{diagnostics.version}</Field>
-              {history.readyAt != null && (
+              {diagnostics.history.readyAt != null && (
                 <Field label="Running since">
-                  {TimeStamp.milliseconds(history.readyAt).toString(
+                  {TimeStamp.milliseconds(diagnostics.history.readyAt).toString(
                     "dateTime",
                     "local",
                   )}
                 </Field>
               )}
-              <Field label="Starts">{history.starts} in this session</Field>
-              {history.lastExit != null && (
-                <Field label="Last problem">{history.lastExit.message}</Field>
+              <Field label="Starts">{diagnostics.history.starts} in this session</Field>
+              {diagnostics.history.lastExit != null && (
+                <Field label="Last problem">
+                  {diagnostics.history.lastExit.message}
+                </Field>
               )}
               {status.state === "failed" && (
                 <Field label="Reason">{status.message}</Field>

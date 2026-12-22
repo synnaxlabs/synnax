@@ -35,7 +35,7 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -110,6 +110,7 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(0 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			// The unlink waits for the log to cover the Tombstone, after its ack.

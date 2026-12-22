@@ -70,7 +70,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return first.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = never
 		// A second key no channel takes shows that the step runs on the next start.
@@ -116,9 +116,9 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Where(schematic.MatchKeys(sch.Key)).
 			Entry(&stored).
 			Exec(ctx, n.DB)).To(Succeed())
-		held, ok := stored.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		held, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
-		far, farOK := stored.Nodes[1].Config.Variant.(schematic.ValueNodeConfig)
+		far, farOK := stored.Nodes[1].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(farOK).To(BeTrue())
 		Expect(far.Channel).To(BeZero())
 		// The imported symbol never named the metrics channel.

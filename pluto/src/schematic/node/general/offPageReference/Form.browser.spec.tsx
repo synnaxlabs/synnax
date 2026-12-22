@@ -50,6 +50,15 @@ describe("OffPageReferenceForm", () => {
     expect(getByText("Click mode")).toBeDefined();
   });
 
+  it("should not offer to hide the label, which is the face of the reference", () => {
+    const { queryByText } = render(
+      <FormWrapper>
+        <OffPageReference.spec.Form />
+      </FormWrapper>,
+    );
+    expect(queryByText("Show")).toBeNull();
+  });
+
   it("should render single and double click mode buttons", () => {
     const { getByText } = render(
       <FormWrapper>
@@ -104,7 +113,7 @@ describe("OffPageReferenceForm", () => {
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const values = CONFIG_Z.parse({
         variant: "off_page_reference",
-        label: { label: "Test Label" },
+        label: { text: "Test Label" },
         fillColor: initialColor,
         page: initialPage(target.key),
       });

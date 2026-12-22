@@ -45,7 +45,6 @@ describe("brokerZ", () => {
           group: "Plant",
           edgeNode: "Line1",
           tag: "Pressure",
-          index: 1,
           channel: 2,
         },
       ],
@@ -82,10 +81,6 @@ describe("brokerZ", () => {
       { auth: { type: "username", username: "a", password: "x" } },
     ],
     ["a primary host with no ID", { sparkplug: { mode: { type: "primary" } } }],
-    [
-      "a plain read with no index",
-      { reads: [{ type: "plain", topic: "a", message: SECRET, index: 0, channel: 2 }] },
-    ],
     [
       "a plain write with no field",
       { writes: [{ type: "plain", topic: "a", channel: 3 }] },

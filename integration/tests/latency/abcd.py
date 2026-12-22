@@ -61,36 +61,16 @@ class Abcd(Latency):
             raise ValueError("Missing required parameter 'mode' from matrix")
 
         if self.mode == "a":
-            self.add_channel(
-                name="t_a",
-                data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.Timestamp.now(),
-                append_name=False,
-            )
-            self.add_channel(
-                name="t_d",
-                data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.Timestamp.now(),
-                append_name=False,
-            )
+            self._add_time_channel("t_a")
+            self._add_time_channel("t_d")
             self.subscribe(["t_c"])
 
         elif self.mode == "b":
-            self.add_channel(
-                name="t_b",
-                data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.Timestamp.now(),
-                append_name=False,
-            )
+            self._add_time_channel("t_b")
             self.subscribe("t_a")
 
         elif self.mode == "c":
-            self.add_channel(
-                name="t_c",
-                data_type=sy.DataType.TIMESTAMP,
-                initial_value=sy.Timestamp.now(),
-                append_name=False,
-            )
+            self._add_time_channel("t_c")
             self.subscribe("t_b")
 
         if self.mode == "d":
@@ -99,6 +79,11 @@ class Abcd(Latency):
             self.add_channel("d_cd", sy.DataType.FLOAT64, 0, append_name=False)
             self.add_channel("d_da", sy.DataType.FLOAT64, 0, append_name=False)
             self.subscribe(["t_a", "t_b", "t_c", "t_d"])
+
+    def _add_time_channel(self, name: str) -> None:
+        self.add_channel(
+            name, sy.DataType.TIMESTAMP, sy.Timestamp.now(), append_name=False
+        )
 
     def run(self) -> None:
         """

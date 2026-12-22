@@ -7,11 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "download_run_artifacts.sh"
 
@@ -65,15 +64,14 @@ def download(
     directory = tmp_path / "binaries"
     result = subprocess.run(
         [str(SCRIPT), "123", "synnax-core*linux", str(directory)],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "ERRORS": str(errors_file),
-            "DIR": str(directory),
-            "CLOCK": str(clock),
-            "DOWNLOAD_SECONDS": str(download_seconds),
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            ERRORS=str(errors_file),
+            DIR=str(directory),
+            CLOCK=str(clock),
+            DOWNLOAD_SECONDS=str(download_seconds),
+        ),
         capture_output=True,
         text=True,
     )

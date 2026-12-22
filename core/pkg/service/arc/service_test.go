@@ -821,18 +821,6 @@ var _ = Describe("Build", func() {
 		compiled := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		return MustSucceed(arc.HashProgram(*compiled.Program))
 	}
-	configHash := func(ctx SpecContext, key task.Key) func() string {
-		return func() string {
-			var tsk task.Task
-			if err := taskSvc.NewRetrieve().
-				Where(task.MatchKeys(key)).
-				Entry(&tsk).
-				Exec(ctx, db); err != nil {
-				return ""
-			}
-			return tsk.ConfigHash
-		}
-	}
 	// counting compiles as compileText does and counts in compiles each compile that a
 	// deploy makes. A resync compiles on a context of its own, so it is not counted.
 	counting := func(compiles *atomic.Int32) compileFunc {
@@ -1056,13 +1044,7 @@ var _ = Describe("Build", func() {
 		Eventually(done).Should(Receive(BeNil()))
 		Eventually(done).Should(Receive(BeNil()))
 		unblock()
-		Eventually(configHash(ctx, tsk.Key)).ShouldNot(Equal(tsk.ConfigHash))
-		var stored task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(tsk.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
+		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
 	})
 })
 

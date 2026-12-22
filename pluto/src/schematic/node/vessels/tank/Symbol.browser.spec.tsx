@@ -26,8 +26,10 @@ import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
+import { Flow } from "@/schematic/flow";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
+import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
 const AT = { x: 100, y: 100 };
@@ -85,6 +87,8 @@ const renderTank = async (
             nodeKey={id}
             selected={selected}
             config={config}
+            name="Tank"
+            onNameChange={() => {}}
             onConfigChange={onConfigChange}
           />
         );
@@ -260,7 +264,7 @@ describe("Tank supports", () => {
     const { container } = await renderTank({
       supports,
       heads: "dished",
-      label: { label: "TK-101", orientation },
+      label: { text: "TK-101", orientation },
     });
     const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
     const node = rectOf(container, ".react-flow__node");
@@ -273,7 +277,7 @@ describe("Tank supports", () => {
       const { container } = await renderTank({
         supports: "legs",
         heads: "dished",
-        label: { label: "TK-101", orientation },
+        label: { text: "TK-101", orientation },
       });
       const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
       const tank = rectOf(container, `.${CSS.B("tank")}`);
@@ -303,8 +307,27 @@ describe("Tank supports", () => {
     expect(left + width / 2 - tank.left).toBeCloseTo(at * SIZE.width, 0);
   });
 
+  it("should tint the inside of a tank with no fill color in its wall color", async () => {
+    const { container } = await renderTank({ heads: "dished" });
+    const tank = container.querySelector(`.${CSS.B("tank")}`);
+    if (tank == null) throw new Error("no tank");
+    const probe = document.createElement("div");
+    probe.style.color = `color-mix(in srgb, var(--pluto-symbol-display) ${
+      Flow.TINT.rest * 100
+    }%, var(--pluto-gray-l0))`;
+    tank.appendChild(probe);
+    const tint = srgb(getComputedStyle(probe).color).slice(0, 3);
+    probe.remove();
+    expectNear(await pixel(tank, { x: SIZE.width / 2, y: SIZE.height / 2 }), tint);
+  });
+
   it("should draw nothing of its skirt inside the tank", async () => {
-    const { container } = await renderTank({ supports: "skirt", heads: "dished" });
+    // A clear fill turns off the tint, so the flow's background shows inside.
+    const { container } = await renderTank({
+      supports: "skirt",
+      heads: "dished",
+      fillColor: { type: "fixed", value: "#00000000" },
+    });
     const flow = container.querySelector<HTMLElement>(".react-flow");
     const tank = container.querySelector(`.${CSS.B("tank")}`);
     if (flow == null || tank == null) throw new Error("no tank");

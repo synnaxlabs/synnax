@@ -59,8 +59,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
             return set()
         keys = {w.channel for w in broker.writes}
         keys.update(c.channel for c in broker.edge_commands)
-        for r in broker.reads:
-            keys.update((r.index, r.channel))
+        read_keys = [r.channel for r in broker.reads]
+        keys.update(read_keys)
+        keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
         return keys
 
     @staticmethod
@@ -72,7 +73,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
         keys: list[int] = []
         if task.type == mqtt.EdgeTask.TYPE:
             for tag in mqtt.EdgeTask(task).config.tags:
-                keys.extend((tag.channel, tag.command_channel))
+                keys.append(tag.channel)
+                if isinstance(tag.command, mqtt.ChannelEdgeCommand):
+                    keys.append(tag.command.channel)
             return [k for k in keys if k != 0]
         for source in _sources(task):
             if isinstance(source, mqtt.PlainReadEntry):
@@ -83,6 +86,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
                     for b in source.message.bindings
                     if isinstance(b, sy.icd.ChannelWriteBinding)
                 )
+            elif isinstance(source, mqtt.SparkplugWriteTarget):
+                if isinstance(source.command, mqtt.ChannelWriteCommand):
+                    keys.append(source.command.channel)
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]

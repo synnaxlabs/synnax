@@ -10,10 +10,12 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"iter"
 	"maps"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -38,14 +40,32 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Version uint16
+	// Threshold is the share of the length of a sealed segment of Version that a
+	// rewrite must free for the segment to be a candidate of it, at most 1. Zero names
+	// no candidate.
+	//
+	// [OPTIONAL]
+	Threshold float32
+	// Block is the stream bytes of a block of a segment. A rewrite pads its output to
+	// whole blocks, and a candidate of encoding as progressions holds 2 blocks or more
+	// live. Zero pads nothing and names no candidate of encoding.
+	//
+	// [OPTIONAL]
+	Block uint32
+	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
+	// the entry of its Replace, with the Create of the new segment, fits in it.
+	//
+	// [REQUIRED] when Threshold is above zero.
+	EntryLimit int64
 	// Append queues an entry for the log and returns at once. The state appends a
 	// Reserve with it before it gives out a value above the durable limit.
 	//
 	// [REQUIRED]
 	Append func(e *log.Entry)
-	// Executor runs each step of the owner. It must run every function it gets.
+	// Executor runs each step of the owner. It must run every function it gets. When it
+	// is nil, the owner runs each step on its own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnHead gets the durable snapshot that the head of the log of generation holds, on
 	// a step of the owner. It must return at once.
@@ -56,6 +76,14 @@ type Config struct {
 	// of the state, once it ends, on a step of the owner. It must return at once. A nil
 	// OnDead gets nothing.
 	OnDead func(dead []Dead)
+	// Preload returns the preload of each key of needs, in the order of its keys. It
+	// may reuse the slices of pre. The state calls it on the goroutine of a caller, so
+	// it may do I/O, and calls it again when the parts or the kills of a key change
+	// during the load. The caller gets an error of Preload, and its call changes
+	// nothing. With a nil Preload, the state refuses each step that needs a preload.
+	//
+	// [OPTIONAL]
+	Preload func(pre []Preload, needs Needs) ([]Preload, error)
 	// Bounds are the bounds at which an open segment seals. A zero field takes its
 	// default: 1 GiB, 4,096 pointers, or 7 days.
 	//
@@ -78,6 +106,17 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	After <-chan struct{}
+	// Generation stamps kills with the generation of the loaded head until the first
+	// switch. Zero takes 1.
+	//
+	// [OPTIONAL]
+	Generation uint64
+	// Parts are the parts of the head that Open loads, in rising order of identity,
+	// which the part ranges of its Channels name. Published Channels share them, so the
+	// caller must not change them.
+	//
+	// [OPTIONAL]
+	Parts []Part
 }
 
 // openPointers is the default of Config.OpenPointers.
@@ -104,8 +143,9 @@ func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
 		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
 }
 
-// orDefault returns b with each zero field set to its default.
-func (b Bounds) orDefault() Bounds {
+// OrDefault returns b with each zero field set to its default: the bounds that Open
+// uses for b.
+func (b Bounds) OrDefault() Bounds {
 	if b.Length == 0 {
 		b.Length = defaultBounds.Length
 	}
@@ -124,7 +164,6 @@ func (c Config) validate() error {
 	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_head", c.OnHead)
 	v.Ternary(
 		"bounds",
@@ -132,6 +171,12 @@ func (c Config) validate() error {
 		"must not be negative",
 	)
 	v.Ternary("open_pointers", c.OpenPointers < 0, "must not be negative")
+	v.Ternary("threshold", c.Threshold < 0 || c.Threshold > 1, "must be in [0, 1]")
+	v.Ternary(
+		"entry_limit",
+		c.Threshold > 0 && c.EntryLimit <= 0,
+		"must be positive when threshold is set",
+	)
 	return v.Error()
 }
 
@@ -163,6 +208,10 @@ type State struct {
 	stepped chan bool
 	// replayed is true once replay mode ends.
 	replayed bool
+	// whole is true when PutBack put every live part record back, so replay needs none.
+	whole bool
+	// pre holds the part records that the Tombstones of Replay cut.
+	pre preloads
 	// The fields below belong to the owner.
 	// spare is the queue that the next step gives to enqueue.
 	spare             []request
@@ -180,6 +229,10 @@ type State struct {
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
+	// chk is the Check whose entry is in the log, or nil.
+	chk *checking
+	// rep is the Replace whose entry is in the log, or nil.
+	rep *replacing
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -189,7 +242,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	cfg.Bounds = cfg.Bounds.orDefault()
+	cfg.Bounds = cfg.Bounds.OrDefault()
 	if cfg.OpenPointers == 0 {
 		cfg.OpenPointers = openPointers
 	}
@@ -201,16 +254,22 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		close(after)
 		cfg.After = after
 	}
+	if cfg.Generation == 0 {
+		cfg.Generation = 1
+	}
 	s := &State{
 		cfg:     cfg,
-		core:    newCore(cfg.Versions),
+		core:    newCore(cfg),
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 	}
+	s.core.generation = cfg.Generation
+	s.core.parts.Store(new(cfg.Parts))
 	if err := s.core.load(head); err != nil {
 		return nil, err
 	}
+	s.cfg.Parts = nil
 	s.storeKeys()
 	s.core.count.end()
 	s.step = s.run
@@ -221,17 +280,79 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
-// Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
-// log.ErrUnknown for one this binary does not apply.
+// Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
+// Config.Preload, and for a Check, the record of its key at its stamp when only a part
+// holds its segment, unless PutBack put them back. It returns the error of
+// Config.Preload. It returns an error that wraps ErrRefused for a record that breaks a
+// rule, or log.ErrUnknown for one this binary does not apply. It reads no part for a
+// Commit, whose writer checked the parts before it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
+	return s.replay(sequence, records)
+}
+
+func (s *State) replay(sequence uint64, records []log.Record) error {
+	if !s.whole {
+		if err := s.preloaded(
+			&s.pre,
+			func() error { return s.restore(records) },
+		); err != nil {
+			return err
+		}
+	}
 	return s.core.apply(sequence, records)
+}
+
+// FinishRestart publishes the deferred first entry after EndReplay and before Run.
+// Readers see its cuts and seals in one publication. It returns the errors of Replay.
+func (s *State) FinishRestart(sequence uint64, records []log.Record) error {
+	defer s.pushDead()
+	if err := s.replay(sequence, records); err != nil {
+		s.core.count.end()
+		return err
+	}
+	s.endReplay()
+	return nil
 }
 
 // Replayed returns the snapshot of the state that Replay built. Call it only before
 // Run.
 func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
+// ReplaySwitch returns the head before the first entry of the new log. It stamps later
+// kills with generation. Call it only before Run.
+func (s *State) ReplaySwitch(generation uint64) *Snapshot {
+	return s.core.switchHead(generation)
+}
+
+// restore puts back the part records that each Tombstone of records cuts, and the
+// record of the segment of each Check, from s.pre. It returns errMissing when s.pre
+// lacks some.
+func (s *State) restore(records []log.Record) error {
+	for _, r := range records {
+		if c, ok := r.(*log.Check); ok {
+			s.core.putBackCheck(c, &s.pre)
+			continue
+		}
+		t, ok := r.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[t.Key]
+		if ch == nil {
+			continue
+		}
+		pl, _ := s.pre.of(ch, telem.TimeStamp(t.Start), telem.TimeStamp(t.End)-1)
+		if pl != nil {
+			s.core.putBack(ch, pl.Segments)
+		}
+	}
+	if s.pre.missing {
+		return errMissing
+	}
+	return nil
+}
 
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
 // each, in rising order of segment ID. Each segment has its durable length and tail
@@ -252,11 +373,11 @@ func (s *State) endReplay() {
 	s.core.endReplay()
 	s.storeKeys()
 	s.core.count.end()
-	s.replayed = true
+	s.replayed, s.pre = true, preloads{}
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
-// and runs one step of the owner on the executor each time requests are queued. Once
+// and runs one step of the owner each time requests are queued. Once
 // ctx is done, it goes on until After closes, then refuses new requests, runs the
 // queued ones, and returns nil. A step that fails the state stops Run at once: Run
 // returns the error, and each request that it leaves queued gets it.
@@ -280,7 +401,11 @@ func (s *State) Run(ctx context.Context) error {
 			s.mu.Unlock()
 		case <-s.wake:
 		}
-		s.cfg.Executor(s.step)
+		if s.cfg.Executor == nil {
+			s.step()
+		} else {
+			s.cfg.Executor(s.step)
+		}
 		closed := <-s.stepped
 		if err := s.Err(); err != nil {
 			s.drain()
@@ -403,8 +528,9 @@ func (s *State) storeKeys() {
 
 // Channel returns the visible state of key, or nil for a key that the state does not
 // hold: one it has not published yet, or one that a Drop took out. The Channel of a key
-// with no segment holds no segment. Until Run ends replay, that is the state of the
-// head that Open loaded. It takes no lock, and the Channel never changes.
+// with no segment holds no segment. Until replay ends, that is the state of the head
+// that Open loaded, less what the replayed Tombstones cut. It takes no lock, and the
+// Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]
 	if !ok {
@@ -412,6 +538,9 @@ func (s *State) Channel(key uint32) *Channel {
 	}
 	return ch.pub.Load()
 }
+
+// Keys returns the keys that the state holds, in no order, as Channel sees them.
+func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
 // request of the owner, or to nil for a key that the state does not hold. It loads them
@@ -452,6 +581,8 @@ func (r *durableRequest) run(s *State) {
 	}
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
+	s.endCheck(r.records, nil)
+	s.endReplace(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
@@ -469,14 +600,16 @@ func (r *durableRequest) run(s *State) {
 // writer holds, and each segment whose Seal the log refused. The entry may use the
 // delete reserve, since on a full disk no switch comes to seal the segment.
 func (s *State) sealDeleted(records []log.Record) {
-	var e log.Entry
+	var (
+		e  log.Entry
+		ch *keyEntry
+	)
 	for _, rec := range records {
 		r, ok := rec.(*log.Tombstone)
-		if !ok {
+		if !ok || (ch != nil && ch.key == r.Key) {
 			continue
 		}
-		ch := s.core.channels[r.Key]
-		if ch == nil {
+		if ch = s.core.channels[r.Key]; ch == nil {
 			continue
 		}
 		sealed := false
@@ -523,6 +656,176 @@ func (s *State) Settle() error {
 // Drops returns the count of the Drop records that the state applied.
 func (s *State) Drops() uint64 { return s.core.drops.Load() }
 
+// Tag names the part that holds a segment record, as the part holds it.
+type Tag struct {
+	// Part is the identity of the part.
+	Part uint64
+	// Segment is the record that the part holds.
+	Segment Segment
+}
+
+// Parted queues what the head of generation holds once it commits: the tags of the
+// records in its parts, the part range of each key that its parts hold, in rising order
+// of key, its parts, in rising order of identity, and carried, the kills that the head
+// keeps because its switch could not fold them. The owner first calls onCount with the
+// publish count at the end of the request, from which a read may load the parts of the
+// head. onCount runs on a step of the owner, so it must return at once. The owner then
+// tags each sealed segment whose record is still the one that its part holds and clears
+// the tag of each other segment that a tag names, gives each key its range or none, and
+// drops the kills from before generation that carried does not hold, which the head
+// holds as dead marks. Last, it forgets each segment that one of parts holds: the state
+// no longer holds the segment, and a step or a reader that needs it takes its record
+// from the part. A segment that a delete in progress reads stays until the next Parted
+// after the delete. Published Channels share parts, so the caller must not change them.
+// It does not wait for the owner.
+func (s *State) Parted(
+	generation uint64,
+	tags []Tag,
+	ranges []PartRange,
+	parts []Part,
+	carried []Kill,
+	onCount func(count uint64),
+) error {
+	return s.enqueue(&partedRequest{
+		generation: generation,
+		tags:       tags,
+		ranges:     ranges,
+		parts:      parts,
+		carried:    carried,
+		onCount:    onCount,
+	})
+}
+
+// Parts returns the parts of the last head that Open or Parted gave, in rising order of
+// identity. The caller must not change them.
+func (s *State) Parts() []Part { return s.core.headParts() }
+
+type partedRequest struct {
+	generation uint64
+	tags       []Tag
+	ranges     []PartRange
+	parts      []Part
+	carried    []Kill
+	onCount    func(count uint64)
+}
+
+func (*partedRequest) fail(error) {}
+
+func (r *partedRequest) run(s *State) {
+	c := s.core
+	r.onCount(c.endCount())
+	c.parted = r.generation
+	c.parts.Store(new(r.parts))
+	changed := c.retag(r.tags)
+	carried := set.New(r.carried...)
+	folded := func(k Kill) bool {
+		return k.Generation < r.generation && !carried.Contains(k)
+	}
+	// A key that a Drop took out after the snapshot of the head is a new key, which the
+	// records of the parts of the head do not belong to. A carried kill is older: the
+	// range of the head leaves out the records that it ended.
+	c.dropKills = slices.DeleteFunc(c.dropKills, folded)
+	recreated := set.New[uint32]()
+	for _, k := range c.dropKills {
+		if k.Generation >= r.generation {
+			recreated.Add(k.Key)
+		}
+	}
+	for key, ch := range c.channels {
+		var rg PartRange
+		if i, ok := slices.BinarySearchFunc(r.ranges, key, byKey); ok &&
+			!recreated.Contains(key) {
+			rg = r.ranges[i]
+		}
+		// A range names the parts of the new head even when its bounds stay.
+		if ch.oldest != 0 || rg.Oldest != 0 {
+			ch.oldest, ch.newest, ch.parts = rg.Oldest, rg.Newest, r.parts
+			if rg.Oldest == 0 {
+				ch.partedLast = telem.TimeStampMin
+			}
+			changed.Add(key)
+		}
+		if slices.ContainsFunc(ch.kills, folded) {
+			ch.kills = slices.DeleteFunc(slices.Clone(ch.kills), folded)
+			changed.Add(key)
+		}
+		if len(ch.kills) == 0 {
+			// The head counts each live record, and no cut came after its snapshot.
+			ch.partedSize = rg.Size
+		}
+	}
+	held := uint64(0)
+	if s.chk != nil {
+		held = s.chk.segment
+	}
+	for key, ch := range c.channels {
+		if c.forget(ch, held) {
+			ch.split()
+			ch.respan()
+		} else if !changed.Contains(key) {
+			continue
+		}
+		ch.publish()
+	}
+}
+
+// retag gives each segment that tags name the part of its tag, or none when the record
+// of the tag is not that of the segment, and returns the keys whose tags changed.
+func (c *core) retag(tags []Tag) set.Set[uint32] {
+	changed := set.New[uint32]()
+	for _, t := range tags {
+		seg, ok := c.segments[t.Segment.ID]
+		if !ok {
+			continue
+		}
+		part := uint64(0)
+		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
+			part = t.Part
+		}
+		if seg.vis.Part != part {
+			c.channels[seg.key].tag(seg, part)
+			c.testCandidate(seg)
+			changed.Add(seg.key)
+		}
+	}
+	for key := range changed {
+		c.channels[key].refreshTags(c.segments)
+	}
+	return changed
+}
+
+// forget takes each segment whose record a part of the last head holds out of ch, and
+// reports whether it took one. It leaves a segment that a delete in progress reads, the
+// segment held, which a Check in flight names, and one whose part the head does not
+// name, which the next switch writes to a new part.
+func (c *core) forget(ch *keyEntry, held uint64) bool {
+	parts := c.headParts()
+	kept := ch.segs[:0]
+	for _, s := range ch.segs {
+		_, named := slices.BinarySearchFunc(
+			parts,
+			s.vis.Part,
+			func(p Part, id uint64) int { return cmp.Compare(p.ID, id) },
+		)
+		// The check of the Tombstones of a delete reads the segments that it reaches.
+		first, last := s.visSpan.first, s.visSpan.last
+		if !named || s.vis.ID == held || c.deleting(s.key, first, last) != nil ||
+			c.deleting(s.vis.Clock, first, last) != nil {
+			kept = append(kept, s)
+			continue
+		}
+		c.removeSegment(s)
+	}
+	if len(kept) == len(ch.segs) {
+		return false
+	}
+	clear(ch.segs[len(kept):])
+	ch.segs = kept
+	return true
+}
+
+func byKey(r PartRange, key uint32) int { return cmp.Compare(r.Key, key) }
+
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to
 // the durable view with the rules of Replay. A refusal is a defect of the database: it
@@ -538,6 +841,11 @@ type Dead struct {
 	Segment uint64
 	// Key is the key whose samples the segment held.
 	Key uint32
+	// File is the old file number of a version 0 segment, and zero for every other
+	// version.
+	File uint16
+	// Checked is true when the segment has a check file to unlink with it.
+	Checked bool
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64

@@ -57,7 +57,7 @@ var RecoverKVPairKeys = migrate.New(
 			if err != nil {
 				return err
 			}
-			if err = tx.Delete(ctx, itr.Key()); err != nil {
+			if err := tx.Delete(ctx, itr.Key()); err != nil {
 				return err
 			}
 		}

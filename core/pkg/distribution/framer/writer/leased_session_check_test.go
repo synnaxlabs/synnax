@@ -56,16 +56,6 @@ var _ = Describe(
 			rec = &controlRecorder{}
 			DeferCleanup(db.svc.OnControlUpdate(rec.record))
 		})
-		config := func(name string, auth control.Authority, keys ...channel.Key) writer.Config {
-			return writer.Config{
-				ControlSubject:   control.Subject{Key: name, Name: name},
-				Keys:             keys,
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{auth},
-				EnableAutoCommit: new(false),
-				Sync:             new(true),
-			}
-		}
 		open := func(spec SpecContext, cfg writer.Config) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.svc.Open(context.WithoutCancel(spec), cfg))
@@ -106,8 +96,8 @@ var _ = Describe(
 			"Should deliver nothing, close the Cesium writer, and release the hold when "+
 				"a leased gate refuses the open",
 			func(spec SpecContext) {
-				holder := open(spec, config("holder", 9, v))
-				cfg := config("mixed", 5, idx, v)
+				holder := open(spec, controlConfig("holder", 9, v))
+				cfg := controlConfig("mixed", 5, idx, v)
 				cfg.ErrOnUnauthorized = new(true)
 				Expect(db.svc.Open(context.WithoutCancel(spec), cfg)).Error().
 					To(MatchError(control.ErrUnauthorized))
@@ -116,7 +106,7 @@ var _ = Describe(
 				Expect(holder.Close()).To(Succeed())
 				release := MustSucceed(db.svc.ClaimDelete(channel.Keys{v}))
 				release()
-				other := open(spec, config("other", 1, idx))
+				other := open(spec, controlConfig("other", 1, idx))
 				Expect(other.Write(frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10)))).
 					To(BeTrue())
 				_, authorized := MustSucceed2(other.Commit())
@@ -127,7 +117,7 @@ var _ = Describe(
 
 		It("Should hold a leased channel against a delete until the writer closes",
 			func(spec SpecContext) {
-				mixed := open(spec, config("mixed", 5, idx, v))
+				mixed := open(spec, controlConfig("mixed", 5, idx, v))
 				Expect(db.svc.ClaimDelete(channel.Keys{v})).Error().
 					To(MatchError(cesium.ErrOpen))
 				Expect(mixed.Close()).To(Succeed())
@@ -137,7 +127,7 @@ var _ = Describe(
 
 		It("Should relay a write of stored and leased channels as one frame",
 			func(spec SpecContext) {
-				mixed := open(spec, config("mixed", 5, idx, v))
+				mixed := open(spec, controlConfig("mixed", 5, idx, v))
 				Expect(mixed.Write(mixedFrame())).To(BeTrue())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
@@ -150,8 +140,8 @@ var _ = Describe(
 			"Should refuse a leased write without control, relay the stored series, and "+
 				"make the next commit unauthorized",
 			func(spec SpecContext) {
-				holder := open(spec, config("holder", 9, v))
-				mixed := open(spec, config("mixed", 5, idx, v))
+				holder := open(spec, controlConfig("holder", 9, v))
+				mixed := open(spec, controlConfig("mixed", 5, idx, v))
 				Expect(mixed.Write(mixedFrame())).To(BeFalse())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
@@ -171,7 +161,7 @@ var _ = Describe(
 			"error, and relay nothing", func(spec SpecContext) {
 			stream := MustSucceed(db.svc.NewStream(
 				context.WithoutCancel(spec),
-				config("mixed", 5, idx, v),
+				controlConfig("mixed", 5, idx, v),
 			))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)

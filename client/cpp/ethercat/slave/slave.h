@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/ethercat/slave/actions.gen.h"
 #include "client/cpp/ethercat/slave/json.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
@@ -25,8 +23,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
-#include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
+namespace api::ethercat_slave::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ethercat_slave {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::ethercat::slave {
 /// @brief the channel on which the Core publishes each EtherCAT slave that a write

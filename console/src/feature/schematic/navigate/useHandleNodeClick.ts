@@ -9,7 +9,7 @@
 
 import { query, type schematic, type Synnax as Client } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Schematic, Synnax } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
@@ -50,22 +50,21 @@ export const useHandleNodeClick = (schematicKey: string): NodeClickHandler => {
     const ui = getSchematic({ key: schematicKey });
     if (ui == null || ui.editable || client == null) return;
     const cached = client.schematics.watch(schematicKey).getCached();
-    const config = query.isLive(cached)
-      ? cached.nodes.find((n) => n.key === nodeId)?.config
+    const node = query.isLive(cached)
+      ? cached.nodes.find((n) => n.key === nodeId)
       : undefined;
-    if (config?.variant !== "off_page_reference") return;
-    const { page } = config;
+    if (node?.config.variant !== "off_page_reference") return;
+    const { page, doubleClickNavigationDisabled } = node.config;
     if (page.key.length === 0) return;
-    const navigatesOnDblClick = !config.doubleClickNavigationDisabled;
+    const navigatesOnDblClick = !doubleClickNavigationDisabled;
     if (dblClick !== navigatesOnDblClick) return;
     const target = PAGE_TARGETS[page.type];
-    const { label } = config.label;
     handleError(
       async () => {
         await target.retrieve(client, page.key);
         openTab({ variant: "resource", resource: page });
       },
-      { message: `Failed to open ${target.noun}`, name: label },
+      { message: `Failed to open ${target.noun}`, name: Schematic.nameOf(node) },
     );
   };
 };

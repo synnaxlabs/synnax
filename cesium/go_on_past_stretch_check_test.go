@@ -22,6 +22,9 @@ import (
 var _ = Describe("Check: a writer that goes on after another stretch", func() {
 	const clock, data cesium.ChannelKey = 1, 2
 	var db *cesium.DB
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 
 	config := func(at telem.TimeStamp, keys ...cesium.ChannelKey) cesium.WriterConfig {
 		return cesium.WriterConfig{

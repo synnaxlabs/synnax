@@ -35,7 +35,7 @@ const SYMBOLS: Record<string, (props: SymbolProps) => ReactElement> = {
       {...schematic.buttonNodeConfigZ.parse({
         ...props,
         variant: "button",
-        label: { label: "Text" },
+        label: { text: "Text" },
       })}
     />
   ),

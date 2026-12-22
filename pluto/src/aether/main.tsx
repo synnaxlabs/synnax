@@ -145,8 +145,8 @@ export const useLifecycle = <
   const key = useUniqueKey(aetherKey);
   const ctx = useContext();
   const onReceiveRef = useSyncedRef(onAetherChange);
-  // Staging is pure: the store keeps no reference and the worker hears nothing until
-  // the attach below, so a render React discards drops its handle with its state.
+  // Staging is pure: the store keeps only a weak reference and the worker hears nothing
+  // until the attach below, so a render React discards drops its handle with its state.
   const [handle] = useState<Handle<StateSchema, Methods>>(() =>
     ctx.store.stage({
       type,
@@ -157,6 +157,7 @@ export const useLifecycle = <
       methodsSchema,
       invokeTimeout,
       onReceiveRef,
+      parent: ctx.path,
     }),
   );
 

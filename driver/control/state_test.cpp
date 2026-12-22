@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -284,6 +286,116 @@ namespace {
 x::telem::Frame sample(const double v) {
     return x::telem::Frame(1, x::telem::Series(v));
 }
+
+/// @returns a frame of writer 7 as the bus sees it: channel 1 and 2 in group 0, channel
+/// 3 in group 1, and the time of each group.
+x::telem::Frame grouped() {
+    x::telem::Frame fr;
+    fr.writer = 7;
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>();
+    for (const synnax::channel::Key key: {1, 2, 3})
+        fr.emplace(key, x::telem::Series(1.0));
+    *fr.groups = {0, 0, 1};
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(10)));
+    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(20)));
+    return fr;
+}
+
+/// @returns the groups of the times of fr, in order.
+std::vector<std::uint32_t> time_groups(const x::telem::Frame &fr) {
+    std::vector<std::uint32_t> groups;
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            groups.push_back(t.group);
+    return groups;
+}
+
+/// @brief makes subject hold channel key at authority 250.
+void hold(
+    States &states,
+    const x::control::Subject &subject,
+    const synnax::channel::Key key
+) {
+    states.apply(
+        x::control::Update<synnax::channel::Key>{
+            .transfers = {{
+                .from = std::nullopt,
+                .to = x::control::State<synnax::channel::Key>{
+                    .subject = subject,
+                    .resource = key,
+                    .authority = 250
+                },
+            }}
+        }
+    );
+}
+}
+
+/// @brief it should keep the time of a group that keeps a channel, with the writer and
+/// the group of each channel kept.
+TEST(StatesTest, FilterKeepsTheTimeOfAGroupWithAChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 1);
+    const auto filtered = states.filter(grouped(), ARC);
+    EXPECT_EQ(*filtered.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_NE(filtered.groups, nullptr);
+    EXPECT_EQ(*filtered.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(filtered.writer, 7);
+    EXPECT_EQ(time_groups(filtered), (std::vector<std::uint32_t>{0, 1}));
+}
+
+/// @brief it should drop the time of a group whose last channel the filter removes.
+TEST(StatesTest, FilterDropsTheTimeOfAGroupWithNoChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 3);
+    const auto filtered = states.filter(grouped(), ARC);
+    EXPECT_EQ(*filtered.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(*filtered.groups, (std::vector<std::uint32_t>{0, 0}));
+    EXPECT_EQ(time_groups(filtered), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should keep the time of a group of a frame that route keeps for the
+/// spool, and drop the time of a group with no channel left.
+TEST(StatesTest, RouteKeepsTheTimeOfEachGroupWithAChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 3);
+    const Publish publish = [](const x::telem::Frame &) {};
+    const auto routed = states.route(grouped(), ARC, publish);
+    ASSERT_TRUE(routed.kept.has_value());
+    const auto &kept = routed.kept.value();
+    EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(kept.writer, 7);
+    EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should publish a held frame with its writer, its groups, and the time of
+/// each group that keeps a channel against the mirror of the release.
+TEST(StatesTest, HeldFrameKeepsItsTimeAndGroups) {
+    States states;
+    std::vector<x::telem::Frame> published;
+    const Publish publish = [&](const x::telem::Frame &fr) {
+        published.push_back(fr.shallow_copy());
+    };
+    states.hold();
+    states.route(grouped(), ARC, publish);
+    ASSERT_TRUE(published.empty());
+    states.set({{.subject = OPERATOR, .resource = 1, .authority = 250}});
+    ASSERT_EQ(published.size(), 1);
+    const auto &fr = published.front();
+    EXPECT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    EXPECT_EQ(*fr.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(fr.writer, 7);
+    EXPECT_EQ(time_groups(fr), (std::vector<std::uint32_t>{0, 1}));
+    published.clear();
+    states.hold();
+    states.route(grouped(), ARC, publish);
+    states.set(
+        {{.subject = OPERATOR, .resource = 1, .authority = 250},
+         {.subject = OPERATOR, .resource = 2, .authority = 250}}
+    );
+    ASSERT_EQ(published.size(), 1);
+    EXPECT_EQ(*published.front().channels, (std::vector<std::uint32_t>{3}));
+    EXPECT_EQ(time_groups(published.front()), (std::vector<std::uint32_t>{1}));
 }
 
 /// @brief it should publish the whole frame and keep no copy when the subject may

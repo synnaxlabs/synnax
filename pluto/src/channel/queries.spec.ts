@@ -868,6 +868,29 @@ describe("queries", () => {
       ]);
     });
 
+    it("should show no duration as zero and save zero as no duration", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ type: "avg" }, { type: "max", duration: TimeSpan.seconds(5) }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const duration = () =>
+        TimeSpan.z.parse(result.current.form.value().operations[0].duration);
+      expect(duration().isZero).toBe(true);
+      act(() => result.current.form.set(cpath.operations[1].duration, TimeSpan.ZERO));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "avg" },
+        { type: "max" },
+      ]);
+    });
+
     it("should keep the operations after the first when it saves an edit", async () => {
       const source = await createSource();
       const calc = await client.calculations.create({
@@ -934,7 +957,7 @@ describe("queries", () => {
       const calc = await client.calculations.create({
         name: id.create(),
         expression: `return ${source.name}`,
-        operations: [{ type: "derivative" }, { type: "max", duration: TimeSpan.ZERO }],
+        operations: [{ type: "derivative" }, { type: "max" }],
       });
       const { result } = await renderHookSuspended(
         () => Channel.useCalculatedForm({ query: { key: calc.output } }),
@@ -948,7 +971,7 @@ describe("queries", () => {
         calc.key,
         calculation.set({
           path: ["operations"],
-          value: [{ type: "min", duration: TimeSpan.ZERO }],
+          value: [{ type: "min" }],
         }),
       );
       await waitFor(() => expect(types()).toEqual(["min"]));

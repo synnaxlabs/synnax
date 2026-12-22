@@ -46,7 +46,8 @@ public:
                 cfg.node,
                 std::move(cfg.state),
                 func,
-                this->mod->strings()
+                this->mod->strings(),
+                this->mod->inputs_joined()
             ),
             x::errors::NIL
         };

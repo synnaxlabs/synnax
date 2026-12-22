@@ -12,6 +12,7 @@
 #include <optional>
 #include <thread>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
@@ -436,12 +437,13 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
 
     ASSERT_GE(mock_factory->writes->size(), 1);
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.contains(data_channel.key), true);
-    ASSERT_EQ(fr.contains(index_channel.key), true);
     ASSERT_EQ(fr.at<uint8_t>(data_channel.key, 0), 1);
-    ASSERT_GE(fr.at<uint64_t>(index_channel.key, 0), 0);
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).series.size(), 1);
 }
 
 /// @brief it should stop at once when a read waits for its turn behind a slow request
@@ -608,7 +610,7 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("discrete_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2); // Data channel + index channel
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.at<uint8_t>(data_channel.key, 0), 1);
 }
@@ -643,7 +645,7 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("holding_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.at<uint16_t>(data_channel.key, 0), 12345);
 }
@@ -794,7 +796,7 @@ TEST_F(ModbusReadTest, testMultiChannelRead) {
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("multi_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 4); // 4 data channels + 1 index channel
+    ASSERT_EQ(fr.size(), 4);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.at<uint8_t>(coil_ch.key, 0), 1);
     ASSERT_EQ(fr.at<uint8_t>(discrete_ch.key, 0), 1);
@@ -866,7 +868,7 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("uint8_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 4); // 3 data channels + 1 index channel
+    ASSERT_EQ(fr.size(), 3);
     ASSERT_EQ(fr.length(), 1);
     // All three channels should have correct values, including the last one
     ASSERT_EQ(fr.at<uint8_t>(input0.key, 0), 100);
@@ -915,7 +917,7 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("uint8_holding_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 4); // 3 data channels + 1 index channel
+    ASSERT_EQ(fr.size(), 3);
     ASSERT_EQ(fr.length(), 1);
     // All three channels should have correct values, including the last one
     ASSERT_EQ(fr.at<uint8_t>(holding0.key, 0), 50);
@@ -1099,7 +1101,7 @@ TEST_F(ModbusReadTest, testHoldsSampleRate) {
         read_task->stop("stop_cmd", true);
 
         expect_rate(
-            pipeline::testutil::measured_rate(*factory->writes, index_channel.key),
+            pipeline::testutil::measured_group_rate(*factory->writes, 0),
             rate_hz
         );
     }
@@ -1379,5 +1381,231 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
     read_task.stop("stop_cmd", true);
     for (const auto &status: ctx->statuses)
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.message;
+}
+
+/// @brief it should return no samples with a failed read, so the pipeline writes no
+/// partial frame before it backs off.
+TEST_F(ModbusReadTest, testClearsFrameOnReadError) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.coils[0] = 1;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    auto data_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("coil"),
+        .data_type = x::telem::UINT8_T,
+        .index = index_channel.key,
+    };
+    ASSERT_NIL(client->channels.create(data_ch));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", data_ch, 0));
+    auto p = x::json::Parser(cfg);
+    auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
+    ASSERT_NIL(p.error());
+    ReadTaskSource source(std::make_shared<device::Manager>(), std::move(*task_cfg));
+    x::breaker::Breaker breaker(x::breaker::default_config("read"));
+    breaker.start();
+    x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
+    ASSERT_NIL(source.start("start_cmd", breaker));
+    slave.stop();
+    x::telem::Frame fr(0);
+    ASSERT_TRUE(static_cast<bool>(source.read(breaker, fr).error));
+    EXPECT_TRUE(fr.empty());
+    ASSERT_NIL(source.stop());
+}
+/// @brief returns two data channels, each on its own index, for one task to read.
+std::pair<synnax::channel::Channel, synnax::channel::Channel>
+create_two_indexed(synnax::Synnax &client) {
+    std::vector<synnax::channel::Channel> data;
+    for (const auto &name: {"coil_a", "coil_b"}) {
+        auto idx = ASSERT_NIL_P(client.channels.create(
+            make_unique_channel_name(std::string(name) + "_time"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        data.push_back(ASSERT_NIL_P(client.channels.create(
+            make_unique_channel_name(name),
+            x::telem::UINT8_T,
+            idx.key
+        )));
+    }
+    return {data[0], data[1]};
+}
+
+/// @brief it should put every stored channel in one time group, with both index
+/// channels in the keys and in no group, when the channels sit on two index
+/// channels, and keep a virtual channel out of the group.
+TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
+    const auto [a, b] = create_two_indexed(*client);
+    const auto v = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("coil_virtual"),
+        x::telem::UINT8_T,
+        true
+    ));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", a, 0));
+    cfg["channels"].push_back(create_channel_config("coil", b, 1));
+    cfg["channels"].push_back(create_channel_config("coil", v, 2));
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(client, p);
+    ASSERT_NIL(p.error());
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_THAT(
+        writer_cfg.channels,
+        ::testing::UnorderedElementsAre(a.key, b.key, v.key, a.index, b.index)
+    );
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_THAT(
+        writer_cfg.time_groups[0],
+        ::testing::UnorderedElementsAre(a.key, b.key)
+    );
+}
+
+/// @brief it should write one time for the group in each frame, and no index series.
+TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.coils[0] = 1;
+    slave_cfg.coils[1] = 0;
+    slave_cfg.host = "127.0.0.1";
+    auto slave = testutil::Slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    const auto [a, b] = create_two_indexed(*client);
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", a, 0));
+    cfg["channels"].push_back(create_channel_config("coil", b, 1));
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("group_test", cfg, 2));
+
+    for (const auto &fr: mock_factory->writes->snapshot()) {
+        ASSERT_EQ(fr.size(), 2);
+        ASSERT_NE(fr.times, nullptr);
+        ASSERT_EQ(fr.times->size(), 1);
+        EXPECT_EQ(fr.times->at(0).group, 0);
+        EXPECT_EQ(fr.times->at(0).series.size(), fr.length());
+    }
+}
+
+/// @brief it should declare no time group and write no time when every channel of
+/// the task is virtual.
+TEST_F(ModbusReadTest, testVirtualOnlyTaskDeclaresNoGroup) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.coils[0] = 1;
+    slave_cfg.coils[1] = 0;
+    slave_cfg.host = "127.0.0.1";
+    auto slave = testutil::Slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    const auto v = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("coil_virtual"),
+        x::telem::UINT8_T,
+        true
+    ));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", v, 0));
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_THAT(task_cfg.writer_config().channels, ::testing::ElementsAre(v.key));
+    EXPECT_TRUE(task_cfg.writer_config().time_groups.empty());
+
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("virtual_test", cfg, 1));
+    const auto &fr = mock_factory->writes->at(0);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
+}
+
+/// @returns the stamps that the Core stores for index in bounds, in time order.
+std::vector<x::telem::Timestamp> stored_stamps(
+    synnax::Synnax &client,
+    const synnax::channel::Key index,
+    const x::telem::TimeRange &bounds
+) {
+    std::vector<x::telem::Timestamp> stamps;
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator({.channels = {index}, .bounds = bounds})
+    );
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+    while (ok) {
+        ok = ASSERT_NIL_P(iter.next());
+        for (size_t i = 0; i < iter.value.size(); i++) {
+            if (iter.value.channels->at(i) != index) continue;
+            const auto &series = iter.value.series->at(i);
+            for (size_t j = 0; j < series.size(); j++)
+                stamps.push_back(series.at<x::telem::Timestamp>(static_cast<int>(j)));
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return stamps;
+}
+
+/// @brief it should store the same stamps in both index channels of a task whose
+/// channels sit on two indexes, written as one time group on a live Core.
+TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeInEachIndex) {
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.coils[0] = 1;
+    slave_cfg.coils[1] = 0;
+    slave_cfg.host = "127.0.0.1";
+    auto slave = testutil::Slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+
+    const auto [a, b] = create_two_indexed(*client);
+    auto cfg = create_base_config();
+    cfg["data_saving_disabled"] = false;
+    cfg["sample_rate"] = 50;
+    cfg["stream_rate"] = 25;
+    cfg["channels"].push_back(create_channel_config("coil", a, 0));
+    cfg["channels"].push_back(create_channel_config("coil", b, 1));
+    const auto writers = std::make_shared<pipeline::testutil::CoreWriterFactory>(
+        client
+    );
+    const auto start = x::telem::Timestamp::now();
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(client, p);
+    ASSERT_NIL(p.error());
+    task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "core_group",
+        .type = "modbus_read"
+    };
+    common::ReadTask read_task(
+        task,
+        ctx,
+        x::breaker::default_config(task.name),
+        std::make_unique<ReadTaskSource>(
+            std::make_shared<device::Manager>(),
+            std::move(task_cfg)
+        ),
+        writers
+    );
+    read_task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(writers->writers_open.load(std::memory_order_acquire), 1);
+    const auto bounds = x::telem::TimeRange(
+        start,
+        x::telem::Timestamp::now() + x::telem::SECOND * 5
+    );
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        stored_stamps(*client, a.index, bounds).size(),
+        10,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(100)
+    );
+    read_task.stop("stop_cmd", true);
+    for (const auto &status: ctx->snapshot())
+        EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
+
+    const auto a_stamps = stored_stamps(*client, a.index, bounds);
+    const auto b_stamps = stored_stamps(*client, b.index, bounds);
+    ASSERT_GE(a_stamps.size(), 10);
+    EXPECT_EQ(a_stamps, b_stamps);
 }
 }

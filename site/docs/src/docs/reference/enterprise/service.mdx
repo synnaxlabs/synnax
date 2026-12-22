@@ -61,8 +61,8 @@ Core starts when the computer boots and starts again after a crash.
 The install creates the `synnax` system user, which runs the Core, and the systemd unit
 `/etc/systemd/system/synnax.service`. It writes the flags to `/etc/synnax/config.yaml`,
 which only root and the `synnax` user can read. The Core keeps its data in
-`/var/lib/synnax/data`, its certificates in `/var/lib/synnax/certs`, and its log in
-`/var/lib/synnax/logs/synnax.log`. The service starts when the computer boots, unless
+`/var/lib/synnax/data` and its certificates in `/var/lib/synnax/certs`. journald keeps
+its log: run `journalctl -u synnax`. The service starts when the computer boots, unless
 you install it with `--auto-start=false`. When the Core stops, systemd starts it again
 after 5 seconds, except after an error that only you can fix, such as a config value
 that is not valid. Then `systemctl status synnax` shows the service as failed. The unit
@@ -173,10 +173,13 @@ Core with the app.
 - **Disk space** -> the Core does not check free space. When the data disk is full, the
   Core can stop, and the service restarts it again and again. Alert well before the disk
   fills.
-- **Logs** -> the Core writes logs to its output and to the file set by
-  `--log-file-path`. The file rotates at 50 MB and keeps 5 old files for 30 days. To
-  change these values, see the
-  [CLI reference](/reference/enterprise/cli-reference#start).
+- **Logs** -> the Core writes logs to its output. On Linux, journald keeps them. It also
+  writes them to the file set by `--log-file-path`, which is
+  `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service and empty for a Linux
+  service. The file rotates at 50 MB and keeps 5 old files for 30 days, so it uses up to
+  300 MB of disk. When the Core creates the folder of the file, only the user of the
+  service, SYSTEM, and the local Administrators group can read it. To change these
+  values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
   Do not start a Core in production with `--debug`. It serves profiling routes to every

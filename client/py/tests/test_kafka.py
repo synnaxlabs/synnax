@@ -59,19 +59,13 @@ class TestKafkaClusterClient:
         )
         assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(
+        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
+    ) -> None:
         """Should delete a cluster."""
-        rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
-        cluster = client.kafka.clusters.create(
-            sy.kafka.cluster.Cluster(
-                rack=rack.key,
-                name=random_name(),
-                brokers=[net.Address(host="127.0.0.1")],
-            )
-        )
-        client.kafka.clusters.delete(cluster.key)
+        client.kafka.clusters.delete(kafka_cluster.key)
         with pytest.raises(sy.NotFoundError):
-            client.kafka.clusters.retrieve(cluster.key)
+            client.kafka.clusters.retrieve(kafka_cluster.key)
 
 
 @pytest.mark.kafka
@@ -232,9 +226,7 @@ class TestKafkaClusterResource:
                     "username": "admin",
                     "password": password,
                 },
-                "reads": [
-                    {"topic": "plant", "message": message, "index": 1, "channel": 2}
-                ],
+                "reads": [{"topic": "plant", "message": message, "channel": 2}],
             }
         )
         assert isinstance(cluster.transport, sy.kafka.cluster.TLSTransport)
@@ -255,14 +247,13 @@ class TestKafkaClusterResource:
             {"transport": {"type": "ssl"}},
             {"auth": {"mechanism": "plain", "username": "a", "password": "plain"}},
             {"auth": {"mechanism": "scram_sha_256", "username": "a"}},
-            {"reads": [{"topic": "plant", "index": 1, "channel": 2}]},
+            {"reads": [{"topic": "plant", "channel": 2}]},
             {
                 "reads": [
                     {
                         "topic": "plant",
                         "record_key": "",
                         "message": uuid4(),
-                        "index": 1,
                         "channel": 2,
                     }
                 ]
@@ -286,7 +277,6 @@ class TestKafkaClusterResource:
                         "topic": "plant",
                         "record_key": "pump",
                         "message": uuid4(),
-                        "index": 1,
                         "channel": 2,
                     }
                 ],

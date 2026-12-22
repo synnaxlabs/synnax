@@ -21,9 +21,25 @@ import {
   createTestClientWithPolicy,
   createTestUser,
   newCalculatedChannel,
+  type TestPolicy,
 } from "@/testutil";
 
 const client = createTestClient();
+
+/** @returns a client whose user may take actions on every channel. */
+const createClientWith = async (actions: TestPolicy["actions"]) =>
+  await createTestClientWithPolicy(client, {
+    name: "test",
+    objects: [channel.resourceID(0)],
+    actions,
+  });
+
+const createVirtual = async () =>
+  await client.channels.create({
+    name: id.create(),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
 
 describe("channel", () => {
   describe("access control", () => {
@@ -33,27 +49,15 @@ describe("channel", () => {
         objects: [],
         actions: [],
       });
-      const randomChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const randomChannel = await createVirtual();
       await expect(userClient.channels.retrieve(randomChannel.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
     });
 
     it("should allow the caller to retrieve channels with the correct policy", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["retrieve"],
-      });
-      const randomChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const userClient = await createClientWith(["retrieve"]);
+      const randomChannel = await createVirtual();
       const retrieved = await userClient.channels.retrieve(randomChannel.key);
       expect(retrieved.key).toBe(randomChannel.key);
       expect(retrieved.name).toBe(randomChannel.name);
@@ -62,11 +66,7 @@ describe("channel", () => {
 
     it("should make a calculation readable only to a caller who can retrieve it", async () => {
       const calculated = await newCalculatedChannel(client, "return 1");
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["retrieve"],
-      });
+      const userClient = await createClientWith(["retrieve"]);
       const hidden = await userClient.channels.retrieve(calculated.key);
       expect(hidden.calculated).toBe(true);
       expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
@@ -81,11 +81,7 @@ describe("channel", () => {
     });
 
     it("should allow the caller to create channels with the correct policy", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["create"],
-      });
+      const userClient = await createClientWith(["create"]);
       await userClient.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -94,11 +90,7 @@ describe("channel", () => {
     });
 
     it("should deny access when no create policy exists", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["retrieve"],
-      });
+      const userClient = await createClientWith(["retrieve"]);
       await expect(
         userClient.channels.create({
           name: id.create(),
@@ -109,16 +101,8 @@ describe("channel", () => {
     });
 
     it("should allow the caller to delete channels with the correct policy", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["delete", "retrieve"],
-      });
-      const randomChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const userClient = await createClientWith(["delete", "retrieve"]);
+      const randomChannel = await createVirtual();
       await userClient.channels.delete(randomChannel.key);
       await expect(userClient.channels.retrieve(randomChannel.key)).rejects.toThrow(
         NotFoundError,
@@ -126,16 +110,8 @@ describe("channel", () => {
     });
 
     it("should deny access when no delete policy exists", async () => {
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [channel.resourceID(0)],
-        actions: ["retrieve"],
-      });
-      const randomChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const userClient = await createClientWith(["retrieve"]);
+      const randomChannel = await createVirtual();
       await expect(userClient.channels.delete(randomChannel.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

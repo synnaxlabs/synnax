@@ -35,6 +35,8 @@ var _ = Describe("Source", func() {
 		levelCh channel.Key = 4
 		flowCh  channel.Key = 5
 		dutyCh  channel.Key = 6
+		// stampCh is a timestamp data channel on clock.
+		stampCh channel.Key = 7
 	)
 	var (
 		channels = map[channel.Key]icdv0.Channel{
@@ -48,6 +50,7 @@ var _ = Describe("Source", func() {
 			levelCh: {Name: "level", DataType: telem.Float64T, IndexKey: tick},
 			flowCh:  {Name: "flow", DataType: telem.Float64T},
 			dutyCh:  {Name: "duty", DataType: telem.Float64T},
+			stampCh: {Name: "stamp", DataType: telem.TimestampT, IndexKey: clock},
 		}
 		atField = jsonField(
 			"at", "/at", icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
@@ -62,7 +65,7 @@ var _ = Describe("Source", func() {
 		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{mixed}}
 		// mixedRead reads a field on each of two index channels, one of them stamped,
 		// and two fields on virtual channels.
-		mixedRead = indexed(atField, readOf(
+		mixedRead = timed(atField, readOf(
 			mixed,
 			bind(atField, clock),
 			bind(tempField, tempCh),
@@ -127,7 +130,7 @@ var _ = Describe("Source", func() {
 		return bindRead(
 			ctx,
 			ic,
-			indexed(atField, readOf(
+			timed(atField, readOf(
 				reading, bind(atField, clock), bind(tempField, tempCh),
 			)),
 			readOf(alarming, bind(levelField, levelCh)),
@@ -191,7 +194,7 @@ var _ = Describe("Source", func() {
 			[]int{1, 2, 3},
 			`field temp: invalid number "hot": validation error`,
 		),
-		Entry("the index field",
+		Entry("the time field",
 			`{"at":"noon","temp":1.5,"level":2.5,"flow":3.5,"duty":4.5}`,
 			[]int{1, 2, 3},
 			`field at: invalid number "noon": validation error`,
@@ -207,6 +210,136 @@ var _ = Describe("Source", func() {
 			`field flow: invalid number "fast": validation error`,
 		),
 	)
+
+	Describe("The time rule", func() {
+		var (
+			sentField = jsonField(
+				"sent",
+				"/sent",
+				icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
+			)
+			timedMsg = jsonMessage(
+				"Timed", atField, sentField, tempField, levelField, dutyField,
+			)
+			timedICD = icd.ICD{
+				Key: uuid.New(), Name: "Plant", Messages: []icd.Message{timedMsg},
+			}
+		)
+		// onTwo returns a read of timedMsg with a field on each of the index channels
+		// clock and tick and a field on a virtual channel, after the bindings of
+		// extra.
+		onTwo := func(extra ...icd.ReadBinding) icd.ReadMessage {
+			return readOf(timedMsg, append(
+				extra,
+				bind(tempField, tempCh),
+				bind(levelField, levelCh),
+				bind(dutyField, dutyCh),
+			)...)
+		}
+		// stamps decodes doc with the Source of rm, and returns the stamp of each
+		// group that writes, by its index channel.
+		stamps := func(
+			ctx context.Context,
+			rm icd.ReadMessage,
+			doc string,
+		) (map[channel.Key]telem.TimeStamp, error) {
+			GinkgoHelper()
+			src := bindRead(ctx, timedICD, rm)
+			samples, ok, err := src.Decode([]byte(doc))
+			Expect(ok).To(BeTrue())
+			groups := src.Groups()
+			out := make(map[channel.Key]telem.TimeStamp, len(samples))
+			for _, smp := range samples {
+				g := groups[smp.Group]
+				Expect(g.Stamped).To(Equal(smp.Stamp != 0))
+				out[g.Index] = smp.Stamp
+			}
+			return out, err
+		}
+		const doc = `{"at":5,"sent":7,"temp":1.5,"level":2.5,"duty":4.5}`
+
+		DescribeTable("Should stamp each group on an index channel",
+			func(
+				ctx SpecContext,
+				rm icd.ReadMessage,
+				atClock, atTick telem.TimeStamp,
+			) {
+				Expect(MustSucceed(stamps(ctx, rm, doc))).To(Equal(
+					map[channel.Key]telem.TimeStamp{
+						clock: atClock,
+						tick:  atTick,
+						0:     0,
+					},
+				))
+			},
+			Entry("no time field", onTwo(), telem.TimeStamp(0), telem.TimeStamp(0)),
+			Entry("a time field on an index channel, with arrival on the other",
+				timed(atField, onTwo(bind(atField, clock))),
+				5*telem.SecondTS, telem.TimeStamp(0),
+			),
+			Entry("a time field on one index channel and a field on the other",
+				timed(atField, onTwo(bind(atField, clock), bind(sentField, tick))),
+				5*telem.SecondTS, 7*telem.SecondTS,
+			),
+			Entry("a time field on a data channel",
+				timed(atField, onTwo(bind(atField, stampCh))),
+				5*telem.SecondTS, 5*telem.SecondTS,
+			),
+			Entry("a time field that writes no channel",
+				timed(atField, onTwo()),
+				5*telem.SecondTS, 5*telem.SecondTS,
+			),
+			Entry("a time field on a data channel and a field on an index channel",
+				timed(atField, onTwo(bind(atField, stampCh), bind(sentField, clock))),
+				7*telem.SecondTS, 5*telem.SecondTS,
+			),
+			Entry("no time field and a field on an index channel",
+				onTwo(bind(sentField, clock)),
+				7*telem.SecondTS, telem.TimeStamp(0),
+			),
+		)
+
+		It("Should write the value of a time field on a data channel", func(
+			ctx SpecContext,
+		) {
+			src := bindRead(
+				ctx, timedICD, timed(atField, onTwo(bind(atField, stampCh))),
+			)
+			Expect(src.Groups()[0]).To(Equal(read.Group{
+				Message:   "Timed",
+				Index:     clock,
+				Stamped:   true,
+				Channels:  channel.Keys{stampCh, tempCh},
+				DataTypes: []telem.DataType{telem.TimestampT, telem.Float64T},
+			}))
+			samples, _ := MustSucceed2(src.Decode([]byte(doc)))
+			Expect(samples[0].Data[0]).To(Equal(
+				telem.ByteOrder.AppendUint64(nil, uint64(5*telem.SecondTS)),
+			))
+		})
+
+		DescribeTable("Should drop each group that a failed time field times, and no "+
+			"virtual group",
+			func(ctx SpecContext, rm icd.ReadMessage, kept []channel.Key) {
+				written, err := stamps(
+					ctx, rm, `{"at":"noon","temp":1.5,"level":2.5,"duty":4.5}`,
+				)
+				Expect(err).To(MatchError(
+					`field at: invalid number "noon": validation error`,
+				))
+				Expect(lo.Keys(written)).To(ConsistOf(kept))
+			},
+			Entry("one that writes no channel",
+				timed(atField, onTwo()), []channel.Key{0},
+			),
+			Entry("one on a data channel",
+				timed(atField, onTwo(bind(atField, stampCh))), []channel.Key{0},
+			),
+			Entry("one on an index channel, which times only its group",
+				timed(atField, onTwo(bind(atField, clock))), []channel.Key{tick, 0},
+			),
+		)
+	})
 
 	It("Should drop each group with a failed field, and name the first", func(
 		ctx SpecContext,
@@ -484,7 +617,7 @@ var _ = Describe("Source", func() {
 			read.Group{Index: clock, Channels: channel.Keys{tempCh}},
 			channel.Keys{clock, tempCh},
 		),
-		Entry("a group that binds only the index field",
+		Entry("a group that binds only its index channel",
 			read.Group{Index: clock, Stamped: true},
 			channel.Keys{clock},
 		),

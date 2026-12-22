@@ -317,7 +317,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		Expect(byOutput[doubled.Key()].Operations).To(BeEmpty())
 		Expect(byOutput[windowed.Key()].Operations).To(Equal([]calculation.Operation{
 			{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: telem.Second},
+				Window: calculation.Window{Duration: new(telem.Second)},
 			}},
 			{Variant: calculation.MaxOperation{
 				Window: calculation.Window{Reset: new(plain.Key())},
@@ -344,6 +344,41 @@ var _ = Describe("Calculation records upgrade", func() {
 		secondOutput, second := keyOn()
 		Expect(secondOutput).To(Equal(firstOutput))
 		Expect(second).To(Equal(first))
+	})
+
+	It("Should keep no duration for a stored duration of 0 or less", func(
+		ctx SpecContext,
+	) {
+		var windowed channelv1.Channel
+		n := openUpgraded(ctx, func(n testutil.Node) {
+			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+			}))
+			windowed = channelv1.Channel{
+				Name:        keys[0].Name,
+				Leaseholder: node.KeyFree,
+				LocalKey:    keys[0].LocalKey,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Expression:  "return 3",
+				Operations: []channelv1.Operation{
+					{Type: channelv1.OperationTypeMin},
+					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
+					{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
+				},
+			}
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &windowed)).To(Succeed())
+		})
+		l := MustOpenContext(layer.Open(ctx, n))
+		c := calculationOf(ctx, n, l.Calculation, windowed.Key())
+		Expect(c.Operations).To(Equal([]calculation.Operation{
+			{Variant: calculation.MinOperation{}},
+			{Variant: calculation.MaxOperation{}},
+			{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: new(telem.Second)},
+			}},
+		}))
 	})
 
 	It("Should keep a warning for an operation it drops for no type", func(

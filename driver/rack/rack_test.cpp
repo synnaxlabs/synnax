@@ -36,6 +36,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/http/scan_task.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
@@ -46,6 +47,15 @@ const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
                               ("rack-test-" + x::uuid::create().to_string()))
                                  .string();
 const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+/// @returns the config that opens the rack state file at RACK_STATE_PATH.
+x::kv::JSONFileConfig rack_state_file() {
+    return {
+        .path = RACK_STATE_PATH,
+        .dir_mode = std::filesystem::perms::owner_all,
+        .file_mode = std::filesystem::perms::owner_read |
+                     std::filesystem::perms::owner_write,
+    };
+}
 /// @brief how long a spec waits for the rack to reach a state.
 constexpr auto TIMEOUT = std::chrono::seconds(30);
 /// @brief how often a spec checks the state of the rack while it waits.
@@ -101,14 +111,7 @@ x::args::Parser piped_args(
         "--password",
         conn.password,
     });
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     const auto cluster_key = client.connectivity->check().cluster_key;
     EXPECT_NIL(kv->set(
         "remote_info",
@@ -174,19 +177,29 @@ const x::breaker::Config UNLIMITED_RETRY{
     .max_interval = x::telem::MILLISECOND * 50,
 };
 
-/// @returns arguments for a rack that cannot reach the Core, with retry as the retry
-/// settings of its config file.
-x::args::Parser unreachable_args(const std::string &retry) {
+/// @returns arguments for a rack that cannot reach the Core through the paused pipe,
+/// with retry as the retry settings of its config file. A closed port is not enough:
+/// Windows tries a refused connect again for about 2 s.
+x::args::Parser unreachable_args(const CorePipe &pipe, const std::string &retry) {
     const std::string config_path = RACK_DIR + "/config.json";
     std::filesystem::create_directories(RACK_DIR);
     std::ofstream(config_path) << R"({"retry": )" << retry << "}";
-    return fresh_args({"--port", "1", "--config", config_path});
+    return fresh_args({
+        "--host",
+        "127.0.0.1",
+        "--port",
+        std::to_string(pipe.port),
+        "--config",
+        config_path,
+    });
 }
 
 /// @brief it should stop once the startup timeout of its config file passes when it
 /// cannot reach the Core before its first run.
 TEST_F(RackTest, StopsAfterTheStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0.3})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0.3})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -197,7 +210,9 @@ TEST_F(RackTest, StopsAfterTheStartupTimeout) {
 /// @brief it should keep waiting for the Core before its first run when the startup
 /// timeout is zero.
 TEST_F(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -297,7 +312,7 @@ TEST_F(RackTest, StopsSoonAfterASilentLossOfTheCore) {
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.stall();
     // A heartbeat is now in flight with no answer.
-    ASSERT_EVENTUALLY_GE(pipe.lost(), 1);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(pipe.lost(), 1, TIMEOUT, INTERVAL);
     EXPECT_LT(time_stop(r), STOP_LIMIT);
 }
 
@@ -537,14 +552,7 @@ void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{
@@ -604,14 +612,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{
@@ -656,14 +657,7 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
     const auto cluster_key = client.connectivity->check().cluster_key;
     const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
@@ -675,23 +669,39 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
         std::filesystem::create_directories(dir);
         const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
         const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-        // The Core stores the first segment and refuses the second as an overlap.
-        for (int segment = 0; segment < 2; segment++) {
-            const auto writer = ASSERT_NIL_P(spool->open_writer({
-                .cluster = cluster,
-                .channels = {index.key, data.key},
-                .indexes = {index.key, index.key},
-                .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-                .subject = {.key = "rack_test", .name = "rack_test"},
-            }));
-            for (size_t i = 0; i < frames; i++) {
-                x::telem::Frame fr;
-                fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
-                fr.emplace(data.key, x::telem::Series(1.5f));
-                ASSERT_NIL(writer->write(fr));
-            }
-            ASSERT_NIL(writer->close());
+        // The Core stores samples around the time of each frame and none at it, so it
+        // refuses each frame as an overlap.
+        std::vector<x::telem::Timestamp> around;
+        for (size_t i = 0; i < frames; i++) {
+            const auto t = start + i * x::telem::SECOND;
+            around.insert(
+                around.end(),
+                {t - x::telem::MILLISECOND, t + x::telem::MILLISECOND}
+            );
         }
+        auto live = ASSERT_NIL_P(client.telem.open_writer(
+            absolute_writer_config({index.key, data.key}, around.front())
+        ));
+        x::telem::Frame stored;
+        stored.emplace(index.key, x::telem::Series(around));
+        stored.emplace(data.key, x::telem::Series(std::vector(around.size(), 2.5f)));
+        ASSERT_NIL(live.write(stored));
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+        const auto writer = ASSERT_NIL_P(spool->open_writer({
+            .cluster = cluster,
+            .channels = {index.key, data.key},
+            .indexes = {index.key, index.key},
+            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .subject = {.key = "rack_test", .name = "rack_test"},
+        }));
+        for (size_t i = 0; i < frames; i++) {
+            x::telem::Frame fr;
+            fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
+            fr.emplace(data.key, x::telem::Series(1.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
     }
     Rack r;
     r.start(args);
@@ -886,14 +896,7 @@ TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
 
 /// @brief returns the API key saved in the rack state file, or an empty string.
 std::string saved_api_key() {
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     std::string params;
     if (kv->get("conn_params", params)) return "";
     return x::json::json::parse(params).value("api_key", "");
@@ -964,14 +967,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         "--renew-lead",
         "0.95",
     });
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{

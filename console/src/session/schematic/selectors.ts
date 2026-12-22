@@ -16,7 +16,7 @@ import {
   Schematic,
 } from "@synnaxlabs/pluto";
 import type { control, record } from "@synnaxlabs/x";
-import { useStore } from "react-redux";
+import { useSelector, useStore } from "react-redux";
 
 import {
   type LayersState,
@@ -30,7 +30,6 @@ import {
   type Viewport,
   ZERO_STATE,
 } from "@/session/schematic/slice";
-import { Select } from "@/session/select";
 import { Window } from "@/session/window";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
@@ -40,9 +39,9 @@ export interface KeyedSelectorParams extends record.Keyed<schematic.Key> {
 }
 
 const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useSelector = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
-    Select.useMemo((state: StoreState) => selector({ state, key }), [key]);
-  return Schematic.Scope.bindHook(useSelector);
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }));
+  return Schematic.Scope.bindHook(useSelect);
 };
 
 const createGetter = <R>(selector: (params: KeyedSelectorParams) => R) => {
@@ -68,7 +67,13 @@ const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
 
 /** @returns the config of the element whose properties were copied last, or null. */
 export const useSelectCopied = (): schematic.ElementConfig | null =>
-  Select.useMemo(selectCopied, []);
+  useSelector(selectCopied);
+
+const selectRecentSymbols = (state: StoreState): string[] =>
+  selectSliceState(state).recentSymbols;
+
+/** @returns the symbols placed last, in any schematic, newest first. */
+export const useSelectRecentSymbols = (): string[] => useSelector(selectRecentSymbols);
 
 /**
  * @returns a function that reads the config of the element whose properties were
@@ -80,7 +85,7 @@ export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
 };
 
 const selectSelected = (params: KeyedSelectorParams): string[] =>
-  selectState(params)?.selected;
+  selectState(params).selected;
 
 export const useSelectSelected = createSelector(selectSelected);
 

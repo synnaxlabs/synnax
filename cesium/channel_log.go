@@ -14,10 +14,15 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/convert"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -32,17 +37,17 @@ const channelFile = "channel"
 // channelHeaderSize is the size of the length and the checksum before the body.
 const channelHeaderSize = 8
 
-// writeChannelFile writes the channel file of ch in fs, the directory of ch, and syncs
-// the file and the directory.
-func (db *DB) writeChannelFile(fs xfs.FS, ch Channel) error {
-	body, err := db.metaCodec.Encode(ch)
+// writeChannelFile writes the channel file of ch in database db with codec to fs, the
+// directory of ch, and syncs the file and the directory.
+func writeChannelFile(fs xfs.FS, codec encoding.Encoder, db uint64, ch Channel) error {
+	body, err := codec.Encode(ch)
 	if err != nil {
 		return err
 	}
 	b := make([]byte, channelHeaderSize, channelHeaderSize+len(body))
 	binary.LittleEndian.PutUint32(b, uint32(len(body)))
 	b = append(b, body...)
-	binary.LittleEndian.PutUint32(b[4:], channelSum(db.engine.db, ch.Key, b))
+	binary.LittleEndian.PutUint32(b[4:], channelSum(db, ch.Key, b))
 	f, err := fs.Open(channelFile, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
 		return err
@@ -71,8 +76,13 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
 // the error handler, and the key loads as torn. A failed sync of the removals goes to
 // the error handler, and the next Open removes a directory whose removal did not last.
-// On a key with segments, loadChannels skips the directory, keeps its files, and sends
-// an error that wraps ErrMetaInvalid to the error handler.
+// A key with no channel file whose newest segment holds its own stamps, and that no
+// channel names as its index, is a clock that has no channel, and loads as no channel.
+// On any other key with segments, and on a directory with no channel file that the
+// conversion skipped, one with old data files and no meta.json or with the meta.json of
+// the old layout, loadChannels skips the directory, keeps its files, and sends an error
+// that wraps ErrMetaInvalid to the error handler. The directory of a virtual channel or
+// of a channel that the old layout ignores loads as torn, with no error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -82,6 +92,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	removed := false
+	clocks := set.New[ChannelKey]()
 	for _, info := range infos {
 		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) {
@@ -94,12 +105,28 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		case ok:
 			db.mu.channels[ch.Key] = db.newLogChannel(ch)
 		case db.engine.stored.Contains(key):
-			db.mu.skippedDirs.Add(key)
-			db.errorHandler(channel.Wrap(key, errors.Wrap(
-				ErrMetaInvalid,
-				"skipped a channel whose channel file fails its check",
-			)))
+			clock, err := db.clockDir(key)
+			if err != nil {
+				return err
+			}
+			if clock {
+				clocks.Add(key)
+			} else {
+				db.skipChannel(key)
+			}
 		default:
+			skips, err := db.oldDirSkips(key)
+			if err != nil {
+				return err
+			}
+			if skips {
+				db.mu.skippedDirs.Add(key)
+				db.errorHandler(channel.Wrap(key, errors.Wrap(
+					ErrMetaInvalid,
+					"skipped a channel directory of the old layout that holds no channel",
+				)))
+				continue
+			}
 			cut, err := db.removeCutShort(key)
 			if err != nil {
 				return err
@@ -108,6 +135,12 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 				db.mu.torn.Add(key)
 			}
 			removed = removed || cut
+		}
+	}
+	for _, ch := range db.mu.channels {
+		if clocks.Contains(ch.Index) {
+			clocks.Remove(ch.Index)
+			db.skipChannel(ch.Index)
 		}
 	}
 	if removed {
@@ -119,6 +152,51 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		}
 	}
 	return nil
+}
+
+// oldDirSkips reports whether the directory of key, which holds no channel file, is one
+// of the old layout to skip. That is one with a meta.json that the conversion skipped
+// as the old layout's Open does: one that is invalid or unread, or of a channel whose
+// index the conversion skipped. It is also one with old data files and no meta.json, on
+// which the old layout's Open fails. It reports false for a virtual channel and for one
+// that the old layout ignores.
+func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
+	dir := keyToDirName(key)
+	exists, err := db.fs.Exists(path.Join(dir, meta.File))
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return db.holdsOldFile(dir)
+	}
+	return convert.Skips(convert.Config{FS: db.fs, Codec: db.metaCodec}, key)
+}
+
+// holdsOldFile reports whether dir holds a data file of the old layout.
+func (db *DB) holdsOldFile(dir string) (bool, error) {
+	infos, err := db.fs.List(dir)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(infos, func(info os.FileInfo) bool {
+		return !info.IsDir() && strings.HasSuffix(info.Name(), ".domain")
+	}), nil
+}
+
+// skipChannel skips the directory of key, whose channel it cannot load, and reports it.
+func (db *DB) skipChannel(key ChannelKey) {
+	db.mu.skippedDirs.Add(key)
+	db.errorHandler(channel.Wrap(key, errors.Wrap(
+		ErrMetaInvalid,
+		"skipped a channel whose channel file is missing or fails its check",
+	)))
+}
+
+// clockDir reports whether the directory of key holds no channel file and the newest
+// segment of key holds its own stamps.
+func (db *DB) clockDir(key ChannelKey) (bool, error) {
+	exists, err := db.fs.Exists(path.Join(keyToDirName(key), channelFile))
+	return err == nil && !exists && db.engine.isClock(key), err
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
@@ -148,21 +226,32 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 // check. It returns false when the file fails both reads. A missing file is a channel
 // directory with no channel, and readChannel skips it.
 func (db *DB) readChannel(key ChannelKey) (Channel, bool, error) {
+	return readChannel(db.fs, db.metaCodec, db.engine.db, key)
+}
+
+// readChannel reads the channel file of key in the root fs of database id with codec,
+// as DB.readChannel does.
+func readChannel(
+	fs xfs.FS,
+	codec encoding.Codec,
+	id uint64,
+	key ChannelKey,
+) (Channel, bool, error) {
 	name := path.Join(keyToDirName(key), channelFile)
-	exists, err := db.fs.Exists(name)
+	exists, err := fs.Exists(name)
 	if err != nil || !exists {
 		return Channel{}, false, err
 	}
 	for range 2 {
-		b, err := db.readFile(name)
+		b, err := readFile(fs, name)
 		if err != nil {
 			return Channel{}, false, err
 		}
-		if !channelPasses(db.engine.db, key, b) {
+		if !channelPasses(id, key, b) {
 			continue
 		}
 		var ch Channel
-		if err = db.metaCodec.Decode(b[channelHeaderSize:], &ch); err != nil {
+		if err = codec.Decode(b[channelHeaderSize:], &ch); err != nil {
 			return Channel{}, false, errors.Wrapf(
 				place.ErrCorrupt,
 				"the channel file of key %d passes its check but does not decode: %v",
@@ -187,8 +276,8 @@ func channelPasses(db uint64, key ChannelKey, b []byte) bool {
 	return binary.LittleEndian.Uint32(b[4:]) == channelSum(db, key, b)
 }
 
-func (db *DB) readFile(name string) (b []byte, err error) {
-	f, err := db.fs.Open(name, os.O_RDONLY)
+func readFile(fs xfs.FS, name string) (b []byte, err error) {
+	f, err := fs.Open(name, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -209,11 +298,5 @@ func storedSize(ch *state.Channel) telem.Size {
 	if ch == nil {
 		return 0
 	}
-	var size telem.Size
-	for seg := range ch.All() {
-		for _, ptr := range seg.Pointers.All() {
-			size += telem.Size(ptr.Length)
-		}
-	}
-	return size
+	return ch.Size()
 }

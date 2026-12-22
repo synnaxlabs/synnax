@@ -85,10 +85,13 @@ the module has more than one entry with that name, the Console adds the PDO name
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
 [scaled](#scales) channel ends in `_scaled`. The index channel is `ai1_time`.
 
-When you start the task, the Console uses channels that already exist where it can. It
-uses an index channel named `<identifier>_time`. It also uses a channel with the default
-name that a deleted device left, when the channel has the same index and no other module
-records into it. Otherwise, a channel name that is in use stops the deploy with an
+When you start the task, the Console uses channels that already exist where it can. New
+channels use the index channel of the channels that the module records into. A module
+with no such channels uses the index of a channel with a default name that a deleted
+device left. When there is none, the Console creates an index channel named
+`<identifier>_time`. It also uses a channel with the default name that a deleted device
+left, when the channel has the same index and no other module records into it.
+Otherwise, a channel name that is in use stops the deploy with an
 [error](#troubleshooting).
 
 Starting or stopping a task does not restart the network. The other tasks on the port
@@ -491,11 +494,11 @@ Select a different entry for one of them.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Two channels of the task use the name ..."]}>
+<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Two channels of the task use the name ...", "The task creates the time channel ..."]}>
 <Problem.Cause>
 
 The name of a new channel is in use, by a channel that the Console cannot use for this
-entry or by another channel of the task.
+entry, by another channel of the task, or by the time channel that the task creates.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -520,16 +523,17 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Module ... uses the index channel ...", "A channel named ... already exists and is not an index"]}>
+<Problem.Item message={["Module ... uses the time channel of the old channels of module ...", "A channel named ... already exists. Rename or delete it, or give the task a channel that it indexes, then deploy again."]}>
 <Problem.Cause>
 
-The index channel name `<identifier>_time` belongs to another module, or to a channel
-that is not an index.
+Another module records into a channel on the index of the old channels of this module,
+or a channel already has the index channel name `<identifier>_time`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Change the [identifier](/reference/hardware/devices#identifiers) of the module.
+Change the [identifier](/reference/hardware/devices#identifiers) of the module, or
+rename or delete the channel.
 
 </Problem.Fix>
 </Problem.Item>

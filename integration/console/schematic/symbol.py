@@ -172,6 +172,7 @@ class Symbol(ABC):
         self.layout.shift_click(self.locator)
 
     def set_label(self, label: str) -> None:
+        """Name the symbol, which its label draws."""
         self.click()
         selected_node = self.page.locator(".react-flow__node.selected")
         selected_node.wait_for(state="visible", timeout=5000)
@@ -181,7 +182,7 @@ class Symbol(ABC):
         label_tab = self.page.locator("[data-tab-key='label']").last
         label_tab.wait_for(state="visible", timeout=5000)
         click_past(label_tab)
-        self.layout.fill_input_field("Text", label)
+        self.layout.form_item("Label", "Name").locator("input").fill(label)
         self.label = label
 
     def channel_trigger(self, section: str) -> Locator:
@@ -189,11 +190,7 @@ class Symbol(ABC):
         return self.layout.form_section(section).locator(".pluto-channel__trigger")
 
     def set_channel(self, *, section: str, channel_name: str) -> None:
-        if channel_name is not None:
-            click_past(self.channel_trigger(section))
-            self.layout.select_from_dropdown(
-                channel_name, placeholder="Search", exact=True
-            )
+        self._pick_channel(self.layout.form_section(section), channel_name)
 
     def open_form_tab(self, tab: str) -> None:
         """Select the symbol and open a tab of its form.

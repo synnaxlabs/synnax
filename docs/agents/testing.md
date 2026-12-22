@@ -76,16 +76,16 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-pnpm build:console-vite                                                 # 1. build Console web assets
-cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
-cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
-mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
+pnpm build:console-vite                                   # 1. build Console web assets
+cp -r console/dist/* core/pkg/console/dist/               # 2. copy into Core's embed dir
+cd core && go build -ldflags="-w -s" -o synnax . && cd .. # 3.
+mkdir -p ~/synnax-data && cd ~/synnax-data                # 4. start server (in-memory)
 ./path/to/synnax start -mi --password synnax-test-password &
 cd integration && uv run tc console --password synnax-test-password # 5. run tests
 ```
 
-The `-tags=console` build tag activates `core/pkg/console/enabled.go`
-(`//go:embed all:dist`).
+The Core always embeds `core/pkg/console/dist`. It serves the Console when that
+directory holds an `index.html`, and a fallback page otherwise.
 
 ### Test conductor CLI (`uv run tc`)
 
@@ -120,6 +120,12 @@ failed cases again.
 Console test helpers in `/integration/console/`: `layout.py` (navigation, toolbars,
 keyboard), `context_menu.py`, `range/` / `tasks.py` / `statuses.py` (resource helpers),
 `case.py` (base `ConsoleCase` with Playwright setup).
+
+- Several Consoles: `ConsoleCase.open_console()` opens one more Console, with its own
+  login, on the project of the test. `tests/console/collaboration/` holds the cases.
+- A slow link: the `round_trip_ms` parameter of any Console case adds latency between
+  each Console and the Core, from when that Console is ready. `proxied = True` puts a
+  proxy on each link, in `self.proxies`, so a case can `delay`, `stall`, or `sever` one.
 
 ### Environment dependencies
 

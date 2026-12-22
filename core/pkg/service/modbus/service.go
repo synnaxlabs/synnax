@@ -31,6 +31,7 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -58,8 +59,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index and data type of each binding that open moves from
-	// Legacy.
+	// Channel gives the data type of each binding that open moves from Legacy.
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
@@ -193,9 +193,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				gorp.DanglingMigration(danglingServers),
 				readSamplesMigration,
 			),
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
+			SetEntryKey: (*ReadConfig).SetKey,
+			PatchEntry:  (*ReadConfig).Patch,
+			HashEntry:   (*ReadConfig).HashContent,
+			HashReferences: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				c *ReadConfig,
+				h *content.Hash,
+			) error {
+				return s.Servers.Hash(ctx, snap, h, c.Device)
+			},
+			HashedTables:  server.HashedTables(),
 			UpgradeEntry:  fitRead,
 			ValidateEntry: validateReadConfig,
 		},
@@ -215,9 +224,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				slices.Clip(writeMigrations),
 				gorp.DanglingMigration(danglingServers),
 			),
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
+			SetEntryKey: (*WriteConfig).SetKey,
+			PatchEntry:  (*WriteConfig).Patch,
+			HashEntry:   (*WriteConfig).HashContent,
+			HashReferences: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				c *WriteConfig,
+				h *content.Hash,
+			) error {
+				return s.Servers.Hash(ctx, snap, h, c.Device)
+			},
+			HashedTables:  server.HashedTables(),
 			ValidateEntry: validateWriteConfig,
 		},
 	); !ok(err, s.Write) {

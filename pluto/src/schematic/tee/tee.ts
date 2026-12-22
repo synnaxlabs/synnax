@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { deep, id, location, uuid, xy } from "@synnaxlabs/x";
+import { deep, direction, id, location, uuid, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
@@ -81,6 +81,10 @@ export interface Tap {
   points: xy.XY[];
   /** part is the index of the part that holds at, from points[part]. */
   part: number;
+  /** elbow is the free side a branch takes at the end of part. */
+  elbow?: location.Outer;
+  /** distance measures a rounded elbow at the visible pipe, before the cut. */
+  distance?: number;
   at: xy.XY;
 }
 
@@ -128,29 +132,95 @@ export const touch = ({
 
 export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
   /** lines are the drawn paths of pipes, by the keys of the pipes. */
-  lines: Iterable<{ key: string; points: xy.XY[] }>;
+  lines: Iterable<{ key: string; points: xy.XY[]; width?: number; tubular?: boolean }>;
+  /** source lets a pipe drawn directly from a port join a bend. */
+  source?: Edge.Lines.End["handle"];
   /** pipes are the pipes the cursor may join. Lines of other pipes are left out. */
   pipes: schematic.Edge[];
 }
 
-/** nearest returns the tap on any of the lines nearest the cursor, or null when none is
- * within reach. */
+// Measure the bend in coordinates along its two arms. The rounded path between
+// the tangents has coordinates r(1-t)² and rt². Include the short straight pieces
+// between the tangents and the first place a straight tap can land.
+const bendDistance = (x: number, y: number, radius: number, margin: number): number => {
+  const leg = (v: number) => Math.max(0, radius - v, v - margin);
+  let d = Math.min(Math.hypot(x, y), Math.hypot(leg(x), y), Math.hypot(x, leg(y)));
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 10; i++) {
+    const t = (lo + hi) / 2;
+    const u = 1 - t;
+    const dx = radius * u * u - x;
+    const dy = radius * t * t - y;
+    d = Math.min(d, Math.hypot(dx, dy));
+    if (t * dy > u * dx) hi = t;
+    else lo = t;
+  }
+  return d;
+};
+
+/** nearest returns the nearest eligible straight part or elbow. */
 export const nearest = ({
   lines,
   pipes,
   cursor,
   reach,
   margin,
+  source,
 }: NearestParams): Tap | null => {
+  const byKey = new Map(pipes.map((p) => [p.key, p]));
   let best: Tap | null = null;
-  let near = reach;
-  for (const line of lines) {
-    const pipe = pipes.find((e) => e.key === line.key);
+  let near = Infinity;
+  for (const { key, points, tubular, width } of lines) {
+    const pipe = byKey.get(key);
     if (pipe == null) continue;
-    const t = touch({ pipe, points: line.points, cursor, reach: near, margin });
-    if (t == null) continue;
-    near = xy.distance(t.at, cursor);
-    best = t;
+    const tube = source != null && tubular === true && width != null;
+    const limit = tube ? Math.max(reach, width / 2 + EPS) : reach;
+    const straight = touch({
+      pipe,
+      points,
+      cursor,
+      reach: Math.min(limit, near),
+      margin,
+    });
+    if (straight != null) {
+      near = xy.distance(straight.at, cursor);
+      best = straight;
+    }
+    if (!tube) continue;
+    const elbow = location.swap(source.orientation);
+    const heading = Edge.Route.OUTWARD[source.orientation];
+    const radius = Edge.Lines.cornerRadius(width);
+    for (let i = 1; i < points.length - 1; i++) {
+      const at = points[i];
+      if (xy.distance(at, cursor) > Math.max(margin, radius) + limit) continue;
+      const a = xy.sub(points[i - 1], at);
+      const b = xy.sub(points[i + 1], at);
+      const shortest = Math.min(Math.hypot(a.x, a.y), Math.hypot(b.x, b.y));
+      if (
+        shortest < margin ||
+        !(
+          (Math.abs(a.x) < EPS && Math.abs(b.y) < EPS) ||
+          (Math.abs(a.y) < EPS && Math.abs(b.x) < EPS)
+        ) ||
+        xy.dot(a, heading) < -EPS ||
+        xy.dot(b, heading) < -EPS
+      )
+        continue;
+      const delta = xy.sub(at, source.position);
+      const off = Math.abs(delta.x * heading.y - delta.y * heading.x);
+      if (xy.dot(delta, heading) < (off <= 1 ? margin : 2 * margin)) continue;
+      const p = xy.sub(cursor, at);
+      const d = bendDistance(
+        xy.dot(p, xy.normalize(a)),
+        xy.dot(p, xy.normalize(b)),
+        Math.min(radius, shortest / 2),
+        margin,
+      );
+      if (d >= limit || d >= near) continue;
+      near = d;
+      best = { pipe, points, at, part: i - 1, elbow, distance: d };
+    }
   }
   return best;
 };
@@ -197,7 +267,7 @@ const sideOf = (at: xy.XY, axis: "x" | "y", p: xy.XY): location.Outer | null => 
 /** side returns the side of a tap's part that p lies on, or null when p lies on the
  * line of the part. */
 export const side = (tap: Tap, p: xy.XY): location.Outer | null =>
-  sideOf(tap.at, axisAt(tap), p);
+  tap.elbow ?? sideOf(tap.at, axisAt(tap), p);
 
 export interface ApproachParams {
   tap: Tap;
@@ -231,10 +301,11 @@ export const approach = ({
   pull,
 }: ApproachParams): Approach | null => {
   const [a, b] = [tap.points[tap.part], tap.points[tap.part + 1]];
-  const along = axisAt(tap);
-  const across = along === "x" ? "y" : "x";
+  const along =
+    tap.elbow == null ? axisAt(tap) : direction.swap(location.direction(tap.elbow));
+  const across = direction.swap(along);
   const toward = Math.sign(tap.at[across] - from[across]);
-  if (toward === 0 || Math.abs(tap.at[across] - from[across]) < EPS) return null;
+  if (Math.abs(tap.at[across] - from[across]) < EPS) return null;
   const point = (al: number, ac: number): xy.XY =>
     along === "x" ? { x: al, y: ac } : { x: ac, y: al };
   const path: xy.XY[] = [];
@@ -245,11 +316,15 @@ export const approach = ({
   }
   const [lo, hi] = [Math.min(a[along], b[along]), Math.max(a[along], b[along])];
   const lined =
-    Math.abs(tap.at[along] - p[along]) <= pull && p[along] > lo && p[along] < hi;
+    tap.elbow == null &&
+    Math.abs(tap.at[along] - p[along]) <= pull &&
+    p[along] > lo &&
+    p[along] < hi;
   const at = lined ? point(p[along], tap.at[across]) : tap.at;
   const mid = (p[across] + at[across]) / 2;
   const jog = [point(p[along], mid), point(at[along], mid), at];
-  if (Math.abs(at[along] - p[along]) < EPS) path.push(at);
+  const offset = Math.abs(at[along] - p[along]);
+  if (tap.elbow == null ? offset <= EPS : offset < Edge.Route.SNAP) path.push(at);
   else if (heading[across] === 0) {
     const ahead = Math.sign(at[along] - p[along]) !== -heading[along];
     path.push(...(ahead ? [point(at[along], p[across]), at] : jog));
@@ -277,19 +352,23 @@ interface Halves {
   tail: string;
 }
 
+/** after returns the first vertex past the cut. An elbow consumes its vertex. */
+export const after = ({ part, elbow }: Tap): number => part + (elbow == null ? 1 : 2);
+
 /** halve returns the actions that split the pipe of a tap in two at a cut. Each half
  * keeps its corners and label copies. */
 const halve = (
-  { pipe, points, part }: Tap,
+  tap: Tap,
   { into, head, out, tail }: Cut,
   keys: Halves,
 ): schematic.Action[] => {
+  const { pipe, points, part } = tap;
   const { config } = pipe;
   const drawn = config.bends.length > 0 || config.segments.length > 0;
   const bendsOf = (path: xy.XY[]): xy.XY[] =>
     drawn ? Edge.Pen.clean(path).slice(1, -1) : [];
   const headPath = [...points.slice(0, part + 1), into];
-  const tailPath = [out, ...points.slice(part + 1)];
+  const tailPath = [out, ...points.slice(after(tap))];
   const [headLabel, tailLabel] = split(
     config.label,
     Edge.Path.lengthOf(points),
@@ -308,10 +387,9 @@ const halve = (
     }),
     schematic.addEdge({
       edge: {
+        ...pipe,
         key: keys.tail,
         source: tail,
-        target: pipe.target,
-        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
@@ -361,11 +439,11 @@ export const tee = (
       schematic.setNode({
         node: {
           key: node,
+          name: Node.builtinLabel(JUNCTION),
           position: xy.translate(at, { x: -HALF, y: -HALF }),
           config: Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: JUNCTION },
-            label: { label: Node.builtinLabel(JUNCTION) },
           }),
           ...(parent == null ? {} : { parent }),
         },
@@ -376,7 +454,7 @@ export const tee = (
           into: at,
           head: { node, param: PORT[outward(at, points[part])] },
           out: at,
-          tail: { node, param: PORT[outward(at, points[part + 1])] },
+          tail: { node, param: PORT[outward(at, points[after(tap)])] },
         },
         { head, tail },
       ),
@@ -402,10 +480,13 @@ const legOf = (pipe: schematic.Edge, node: string): Leg =>
     ? { end: pipe.source, bends: pipe.config.bends }
     : { end: pipe.target, bends: pipe.config.bends.toReversed() };
 
+const drawnText = ({ name, config }: schematic.Edge): string =>
+  Node.Label.drawnText(config.label, name);
+
 // Joins two pipes through a symbol. A drawn join turns at through when it is not null,
 // and runs straight from the last corner of one pipe to the first of the other when it
-// is. The join keeps the label of the first pipe, with the copies of both pipes when
-// their labels match. lengthOf estimates how long each pipe draws.
+// is. The join keeps the name and label of the first pipe, and the label positions of
+// both pipes when they draw the same text. lengthOf estimates how long each pipe draws.
 const join = (
   node: string,
   [a, b]: [schematic.Edge, schematic.Edge],
@@ -433,7 +514,7 @@ const join = (
   const { label } = first.config;
   const positions = [
     ...along(first, first.target.node !== node, 0, la),
-    ...(second.config.label.text === label.text
+    ...(drawnText(second) === drawnText(first)
       ? along(second, second.source.node !== node, la, lb)
       : []),
   ];
@@ -467,16 +548,12 @@ const joinable = (node: string, pipes: schematic.Edge[]): boolean => {
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-// Joining can reverse one pipe. State alone moves bands from source to target, so
-// reversing a pipe changes its flow direction even without a Rate binding.
+// Joining can reverse one pipe. A line moves its bands from source to target, so a
+// reversed pipe shows its flow the wrong way round.
 const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const x = a.config;
   const y = b.config;
-  if (
-    x.glow !== y.glow ||
-    x.stalenessTimeout !== y.stalenessTimeout ||
-    x.states.length !== y.states.length
-  )
+  if (x.stalenessTimeout !== y.stalenessTimeout || x.states.length !== y.states.length)
     return false;
   const reversed = (a.source.node === node) === (b.source.node === node);
   return x.states.every((state) => {
@@ -599,7 +676,7 @@ export const axisOf = ({ ports }: Inline): "x" | "y" | null => {
     const [lo, hi] = ACROSS[axis];
     const a = ports.find((p) => p.orientation === lo);
     const b = ports.find((p) => p.orientation === hi);
-    const across = axis === "x" ? "y" : "x";
+    const across = direction.swap(axis);
     if (a != null && b != null && Math.abs(a.position[across] - b.position[across]) < 1)
       return axis;
   }
@@ -622,7 +699,7 @@ export const splice = (
   const [a, b] = [points[part], points[part + 1]];
   const along = axisAt(tap);
   if (axisOf(node) !== along) return null;
-  const across = along === "x" ? "y" : "x";
+  const across = direction.swap(along);
   const [lo, hi] = ACROSS[along].map((o) =>
     node.ports.find((p) => p.orientation === o)!,
   );
@@ -826,7 +903,7 @@ export const convert = ({
         tail: forward ? beyond : toward,
       };
       const pair = rest.splice(0, 2);
-      let free = [...ACROSS[axisAt(t) === "x" ? "y" : "x"]];
+      let free = [...ACROSS[direction.swap(axisAt(t))]];
       const sides = pair.map((pipe) => {
         const heads = fromAt(pipe, at)
           .map((p) => side(t, p))

@@ -19,8 +19,11 @@ NI devices. For example, a setpoint on a schematic can drive a proportional valv
 
 Each output has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
-value of every output of the task in one call. A [function generator](#ao_func_gen) is
-different: it has no command or state channel, and it runs while the task runs.
+value of every output of the task in one call. Until an output gets its first command,
+each write gives it the value in its range nearest to 0, such as 4 mA for a range of 4
+to 20 mA, and its state channel starts at that value. A
+[function generator](#ao_func_gen) is different: it has no command or state channel, and
+it runs while the task runs.
 
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
@@ -159,7 +162,7 @@ outputs.
 
 Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
 this mode, so the task fails to start with a rate above 0. With a rate, the task writes
-all its outputs as one DAQmx task.
+all its outputs as one NI-DAQmx task.
 
 <Divider.Divider x />
 
@@ -270,10 +273,12 @@ the default `"Volts"`.
 <Problem.Item symptom={"An output does not change after a command."}>
 <Problem.Cause>
 
-The command was outside the **Range** of its channel. NI-DAQmx rejects it with no
-message, and the task also drops each command sent with it in the same write. The
-outputs and their state channels keep the last values that were written. Later commands
-still write.
+The command was outside the **Range** of its channel. NI-DAQmx rejects it, and the task
+shows the warning "Skipped out-of-range command" with the channel and the value. The
+output and its state channel keep the last value that was written. With an execution
+rate of 0, the other commands in the same write still apply. With a rate above 0, the
+task also drops each command sent with it in the same write. The next command that
+writes clears the warning.
 
 </Problem.Cause>
 <Problem.Fix>

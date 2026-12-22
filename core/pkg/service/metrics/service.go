@@ -169,7 +169,7 @@ func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
 		return g, err
 	}
-	if err = yieldName(ctx, cfg); err != nil {
+	if err := yieldName(ctx, cfg); err != nil {
 		return group.Group{}, err
 	}
 	return cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
@@ -233,7 +233,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
 	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
 	if errors.Is(err, license.ErrTooMany) {
-		if err = s.reportLimit(ctx, err); err != nil {
+		if err := s.reportLimit(ctx, err); err != nil {
 			return nil, err
 		}
 		return s, nil
@@ -241,12 +241,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.reportLimit(ctx, nil); err != nil {
+	if err := s.reportLimit(ctx, nil); err != nil {
 		return nil, err
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
 	// calculated channel expressions.
-	if err = s.createCalculatedChannels(ctx, namePrefix); err != nil {
+	if err := s.createCalculatedChannels(ctx, namePrefix); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -427,6 +427,9 @@ func (s *Service) run(ctx context.Context) error {
 	defer cancel()
 	requests, err := s.openWriter(sCtx)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
 	c := &collector{

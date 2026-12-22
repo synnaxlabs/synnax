@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,7 +80,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 	})
 
@@ -180,7 +181,7 @@ Proof union on method Method {
 			"schemas/synnax/auth.oracle", "auth",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		var frozen string
@@ -233,7 +234,7 @@ Thing struct {
 			"schemas/synnax/thing.oracle", "thing",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 	})
 
@@ -319,7 +320,7 @@ Log struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -394,7 +395,7 @@ Channel struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -463,7 +464,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -575,7 +576,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -779,7 +780,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -902,7 +903,7 @@ Log struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -1027,7 +1028,7 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze([]string{"schemas/synnax/doc"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1119,7 +1120,7 @@ var _ = Describe("Frozen enum that the live file omits", func() {
 			[]string{"schemas/synnax/doc"}, loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1233,7 +1234,7 @@ Doc struct {
 			[]string{"schemas/synnax/doc"}, loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1348,7 +1349,7 @@ Job struct {
 				loader,
 				nil,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 				&plugin.Request{
 					Resolutions: table,
@@ -1505,7 +1506,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1729,7 +1730,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1830,7 +1831,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1990,7 +1991,7 @@ Doc struct {
 				loader,
 				nil,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 				&plugin.Request{
 					Resolutions: table,
@@ -2034,7 +2035,7 @@ var _ = Describe("Minting on top of a version", func() {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(live, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -2376,7 +2377,7 @@ Cfg struct {
 	rate float64 = 0.2
 }
 `, "schemas/synnax/cfg.oracle", "cfg", analyzer.NewStandardFileLoader(root), table)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{
 				Resolutions: table,
 				RepoRoot:    root,
@@ -2454,7 +2455,7 @@ Thing struct {
 	name string
 }
 `, "schemas/synnax/thing.oracle", "thing", loader, table)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		}
 		diag := analyzer.AnalyzeSeeded(`
 @go output "core/other"
@@ -2464,7 +2465,7 @@ Other struct {
 	name string
 }
 `, "schemas/synnax/other.oracle", "other", loader, table)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		files := make(map[string]string, len(resp.Files))
@@ -2533,7 +2534,7 @@ Other struct {
 			loader,
 			table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().
 			To(MatchError(ContainSubstring("has no versioned Go output")))
@@ -2595,7 +2596,7 @@ Channel struct {
 		loader := analyzer.NewStandardFileLoader(root)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(live, livePath, "channel", loader, table)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,

@@ -252,19 +252,6 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should leave out the devices the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					Where: &device.Where{Serial: &filter.String{Eq: d.Serial}},
-				},
-			))
-			Expect(res.Devices).To(BeEmpty())
-		})
-
 		It("Should filter by serial and attach the status", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			createDevice(ctx)
@@ -315,21 +302,7 @@ var _ = Describe("Service", func() {
 			}),
 		)
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			createDevice(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					Where: &device.Where{Name: &filter.String{Eq: &d.Name}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Devices).To(HaveLen(1))
-		})
-
-		testutil.DescribeNameOrder(func() testutil.NameOrder[device.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[device.Key] {
 			return testutil.NameOrder[device.Key]{
 				Create: func(ctx SpecContext, name string) device.Key {
 					return createDevice(
@@ -371,37 +344,6 @@ var _ = Describe("Service", func() {
 			}
 		})
 
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createDevice(ctx)
-			b := createDevice(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apidevice.RetrieveRequest{
-				Where: &device.Where{
-					Name: &filter.String{In: []string{a.Name, b.Name}},
-				},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Devices).To(HaveLen(1))
-			req.After = &apidevice.Cursor{Key: first.Devices[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Devices).To(HaveLen(1))
-			Expect(second.Devices[0].Key).ToNot(Equal(first.Devices[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apidevice.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apidevice.RetrieveRequest{
@@ -411,16 +353,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.model.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no devices for a zero limit", func(ctx SpecContext) {
-			createDevice(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Devices).To(BeEmpty())
 		})
 
 		It("Should return no devices for a missing key", func(ctx SpecContext) {

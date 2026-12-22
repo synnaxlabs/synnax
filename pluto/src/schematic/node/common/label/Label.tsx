@@ -14,6 +14,11 @@ import { type CSSProperties, type FC, memo, type ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
+import {
+  drawnText,
+  type TextHandlers,
+  writeText,
+} from "@/schematic/node/common/label/text";
 import type { Primitive } from "@/schematic/node/common/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
@@ -30,9 +35,10 @@ export const WRAP_WIDTH_DRAG_SCALE = { x: 1, y: 0.5 };
 export const TEXT_ALIGNS: Record<schematic.FlexAlignment, CSSProperties["textAlign"]> =
   { start: "start", center: "center", end: "end", stretch: undefined };
 
-export interface LabelProps {
+export interface LabelProps extends TextHandlers<Config> {
   config: Config;
-  onChange?: (next: { label: Config }) => void;
+  /** The name of the node, which the label draws unless it has its own text. */
+  name: string;
 }
 
 interface InternalProps
@@ -40,10 +46,17 @@ interface InternalProps
   style?: CSSProperties;
 }
 
-const Internal = ({ config, onChange, style: baseStyle, ...rest }: InternalProps) => {
-  const { label = "", level = "p", direction: dir, align, maxInlineSize } = config;
-  const handleLabelChange = (value: string) =>
-    onChange?.({ label: { ...config, label: value } });
+const Internal = ({
+  config,
+  name,
+  onChange,
+  onNameChange,
+  style: baseStyle,
+  ...rest
+}: InternalProps) => {
+  const { level = "p", direction: dir, align, maxInlineSize } = config;
+  const handleTextChange = (value: string) =>
+    writeText(config, value, { onChange, onNameChange });
   const style = {
     textAlign: TEXT_ALIGNS[align],
     maxInlineSize,
@@ -56,23 +69,24 @@ const Internal = ({ config, onChange, style: baseStyle, ...rest }: InternalProps
       alignSelf={align}
       className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir))}
       level={level}
-      value={label}
-      onChange={handleLabelChange}
+      value={drawnText(config, name)}
+      onChange={handleTextChange}
       allowEmpty
     />
   );
 };
 
-export const Label = Grid.createItem(({ config, onChange }: Partial<LabelProps>) => {
-  if (config == null || config.label == null || config.label.length == 0) return null;
+export const Label = Grid.createItem((props: LabelProps) => {
+  const { config, name, onChange } = props;
+  if (drawnText(config, name) === "") return null;
   const orientation = config.orientation ?? "top";
   return (
     <Grid.Item
       itemKey="label"
       location={orientation}
-      onLocationChange={(loc) => onChange?.({ label: { ...config, orientation: loc } })}
+      onLocationChange={(loc) => onChange({ label: { ...config, orientation: loc } })}
     >
-      <Internal config={config} onChange={onChange} />
+      <Internal {...props} />
     </Grid.Item>
   );
 });
@@ -97,6 +111,8 @@ export const createLabeled = <C extends LabeledConfig>(
   const Sym = BaseSymbol as FC<Primitive.SVGBasedProps>;
   const Inner = ({
     nodeKey,
+    name,
+    onNameChange,
     onConfigChange,
     selected,
     config,
@@ -114,7 +130,12 @@ export const createLabeled = <C extends LabeledConfig>(
           onConfigChange(onResize(d, config as C))
         }
       >
-        <Label config={label} onChange={onConfigChange} />
+        <Label
+          config={label}
+          name={name}
+          onChange={onConfigChange}
+          onNameChange={onNameChange}
+        />
         <Sym orientation={orientation} {...rest} />
       </Grid.Grid>
     );

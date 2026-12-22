@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -88,15 +89,10 @@ var _ = Describe("Deployed program reference changes", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &d.task)
 		})).To(Succeed())
-		Eventually(func(g Gomega) {
-			var a arc.Arc
-			g.Expect(svc.Arc.NewRetrieve().
-				Where(arc.MatchKeys(d.arc.Base().Key)).
-				Entry(&a).
-				Exec(ctx, db)).To(Succeed())
-			g.Expect(a.Base().Reads).To(Equal([]channel.Key{d.chs[0].Key()}))
-			g.Expect(a.Base().Writes).To(Equal([]channel.Key{d.chs[1].Key()}))
-		}).WithTimeout(10 * time.Second).Should(Succeed())
+		arctestutil.AwaitLists(ctx, svc.Arc, db, d.arc.Base().Key, SatisfyAll(
+			HaveField("Reads", Equal([]channel.Key{d.chs[0].Key()})),
+			HaveField("Writes", Equal([]channel.Key{d.chs[1].Key()})),
+		))
 		return d
 	}
 	deploy := func(ctx SpecContext, d deployment) {

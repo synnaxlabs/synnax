@@ -1180,6 +1180,7 @@ func (s *Server) getAuthorityEntryCompletions(
 		if t.Kind != types.KindChan || existingSet.Contains(name) {
 			return
 		}
+		existingSet.Add(name)
 		items = append(items, protocol.CompletionItem{
 			Label:  name,
 			Kind:   protocol.CompletionItemKindVariable,

@@ -39,12 +39,14 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 - **On command** -> a target with no period sends one message for each command. Commands
   written at the same time go out in one message. A field with no new command sends the
-  last command of its channel.
+  last command of its channel, but never one that the task dropped.
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first message, or another target
+  fails in a write with a command for it, the task drops each command that waits for
+  that message. Each of these fields then sends its default, or waits for a new command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as a
   value outside the min and max of the field, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
@@ -53,7 +55,7 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 ## Create a TCP write task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create write task**. You
@@ -137,29 +139,95 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 `sy.icd.ValueWriteBinding(field=unit.key, value=sy.icd.IntegerWriteValue(value=3))`.
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```typescript
+import { icd, tcp } from "@synnaxlabs/client";
+
+const [server] = await client.tcp.servers.retrieve({
+  where: { name: { eq: "Controller" } },
+});
+const time = await client.channels.create({
+  name: "setpoint_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const setpointCmd = await client.channels.create({
+  name: "setpoint_cmd",
+  index: time.key,
+  dataType: "float64",
+});
+
+// Sends lines such as "SET,37.25".
+const setpoint = icd.delimitedTextFieldZ.parse({
+  encoding: "delimited",
+  name: "setpoint",
+  position: 1,
+});
+const message = icd.messageZ.parse({
+  name: "setpoint",
+  payload: { format: "text", prefix: "SET", fields: [setpoint] },
+});
+const ic = await client.icds.create({
+  name: "Controller",
+  messages: [message],
+  framing: { type: "delimited", delimiter: "\n" },
+});
+
+const task = await client.tasks.create({
+  name: "Controller",
+  rack: server.rack,
+  type: "tcp_write",
+  config: tcp.writeConfigZ.parse({
+    device: server.key,
+    targets: [
+      {
+        icd: ic.key,
+        message: {
+          message: message.key,
+          bindings: [
+            { type: "channel", field: setpoint.key, channel: setpointCmd.key },
+          ],
+        },
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+To send on a cycle, set `period: TimeSpan.milliseconds(100)` on the target. To send a
+fixed value, use a binding of type `value`, such as
+`{ type: "value", field: unit.key, value: { type: "integer", value: "3" } }`.
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field | Default | Notes                                        |
-| ------------- | ------------ | ------- | -------------------------------------------- |
-| TCP device    | `device`     |         | The key of the device.                       |
-| Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
+| Field        | Default | Notes                                                 |
+| ------------ | ------- | ----------------------------------------------------- |
+| `device`     |         | The key of the device. **TCP device** in the Console. |
+| `auto_start` | `false` | Starts the task each time the Driver starts.          |
 
 A target has these settings:
 
-| Setting                             | Default    | Notes                                                    |
-| ----------------------------------- | ---------- | -------------------------------------------------------- |
-| Message format <small>`icd`</small> |            | The ICD that holds the message.                          |
-| Message <small>`message`</small>    |            | The message to send, and the bindings of its fields.     |
-| Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
-| <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
+| Field      | Default | Notes                                                              |
+| ---------- | ------- | ------------------------------------------------------------------ |
+| `icd`      |         | The ICD that holds the message. **Message format** in the Console. |
+| `message`  |         | The message to send, and the bindings of its fields.               |
+| `period`   |         | How often the target sends. Absent sends on each command.          |
+| `disabled` | `false` | A disabled target sends nothing.                                   |
 
-A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
-commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field
-with no binding sends its default.
+A binding fills one field of the message. It sends the commands of a `channel` or a
+fixed `value`. In Python, these are `sy.icd.ChannelWriteBinding` and
+`sy.icd.ValueWriteBinding`. In TypeScript, they are plain objects of type `"channel"`
+and `"value"`. A field with no binding sends its default.
 
 <Divider.Divider x />
 
@@ -186,14 +254,14 @@ Open the ICD in the ICD editor and set its
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The Driver cannot connect to the device, or the connection dropped. The task drops the
-command. It does not send the command later.
+The Driver cannot connect to the device, or the connection dropped. The task tries again
+for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Check that the device is on and listens on its port. After a failure, the Driver waits
-up to 10 seconds before it tries again, and it drops each command in that time. See
+Check that the device is on and listens on its port. See
 [connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
 
 A command whose message does not fit the framing stops the task with the error "Failed

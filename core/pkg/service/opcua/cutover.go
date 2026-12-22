@@ -62,7 +62,11 @@ const (
 	minSessionTimeout        = telem.Second
 )
 
-var readMigrations = []gorp.Migration{v2.ReadMigration}
+// readMigrations returns the migrations of the stored read configs in their v2 shape.
+// The cutover runs them before the move, and the table then skips them.
+func readMigrations(cfg ServiceConfig) []gorp.Migration {
+	return []gorp.Migration{v2.ReadMigration, readIndexMigration(cfg.Channel)}
+}
 
 // cutover moves the legacy devices into the server table. It first brings the stored
 // read configs to their current shape, and the stored tasks to the shape that holds
@@ -73,7 +77,7 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       types.Name[ReadConfig](),
-		Migrations:      readMigrations,
+		Migrations:      readMigrations(cfg),
 	}); err != nil {
 		return err
 	}
@@ -123,10 +127,10 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 			for _, d := range rows {
-				if err = m.run(ctx, d); err != nil {
+				if err := m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
+				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -160,7 +164,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	); err != nil {
 		return err
 	}
-	if err = m.credentials(ctx, d, p.Connection, &next); err != nil {
+	if err := m.credentials(ctx, d, p.Connection, &next); err != nil {
 		return err
 	}
 	if err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next); err != nil {
@@ -173,7 +177,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		device.Drop(m.ins, d, err.Error())
 		return nil
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
 	); err != nil {
 		return err

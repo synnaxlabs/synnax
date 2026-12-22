@@ -43,7 +43,6 @@ type indexes struct {
 	name         *gorp.SortedIndex[Key, *Cluster, string]
 	rack         *gorp.KeyReference[Key, *Cluster, rack.Key]
 	group        *gorp.KeyReference[Key, *Cluster, group.Key]
-	readsIndex   *gorp.KeyReference[Key, *Cluster, channel.Key]
 	readsChannel *gorp.KeyReference[Key, *Cluster, channel.Key]
 	search       *gorp.SearchIndex[Key, *Cluster]
 }
@@ -98,60 +97,6 @@ func newIndexes() indexes {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Cluster, channel.Key]{
-			Name:     "reads.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Cluster) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if targets == nil {
-						targets = make([]channel.Key, 0, len(e.Reads))
-					}
-					targets = append(targets, v1.Index)
-				}
-				return targets
-			},
-			Locate: func(e *Cluster, t channel.Key) []string {
-				for i4, v5 := range e.Reads {
-					if v5.Index == t {
-						return []string{"reads", strconv.Itoa(i4), "index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Cluster, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v2 Read) bool {
-					if v2.Index == t {
-						return true
-					}
-					return false
-				})
-			},
-			Drop: func(e *Cluster, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v6 Read) bool {
-					if v6.Index == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Cluster,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i3 := range e.Reads {
-					if t, ok := to[e.Reads[i3].Index]; ok {
-						e.Reads[i3].Index = t
 					}
 				}
 				return nil
@@ -235,7 +180,6 @@ func (i indexes) references() []gorp.Reference[Key, *Cluster] {
 	return []gorp.Reference[Key, *Cluster]{
 		i.rack,
 		i.group,
-		i.readsIndex,
 		i.readsChannel,
 	}
 }

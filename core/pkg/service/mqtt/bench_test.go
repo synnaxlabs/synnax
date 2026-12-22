@@ -189,7 +189,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 				bindings = append(bindings, binding(m, i+1, ch))
 			}
 			read := readMessage(m, bindings...)
-			read["index"] = fieldKey(m, 0)
+			read["time"] = fieldKey(m, 0)
 			const topic = "bench/reading"
 			total := sc.messages()
 			start(

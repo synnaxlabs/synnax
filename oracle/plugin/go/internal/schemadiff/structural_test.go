@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("StructurallyEqual", func() {
@@ -27,7 +28,7 @@ var _ = Describe("StructurallyEqual", func() {
 			"schemas/synnax/channel.oracle", "channel",
 			testutil.NewMockFileLoader(), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return table
 	}
 	typeOf := func(t *resolution.Table, name string) resolution.Type {
@@ -110,7 +111,7 @@ var _ = Describe("StructurallyEqual", func() {
 					def+"\n}\n",
 				"schemas/synnax/channel.oracle", "channel", loader, table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 		a, b, c := analyzeSpan("5000000000"), analyzeSpan("5s"), analyzeSpan("6s")
@@ -148,7 +149,7 @@ var _ = Describe("StructurallyEqual", func() {
 				source,
 				"schemas/synnax/channel.oracle", "channel", loader, table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 

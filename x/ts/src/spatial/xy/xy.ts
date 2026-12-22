@@ -107,14 +107,19 @@ interface Translate {
   (a: Crude, direction: location.XY, xy: Crude): XY;
 }
 
-export const translate: Translate = (a, b, v, ...cb): XY => {
+export const translate: Translate = (
+  a: Crude,
+  b: Crude | Direction | location.XY,
+  v?: number | Crude,
+  ...cb: Crude[]
+): XY => {
   if (typeof b === "string") {
     if (typeof v !== "number") throw new Error("The value must be a number.");
     if (b === "x") return translateX(a, v);
     return translateY(a, v);
   }
   if (typeof b === "object" && "x" in b && typeof b.x === "string") {
-    const amnt = construct(v);
+    const amnt = construct(v as Crude);
     const root = construct(a);
     if (b.x === "left") amnt.x = -amnt.x;
     else if (b.x === "center") amnt.x = 0;

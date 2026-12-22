@@ -261,7 +261,9 @@ class TestImpact:
     def test_folder_delete_pick(self, client: sy.Synnax) -> None:
         """Should refuse a pick on a folder delete"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="a folder delete or ungroup takes no picks"
+        ):
             client.impact.plan(
                 sy.impact.delete_groups([g.key]),
                 picks=[
@@ -425,7 +427,7 @@ class TestImpact:
 
     def test_import_file_no_filename(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should refuse an import with no filename"""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="filename: required"):
             client.impact.plan(sy.impact.import_file(self._log_file(tmp_path), ""))
 
 

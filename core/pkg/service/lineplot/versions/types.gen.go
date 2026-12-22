@@ -16,25 +16,11 @@ import "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v11.Key
 
-// TickType selects how an axis renders its tick labels.
-type TickType = v11.TickType
-
-const (
-	// TickTypeLinear labels ticks with numeric values.
-	TickTypeLinear TickType = v11.TickTypeLinear
-	// TickTypeTime labels ticks with timestamps.
-	TickTypeTime TickType = v11.TickTypeTime
-)
-
-// XAxisKey names one of the two x-axes. X-axes carry a single channel each.
+// XAxisKey names the x-axis. The x-axis carries a single channel.
 type XAxisKey = v11.XAxisKey
 
-const (
-	// XAxisKeyX1 is the x-axis at the bottom of the plot.
-	XAxisKeyX1 XAxisKey = v11.XAxisKeyX1
-	// XAxisKeyX2 is the x-axis at the top of the plot.
-	XAxisKeyX2 XAxisKey = v11.XAxisKeyX2
-)
+// XAxisKeyX1 is the x-axis at the bottom of the plot.
+const XAxisKeyX1 XAxisKey = v11.XAxisKeyX1
 
 // YAxisKey names one of the four y-axes. Y-axes carry zero or more channels each.
 type YAxisKey = v11.YAxisKey
@@ -50,14 +36,12 @@ const (
 	YAxisKeyY4 YAxisKey = v11.YAxisKeyY4
 )
 
-// AxisKey names one of the six fixed plot axes.
+// AxisKey names one of the five fixed plot axes.
 type AxisKey = v11.AxisKey
 
 const (
 	// AxisKeyX1 is the x-axis at the bottom of the plot.
 	AxisKeyX1 AxisKey = v11.AxisKeyX1
-	// AxisKeyX2 is the x-axis at the top of the plot.
-	AxisKeyX2 AxisKey = v11.AxisKeyX2
 	// AxisKeyY1 is a y-axis on the left of the plot.
 	AxisKeyY1 AxisKey = v11.AxisKeyY1
 	// AxisKeyY2 is a y-axis on the right of the plot.
@@ -74,7 +58,7 @@ type Title = v11.Title
 // Legend is the plot legend configuration.
 type Legend = v11.Legend
 
-// Channels binds channel keys to each axis. x1 and x2 are single-channel; y1 through y4
+// Channels binds channel keys to each axis. x1 holds a single channel; y1 through y4
 // carry zero or more channels each.
 type Channels = v11.Channels
 
@@ -84,10 +68,7 @@ type Channels = v11.Channels
 // to the server; when true, Axis.bounds holds the user-set value.
 type ManualBounds = v11.ManualBounds
 
-// Axis is the configuration for a single plot axis.
-type Axis = v11.Axis
-
-// Axes bundles configuration for all six fixed plot axes.
+// Axes bundles configuration for all five fixed plot axes.
 type Axes = v11.Axes
 
 // Line is the per-line styling and reduction configuration.
@@ -125,7 +106,7 @@ const (
 	DetailHigh Detail = v11.DetailHigh
 )
 
-// TimeMode selects where an x axis draws the ranges of a line plot.
+// TimeMode selects where a time x-axis draws the ranges of a line plot.
 type TimeMode = v11.TimeMode
 
 const (
@@ -134,3 +115,36 @@ const (
 	// TimeModeRelative draws each range from its zero, its start or a custom T0.
 	TimeModeRelative TimeMode = v11.TimeModeRelative
 )
+
+// XAxisKind is what the x-axis plots against. The Core keeps it in step with the data
+// type of the x channel.
+type XAxisKind = v11.XAxisKind
+
+// XAxisKindVariant is implemented by every XAxisKind variant.
+type XAxisKindVariant = v11.XAxisKindVariant
+
+// XAxisKindType is the "type" value that selects a variant of XAxisKind.
+type XAxisKindType = v11.XAxisKindType
+
+const (
+	// TimeXAxisKindType plots the lines against time. The x channel is absent or a
+	// timestamp channel.
+	TimeXAxisKindType XAxisKindType = v11.TimeXAxisKindType
+	// ValueXAxisKindType plots the lines against the values of the x channel, which is
+	// not a timestamp channel.
+	ValueXAxisKindType XAxisKindType = v11.ValueXAxisKindType
+)
+
+// TimeXAxisKind plots the lines against time. The x channel is absent or a timestamp
+// channel.
+type TimeXAxisKind = v11.TimeXAxisKind
+
+// ValueXAxisKind plots the lines against the values of the x channel, which is not a
+// timestamp channel.
+type ValueXAxisKind = v11.ValueXAxisKind
+
+// XAxis is the configuration of the x-axis.
+type XAxis = v11.XAxis
+
+// YAxis is the configuration of one y-axis.
+type YAxis = v11.YAxis

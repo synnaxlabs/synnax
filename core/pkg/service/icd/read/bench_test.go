@@ -65,7 +65,7 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 	m := jsonMessage("bench", fields...)
 	rm := readOf(m, bindings...)
 	if stamped {
-		rm = indexed(ts, rm)
+		rm = timed(ts, rm)
 	}
 	ic := icd.ICD{Key: uuid.New(), Name: "bench", Messages: []icd.Message{m}}
 	rd := readAt(0, ic.Key, rm)

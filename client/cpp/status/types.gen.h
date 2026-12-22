@@ -28,8 +28,17 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/timestamp.h"
 
-#include "core/pkg/api/status/pb/status.pb.h"
-#include "core/pkg/service/status/pb/status.pb.h"
+namespace api::status::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::status::pb {
+class Status;
+class Where;
+}
 
 namespace synnax::status {
 

@@ -242,10 +242,7 @@ func (c current) restore(w io.Writer, to string) error {
 
 // removeStaged removes the staged binary, if it exists.
 func removeStaged(staged string) error {
-	if err := os.Remove(staged); !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return errors.Skip(os.Remove(staged), os.ErrNotExist)
 }
 
 // installation returns the Core service on this host, and reports whether there is one.

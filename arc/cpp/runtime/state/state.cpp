@@ -83,7 +83,7 @@ std::pair<std::shared_ptr<State>, x::errors::Error>
 State::open(const Config &cfg, errors::Handler error_handler) {
     return open(
         cfg,
-        std::make_shared<stl::channels::State>(cfg.channels),
+        std::make_shared<stl::channels::State>(cfg.channels, cfg.groups),
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
         std::make_shared<stl::stateful::Variables>(),
@@ -341,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+void State::set_reserved(const x::telem::Timestamp last) {
+    this->channel->set_reserved(last);
+}
+
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     const auto highest = this->channel->flush_into(out, now);
@@ -513,6 +517,8 @@ std::pair<Series, bool> Node::consume_input(const size_t i) {
     this->accumulated[i].time = src.time;
     this->accumulated[i].last_rev = src.rev;
     this->accumulated[i].consumed = true;
+    this->aligned_data[i] = src.data;
+    this->aligned_time[i] = src.time;
     return {src.data, true};
 }
 

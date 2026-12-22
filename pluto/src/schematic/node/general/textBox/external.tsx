@@ -28,6 +28,7 @@ const Preview = ({
 export const spec: Spec<"text_box", schematic.TextBoxNodeConfig> = {
   key: "text_box",
   name: "Text box",
+  defaultName: "",
   value: "Text box",
   Form: TextBoxForm,
   Node: Symbol,

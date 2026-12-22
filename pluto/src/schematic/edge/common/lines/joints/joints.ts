@@ -356,6 +356,14 @@ const join = (at: xy.XY, arms: Arm[], jointOf: JointOf): void => {
   }
 };
 
+export const createJoint = (): Joint => ({
+  ends: [
+    { overlap: 0, stop: 0, reach: 0 },
+    { overlap: 0, stop: 0, reach: 0 },
+  ],
+  shapes: [],
+});
+
 /**
  * meet finds the points where two or more tubes end, and returns what each tube that
  * ends at one draws there. At a tee or cross, the main is the pair of arms that meet
@@ -390,13 +398,7 @@ export const meet = (tubes: Tube[]): Map<string, Joint> => {
   const jointOf = (key: string): Joint => {
     let joint = joints.get(key);
     if (joint == null) {
-      joint = {
-        ends: [
-          { overlap: 0, stop: 0, reach: 0 },
-          { overlap: 0, stop: 0, reach: 0 },
-        ],
-        shapes: [],
-      };
+      joint = createJoint();
       joints.set(key, joint);
     }
     return joint;

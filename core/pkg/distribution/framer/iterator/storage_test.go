@@ -273,8 +273,13 @@ var _ = Describe("Storage stream read failures", func() {
 		}))).To(BeTrue())
 		MustCommit(w)
 		Expect(w.Close()).To(Succeed())
-		Expect(os.Remove(filepath.Join(dir, "cesium", bad.String(), "1.domain"))).
-			To(Succeed())
+		segments := MustSucceed(filepath.Glob(
+			filepath.Join(dir, "cesium", bad.String(), "*.seg"),
+		))
+		Expect(segments).ToNot(BeEmpty())
+		for _, segment := range segments {
+			Expect(os.Remove(segment)).To(Succeed())
+		}
 	})
 
 	DescribeTable("Should acknowledge a read where one channel fails, and send the "+

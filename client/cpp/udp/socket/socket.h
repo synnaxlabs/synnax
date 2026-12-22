@@ -22,8 +22,15 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/net/json.gen.h"
 
-#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
-#include "core/pkg/transport/grpc/udp/socket/socket.pb.h"
+namespace api::udp_socket::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::udp_socket {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::udp::socket {
 /// @brief the transport that creates UDP sockets.

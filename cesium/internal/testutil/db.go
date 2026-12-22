@@ -72,7 +72,7 @@ func ReadUnary(
 	db *unary.DB,
 	tr telem.TimeRange,
 ) (frame channel.Frame, err error) {
-	iter, err := db.OpenIterator(unary.IterRange(tr))
+	iter, err := db.OpenIterator(unary.IteratorConfig{Bounds: tr})
 	if err != nil {
 		return frame, err
 	}
@@ -84,4 +84,24 @@ func ReadUnary(
 		frame = frame.Extend(iter.Value())
 	}
 	return frame, nil
+}
+
+// WriteUnary writes series to db in a domain that starts at start, and commits it.
+func WriteUnary(
+	ctx context.Context,
+	db *unary.DB,
+	start telem.TimeStamp,
+	series telem.Series,
+) (err error) {
+	w, err := db.OpenWriter(ctx, unary.WriterConfig{Start: start})
+	if err != nil {
+		return err
+	}
+	w.SetDomainStart(start)
+	defer func() { err = errors.Combine(err, w.Close(ctx)) }()
+	if _, _, err = w.WriteUnless(ctx, series, nil); err != nil {
+		return err
+	}
+	_, err = w.Commit(ctx)
+	return err
 }

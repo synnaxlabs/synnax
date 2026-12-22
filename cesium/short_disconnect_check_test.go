@@ -38,6 +38,9 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 			next:   15,
 		}
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 
 	openLive := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()

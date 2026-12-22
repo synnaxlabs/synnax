@@ -43,7 +43,6 @@ type indexes struct {
 	name                *gorp.SortedIndex[Key, *Broker, string]
 	rack                *gorp.KeyReference[Key, *Broker, rack.Key]
 	group               *gorp.KeyReference[Key, *Broker, group.Key]
-	readsIndex          *gorp.KeyReference[Key, *Broker, channel.Key]
 	readsChannel        *gorp.KeyReference[Key, *Broker, channel.Key]
 	writesChannel       *gorp.KeyReference[Key, *Broker, channel.Key]
 	edgeCommandsChannel *gorp.KeyReference[Key, *Broker, channel.Key]
@@ -100,98 +99,6 @@ func newIndexes() indexes {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Broker, channel.Key]{
-			Name:     "reads.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Broker) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					switch v2 := v1.Variant.(type) {
-					case PlainRead:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Reads))
-						}
-						targets = append(targets, v2.Index)
-					case SparkplugRead:
-						if targets == nil {
-							targets = make([]channel.Key, 0, len(e.Reads))
-						}
-						targets = append(targets, v2.Index)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Broker, t channel.Key) []string {
-				for i7, v8 := range e.Reads {
-					switch v9 := v8.Variant.(type) {
-					case PlainRead:
-						if v9.Index == t {
-							return []string{"reads", strconv.Itoa(i7), "index"}
-						}
-					case SparkplugRead:
-						if v9.Index == t {
-							return []string{"reads", strconv.Itoa(i7), "index"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Broker, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v3 Read) bool {
-					switch v4 := v3.Variant.(type) {
-					case PlainRead:
-						if v4.Index == t {
-							return true
-						}
-					case SparkplugRead:
-						if v4.Index == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Drop: func(e *Broker, t channel.Key) {
-				e.Reads = slices.DeleteFunc(e.Reads, func(v10 Read) bool {
-					switch v11 := v10.Variant.(type) {
-					case PlainRead:
-						if v11.Index == t {
-							return true
-						}
-					case SparkplugRead:
-						if v11.Index == t {
-							return true
-						}
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Broker,
-				to map[channel.Key]channel.Key,
-			) error {
-				for i5 := range e.Reads {
-					switch v6 := e.Reads[i5].Variant.(type) {
-					case PlainRead:
-						if t, ok := to[v6.Index]; ok {
-							v6.Index = t
-						}
-						e.Reads[i5].Variant = v6
-					case SparkplugRead:
-						if t, ok := to[v6.Index]; ok {
-							v6.Index = t
-						}
-						e.Reads[i5].Variant = v6
 					}
 				}
 				return nil
@@ -459,7 +366,6 @@ func (i indexes) references() []gorp.Reference[Key, *Broker] {
 	return []gorp.Reference[Key, *Broker]{
 		i.rack,
 		i.group,
-		i.readsIndex,
 		i.readsChannel,
 		i.writesChannel,
 		i.edgeCommandsChannel,

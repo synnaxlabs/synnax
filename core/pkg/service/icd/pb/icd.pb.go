@@ -1311,7 +1311,9 @@ type IdentifierCanPayload struct {
 	BitrateSwitched bool `protobuf:"varint,4,opt,name=bitrate_switched,json=bitrateSwitched,proto3" json:"bitrate_switched,omitempty"`
 	// mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
-	Mask          *uint32 `protobuf:"varint,5,opt,name=mask,proto3,oneof" json:"mask,omitempty"`
+	Mask *uint32 `protobuf:"varint,5,opt,name=mask,proto3,oneof" json:"mask,omitempty"`
+	// transport is how the message crosses the bus.
+	Transport     *Transport `protobuf:"bytes,6,opt,name=transport,proto3" json:"transport,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1379,6 +1381,13 @@ func (x *IdentifierCanPayload) GetMask() uint32 {
 		return *x.Mask
 	}
 	return 0
+}
+
+func (x *IdentifierCanPayload) GetTransport() *Transport {
+	if x != nil {
+		return x.Transport
+	}
+	return nil
 }
 
 type IdentifierFieldPayload struct {
@@ -3089,6 +3098,114 @@ func (x *RawValueUnsignedPayload) GetValue() uint64 {
 	return 0
 }
 
+type TransportFramePayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TransportFramePayload) Reset() {
+	*x = TransportFramePayload{}
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransportFramePayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransportFramePayload) ProtoMessage() {}
+
+func (x *TransportFramePayload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransportFramePayload.ProtoReflect.Descriptor instead.
+func (*TransportFramePayload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{51}
+}
+
+type TransportJ1939Payload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TransportJ1939Payload) Reset() {
+	*x = TransportJ1939Payload{}
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransportJ1939Payload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransportJ1939Payload) ProtoMessage() {}
+
+func (x *TransportJ1939Payload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransportJ1939Payload.ProtoReflect.Descriptor instead.
+func (*TransportJ1939Payload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{52}
+}
+
+type TransportFastPacketPayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TransportFastPacketPayload) Reset() {
+	*x = TransportFastPacketPayload{}
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TransportFastPacketPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TransportFastPacketPayload) ProtoMessage() {}
+
+func (x *TransportFastPacketPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TransportFastPacketPayload.ProtoReflect.Descriptor instead.
+func (*TransportFastPacketPayload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{53}
+}
+
 // Identifier selects which frames on a bus belong to a binary message.
 type Identifier struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3103,7 +3220,7 @@ type Identifier struct {
 
 func (x *Identifier) Reset() {
 	*x = Identifier{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[51]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3115,7 +3232,7 @@ func (x *Identifier) String() string {
 func (*Identifier) ProtoMessage() {}
 
 func (x *Identifier) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[51]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3128,7 +3245,7 @@ func (x *Identifier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identifier.ProtoReflect.Descriptor instead.
 func (*Identifier) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{51}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *Identifier) GetVariant() isIdentifier_Variant {
@@ -3189,7 +3306,7 @@ type BinaryField struct {
 
 func (x *BinaryField) Reset() {
 	*x = BinaryField{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[52]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3201,7 +3318,7 @@ func (x *BinaryField) String() string {
 func (*BinaryField) ProtoMessage() {}
 
 func (x *BinaryField) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[52]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3214,7 +3331,7 @@ func (x *BinaryField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BinaryField.ProtoReflect.Descriptor instead.
 func (*BinaryField) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{52}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *BinaryField) GetBinaryBaseField() *BinaryBaseField {
@@ -3295,7 +3412,7 @@ type TextField struct {
 
 func (x *TextField) Reset() {
 	*x = TextField{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[53]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3307,7 +3424,7 @@ func (x *TextField) String() string {
 func (*TextField) ProtoMessage() {}
 
 func (x *TextField) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[53]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3320,7 +3437,7 @@ func (x *TextField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextField.ProtoReflect.Descriptor instead.
 func (*TextField) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{53}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *TextField) GetTextBaseField() *TextBaseField {
@@ -3385,7 +3502,7 @@ type TimestampDefault struct {
 
 func (x *TimestampDefault) Reset() {
 	*x = TimestampDefault{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[54]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3397,7 +3514,7 @@ func (x *TimestampDefault) String() string {
 func (*TimestampDefault) ProtoMessage() {}
 
 func (x *TimestampDefault) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[54]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3410,7 +3527,7 @@ func (x *TimestampDefault) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimestampDefault.ProtoReflect.Descriptor instead.
 func (*TimestampDefault) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{54}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *TimestampDefault) GetVariant() isTimestampDefault_Variant {
@@ -3468,7 +3585,7 @@ type UUIDDefault struct {
 
 func (x *UUIDDefault) Reset() {
 	*x = UUIDDefault{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[55]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3480,7 +3597,7 @@ func (x *UUIDDefault) String() string {
 func (*UUIDDefault) ProtoMessage() {}
 
 func (x *UUIDDefault) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[55]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3493,7 +3610,7 @@ func (x *UUIDDefault) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UUIDDefault.ProtoReflect.Descriptor instead.
 func (*UUIDDefault) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{55}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *UUIDDefault) GetVariant() isUUIDDefault_Variant {
@@ -3560,7 +3677,7 @@ type JSONField struct {
 
 func (x *JSONField) Reset() {
 	*x = JSONField{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[56]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3572,7 +3689,7 @@ func (x *JSONField) String() string {
 func (*JSONField) ProtoMessage() {}
 
 func (x *JSONField) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[56]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3585,7 +3702,7 @@ func (x *JSONField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JSONField.ProtoReflect.Descriptor instead.
 func (*JSONField) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{56}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *JSONField) GetJsonBaseField() *JSONBaseField {
@@ -3760,7 +3877,7 @@ type JSONMatch struct {
 
 func (x *JSONMatch) Reset() {
 	*x = JSONMatch{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[57]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3772,7 +3889,7 @@ func (x *JSONMatch) String() string {
 func (*JSONMatch) ProtoMessage() {}
 
 func (x *JSONMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[57]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3785,7 +3902,7 @@ func (x *JSONMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JSONMatch.ProtoReflect.Descriptor instead.
 func (*JSONMatch) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{57}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *JSONMatch) GetJsonBaseMatch() *JSONBaseMatch {
@@ -3911,7 +4028,7 @@ type Payload struct {
 
 func (x *Payload) Reset() {
 	*x = Payload{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[58]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3923,7 +4040,7 @@ func (x *Payload) String() string {
 func (*Payload) ProtoMessage() {}
 
 func (x *Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[58]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3936,7 +4053,7 @@ func (x *Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Payload.ProtoReflect.Descriptor instead.
 func (*Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{58}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *Payload) GetVariant() isPayload_Variant {
@@ -4012,7 +4129,7 @@ type Framing struct {
 
 func (x *Framing) Reset() {
 	*x = Framing{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[59]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4024,7 +4141,7 @@ func (x *Framing) String() string {
 func (*Framing) ProtoMessage() {}
 
 func (x *Framing) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[59]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4037,7 +4154,7 @@ func (x *Framing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Framing.ProtoReflect.Descriptor instead.
 func (*Framing) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{59}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *Framing) GetVariant() isFraming_Variant {
@@ -4141,7 +4258,7 @@ type RawValue struct {
 
 func (x *RawValue) Reset() {
 	*x = RawValue{}
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[60]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4153,7 +4270,7 @@ func (x *RawValue) String() string {
 func (*RawValue) ProtoMessage() {}
 
 func (x *RawValue) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[60]
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4166,7 +4283,7 @@ func (x *RawValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RawValue.ProtoReflect.Descriptor instead.
 func (*RawValue) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{60}
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *RawValue) GetVariant() isRawValue_Variant {
@@ -4209,6 +4326,105 @@ type RawValue_Unsigned struct {
 func (*RawValue_Integer) isRawValue_Variant() {}
 
 func (*RawValue_Unsigned) isRawValue_Variant() {}
+
+// Transport is how a message crosses a CAN bus.
+type Transport struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Variant:
+	//
+	//	*Transport_Frame
+	//	*Transport_J1939
+	//	*Transport_FastPacket
+	Variant       isTransport_Variant `protobuf_oneof:"variant"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Transport) Reset() {
+	*x = Transport{}
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Transport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Transport) ProtoMessage() {}
+
+func (x *Transport) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_icd_pb_icd_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Transport.ProtoReflect.Descriptor instead.
+func (*Transport) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *Transport) GetVariant() isTransport_Variant {
+	if x != nil {
+		return x.Variant
+	}
+	return nil
+}
+
+func (x *Transport) GetFrame() *TransportFramePayload {
+	if x != nil {
+		if x, ok := x.Variant.(*Transport_Frame); ok {
+			return x.Frame
+		}
+	}
+	return nil
+}
+
+func (x *Transport) GetJ1939() *TransportJ1939Payload {
+	if x != nil {
+		if x, ok := x.Variant.(*Transport_J1939); ok {
+			return x.J1939
+		}
+	}
+	return nil
+}
+
+func (x *Transport) GetFastPacket() *TransportFastPacketPayload {
+	if x != nil {
+		if x, ok := x.Variant.(*Transport_FastPacket); ok {
+			return x.FastPacket
+		}
+	}
+	return nil
+}
+
+type isTransport_Variant interface {
+	isTransport_Variant()
+}
+
+type Transport_Frame struct {
+	Frame *TransportFramePayload `protobuf:"bytes,1,opt,name=frame,proto3,oneof"`
+}
+
+type Transport_J1939 struct {
+	J1939 *TransportJ1939Payload `protobuf:"bytes,2,opt,name=j1939,proto3,oneof"`
+}
+
+type Transport_FastPacket struct {
+	FastPacket *TransportFastPacketPayload `protobuf:"bytes,3,opt,name=fast_packet,json=fastPacket,proto3,oneof"`
+}
+
+func (*Transport_Frame) isTransport_Variant() {}
+
+func (*Transport_J1939) isTransport_Variant() {}
+
+func (*Transport_FastPacket) isTransport_Variant() {}
 
 var File_core_pkg_service_icd_pb_icd_proto protoreflect.FileDescriptor
 
@@ -4311,13 +4527,14 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\x05entry\x18\x02 \x01(\tR\x05entry\"V\n" +
 	"\x06States\x12 \n" +
 	"\venumeration\x18\x01 \x01(\tR\venumeration\x12*\n" +
-	"\x05words\x18\x02 \x03(\v2\x14.service.icd.pb.WordR\x05words\"\x9f\x01\n" +
+	"\x05words\x18\x02 \x03(\v2\x14.service.icd.pb.WordR\x05words\"\xd8\x01\n" +
 	"\x14IdentifierCanPayload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\x1a\n" +
 	"\bextended\x18\x02 \x01(\bR\bextended\x12\x0e\n" +
 	"\x02fd\x18\x03 \x01(\bR\x02fd\x12)\n" +
 	"\x10bitrate_switched\x18\x04 \x01(\bR\x0fbitrateSwitched\x12\x17\n" +
-	"\x04mask\x18\x05 \x01(\rH\x00R\x04mask\x88\x01\x01B\a\n" +
+	"\x04mask\x18\x05 \x01(\rH\x00R\x04mask\x88\x01\x01\x127\n" +
+	"\ttransport\x18\x06 \x01(\v2\x19.service.icd.pb.TransportR\ttransportB\a\n" +
 	"\x05_mask\"^\n" +
 	"\x16IdentifierFieldPayload\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12.\n" +
@@ -4440,7 +4657,10 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\x16RawValueIntegerPayload\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\x03R\x05value\"/\n" +
 	"\x17RawValueUnsignedPayload\x12\x14\n" +
-	"\x05value\x18\x01 \x01(\x04R\x05value\"\x91\x01\n" +
+	"\x05value\x18\x01 \x01(\x04R\x05value\"\x17\n" +
+	"\x15TransportFramePayload\"\x17\n" +
+	"\x15TransportJ1939Payload\"\x1c\n" +
+	"\x1aTransportFastPacketPayload\"\x91\x01\n" +
 	"\n" +
 	"Identifier\x128\n" +
 	"\x03can\x18\x01 \x01(\v2$.service.icd.pb.IdentifierCanPayloadH\x00R\x03can\x12>\n" +
@@ -4502,6 +4722,12 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\bRawValue\x12B\n" +
 	"\ainteger\x18\x01 \x01(\v2&.service.icd.pb.RawValueIntegerPayloadH\x00R\ainteger\x12E\n" +
 	"\bunsigned\x18\x02 \x01(\v2'.service.icd.pb.RawValueUnsignedPayloadH\x00R\bunsignedB\t\n" +
+	"\avariant\"\xe3\x01\n" +
+	"\tTransport\x12=\n" +
+	"\x05frame\x18\x01 \x01(\v2%.service.icd.pb.TransportFramePayloadH\x00R\x05frame\x12=\n" +
+	"\x05j1939\x18\x02 \x01(\v2%.service.icd.pb.TransportJ1939PayloadH\x00R\x05j1939\x12M\n" +
+	"\vfast_packet\x18\x03 \x01(\v2*.service.icd.pb.TransportFastPacketPayloadH\x00R\n" +
+	"fastPacketB\t\n" +
 	"\avariant*\xa7\x01\n" +
 	"\x11ChecksumAlgorithm\x12\"\n" +
 	"\x1eCHECKSUM_ALGORITHM_UNSPECIFIED\x10\x00\x12)\n" +
@@ -4533,7 +4759,7 @@ func file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_service_icd_pb_icd_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_core_pkg_service_icd_pb_icd_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
+var file_core_pkg_service_icd_pb_icd_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
 var file_core_pkg_service_icd_pb_icd_proto_goTypes = []any{
 	(ChecksumAlgorithm)(0),                  // 0: service.icd.pb.ChecksumAlgorithm
 	(ByteOrder)(0),                          // 1: service.icd.pb.ByteOrder
@@ -4589,27 +4815,31 @@ var file_core_pkg_service_icd_pb_icd_proto_goTypes = []any{
 	(*FramingSlipPayload)(nil),              // 51: service.icd.pb.FramingSlipPayload
 	(*RawValueIntegerPayload)(nil),          // 52: service.icd.pb.RawValueIntegerPayload
 	(*RawValueUnsignedPayload)(nil),         // 53: service.icd.pb.RawValueUnsignedPayload
-	(*Identifier)(nil),                      // 54: service.icd.pb.Identifier
-	(*BinaryField)(nil),                     // 55: service.icd.pb.BinaryField
-	(*TextField)(nil),                       // 56: service.icd.pb.TextField
-	(*TimestampDefault)(nil),                // 57: service.icd.pb.TimestampDefault
-	(*UUIDDefault)(nil),                     // 58: service.icd.pb.UUIDDefault
-	(*JSONField)(nil),                       // 59: service.icd.pb.JSONField
-	(*JSONMatch)(nil),                       // 60: service.icd.pb.JSONMatch
-	(*Payload)(nil),                         // 61: service.icd.pb.Payload
-	(*Framing)(nil),                         // 62: service.icd.pb.Framing
-	(*RawValue)(nil),                        // 63: service.icd.pb.RawValue
-	(*pb.ID)(nil),                           // 64: service.resource.pb.ID
-	(*pb1.StringEntry)(nil),                 // 65: x.payload.pb.StringEntry
-	(pb1.TimeFormat)(0),                     // 66: x.payload.pb.TimeFormat
+	(*TransportFramePayload)(nil),           // 54: service.icd.pb.TransportFramePayload
+	(*TransportJ1939Payload)(nil),           // 55: service.icd.pb.TransportJ1939Payload
+	(*TransportFastPacketPayload)(nil),      // 56: service.icd.pb.TransportFastPacketPayload
+	(*Identifier)(nil),                      // 57: service.icd.pb.Identifier
+	(*BinaryField)(nil),                     // 58: service.icd.pb.BinaryField
+	(*TextField)(nil),                       // 59: service.icd.pb.TextField
+	(*TimestampDefault)(nil),                // 60: service.icd.pb.TimestampDefault
+	(*UUIDDefault)(nil),                     // 61: service.icd.pb.UUIDDefault
+	(*JSONField)(nil),                       // 62: service.icd.pb.JSONField
+	(*JSONMatch)(nil),                       // 63: service.icd.pb.JSONMatch
+	(*Payload)(nil),                         // 64: service.icd.pb.Payload
+	(*Framing)(nil),                         // 65: service.icd.pb.Framing
+	(*RawValue)(nil),                        // 66: service.icd.pb.RawValue
+	(*Transport)(nil),                       // 67: service.icd.pb.Transport
+	(*pb.ID)(nil),                           // 68: service.resource.pb.ID
+	(*pb1.StringEntry)(nil),                 // 69: x.payload.pb.StringEntry
+	(pb1.TimeFormat)(0),                     // 70: x.payload.pb.TimeFormat
 }
 var file_core_pkg_service_icd_pb_icd_proto_depIdxs = []int32{
-	61, // 0: service.icd.pb.Message.payload:type_name -> service.icd.pb.Payload
+	64, // 0: service.icd.pb.Message.payload:type_name -> service.icd.pb.Payload
 	0,  // 1: service.icd.pb.Checksum.algorithm:type_name -> service.icd.pb.ChecksumAlgorithm
 	1,  // 2: service.icd.pb.Checksum.byte_order:type_name -> service.icd.pb.ByteOrder
-	64, // 3: service.icd.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	68, // 3: service.icd.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
 	7,  // 4: service.icd.pb.ICD.messages:type_name -> service.icd.pb.Message
-	62, // 5: service.icd.pb.ICD.framing:type_name -> service.icd.pb.Framing
+	65, // 5: service.icd.pb.ICD.framing:type_name -> service.icd.pb.Framing
 	9,  // 6: service.icd.pb.ICD.uses:type_name -> service.icd.pb.ResourceIdList
 	14, // 7: service.icd.pb.WhereList.values:type_name -> service.icd.pb.Where
 	12, // 8: service.icd.pb.UuidSet.in:type_name -> service.icd.pb.UuidList
@@ -4619,68 +4849,72 @@ var file_core_pkg_service_icd_pb_icd_proto_depIdxs = []int32{
 	13, // 12: service.icd.pb.Where.key:type_name -> service.icd.pb.UuidSet
 	1,  // 13: service.icd.pb.BinaryBaseField.byte_order:type_name -> service.icd.pb.ByteOrder
 	16, // 14: service.icd.pb.States.words:type_name -> service.icd.pb.Word
-	63, // 15: service.icd.pb.IdentifierFieldPayload.value:type_name -> service.icd.pb.RawValue
-	17, // 16: service.icd.pb.JSONFieldFloatPayload.states:type_name -> service.icd.pb.States
-	17, // 17: service.icd.pb.JSONFieldIntegerPayload.states:type_name -> service.icd.pb.States
-	17, // 18: service.icd.pb.JSONFieldUnsignedPayload.states:type_name -> service.icd.pb.States
-	65, // 19: service.icd.pb.JSONFieldStringPayload.enum_values:type_name -> x.payload.pb.StringEntry
-	17, // 20: service.icd.pb.JSONFieldBooleanPayload.states:type_name -> service.icd.pb.States
-	66, // 21: service.icd.pb.JSONFieldTimestampPayload.time_format:type_name -> x.payload.pb.TimeFormat
-	57, // 22: service.icd.pb.JSONFieldTimestampPayload.default:type_name -> service.icd.pb.TimestampDefault
-	58, // 23: service.icd.pb.JSONFieldUuidPayload.default:type_name -> service.icd.pb.UUIDDefault
-	54, // 24: service.icd.pb.PayloadBinaryPayload.identifier:type_name -> service.icd.pb.Identifier
-	55, // 25: service.icd.pb.PayloadBinaryPayload.fields:type_name -> service.icd.pb.BinaryField
-	56, // 26: service.icd.pb.PayloadTextPayload.fields:type_name -> service.icd.pb.TextField
-	60, // 27: service.icd.pb.PayloadJsonPayload.match:type_name -> service.icd.pb.JSONMatch
-	59, // 28: service.icd.pb.PayloadJsonPayload.fields:type_name -> service.icd.pb.JSONField
-	2,  // 29: service.icd.pb.FramingSyncPayload.length_size:type_name -> service.icd.pb.LengthSize
-	1,  // 30: service.icd.pb.FramingSyncPayload.byte_order:type_name -> service.icd.pb.ByteOrder
-	8,  // 31: service.icd.pb.FramingSyncPayload.checksum:type_name -> service.icd.pb.Checksum
-	18, // 32: service.icd.pb.Identifier.can:type_name -> service.icd.pb.IdentifierCanPayload
-	19, // 33: service.icd.pb.Identifier.field:type_name -> service.icd.pb.IdentifierFieldPayload
-	15, // 34: service.icd.pb.BinaryField.binary_base_field:type_name -> service.icd.pb.BinaryBaseField
-	20, // 35: service.icd.pb.BinaryField.float:type_name -> service.icd.pb.BinaryFieldFloatPayload
-	21, // 36: service.icd.pb.BinaryField.integer:type_name -> service.icd.pb.BinaryFieldIntegerPayload
-	22, // 37: service.icd.pb.BinaryField.unsigned:type_name -> service.icd.pb.BinaryFieldUnsignedPayload
-	4,  // 38: service.icd.pb.TextField.text_base_field:type_name -> service.icd.pb.TextBaseField
-	23, // 39: service.icd.pb.TextField.delimited:type_name -> service.icd.pb.TextFieldDelimitedPayload
-	24, // 40: service.icd.pb.TextField.tagged:type_name -> service.icd.pb.TextFieldTaggedPayload
-	25, // 41: service.icd.pb.TimestampDefault.constant:type_name -> service.icd.pb.TimestampDefaultConstantPayload
-	26, // 42: service.icd.pb.TimestampDefault.now:type_name -> service.icd.pb.TimestampDefaultNowPayload
-	27, // 43: service.icd.pb.UUIDDefault.constant:type_name -> service.icd.pb.UUIDDefaultConstantPayload
-	28, // 44: service.icd.pb.UUIDDefault.random:type_name -> service.icd.pb.UUIDDefaultRandomPayload
-	5,  // 45: service.icd.pb.JSONField.json_base_field:type_name -> service.icd.pb.JSONBaseField
-	29, // 46: service.icd.pb.JSONField.float:type_name -> service.icd.pb.JSONFieldFloatPayload
-	30, // 47: service.icd.pb.JSONField.integer:type_name -> service.icd.pb.JSONFieldIntegerPayload
-	31, // 48: service.icd.pb.JSONField.unsigned:type_name -> service.icd.pb.JSONFieldUnsignedPayload
-	32, // 49: service.icd.pb.JSONField.string:type_name -> service.icd.pb.JSONFieldStringPayload
-	33, // 50: service.icd.pb.JSONField.boolean:type_name -> service.icd.pb.JSONFieldBooleanPayload
-	34, // 51: service.icd.pb.JSONField.timestamp:type_name -> service.icd.pb.JSONFieldTimestampPayload
-	35, // 52: service.icd.pb.JSONField.json:type_name -> service.icd.pb.JSONFieldJsonPayload
-	36, // 53: service.icd.pb.JSONField.uuid:type_name -> service.icd.pb.JSONFieldUuidPayload
-	37, // 54: service.icd.pb.JSONField.bytes:type_name -> service.icd.pb.JSONFieldBytesPayload
-	6,  // 55: service.icd.pb.JSONMatch.json_base_match:type_name -> service.icd.pb.JSONBaseMatch
-	38, // 56: service.icd.pb.JSONMatch.float:type_name -> service.icd.pb.JSONMatchFloatPayload
-	39, // 57: service.icd.pb.JSONMatch.integer:type_name -> service.icd.pb.JSONMatchIntegerPayload
-	40, // 58: service.icd.pb.JSONMatch.unsigned:type_name -> service.icd.pb.JSONMatchUnsignedPayload
-	41, // 59: service.icd.pb.JSONMatch.string:type_name -> service.icd.pb.JSONMatchStringPayload
-	42, // 60: service.icd.pb.JSONMatch.boolean:type_name -> service.icd.pb.JSONMatchBooleanPayload
-	43, // 61: service.icd.pb.JSONMatch.present:type_name -> service.icd.pb.JSONMatchPresentPayload
-	44, // 62: service.icd.pb.Payload.binary:type_name -> service.icd.pb.PayloadBinaryPayload
-	45, // 63: service.icd.pb.Payload.text:type_name -> service.icd.pb.PayloadTextPayload
-	46, // 64: service.icd.pb.Payload.json:type_name -> service.icd.pb.PayloadJsonPayload
-	47, // 65: service.icd.pb.Framing.delimited:type_name -> service.icd.pb.FramingDelimitedPayload
-	48, // 66: service.icd.pb.Framing.fixed:type_name -> service.icd.pb.FramingFixedPayload
-	49, // 67: service.icd.pb.Framing.sync:type_name -> service.icd.pb.FramingSyncPayload
-	50, // 68: service.icd.pb.Framing.cobs:type_name -> service.icd.pb.FramingCobsPayload
-	51, // 69: service.icd.pb.Framing.slip:type_name -> service.icd.pb.FramingSlipPayload
-	52, // 70: service.icd.pb.RawValue.integer:type_name -> service.icd.pb.RawValueIntegerPayload
-	53, // 71: service.icd.pb.RawValue.unsigned:type_name -> service.icd.pb.RawValueUnsignedPayload
-	72, // [72:72] is the sub-list for method output_type
-	72, // [72:72] is the sub-list for method input_type
-	72, // [72:72] is the sub-list for extension type_name
-	72, // [72:72] is the sub-list for extension extendee
-	0,  // [0:72] is the sub-list for field type_name
+	67, // 15: service.icd.pb.IdentifierCanPayload.transport:type_name -> service.icd.pb.Transport
+	66, // 16: service.icd.pb.IdentifierFieldPayload.value:type_name -> service.icd.pb.RawValue
+	17, // 17: service.icd.pb.JSONFieldFloatPayload.states:type_name -> service.icd.pb.States
+	17, // 18: service.icd.pb.JSONFieldIntegerPayload.states:type_name -> service.icd.pb.States
+	17, // 19: service.icd.pb.JSONFieldUnsignedPayload.states:type_name -> service.icd.pb.States
+	69, // 20: service.icd.pb.JSONFieldStringPayload.enum_values:type_name -> x.payload.pb.StringEntry
+	17, // 21: service.icd.pb.JSONFieldBooleanPayload.states:type_name -> service.icd.pb.States
+	70, // 22: service.icd.pb.JSONFieldTimestampPayload.time_format:type_name -> x.payload.pb.TimeFormat
+	60, // 23: service.icd.pb.JSONFieldTimestampPayload.default:type_name -> service.icd.pb.TimestampDefault
+	61, // 24: service.icd.pb.JSONFieldUuidPayload.default:type_name -> service.icd.pb.UUIDDefault
+	57, // 25: service.icd.pb.PayloadBinaryPayload.identifier:type_name -> service.icd.pb.Identifier
+	58, // 26: service.icd.pb.PayloadBinaryPayload.fields:type_name -> service.icd.pb.BinaryField
+	59, // 27: service.icd.pb.PayloadTextPayload.fields:type_name -> service.icd.pb.TextField
+	63, // 28: service.icd.pb.PayloadJsonPayload.match:type_name -> service.icd.pb.JSONMatch
+	62, // 29: service.icd.pb.PayloadJsonPayload.fields:type_name -> service.icd.pb.JSONField
+	2,  // 30: service.icd.pb.FramingSyncPayload.length_size:type_name -> service.icd.pb.LengthSize
+	1,  // 31: service.icd.pb.FramingSyncPayload.byte_order:type_name -> service.icd.pb.ByteOrder
+	8,  // 32: service.icd.pb.FramingSyncPayload.checksum:type_name -> service.icd.pb.Checksum
+	18, // 33: service.icd.pb.Identifier.can:type_name -> service.icd.pb.IdentifierCanPayload
+	19, // 34: service.icd.pb.Identifier.field:type_name -> service.icd.pb.IdentifierFieldPayload
+	15, // 35: service.icd.pb.BinaryField.binary_base_field:type_name -> service.icd.pb.BinaryBaseField
+	20, // 36: service.icd.pb.BinaryField.float:type_name -> service.icd.pb.BinaryFieldFloatPayload
+	21, // 37: service.icd.pb.BinaryField.integer:type_name -> service.icd.pb.BinaryFieldIntegerPayload
+	22, // 38: service.icd.pb.BinaryField.unsigned:type_name -> service.icd.pb.BinaryFieldUnsignedPayload
+	4,  // 39: service.icd.pb.TextField.text_base_field:type_name -> service.icd.pb.TextBaseField
+	23, // 40: service.icd.pb.TextField.delimited:type_name -> service.icd.pb.TextFieldDelimitedPayload
+	24, // 41: service.icd.pb.TextField.tagged:type_name -> service.icd.pb.TextFieldTaggedPayload
+	25, // 42: service.icd.pb.TimestampDefault.constant:type_name -> service.icd.pb.TimestampDefaultConstantPayload
+	26, // 43: service.icd.pb.TimestampDefault.now:type_name -> service.icd.pb.TimestampDefaultNowPayload
+	27, // 44: service.icd.pb.UUIDDefault.constant:type_name -> service.icd.pb.UUIDDefaultConstantPayload
+	28, // 45: service.icd.pb.UUIDDefault.random:type_name -> service.icd.pb.UUIDDefaultRandomPayload
+	5,  // 46: service.icd.pb.JSONField.json_base_field:type_name -> service.icd.pb.JSONBaseField
+	29, // 47: service.icd.pb.JSONField.float:type_name -> service.icd.pb.JSONFieldFloatPayload
+	30, // 48: service.icd.pb.JSONField.integer:type_name -> service.icd.pb.JSONFieldIntegerPayload
+	31, // 49: service.icd.pb.JSONField.unsigned:type_name -> service.icd.pb.JSONFieldUnsignedPayload
+	32, // 50: service.icd.pb.JSONField.string:type_name -> service.icd.pb.JSONFieldStringPayload
+	33, // 51: service.icd.pb.JSONField.boolean:type_name -> service.icd.pb.JSONFieldBooleanPayload
+	34, // 52: service.icd.pb.JSONField.timestamp:type_name -> service.icd.pb.JSONFieldTimestampPayload
+	35, // 53: service.icd.pb.JSONField.json:type_name -> service.icd.pb.JSONFieldJsonPayload
+	36, // 54: service.icd.pb.JSONField.uuid:type_name -> service.icd.pb.JSONFieldUuidPayload
+	37, // 55: service.icd.pb.JSONField.bytes:type_name -> service.icd.pb.JSONFieldBytesPayload
+	6,  // 56: service.icd.pb.JSONMatch.json_base_match:type_name -> service.icd.pb.JSONBaseMatch
+	38, // 57: service.icd.pb.JSONMatch.float:type_name -> service.icd.pb.JSONMatchFloatPayload
+	39, // 58: service.icd.pb.JSONMatch.integer:type_name -> service.icd.pb.JSONMatchIntegerPayload
+	40, // 59: service.icd.pb.JSONMatch.unsigned:type_name -> service.icd.pb.JSONMatchUnsignedPayload
+	41, // 60: service.icd.pb.JSONMatch.string:type_name -> service.icd.pb.JSONMatchStringPayload
+	42, // 61: service.icd.pb.JSONMatch.boolean:type_name -> service.icd.pb.JSONMatchBooleanPayload
+	43, // 62: service.icd.pb.JSONMatch.present:type_name -> service.icd.pb.JSONMatchPresentPayload
+	44, // 63: service.icd.pb.Payload.binary:type_name -> service.icd.pb.PayloadBinaryPayload
+	45, // 64: service.icd.pb.Payload.text:type_name -> service.icd.pb.PayloadTextPayload
+	46, // 65: service.icd.pb.Payload.json:type_name -> service.icd.pb.PayloadJsonPayload
+	47, // 66: service.icd.pb.Framing.delimited:type_name -> service.icd.pb.FramingDelimitedPayload
+	48, // 67: service.icd.pb.Framing.fixed:type_name -> service.icd.pb.FramingFixedPayload
+	49, // 68: service.icd.pb.Framing.sync:type_name -> service.icd.pb.FramingSyncPayload
+	50, // 69: service.icd.pb.Framing.cobs:type_name -> service.icd.pb.FramingCobsPayload
+	51, // 70: service.icd.pb.Framing.slip:type_name -> service.icd.pb.FramingSlipPayload
+	52, // 71: service.icd.pb.RawValue.integer:type_name -> service.icd.pb.RawValueIntegerPayload
+	53, // 72: service.icd.pb.RawValue.unsigned:type_name -> service.icd.pb.RawValueUnsignedPayload
+	54, // 73: service.icd.pb.Transport.frame:type_name -> service.icd.pb.TransportFramePayload
+	55, // 74: service.icd.pb.Transport.j1939:type_name -> service.icd.pb.TransportJ1939Payload
+	56, // 75: service.icd.pb.Transport.fast_packet:type_name -> service.icd.pb.TransportFastPacketPayload
+	76, // [76:76] is the sub-list for method output_type
+	76, // [76:76] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_icd_pb_icd_proto_init() }
@@ -4712,28 +4946,28 @@ func file_core_pkg_service_icd_pb_icd_proto_init() {
 	file_core_pkg_service_icd_pb_icd_proto_msgTypes[41].OneofWrappers = []any{}
 	file_core_pkg_service_icd_pb_icd_proto_msgTypes[43].OneofWrappers = []any{}
 	file_core_pkg_service_icd_pb_icd_proto_msgTypes[46].OneofWrappers = []any{}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[51].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[54].OneofWrappers = []any{
 		(*Identifier_Can)(nil),
 		(*Identifier_Field)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[52].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[55].OneofWrappers = []any{
 		(*BinaryField_Float)(nil),
 		(*BinaryField_Integer)(nil),
 		(*BinaryField_Unsigned)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[53].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[56].OneofWrappers = []any{
 		(*TextField_Delimited)(nil),
 		(*TextField_Tagged)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[54].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[57].OneofWrappers = []any{
 		(*TimestampDefault_Constant)(nil),
 		(*TimestampDefault_Now)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[55].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[58].OneofWrappers = []any{
 		(*UUIDDefault_Constant)(nil),
 		(*UUIDDefault_Random)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[56].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[59].OneofWrappers = []any{
 		(*JSONField_Float)(nil),
 		(*JSONField_Integer)(nil),
 		(*JSONField_Unsigned)(nil),
@@ -4744,7 +4978,7 @@ func file_core_pkg_service_icd_pb_icd_proto_init() {
 		(*JSONField_Uuid)(nil),
 		(*JSONField_Bytes)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[57].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[60].OneofWrappers = []any{
 		(*JSONMatch_Float)(nil),
 		(*JSONMatch_Integer)(nil),
 		(*JSONMatch_Unsigned)(nil),
@@ -4752,21 +4986,26 @@ func file_core_pkg_service_icd_pb_icd_proto_init() {
 		(*JSONMatch_Boolean)(nil),
 		(*JSONMatch_Present)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[58].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[61].OneofWrappers = []any{
 		(*Payload_Binary)(nil),
 		(*Payload_Text)(nil),
 		(*Payload_Json)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[59].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[62].OneofWrappers = []any{
 		(*Framing_Delimited)(nil),
 		(*Framing_Fixed)(nil),
 		(*Framing_Sync)(nil),
 		(*Framing_Cobs)(nil),
 		(*Framing_Slip)(nil),
 	}
-	file_core_pkg_service_icd_pb_icd_proto_msgTypes[60].OneofWrappers = []any{
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[63].OneofWrappers = []any{
 		(*RawValue_Integer)(nil),
 		(*RawValue_Unsigned)(nil),
+	}
+	file_core_pkg_service_icd_pb_icd_proto_msgTypes[64].OneofWrappers = []any{
+		(*Transport_Frame)(nil),
+		(*Transport_J1939)(nil),
+		(*Transport_FastPacket)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -4774,7 +5013,7 @@ func file_core_pkg_service_icd_pb_icd_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_icd_pb_icd_proto_rawDesc), len(file_core_pkg_service_icd_pb_icd_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   61,
+			NumMessages:   65,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

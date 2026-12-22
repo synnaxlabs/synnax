@@ -55,7 +55,7 @@ A task holds entries. An entry reads the messages of one ICD.
 
 ## Create a UDP read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the device and select **Create read task**. You
@@ -130,6 +130,72 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { icd, udp } from "@synnaxlabs/client";
+
+const [socket] = await client.udp.sockets.retrieve({
+  where: { name: { eq: "Flow controller" } },
+});
+const time = await client.channels.create({
+  name: "controller_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const flow = await client.channels.create({
+  name: "controller_flow",
+  index: time.key,
+  dataType: "float32",
+});
+
+// Each datagram holds a little-endian float32 flow, then a float32 pressure.
+const flowField = icd.floatBinaryFieldZ.parse({
+  kind: "float",
+  name: "flow",
+  startBit: 0,
+  bitLength: 32,
+});
+const pressureField = icd.floatBinaryFieldZ.parse({
+  kind: "float",
+  name: "pressure",
+  startBit: 32,
+  bitLength: 32,
+});
+const status = icd.messageZ.parse({
+  name: "status",
+  payload: { format: "binary", length: 8, fields: [flowField, pressureField] },
+});
+const ic = await client.icds.create({
+  name: "Flow controller",
+  messages: [status],
+});
+
+const task = await client.tasks.create({
+  name: "Flow controller",
+  rack: socket.rack,
+  type: "udp_read",
+  config: udp.readConfigZ.parse({
+    device: socket.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: status.key,
+            bindings: [{ field: flowField.key, channel: flow.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -154,7 +220,8 @@ the reply does not meet. To stop sending the start request, clear **Start reques
 
 The start request must fit the framing, as a [query](#poll-a-device) must.
 
-In Python, set `start_request=b"\x01"` on the entry.
+In Python, set `start_request=b"\x01"` on the entry. In TypeScript, set
+`startRequest: new Uint8Array([0x01])`.
 
 <Divider.Divider x />
 
@@ -180,27 +247,28 @@ exactly **Length** bytes. With a **Sync and length** framing, the query starts w
 for the header, which the task fills in, and has no checksum, which the task adds.
 
 In Python, set `poll=sy.bus.Poll(query=b"\x01\x03", rate=2 * sy.Rate.HZ)` on the entry.
+In TypeScript, set `poll: { query: new Uint8Array([0x01, 0x03]), rate: 2 }`.
 
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| UDP device    | `device`               |         | The key of the socket.                                    |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the socket. **UDP device** in the Console.     |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 An entry has these settings:
 
-| Setting                                      | Default | Notes                                                                                         |
-| -------------------------------------------- | ------- | --------------------------------------------------------------------------------------------- |
-| Message format <small>`icd`</small>          |         | The ICD that holds the messages.                                                              |
-| Messages <small>`messages`</small>           |         | The messages that the entry reads, and the channel of each field.                             |
-| Start request <small>`start_request`</small> |         | The command that the task sends each time the socket opens. Empty when the device needs none. |
-| Query <small>`poll.query`</small>            |         | The request that the task sends. Empty when the device sends on its own.                      |
-| Rate <small>`poll.rate`</small>              | 1 Hz    | How often the task sends the query.                                                           |
-| <small>`disabled`</small>                    | Off     | The task does not read a disabled entry.                                                      |
+| Field           | Default | Notes                                                                                         |
+| --------------- | ------- | --------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                           |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                             |
+| `start_request` | `""`    | The command that the task sends each time the socket opens. Empty when the device needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the device sends on its own.                      |
+| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                    |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                      |
 
 <Divider.Divider x />
 

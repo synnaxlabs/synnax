@@ -184,13 +184,12 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// bind adds the bindings of the tasks of the server stored under key to that server. A
-// read takes the index of its channel. It drops, with a warning, a binding to a missing
-// channel, a read of a channel with no index, a second binding to one channel, and a
-// binding that the server refuses.
+// bind adds the bindings of the tasks of the server stored under key to that server. It
+// drops, with a warning, a binding to a missing channel, a second binding to one
+// channel, and a binding that the server refuses.
 func (m *move) bind(ctx context.Context, key server.Key) error {
 	bindings := m.bindings[key]
-	indexes, err := m.indexes(ctx, bindings)
+	existing, err := m.existing(ctx, bindings)
 	if err != nil {
 		return err
 	}
@@ -201,19 +200,16 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 		if b.write {
 			bound = writes
 		}
-		index, ok := indexes[b.channel]
 		var reason string
 		switch {
-		case !ok:
+		case !existing.Contains(b.channel):
 			reason = "the channel does not exist"
-		case !b.write && index == 0:
-			reason = "the channel has no index"
 		case bound.Contains(b.channel):
 			reason = "another binding has the channel"
 		}
 		if reason == "" {
 			var act server.Action
-			if act, err = b.action(index); err != nil {
+			if act, err = b.action(); err != nil {
 				return err
 			}
 			if _, err = w.Apply(ctx, key, act); err == nil {
@@ -237,12 +233,11 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 	return nil
 }
 
-// indexes returns the index of the channel of each binding, keyed by channel. A
-// missing channel has no entry.
-func (m *move) indexes(
+// existing returns the channels of bindings that exist.
+func (m *move) existing(
 	ctx context.Context,
 	bindings []binding,
-) (map[channel.Key]channel.Key, error) {
+) (set.Set[channel.Key], error) {
 	keys := make([]channel.Key, len(bindings))
 	for i, b := range bindings {
 		keys[i] = b.channel
@@ -255,16 +250,15 @@ func (m *move) indexes(
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	indexes := make(map[channel.Key]channel.Key, len(chs))
+	existing := make(set.Set[channel.Key], len(chs))
 	for _, ch := range chs {
-		indexes[ch.Key()] = ch.Index()
+		existing.Add(ch.Key())
 	}
-	return indexes, nil
+	return existing, nil
 }
 
-// action returns the insert of b at the end of the reads or writes of a server, with
-// index as the index of a read.
-func (b binding) action(index channel.Key) (server.Action, error) {
+// action returns the insert of b at the end of the reads or writes of a server.
+func (b binding) action() (server.Action, error) {
 	var value any = server.Write{
 		Key:     b.channel.String(),
 		Request: server.Request{Method: b.method, Path: b.path, Query: b.query},
@@ -282,7 +276,6 @@ func (b binding) action(index channel.Key) (server.Action, error) {
 				Query:  b.query,
 			},
 			Pointer: b.pointer,
-			Index:   index,
 			Channel: b.channel,
 		}
 	}

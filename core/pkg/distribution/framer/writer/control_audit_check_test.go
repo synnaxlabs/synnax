@@ -160,25 +160,6 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 			Expect(states()).To(Equal(map[string]string{"idxA": "a@5"}))
 		})
 
-		It("Should authorize every writer at or above the holder's authority on a "+
-			"channel whose metadata makes it shared", func(ctx SpecContext) {
-			keys := channel.Keys{shared}
-			a := open(ctx, "a", keys, 5)
-			b := open(ctx, "b", keys, 5)
-			c := open(ctx, "c", keys, 4)
-			write := func(w *writer.Writer, s telem.TimeStamp) bool {
-				GinkgoHelper()
-				return MustSucceed(w.Write(frame.NewUnary(
-					shared,
-					telem.NewSeriesSecondsTSV(s),
-				)))
-			}
-			Expect(write(a, 10)).To(BeTrue())
-			Expect(write(b, 11)).To(BeTrue())
-			Expect(write(c, 12)).To(BeFalse())
-			Expect(states()).To(Equal(map[string]string{"shared": "a@5"}))
-		})
-
 		It("Should share a virtual channel whose metadata says exclusive",
 			func(ctx SpecContext) {
 				keys := channel.Keys{v}

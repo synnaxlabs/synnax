@@ -14,7 +14,7 @@ import numpy as np
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index
+from framework.utils import create_indexed_pair
 from tests.driver.outage_case import (
     Outage,
     OutageCase,
@@ -22,16 +22,13 @@ from tests.driver.outage_case import (
     check_gap,
     loss,
 )
+from tests.driver.task import is_running
 
 PERIOD = 10 * sy.TimeSpan.MILLISECOND
 # The longest normal time between two samples of a counter.
 SPACING = 250 * sy.TimeSpan.MILLISECOND
 WARM_UP_SAMPLES = 100
 STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
-
-
-def running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
 
 
 def check_run(
@@ -76,13 +73,7 @@ def start_counter(
         `count`.
     :returns: The Arc and its task.
     """
-    index = create_time_index(client, f"{channel}_time")
-    client.channels.create(
-        name=channel,
-        data_type=sy.DataType.INT64,
-        index=index.key,
-        retrieve_if_name_exists=True,
-    )
+    create_indexed_pair(client, channel, data_type=sy.DataType.INT64)
     # An Arc that a failed run left on a Core that persists holds the name.
     delete_arcs(client, channel)
     source = f"""
@@ -100,7 +91,7 @@ interval({PERIOD.milliseconds_int}ms) -> tick()
     assert task is not None
     start = sy.Timestamp.now()
     task.execute_command("start")
-    wait.task(client, task.key, running, since=start, timeout=STATUS_TIMEOUT)
+    wait.task(client, task.key, is_running, since=start, timeout=STATUS_TIMEOUT)
     wait.samples(client, channel, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT)
     return arc, task
 

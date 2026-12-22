@@ -96,6 +96,30 @@ WriterFactory unreachable_core(
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
 }
+
+/// @brief returns a writer factory of group 7 on server that gets channels from the
+/// Core and spools to spool under cluster and rack 7.
+WriterFactory spooling_core(
+    std::shared_ptr<::driver::pipeline::WriterFactory> server,
+    const std::shared_ptr<spool::Spool> &spool,
+    std::vector<synnax::channel::Channel> channels,
+    const std::shared_ptr<control::States> &states =
+        std::make_shared<control::States>(),
+    const x::uuid::UUID &cluster = x::uuid::create()
+) {
+    return WriterFactory(
+        std::move(server),
+        std::make_shared<Bus>(),
+        states,
+        7,
+        [channels = std::move(channels)](
+            const std::vector<synnax::channel::Key> &,
+            const std::shared_ptr<freighter::Canceler> &
+        ) { return std::pair{channels, x::errors::NIL}; },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = cluster, .rack = 7}}
+    );
+}
 }
 
 /// @brief a source that numbers its frames on channel 1 from 0.
@@ -928,6 +952,41 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
     ASSERT_NIL(writer->close());
 }
 
+/// @brief it should stamp the clocks that the Driver kept on the disk when a task
+/// starts while the Core is unreachable, and clock 0 for a channel it never saw.
+TEST(WriterTest, StampsKeptClocksWhileTheCoreIsUnreachable) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_clocks_" + x::uuid::create().to_string());
+    std::filesystem::create_directories(dir);
+    x::defer::defer remove([&dir] { std::filesystem::remove_all(dir); });
+    {
+        const auto kept = ASSERT_NIL_P(Clocks::open(dir / CLOCKS_FILE, "cluster"));
+        synnax::channel::Channel ch;
+        ch.key = 2;
+        ch.index = 1;
+        ASSERT_NIL(kept->set({ch}));
+    }
+    auto bus = std::make_shared<Bus>(
+        ASSERT_NIL_P(Clocks::open(dir / CLOCKS_FILE, "cluster"))
+    );
+    auto sub = bus->subscribe({2, 3});
+    auto factory = unreachable_core(
+        bus,
+        std::make_shared<control::States>(),
+        unreachable
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2, 3}}, nullptr));
+    x::telem::Frame fr(2);
+    fr.emplace(2, x::telem::Series(1.0f));
+    fr.emplace(3, x::telem::Series(2.0f));
+    ASSERT_NIL(writer->write(fr));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_EQ(received.series->at(0).clock, 1);
+    ASSERT_EQ(received.series->at(1).clock, 0);
+    ASSERT_NIL(writer->close());
+}
+
 /// @brief a source that sends a set number of frames, then empty ones.
 class BoundedSource final : public ::driver::pipeline::Source {
 public:
@@ -1200,24 +1259,14 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>{freighter::UNREACHABLE}
     );
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
+        spool,
+        {{.key = 1, .data_type = x::telem::TIMESTAMP_T, .is_index = true},
+         {.key = 2, .data_type = x::telem::FLOAT32_T, .index = 1},
+         {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 99}},
         std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::TIMESTAMP_T, .is_index = true},
-                    {.key = 2, .data_type = x::telem::FLOAT32_T, .index = 1},
-                    {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 99},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = cluster, .rack = 7}}
+        cluster
     );
     auto writer = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2, 3}, .subject = {.name = "task"}},
@@ -1259,35 +1308,13 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeItsGateCloses) {
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
     );
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
-        std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::FLOAT32_T},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T}}
     );
-    auto high = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {200},
-         .subject = {.key = "high", .name = "high"}},
-        nullptr
-    ));
-    auto low = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
-        nullptr
-    ));
+    auto high = open_writer(factory, 200, {.key = "high", .name = "high"});
+    auto low = open_writer(factory, 100, {.key = "low", .name = "low"});
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(1.5f));
     ASSERT_NIL(high->write(fr));
@@ -1345,35 +1372,14 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeAChange) {
     const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
     const auto server = std::make_shared<HeldOpenFactory>();
     const auto states = std::make_shared<control::States>();
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
-        states,
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::FLOAT32_T},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T}},
+        states
     );
-    auto high = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {200},
-         .subject = {.key = "high", .name = "high"}},
-        nullptr
-    ));
-    auto low = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {100},
-         .subject = {.key = "low", .name = "low"}},
-        nullptr
-    ));
+    auto high = open_writer(factory, 200, {.key = "high", .name = "high"});
+    auto low = open_writer(factory, 100, {.key = "low", .name = "low"});
     server->held = true;
     states->disconnect();
     states->set({});
@@ -1453,35 +1459,13 @@ TEST(WriterTest, SpoolsAFrameWrittenBeforeALaterHandOff) {
     x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
     const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
     const auto server = std::make_shared<StallingFactory>();
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
-        std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::FLOAT32_T},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T}}
     );
-    auto low = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {200},
-         .subject = {.key = "low", .name = "low"}},
-        nullptr
-    ));
-    auto high = ASSERT_NIL_P(factory.open_writer(
-        {.channels = {1},
-         .authorities = {100},
-         .subject = {.key = "high", .name = "high"}},
-        nullptr
-    ));
+    auto low = open_writer(factory, 200, {.key = "low", .name = "low"});
+    auto high = open_writer(factory, 100, {.key = "high", .name = "high"});
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(1.5f));
     ASSERT_NIL(low->write(fr));
@@ -1503,23 +1487,11 @@ TEST(WriterTest, SpoolsTheChannelsItHeldAtALiveWrite) {
     x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
     const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
     const auto server = std::make_shared<StallingFactory>();
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
-        std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::FLOAT32_T},
-                    {.key = 2, .data_type = x::telem::FLOAT32_T},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}}
     );
     auto high = ASSERT_NIL_P(factory.open_writer(
         {.channels = {2},
@@ -1597,23 +1569,11 @@ TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
     x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
     const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
     const auto server = std::make_shared<StallingFactory>();
-    WriterFactory factory(
+    auto factory = spooling_core(
         server,
-        std::make_shared<Bus>(),
-        std::make_shared<control::States>(),
-        7,
-        [](const std::vector<synnax::channel::Key> &,
-           const std::shared_ptr<freighter::Canceler> &) {
-            return std::pair{
-                std::vector<synnax::channel::Channel>{
-                    {.key = 1, .data_type = x::telem::FLOAT32_T},
-                    {.key = 2, .data_type = x::telem::FLOAT32_T},
-                },
-                x::errors::NIL,
-            };
-        },
-        {.breaker = {.base_interval = x::telem::HOUR}},
-        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}}
     );
     auto low = ASSERT_NIL_P(factory.open_writer(
         {.channels = {1, 2},
@@ -1645,4 +1605,278 @@ TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
     EXPECT_EQ(spooled[0].at<float>(1, 0), 1.5f);
 }
 
+namespace {
+/// @returns a frame with one sample on each of keys, and a time of one stamp for each
+/// of groups, as a source of a writer with time groups builds it.
+x::telem::Frame timed(
+    const std::vector<synnax::channel::Key> &keys,
+    const std::vector<std::uint32_t> &groups
+) {
+    x::telem::Frame fr;
+    for (const auto key: keys)
+        fr.emplace(key, x::telem::Series(static_cast<float>(key)));
+    for (const auto group: groups)
+        fr.emplace_time(group, x::telem::Series(x::telem::Timestamp(100 + group)));
+    return fr;
+}
+
+/// @returns the groups of the times of fr, in order.
+std::vector<std::uint32_t> time_groups(const x::telem::Frame &fr) {
+    std::vector<std::uint32_t> groups;
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            groups.push_back(t.group);
+    return groups;
+}
+
+/// @returns a retrieve that gives channel 1 on index 10 and channel 2 on index 20.
+std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> two_indexes(
+    const std::vector<synnax::channel::Key> &,
+    const std::shared_ptr<freighter::Canceler> &
+) {
+    std::vector<synnax::channel::Channel> channels(2);
+    channels[0].key = 1;
+    channels[0].index = 10;
+    channels[1].key = 2;
+    channels[1].index = 20;
+    return {channels, x::errors::NIL};
+}
+}
+
+/// @brief it should give each frame on the bus the id of its writer and the group of
+/// each series, and leave both off the frame to the Core.
+TEST(WriterTest, SetsTheWriterAndGroupsOnTheBusOnly) {
+    auto bus = std::make_shared<Bus>();
+    auto sub = bus->subscribe({1, 2});
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    WriterFactory
+        factory(mock_factory, bus, std::make_shared<control::States>(), 0, unindexed);
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2}, .time_groups = {{1}, {2}}}, nullptr)
+    );
+    ASSERT_NIL(writer->write(timed({1, 2}, {0, 1})));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_NE(received.writer, 0);
+    ASSERT_NE(received.groups, nullptr);
+    EXPECT_EQ(*received.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(time_groups(received), (std::vector<std::uint32_t>{0, 1}));
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
+    const auto &to_core = mock_factory->writes->at(0);
+    EXPECT_EQ(to_core.writer, 0);
+    EXPECT_EQ(to_core.groups, nullptr);
+    EXPECT_EQ(time_groups(to_core), (std::vector<std::uint32_t>{0, 1}));
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should spool the time of a group only while the writer holds a channel
+/// of the group, when another writer holds the channel of the other group.
+TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHolds) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
+    );
+    auto factory = spooling_core(
+        server,
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto grouped = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100},
+         .subject = {.key = "grouped", .name = "grouped"},
+         .time_groups = {{1}, {2}}},
+        nullptr
+    ));
+    ASSERT_NIL(grouped->write(timed({1, 2}, {0, 1})));
+    ASSERT_NIL(grouped->close());
+    const auto spooled = spooled_frames(*spool, "grouped");
+    ASSERT_EQ(spooled.size(), 1);
+    EXPECT_EQ(*spooled[0].channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(spooled[0]), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(high->close());
+}
+
+/// @brief it should spool the time of a group only while the writer holds a channel
+/// of the group, when the bus holds its frames and the spool filter decides.
+TEST(WriterTest, SpoolsTheTimeOfTheGroupsItHoldsDuringAHold) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(4, freighter::UNREACHABLE)
+    );
+    const auto states = std::make_shared<control::States>();
+    auto factory = spooling_core(
+        server,
+        spool,
+        {{.key = 1, .data_type = x::telem::FLOAT32_T},
+         {.key = 2, .data_type = x::telem::FLOAT32_T}},
+        states
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto grouped = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {100},
+         .subject = {.key = "grouped", .name = "grouped"},
+         .time_groups = {{1}, {2}}},
+        nullptr
+    ));
+    states->hold();
+    ASSERT_NIL(grouped->write(timed({1, 2}, {0, 1})));
+    ASSERT_NIL(grouped->close());
+    const auto spooled = spooled_frames(*spool, "grouped");
+    ASSERT_EQ(spooled.size(), 1);
+    EXPECT_EQ(*spooled[0].channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(spooled[0]), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(high->close());
+}
+
+/// @brief it should show the time of a group over two indexes under both index keys
+/// on the bus, and send it once, under no index key, in the frame to the Core.
+TEST(WriterTest, ShowsAGroupOverTwoIndexesUnderBothOnTheBusOnly) {
+    auto bus = std::make_shared<Bus>();
+    auto indexes = bus->subscribe({10, 20});
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    WriterFactory
+        factory(mock_factory, bus, std::make_shared<control::States>(), 0, two_indexes);
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1, 2}, .time_groups = {{1, 2}}}, nullptr)
+    );
+    ASSERT_NIL(writer->write(timed({1, 2}, {0})));
+    x::telem::Frame received;
+    ASSERT_TRUE(indexes->try_pop(received));
+    EXPECT_EQ(*received.channels, (std::vector<std::uint32_t>{10, 20}));
+    for (const auto &s: *received.series)
+        EXPECT_EQ(s.at<x::telem::Timestamp>(0), x::telem::Timestamp(100));
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
+    const auto &to_core = mock_factory->writes->at(0);
+    EXPECT_EQ(*to_core.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(time_groups(to_core), (std::vector<std::uint32_t>{0}));
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should publish a group with no index, with its time, before the open
+/// reaches the Core and while the Core cannot give the channels.
+TEST(WriterTest, PublishesAGroupWithNoIndexWhileTheCoreIsDown) {
+    auto bus = std::make_shared<Bus>();
+    auto sub = bus->subscribe({1});
+    auto factory = unreachable_core(
+        bus,
+        std::make_shared<control::States>(),
+        unreachable
+    );
+    auto writer = ASSERT_NIL_P(
+        factory.open_writer({.channels = {1}, .time_groups = {{1}}}, nullptr)
+    );
+    for (const std::uint64_t want: {0, 1}) {
+        ASSERT_NIL(writer->write(timed({1}, {0})));
+        x::telem::Frame received;
+        ASSERT_TRUE(sub->try_pop(received));
+        EXPECT_EQ(received.series->at(0).alignment.uint64(), want);
+        ASSERT_EQ(time_groups(received), (std::vector<std::uint32_t>{0}));
+        EXPECT_EQ(received.times->at(0).series.alignment.uint64(), want);
+        EXPECT_EQ(
+            received.times->at(0).series.at<x::telem::Timestamp>(0),
+            x::telem::Timestamp(100)
+        );
+    }
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should remove the counters of a writer at its close, publish a frame
+/// held past the close with the alignments of its channels and no new counter, and
+/// start the next writer past them.
+TEST(WriterTest, MakesNoCounterForAFrameHeldPastItsClose) {
+    auto bus = std::make_shared<Bus>();
+    auto states = std::make_shared<control::States>();
+    auto sub = bus->subscribe({1});
+    WriterFactory factory(
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
+        bus,
+        states,
+        0,
+        unindexed
+    );
+    const synnax::framer::WriterConfig cfg{.channels = {1}, .time_groups = {{1}}};
+    auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(bus->counted_writers(), 1);
+    ASSERT_NIL(first->write(timed({1}, {0})));
+    states->hold();
+    ASSERT_NIL(first->write(timed({1}, {0})));
+    ASSERT_NIL(first->close());
+    ASSERT_EQ(bus->counted_writers(), 0);
+    states->set({});
+    ASSERT_EQ(bus->counted_writers(), 0);
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_EQ(received.series->at(0).alignment.uint64(), 1);
+    EXPECT_EQ(received.times->at(0).series.alignment.uint64(), 1);
+    auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NIL(second->write(timed({1}, {0})));
+    ASSERT_TRUE(sub->try_pop(received));
+    EXPECT_EQ(received.series->at(0).alignment.uint64(), 2);
+    ASSERT_NIL(second->close());
+}
+
+/// @brief it should keep the time of a frame from a source while the frame keeps a
+/// channel, through the filter, a pin before an authority change, and a freeze at a
+/// close.
+TEST(SubjectFilterTest, KeepsTheTimeOfAFrameThatKeepsAChannel) {
+    auto states = std::make_shared<control::States>();
+    const x::control::Subject owner{.key = "owner", .name = "owner"};
+    const x::control::Subject other{.key = "other", .name = "other"};
+    states->set({{.subject = other, .resource = 2, .authority = 200}});
+    SubjectFilter filter(states, owner);
+    const auto fr = timed({1, 2}, {0});
+    const auto pinned = filter.pin({1, 2});
+    for (const auto &kept: {filter(fr), pinned(fr)}) {
+        EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1}));
+        EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+    }
+    filter.freeze({1, 2});
+    states->set({{.subject = other, .resource = 1, .authority = 200}});
+    const auto frozen = filter(fr);
+    EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should drop the time of a group whose every channel another subject
+/// holds, from a frame that holds no groups, as the writer hands it to the forwarder.
+TEST(SubjectFilterTest, DropsTheTimeOfAGroupWithNoChannelLeft) {
+    auto states = std::make_shared<control::States>();
+    const x::control::Subject owner{.key = "owner", .name = "owner"};
+    const x::control::Subject other{.key = "other", .name = "other"};
+    states->set({{.subject = other, .resource = 2, .authority = 200}});
+    SubjectFilter filter(states, owner, {{1}, {2}});
+    const auto fr = timed({1, 2}, {0, 1});
+    const auto pinned = filter.pin({1, 2});
+    for (const auto &kept: {filter(fr), pinned(fr)}) {
+        EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1}));
+        EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+    }
+    filter.freeze({1, 2});
+    const auto frozen = filter(fr);
+    EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));
+}
 }

@@ -35,7 +35,12 @@ var _ = Describe("Purge check", func() {
 		)
 		StartRun(tsDB.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+			Storage: &storage.Layer{
+				KV:                base.KV,
+				TS:                tsDB,
+				Gorp:              base.Gorp,
+				PointerLogEnabled: true,
+			},
 		})
 	}
 	// orphans writes samples to an index and a data channel of it, neither with a

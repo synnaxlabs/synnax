@@ -87,8 +87,8 @@ synnax::framer::WriterConfig absolute_writer_config(
     const std::string &subject = "test_writer"
 );
 
-/// @brief asserts that actual holds the same channels and series as expected, in any
-/// channel order.
+/// @brief asserts that actual holds the same channels, series, and times as expected,
+/// in any channel or time group order.
 /// @param expected the frame to compare against.
 /// @param actual the frame being checked.
 void assert_frames_equal(

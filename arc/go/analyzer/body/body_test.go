@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -71,7 +72,7 @@ func analyzeAndExpectSuccess(bCtx SpecContext, source string) {
 	ast := MustSucceed(parser.Parse(source))
 	ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 	analyzer.AnalyzeProgram(ctx)
-	Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 }
 
 // analyzeAndExpectError parses the source, analyzes it, expects failure, and returns
@@ -133,7 +134,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("next transition", `
 				sequence main() {
 					stage step1 {
-						1 => next
+						true => next
 					}
 					stage step2 {
 					}
@@ -142,10 +143,10 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("named stage transitions", `
 				sequence main() {
 					stage step1 {
-						1 => step2
+						true => step2
 					}
 					stage step2 {
-						1 => step1
+						true => step1
 					}
 				}
 			`),
@@ -1301,7 +1302,7 @@ var _ = Describe("Stage reassignment types", func() {
 				ID:   1,
 			}))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var outputs []types.Type
 			for _, sym := range ctx.Scope.Root().Children() {
 				if out, ok := sym.Type.Outputs.Get(ir.DefaultOutputParam); ok &&
@@ -1823,4 +1824,16 @@ var _ = Describe("A stage that goes to a parameter and to a step of it", func() 
 			pressure > 20.0 => next
 		}`),
 	)
+
+	It("Should report a line of routing tables only", func(bCtx SpecContext) {
+		ast := MustSucceed(parser.Parse(`stage run() {
+			{a: valve_cmd} -> {b: valve_cmd}
+		}
+		start_cmd => run()`))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(ContainElement(
+			HaveField("Code", codes.RoutingTable.Code),
+		))
+	})
 })

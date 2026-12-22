@@ -53,7 +53,6 @@ var _ = Describe("Server", func() {
 			Key:     "read" + pointer,
 			Request: v0.ReadRequest{Method: http.MethodGet},
 			Pointer: pointer,
-			Index:   1,
 			Channel: 2,
 		}
 	}
@@ -98,7 +97,6 @@ var _ = Describe("Server", func() {
 					Query:  []http.QueryParam{{Parameter: "units", Value: "si"}},
 				},
 				Pointer: "/temp",
-				Index:   1,
 				Channel: 2,
 			}}
 			s.Writes = []v0.Write{{
@@ -199,11 +197,8 @@ var _ = Describe("Server", func() {
 			func(s *v0.Server) { s.MaxConcurrentRequests = 65 },
 			"max_concurrent_requests",
 		),
-		Entry("a read with no index", func(s *v0.Server) {
-			s.Reads = []v0.Read{{Channel: 2}}
-		}, "index"),
 		Entry("a read with no channel", func(s *v0.Server) {
-			s.Reads = []v0.Read{{Index: 1}}
+			s.Reads = []v0.Read{{}}
 		}, "channel"),
 		Entry("a read pointer with no leading slash", func(s *v0.Server) {
 			s.Reads = []v0.Read{read("temp")}

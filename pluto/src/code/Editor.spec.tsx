@@ -725,6 +725,45 @@ describe("Editor", () => {
       expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
       expect(editor.trigger).not.toHaveBeenCalled();
     });
+
+    it("should not provide rename and should report when a provider fails", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const err = new Error("boom");
+      setRenameProviders([{ resolveRenameLocation: () => Promise.reject(err) }]);
+      renderWithShortcuts();
+      await waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          "failed to check rename availability",
+          err,
+        ),
+      );
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(false);
+      consoleError.mockRestore();
+    });
+
+    it("should not report a provider failure after the cursor moves on", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      let rejectFirst: (err: Error) => void = () => {};
+      const resolveRenameLocation = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockReturnValue({ range: {}, text: "a" });
+      setRenameProviders([{ resolveRenameLocation }]);
+      renderWithShortcuts();
+      await waitFor(() => expect(resolveRenameLocation).toHaveBeenCalledTimes(1));
+      act(() => monaco.editorInstance.emitCursor({}));
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      rejectFirst(new Error("abandoned"));
+      await act(async () => await Promise.resolve());
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(true);
+      consoleError.mockRestore();
+    });
   });
 
   describe("escape", () => {

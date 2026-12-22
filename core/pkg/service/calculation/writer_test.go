@@ -258,7 +258,7 @@ var _ = Describe("Writer", func() {
 			Expect(create(ctx, &c)).To(Succeed())
 			rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
 			DeferCleanup(channels.Actions().OnChange(rec.Record))
-			window := calculation.Window{Duration: telem.Second}
+			window := calculation.Window{Duration: new(telem.Second)}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).WithDispatchKey("calculation-api").Apply(
 					ctx,
@@ -625,7 +625,7 @@ var _ = Describe("Writer", func() {
 			Entry("of the operations, to a window that no channel resets", none,
 				setOperations(func(channel.Key) []calculation.Operation {
 					return []calculation.Operation{{Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: telem.Second},
+						Window: calculation.Window{Duration: new(telem.Second)},
 					}}}
 				}),
 			),
@@ -717,7 +717,7 @@ var _ = Describe("Writer", func() {
 				createVirtual(ctx, "wide")
 				rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
 				DeferCleanup(channels.Actions().OnChange(rec.Record))
-				window := calculation.Window{Duration: telem.Second}
+				window := calculation.Window{Duration: new(telem.Second)}
 				c := calculation.Calculation{
 					Expression: "return wide * 2",
 					Operations: []calculation.Operation{

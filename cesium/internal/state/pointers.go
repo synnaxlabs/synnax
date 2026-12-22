@@ -12,6 +12,8 @@ package state
 import (
 	"iter"
 	"slices"
+
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Pointers are the committed ranges of a segment, in stream order. A Pointers is a
@@ -73,12 +75,35 @@ func (l Pointers) All() iter.Seq2[int, Pointer] {
 	}
 }
 
-// slice returns the pointers of l in a new slice, or nil when l holds none.
-func (l Pointers) slice() []Pointer {
-	if !l.some {
-		return nil
+// Reaching returns the first pointer of l that shares a stamp with the range from first
+// to last, and false when there is none.
+func (l Pointers) Reaching(first, last telem.TimeStamp) (Pointer, bool) {
+	for _, p := range l.All() {
+		if p.First <= last && first <= p.Last {
+			return p, true
+		}
 	}
-	return append(append(make([]Pointer, 0, len(l.head)+1), l.head...), l.last)
+	return Pointer{}, false
+}
+
+// Next returns the first pointer of l in time that ends at or after from, and false
+// when there is none. The stream order of l need not be its time order.
+func (l Pointers) Next(from telem.TimeStamp) (Pointer, bool) {
+	var (
+		next  Pointer
+		found bool
+	)
+	for _, p := range l.All() {
+		if p.Last >= from && (!found || p.First < next.First) {
+			next, found = p, true
+		}
+	}
+	return next, found
+}
+
+func (l Pointers) equal(other Pointers) bool {
+	return l.some == other.some && l.last == other.last &&
+		slices.Equal(l.head, other.head)
 }
 
 // extend returns l with p in place of its last pointer, which l must hold.
@@ -115,4 +140,13 @@ func ownedPointers(ps []Pointer) Pointers {
 		head = ps[:n-1]
 	}
 	return Pointers{head: head, last: ps[n-1], some: true}
+}
+
+// Size returns the size of the samples of l.
+func (l Pointers) Size() telem.Size {
+	var size telem.Size
+	for _, p := range l.All() {
+		size += telem.Size(p.Length)
+	}
+	return size
 }

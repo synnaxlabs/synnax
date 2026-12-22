@@ -185,8 +185,9 @@ func parseTable(rows [][]string) ([]Message, error) {
 				extended = m.extended.value
 			}
 			m.payload.Identifier = &Identifier{Variant: CANIdentifier{
-				ID:       m.id.value,
-				Extended: extended,
+				ID:        m.id.value,
+				Extended:  extended,
+				Transport: Transport{Variant: FrameTransport{}},
 			}}
 		} else if m.extended.set {
 			return nil, rowErrorf(m.extended.row, columnExtended, "requires an id")

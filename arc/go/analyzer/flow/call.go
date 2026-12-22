@@ -10,6 +10,7 @@
 package flow
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -345,6 +346,45 @@ func needsCall(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic
 				NewText: "()",
 			},
 		)
+}
+
+// goToNeedsCall is needsCall with no fix, for a line of holder that goes to body.
+func goToNeedsCall(
+	node antlr.ParserRuleContext,
+	name string,
+	holder, body *symbol.Symbol,
+) diagnostics.Diagnostic {
+	runs := fmt.Sprintf(
+		"'=> %[1]s()' runs %[1]s and this stage keeps running. To end the stage and "+
+			"go to %[1]s, ",
+		name,
+	)
+	if parser.InSequence(node) {
+		runs = fmt.Sprintf(
+			"'=> %[1]s()' runs %[1]s as this step, and the sequence goes on when "+
+				"%[1]s ends. To go to %[1]s, ",
+			name,
+		)
+	}
+	write := fmt.Sprintf(
+		"pass a variable of %s to a %s parameter of this stage and go to the parameter",
+		name, BodyNoun(body),
+	)
+	if !holder.IsTemplate() {
+		write = fmt.Sprintf(
+			"declare this stage with a name and a %s parameter, pass a variable of %s "+
+				"to it, and go to the parameter",
+			BodyNoun(body), name,
+		)
+	}
+	if BodyNoun(holder) == "sequence" {
+		write = fmt.Sprintf(
+			"declare 'a := %s()' as the last step of the sequence and write '=> a'",
+			name,
+		)
+	}
+	return codes.TransitionTarget.Atf(node, "%s needs parentheses", name).
+		WithNote(runs + write)
 }
 
 // BodyNoun returns the word that names body in a diagnostic: "stage" or "sequence".

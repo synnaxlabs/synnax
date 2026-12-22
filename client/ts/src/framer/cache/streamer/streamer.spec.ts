@@ -25,6 +25,7 @@ import { framer } from "@/framer";
 import { join } from "@/framer/cache/join";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
 
 // Returns the stores a streamer writes into, with no join that can wait.
@@ -210,67 +211,44 @@ describe("Multiplexed", () => {
       await streamer.close();
     });
 
-    it("should fail the status of a channel streamed on another clock", async () => {
+    it("should write a channel streamed on another clock than its join's", async () => {
       const store = new cacheStore.Store();
       const joins = new join.Joins(store);
       joins.join(2, 1);
+      joins.landed(1, joins.waiting(1));
+      const at = TimeStamp.seconds(10).valueOf();
       const frame = new framer.Frame(
-        [1, 2],
-        [
-          new Series({
-            data: new BigInt64Array([1n]),
-            dataType: DataType.TIMESTAMP,
-            clock: 1,
-          }),
-          new Series({ data: new Float32Array([1]), clock: 9 }),
-        ],
+        [2],
+        [new Series({ data: new Float32Array([1]), clock: 9, alignment: 5n })],
+      );
+      addTime(
+        frame,
+        new Series({
+          data: new BigInt64Array([at]),
+          dataType: DataType.TIMESTAMP,
+          clock: 9,
+          alignment: 5n,
+        }),
       );
       const streamer = new cacheStreamer.Multiplexed({
         store,
         joins,
         onWait: () => {},
-        openStreamer: createStreamOpener([oneFrameStreamer([1, 2], frame)]),
-        instrumentation: createErrorSpy().instrumentation,
-      });
-      const sub = streamer.demand([1, 2], () => {});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(sub.status(1).variant).toEqual("success");
-      expect(sub.status(2)).toMatchObject({
-        variant: "error",
-        name: "2",
-        message: "Samples do not pair with time",
-        description:
-          "Channel 2 has samples that do not pair with the time of its index channel.",
-      });
-      await streamer.close();
-    });
-
-    it("should keep a channel streamed on another clock from the handlers", async () => {
-      const store = new cacheStore.Store();
-      const joins = new join.Joins(store);
-      joins.join(2, 1);
-      const frame = new framer.Frame(
-        [1, 2],
-        [
-          new Series({
-            data: new BigInt64Array([1n]),
-            dataType: DataType.TIMESTAMP,
-            clock: 1,
-          }),
-          new Series({ data: new Float32Array([1]), clock: 9 }),
-        ],
-      );
-      const streamer = new cacheStreamer.Multiplexed({
-        store,
-        joins,
-        onWait: () => {},
-        openStreamer: createStreamOpener([oneFrameStreamer([1, 2], frame)]),
+        openStreamer: createStreamOpener([oneFrameStreamer([2], frame)]),
         instrumentation: createErrorSpy().instrumentation,
       });
       const handled: channel.Key[][] = [];
-      streamer.demand([1, 2], (grouped) => handled.push([...grouped.keys()]));
+      const sub = streamer.demand([2], (grouped) => handled.push([...grouped.keys()]));
       await vi.advanceTimersByTimeAsync(1000);
-      expect(handled).toEqual([[1]]);
+      expect(sub.status(2).variant).toEqual("success");
+      expect(handled).toEqual([[2]]);
+      const open = store.open(2);
+      const live = open?.buffer?.leadingBuffer;
+      expect(live?.clock).toEqual(9);
+      expect(live?.alignment).toEqual(5n);
+      expect(store.findRaw(9, open!.tile)?.stampsOf(live!)?.data).toEqual(
+        new BigInt64Array([at]),
+      );
       await streamer.close();
     });
 
@@ -362,6 +340,71 @@ describe("Multiplexed", () => {
       expect(sub.status(5).variant).toEqual("success");
       expect(sub.status(BAD).variant).toEqual("error");
       await streamer.close();
+    });
+
+    describe("deleted channels", () => {
+      const deleted = new Set<channel.Key>();
+      const reject = (keys: channel.Key[]): void => {
+        const gone = keys.filter((k) => deleted.has(k));
+        if (gone.length > 0)
+          throw new NotFoundError(`channels ${gone.join(", ")} not found`);
+      };
+      const deletingStreamer = (keys: channel.Key[]): MockStreamer => {
+        const ms = pendingStreamer(keys);
+        ms.update = async (next) => {
+          reject(next as channel.Key[]);
+          ms.updateVi(next);
+        };
+        return ms;
+      };
+      const opened: channel.Key[][] = [];
+      const createStreamer = (): cacheStreamer.Multiplexed =>
+        new cacheStreamer.Multiplexed({
+          ...createCache(),
+          openStreamer: async (config) => {
+            const keys = channelsOf(config);
+            opened.push(keys);
+            reject(keys);
+            return deletingStreamer(keys);
+          },
+          removalDelay: TimeSpan.milliseconds(10),
+          instrumentation: createErrorSpy().instrumentation,
+        });
+      beforeEach(() => {
+        deleted.clear();
+        opened.length = 0;
+      });
+
+      it("should stream a new key after a streamed key is deleted", async () => {
+        const streamer = createStreamer();
+        const first = streamer.demand([1], () => {});
+        await vi.advanceTimersByTimeAsync(200);
+        deleted.add(1);
+        const second = streamer.demand([2], () => {});
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(second.status(2).variant).toEqual("success");
+        expect(first.status(1).variant).toEqual("error");
+        expect(opened.at(-1)).toEqual([2]);
+        const opens = opened.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(opened).toHaveLength(opens);
+        await streamer.close();
+      });
+
+      it("should drop a deleted key when another key leaves the stream", async () => {
+        const streamer = createStreamer();
+        const first = streamer.demand([1], () => {});
+        const second = streamer.demand([2], () => {});
+        await vi.advanceTimersByTimeAsync(200);
+        deleted.add(1);
+        second.close();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(first.status(1).variant).toEqual("error");
+        const opens = opened.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(opened).toHaveLength(opens);
+        await streamer.close();
+      });
     });
 
     it("should retry a rejected key once its demand returns", async () => {
@@ -1143,12 +1186,13 @@ describe("Multiplexed", () => {
   describe("buffer flushing", () => {
     const TIMES = [10, 11, 12].map((s) => TimeStamp.seconds(s).valueOf());
 
-    const createTimestamps = (): Series =>
+    const createTimestamps = (clock: channel.Key = 1): Series =>
       new Series({
         data: new BigInt64Array(TIMES),
         dataType: DataType.TIMESTAMP,
         alignment: 0n,
         timeRange: TimeStamp.seconds(10).range(TimeStamp.seconds(13)),
+        clock,
       });
 
     // Returns the stores a streamer writes into, with a caught-up join of each index
@@ -1263,7 +1307,7 @@ describe("Multiplexed", () => {
           [
             oneFrameStreamer(
               [1, 2],
-              new framer.Frame([1, 2], [createTimestamps(), createTimestamps()]),
+              new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(2)]),
             ),
           ],
           hooks,
@@ -1298,8 +1342,11 @@ describe("Multiplexed", () => {
     });
 
     it("should outdate every channel of an index a marker names one of", async () => {
-      const cache = createJoined(1, 2);
+      const cache = createCache();
       const { store, joins } = cache;
+      joins.join(1, 1);
+      joins.join(2, 1);
+      joins.landed(1, joins.waiting(1));
       setIndex(store);
       store.setChannel(
         new channel.Channel({
@@ -1316,7 +1363,7 @@ describe("Multiplexed", () => {
           [
             oneFrameStreamer(
               [1, 2],
-              new framer.Frame([1, 2], [createTimestamps(), createTimestamps()]),
+              new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(1)]),
             ),
           ],
           hooks,
@@ -1392,7 +1439,7 @@ describe("Multiplexed", () => {
         openStreamer: createStreamOpener([
           oneFrameStreamer(
             [1, 2],
-            new framer.Frame([1, 2], [createTimestamps(), createTimestamps()]),
+            new framer.Frame([1, 2], [createTimestamps(1), createTimestamps(2)]),
           ),
         ]),
         removalDelay: TimeSpan.milliseconds(50),

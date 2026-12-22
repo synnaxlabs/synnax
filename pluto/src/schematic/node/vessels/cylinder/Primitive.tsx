@@ -13,6 +13,7 @@ import { useNodeId } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Flow } from "@/schematic/flow";
 import { Border } from "@/schematic/node/common/border";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -34,6 +35,13 @@ interface RenderProps extends Partial<
 
 /** The drawing's path is in a box of this size, scaled to the cylinder's size. */
 const VIEW = { width: 66, height: 180 };
+
+/** BODY is the outline of the cylinder below its valve, in the units of the box. */
+const BODY =
+  "M3 52.8862V174.568C3 176.225 4.34315 177.568 6 177.568H60C61.6569 177.568 63 176.225 63 174.568V52.8862C63 36.3342 40.4511 29.9292 23 33.6712C11.9844 36.0332 3 42.4382 3 52.8862Z";
+
+/** MEDIUM tints a cylinder with no fill color in its medium, in the wall's color. */
+const MEDIUM = `color-mix(in srgb, var(--pluto-symbol-display) ${Flow.TINT.rest * 100}%, transparent)`;
 
 /** Port is a handle where a pipe joins the cylinder, in the units of the path's box. */
 interface Port {
@@ -100,6 +108,7 @@ export const Cylinder = ({
   });
   const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;
   const bgColor = color.cssString(fillColor) ?? "none";
+  const tinted = fillColor == null;
   const transform = `scale(${sx},${sy})`;
 
   return (
@@ -113,7 +122,19 @@ export const Cylinder = ({
         scale={scale}
         strokeColor={strokeColor}
       >
+        {tinted && (
+          <>
+            <path
+              d={BODY}
+              transform={transform}
+              fill="var(--pluto-gray-l0)"
+              stroke="none"
+            />
+            <path d={BODY} transform={transform} fill={MEDIUM} stroke="none" />
+          </>
+        )}
         <path
+          className={CSS.BE("cylinder", "wall")}
           d="M23 33.6712C11.9844 36.0332 3 42.4382 3 52.8862V174.568C3 176.225 4.34315 177.568 6 177.568H60C61.6569 177.568 63 176.225 63 174.568V52.8862C63 36.3342 40.4511 29.9292 23 33.6712ZM23 33.6712V13.3181C23 0.318109 42.9975 0.318123 42.9975 13.3181V33.6712"
           vectorEffect="non-scaling-stroke"
           strokeWidth={WALL}
@@ -122,7 +143,7 @@ export const Cylinder = ({
         />
         <Nozzle.Openings
           openings={openings}
-          fill={color.cssString(fillColor)}
+          fill={tinted ? MEDIUM : color.cssString(fillColor)}
           strokeWidth={WALL}
         />
       </Primitive.SVG>

@@ -32,6 +32,7 @@ type LosingNode =
   | { key: string; config: Schematic.Node.Config; lost: null };
 
 interface ConfirmChangeParams {
+  schematicKey: schematic.Key;
   /** The nodes that lose bindings or settings in the change. */
   nodes: LosingNode[];
   /** The spec of the new symbol. */
@@ -40,18 +41,27 @@ interface ConfirmChangeParams {
 
 const NO_SPEC: Schematic.Node.Bindable = { states: [], commands: [] };
 
-const nodeLabel = (config: Schematic.Node.Config): string =>
-  "label" in config && config.label.label !== ""
-    ? config.label.label
-    : "A node with no label";
+interface NodeProps {
+  schematicKey: schematic.Key;
+  nodeKey: string;
+}
 
-/** What a node of another item loses in the change, with the name of its item. */
-const itemLoss = (config: Schematic.Node.Config): string => {
-  const { name } = Schematic.Node.resolveSpec(config.variant);
-  return `${nodeLabel(config)} loses its ${name} settings.`;
+interface LossProps extends NodeProps {
+  config: Schematic.Node.Config;
+  lost: string[];
+}
+
+/** What a node loses in the change, after the name of the node. */
+const Loss = ({ schematicKey, nodeKey, config, lost }: LossProps): ReactElement => {
+  const name = Schematic.useElementName({ key: schematicKey, elKey: nodeKey });
+  return (
+    <Text.Text level="small" color={9}>
+      {`${Schematic.nameOf({ name, config })} loses ${strings.naturalLanguageJoin(lost)}.`}
+    </Text.Text>
+  );
 };
 
-interface LossProps {
+interface SymbolLossProps extends NodeProps {
   config: schematic.SymbolNodeConfig;
   lost: schematic.Orphans;
   settingsLost: boolean;
@@ -59,7 +69,13 @@ interface LossProps {
 }
 
 /** What a symbol node loses in the change, with the names that its old symbol gives. */
-const Loss = ({ config, lost, settingsLost, spec }: LossProps): ReactElement => {
+const SymbolLoss = ({
+  config,
+  lost,
+  settingsLost,
+  spec,
+  ...rest
+}: SymbolLossProps): ReactElement => {
   const ref = config.spec;
   const custom = Schematic.Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   const before =
@@ -74,15 +90,12 @@ const Loss = ({ config, lost, settingsLost, spec }: LossProps): ReactElement => 
     ...Symbol.losses(lost, before ?? NO_SPEC, spec),
     ...(settingsLost ? [`its ${name ?? "symbol"} settings`] : []),
   ];
-  return (
-    <Text.Text level="small" color={9}>
-      {`${nodeLabel(config)} loses ${strings.naturalLanguageJoin(names)}.`}
-    </Text.Text>
-  );
+  return <Loss config={config} lost={names} {...rest} />;
 };
 
 const ConfirmChange = ({
   close,
+  schematicKey,
   nodes,
   spec,
 }: Modals.ContentProps<ConfirmChangeParams, boolean>): ReactElement => (
@@ -98,12 +111,18 @@ const ConfirmChange = ({
     <Flex.Box y gap="tiny">
       {nodes.map((n) =>
         n.lost === null ? (
-          <Text.Text key={n.key} level="small" color={9}>
-            {itemLoss(n.config)}
-          </Text.Text>
-        ) : (
           <Loss
             key={n.key}
+            schematicKey={schematicKey}
+            nodeKey={n.key}
+            config={n.config}
+            lost={[`its ${Schematic.Node.resolveSpec(n.config.variant).name} settings`]}
+          />
+        ) : (
+          <SymbolLoss
+            key={n.key}
+            schematicKey={schematicKey}
+            nodeKey={n.key}
             config={n.config}
             lost={n.lost}
             settingsLost={n.settingsLost}
@@ -170,6 +189,7 @@ const sameLosses = (a: LosingNode[], b: LosingNode[]): boolean =>
  * keeps only the channels of the state and command slots.
  */
 export const useConfirmChange = () => {
+  const schematicKey = Schematic.useKey();
   const confirm = useConfirm();
   return async <V extends Schematic.Node.Variant>(
     read: () => Map<string, Schematic.Node.Config>,
@@ -178,7 +198,7 @@ export const useConfirmChange = () => {
   ): Promise<boolean> => {
     let nodes = losing(read(), input, spec);
     while (nodes.length > 0) {
-      if ((await confirm({ nodes, spec })) !== true) return false;
+      if ((await confirm({ schematicKey, nodes, spec })) !== true) return false;
       const now = losing(read(), input, spec);
       if (sameLosses(nodes, now)) return true;
       nodes = now;

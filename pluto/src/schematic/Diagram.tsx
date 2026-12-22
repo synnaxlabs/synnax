@@ -27,7 +27,7 @@ import {
 import { CSS } from "@/css";
 import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
-import type { ElementConfig } from "@/schematic/element";
+import { type ElementConfig, renameElement } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { useOccupiedPorts } from "@/schematic/held";
 import {
@@ -44,6 +44,7 @@ import {
   useAllNodes,
   useConfigs,
   useElementConfig,
+  useElementName,
   useEnds,
   useLocked,
   useParentOf,
@@ -70,6 +71,16 @@ const useConfig = <T extends ElementConfig>(
     );
   };
   return [config as T | undefined, handleChange];
+};
+
+const useNameProps = (
+  field: schematic.ElementField,
+  key: string,
+): { name: string; onNameChange: (name: string) => void } => {
+  const name = useElementName({ elKey: key });
+  const dispatch = useSingleDispatch();
+  const onNameChange = (next: string) => dispatch(renameElement(field, key, next));
+  return { name, onNameChange };
 };
 
 const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
@@ -120,6 +131,7 @@ const NodeRenderer = ({
   draggable,
 }: Base.NodeProps): ReactElement | null => {
   const [config, handleChange] = useConfig<Node.Config>(nodeKey);
+  const nameProps = useNameProps("nodes", nodeKey);
   const locked = useLockedContext().has(nodeKey);
   const parent = useParentOfContext().get(nodeKey);
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
@@ -143,6 +155,7 @@ const NodeRenderer = ({
     const Spec = Node.resolveSpec(config.variant);
     content = (
       <Spec.Node
+        {...nameProps}
         config={config}
         onConfigChange={handleChange}
         position={Spec.needsPosition === true ? position : undefined}
@@ -233,6 +246,7 @@ const FormingTees = (): ReactElement | null => {
 const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   const { edgeKey, sourceNode, targetNode, selected } = props;
   const [config, handleChange] = useConfig(edgeKey);
+  const nameProps = useNameProps("edges", edgeKey);
   const holders = Group.holdersOf(
     { key: edgeKey, source: { node: sourceNode }, target: { node: targetNode } },
     useParentOfContext(),
@@ -245,6 +259,7 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   const Spec = Edge.resolveSpec(config.variant);
   return (
     <Spec.Edge
+      {...nameProps}
       config={config as Edge.Config}
       onChange={handleChange}
       {...props}
@@ -396,7 +411,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const target = Base.resolveEndpoint(targetNode.internals, edge.target.param);
       if (source == null || target == null) continue;
       const spec = Edge.resolveSpec(config.variant);
-      const { text, level, positions } = config.label;
+      const { level, positions } = config.label;
+      const text = Node.Label.drawnText(config.label, edge.name).trim();
       const size = theme.typography[level].size * theme.sizes.base;
       pipes.push({
         key: edge.key,
@@ -421,9 +437,9 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         width: spec.renderedWidth(config.strokeWidth),
         rank: edge.zIndex,
         label:
-          text.trim() === ""
+          text === ""
             ? undefined
-            : { text: text.trim(), size, positions: lines.slid(edge.key) ?? positions },
+            : { text, size, positions: lines.slid(edge.key) ?? positions },
       });
     }
     const free = draft?.bends.at(-1);
@@ -475,7 +491,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         width: spec.renderedWidth(config.strokeWidth),
       });
     }
-    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget });
+    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget, join: draft?.join });
     const byKey = new Map(laid.map((l) => [l.key, l.points]));
     const meets = new Map<string, xy.XY>();
     for (const pipe of pipes) {

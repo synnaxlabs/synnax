@@ -20,6 +20,28 @@ from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
+STATE_ERROR_ACTIVE: Literal["error_active"] = "error_active"
+
+STATE_ERROR_WARNING: Literal["error_warning"] = "error_warning"
+
+STATE_ERROR_PASSIVE: Literal["error_passive"] = "error_passive"
+
+STATE_BUS_OFF: Literal["bus_off"] = "bus_off"
+
+STATE_ADAPTER_MISSING: Literal["adapter_missing"] = "adapter_missing"
+
+STATE_CLOSED: Literal["closed"] = "closed"
+
+
+State = Literal[
+    "error_active",
+    "error_warning",
+    "error_passive",
+    "bus_off",
+    "adapter_missing",
+    "closed",
+]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -27,8 +49,12 @@ OrderField = Literal["name"]
 
 BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
 
+BACKEND_KVASER: Literal["kvaser"] = "kvaser"
 
-Backend = Literal["socketcan"]
+BACKEND_GS_USB: Literal["gs_usb"] = "gs_usb"
+
+
+Backend = Literal["socketcan", "kvaser", "gs_usb"]
 
 Key: TypeAlias = UUID
 
@@ -47,12 +73,10 @@ class ReadChannels(BaseModel):
     """Holds the channels that a deploy made for one message.
 
     Attributes:
-        index: Is the index channel of the message's fields.
         channels: Maps the pointer of each JSON field, and the key of each other field,
             to the channel that holds it.
     """
 
-    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=dict
     )
@@ -87,25 +111,68 @@ class SocketcanAdapter(BaseModel):
     interface: str = Field(min_length=1)
 
 
+class KvaserAdapter(BaseModel):
+    """Reaches the bus through Kvaser's CANlib library on Windows."""
+
+    backend: Literal["kvaser"] = "kvaser"
+    ean: str = Field(pattern="^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
+    serial: int = Field(ge=0, le=9007199254740991)
+    interface: int = Field(ge=0, le=255)
+
+
+class GsUSBAdapter(BaseModel):
+    """Reaches the bus through a USB adapter with candleLight firmware, such as the
+    CANable 2, on Windows.
+    """
+
+    backend: Literal["gs_usb"] = "gs_usb"
+    serial: str = Field(min_length=1)
+    interface: int = Field(ge=0, le=255)
+
+
 # Is the CAN adapter that the Driver opens to reach a bus.
 Adapter = Annotated[
-    SocketcanAdapter,
+    SocketcanAdapter | KvaserAdapter | GsUSBAdapter,
     Field(discriminator="backend"),
 ]
 
 
 class StatusDetails(BaseModel):
-    """Identifies the bus and rack that a status pertains to.
+    """Identifies the bus and rack of a status, and holds the health of the bus.
 
     Attributes:
         rack: Is the key of the rack the bus belongs to.
         bus: Is the key of the bus.
-        connected: Is true when a task on the bus holds its adapter open.
+        connected: Is true when a task on the bus holds its adapter open, and false
+            while the controller is bus-off.
+        state: Is the state of the bus.
+        tx_errors: Is the transmit error counter of the controller. It is unset while
+            the adapter is closed, and when the adapter does not report it.
+        rx_errors: Is the receive error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        error_frames: Is the number of error frames on the bus since the first task on
+            the bus started. Each protocol error, such as a bad checksum or a frame that
+            no node acknowledged, puts one error frame on the bus. A change of the state
+            of the controller is not an error frame.
+        dropped: Is the number of frames that the host lost since the first task on the
+            bus started. An adapter that reports a loss with no count adds 1.
+        overruns: Is the number of frames that the adapter lost since the first task on
+            the bus started. An adapter that reports a loss with no count adds 1.
+        bus_load: Is the part of the bus time that frames use, in percent, as the
+            adapter last measured it. It is unset while the adapter is closed, and when
+            the adapter does not report it.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     bus: Key
     connected: bool = False
+    state: State = "closed"
+    tx_errors: int | None = Field(default=None, ge=0, le=65535)
+    rx_errors: int | None = Field(default=None, ge=0, le=65535)
+    error_frames: int = Field(default=0, ge=0, le=18446744073709551615)
+    dropped: int = Field(default=0, ge=0, le=18446744073709551615)
+    overruns: int = Field(default=0, ge=0, le=18446744073709551615)
+    bus_load: int | None = Field(default=None, ge=0, le=255)
 
 
 class Where(BaseModel):

@@ -32,6 +32,7 @@ import (
 
 var _ = Describe("Folder renames and moves", Ordered, func() {
 	var (
+		r     = &records{}
 		layer *service.Layer
 		db    *gorp.DB
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, apiimpact.Response]
@@ -45,19 +46,10 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		svc, binder := openRoutes(db, layer)
 		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
+		*r = records{db: db, layer: layer}
 	})
 
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
+	createFolder := r.createFolder
 	retrieve := func(ctx SpecContext, g group.Group) group.Group {
 		GinkgoHelper()
 		var got group.Group

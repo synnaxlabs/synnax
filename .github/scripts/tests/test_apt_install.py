@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_install.sh"
 
@@ -56,15 +55,15 @@ class Harness:
         self.apt_conf = path / "90-lock-timeout"
         self.apt_sources = path / "sources.list.d"
         self.apt_sources.mkdir()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "STATUS_DIR": str(self.status_dir),
-            "SUDO_LOG": str(self.sudo_log),
-            "APT_CONF_FILE": str(self.apt_conf),
-            "APT_SOURCES_DIR": str(self.apt_sources),
-            "REAL_TIMEOUT": real_timeout,
-        }
+        self.env = stub_env(
+            bin_dir,
+            STATUS_DIR=str(self.status_dir),
+            SUDO_LOG=str(self.sudo_log),
+            APT_CONF_FILE=str(self.apt_conf),
+            DPKG_UPDATES_DIR=str(path / "updates"),
+            APT_SOURCES_DIR=str(self.apt_sources),
+            REAL_TIMEOUT=real_timeout,
+        )
 
     def status(self, package: str, abbrev: str) -> None:
         (self.status_dir / package).write_text(abbrev)

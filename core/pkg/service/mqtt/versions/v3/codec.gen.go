@@ -22,6 +22,55 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (ec EdgeCommand) EncodeOrc(w *orc.Writer) error {
+	switch v := ec.Variant.(type) {
+	case NoneEdgeCommand:
+		w.String("none")
+	case ChannelEdgeCommand:
+		w.String("channel")
+		w.Uint32(uint32(v.Channel))
+	case CreateEdgeCommand:
+		w.String("create")
+		w.String(v.Name)
+	default:
+		return errors.Newf("EdgeCommand: nil or unknown variant %T", ec.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ec *EdgeCommand) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "none":
+		var v NoneEdgeCommand
+		ec.Variant = v
+	case "channel":
+		var v ChannelEdgeCommand
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		ec.Variant = v
+	case "create":
+		var v CreateEdgeCommand
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		ec.Variant = v
+	default:
+		return errors.Newf("EdgeCommand: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(ec.Key[:])
 	w.Bool(ec.AutoStart)
@@ -98,6 +147,51 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (et EdgeTag) EncodeOrc(w *orc.Writer) error {
+	w.String(et.Key)
+	w.Bool(et.Disabled)
+	w.String(et.Name)
+	w.Uint32(uint32(et.Channel))
+	w.String(string(et.TagType))
+	if err := et.Command.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (et *EdgeTag) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if et.Key, err = r.String(); err != nil {
+		return err
+	}
+	if et.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if et.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		et.Channel = channel.Key(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		et.TagType = SparkplugDataType(rawV)
+	}
+	if err = et.Command.DecodeOrc(r); err != nil {
+		return err
 	}
 	return nil
 }
@@ -299,6 +393,55 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteCommand) EncodeOrc(w *orc.Writer) error {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		w.String("none")
+	case ChannelWriteCommand:
+		w.String("channel")
+		w.Uint32(uint32(v.Channel))
+	case CreateWriteCommand:
+		w.String("create")
+		w.String(v.Name)
+	default:
+		return errors.Newf("WriteCommand: nil or unknown variant %T", wc.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteCommand) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "none":
+		var v NoneWriteCommand
+		wc.Variant = v
+	case "channel":
+		var v ChannelWriteCommand
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		wc.Variant = v
+	case "create":
+		var v CreateWriteCommand
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		wc.Variant = v
+	default:
+		return errors.Newf("WriteCommand: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
@@ -388,8 +531,9 @@ func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Device)
 		w.String(v.Tag)
 		w.String(string(v.TagType))
-		w.Uint32(uint32(v.Channel))
-		w.String(v.Name)
+		if err := v.Command.EncodeOrc(w); err != nil {
+			return err
+		}
 	default:
 		return errors.Newf("WriteTarget: nil or unknown variant %T", wt.Variant)
 	}
@@ -452,14 +596,7 @@ func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
 			}
 			v.TagType = SparkplugDataType(rawV)
 		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		if v.Name, err = r.String(); err != nil {
+		if err = v.Command.DecodeOrc(r); err != nil {
 			return err
 		}
 		wt.Variant = v

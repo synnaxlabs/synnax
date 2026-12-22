@@ -167,6 +167,12 @@ describe("Core List", () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const core = createCore("Local", { host: "::1", port: 9091 });
+    await renderList([core], core);
+    expect(await screen.findByText("[::1]:9091")).toBeTruthy();
+  });
+
   it("should copy a Core's address from the context menu", async () => {
     const writeText = stubClipboardWriteText();
     await renderList([ALPHA, BRAVO], ALPHA);

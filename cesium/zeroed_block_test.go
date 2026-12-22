@@ -221,7 +221,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			re := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(image),
+				cesium.WithFS(image), heldIdentity(image),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
@@ -255,7 +255,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(readFaultFS{FS: image, err: fault}),
+			cesium.WithFS(readFaultFS{FS: image, err: fault}), heldIdentity(image),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),

@@ -18,10 +18,23 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/can/bus/pb";
 
+// State is the state of a bus, as the Driver that opens it sees it.
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_ERROR_ACTIVE = 1;
+  STATE_ERROR_WARNING = 2;
+  STATE_ERROR_PASSIVE = 3;
+  STATE_BUS_OFF = 4;
+  STATE_ADAPTER_MISSING = 5;
+  STATE_CLOSED = 6;
+}
+
 // Backend is the driver library that the Driver opens a CAN adapter through.
 enum Backend {
   BACKEND_UNSPECIFIED = 0;
   BACKEND_SOCKETCAN = 1;
+  BACKEND_KVASER = 2;
+  BACKEND_GS_USB = 3;
 }
 
 // FD configures the CAN FD data phase of a bus.
@@ -30,14 +43,39 @@ message FD {
   uint32 data_bitrate = 1;
 }
 
-// StatusDetails identifies the bus and rack that a status pertains to.
+// StatusDetails identifies the bus and rack of a status, and holds the health of the
+// bus.
 message StatusDetails {
   // rack is the key of the rack the bus belongs to.
   uint32 rack = 1;
   // bus is the key of the bus.
   string bus = 2;
-  // connected is true when a task on the bus holds its adapter open.
+  // connected is true when a task on the bus holds its adapter open, and false while
+  // the controller is bus-off.
   bool connected = 3;
+  // state is the state of the bus.
+  State state = 4;
+  // tx_errors is the transmit error counter of the controller. It is unset while the
+  // adapter is closed, and when the adapter does not report it.
+  optional uint32 tx_errors = 5;
+  // rx_errors is the receive error counter of the controller. It is unset while the
+  // adapter is closed, and when the adapter does not report it.
+  optional uint32 rx_errors = 6;
+  // error_frames is the number of error frames on the bus since the first task on the
+  // bus started. Each protocol error, such as a bad checksum or a frame that no node
+  // acknowledged, puts one error frame on the bus. A change of the state of the
+  // controller is not an error frame.
+  uint64 error_frames = 7;
+  // dropped is the number of frames that the host lost since the first task on the bus
+  // started. An adapter that reports a loss with no count adds 1.
+  uint64 dropped = 8;
+  // overruns is the number of frames that the adapter lost since the first task on the
+  // bus started. An adapter that reports a loss with no count adds 1.
+  uint64 overruns = 9;
+  // bus_load is the part of the bus time that frames use, in percent, as the adapter
+  // last measured it. It is unset while the adapter is closed, and when the adapter
+  // does not report it.
+  optional uint32 bus_load = 10;
 }
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
@@ -108,10 +146,30 @@ message AdapterSocketcanPayload {
   // interface is the name of the network interface that the Driver opens, such as can0.
   string interface = 1;
 }
+message AdapterKvaserPayload {
+  // ean is the product number of the adapter, as its label shows it, such as
+  // 73-30130-01424-4.
+  string ean = 1;
+  // serial is the serial number of the adapter. 0 when the adapter has none, as a
+  // virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+  uint64 serial = 2;
+  // interface is the number of the CAN interface on the adapter. The first interface is
+  // 0.
+  uint32 interface = 3;
+}
+message AdapterGsUsbPayload {
+  // serial is the serial number that the adapter reports over USB.
+  string serial = 1;
+  // interface is the number of the CAN interface on the adapter. The first interface is
+  // 0.
+  uint32 interface = 2;
+}
 
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 message Adapter {
   oneof variant {
     AdapterSocketcanPayload socketcan = 1;
+    AdapterKvaserPayload kvaser = 2;
+    AdapterGsUsbPayload gs_usb = 3;
   }
 }

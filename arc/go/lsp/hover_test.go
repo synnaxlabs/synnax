@@ -1028,6 +1028,7 @@ func add() {a i32, b i32} i32 {
 
 		Describe("Dashed names", func() {
 			newServer := func(allowDashedNames bool) *lsp.Server {
+				GinkgoHelper()
 				server := MustSucceed(lsp.New(lsp.Config{
 					NewRoot: func() *symbol.Symbol {
 						return NewRoot(

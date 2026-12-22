@@ -34,7 +34,6 @@ var _ = Describe("ValidateWrite", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   1,
 			Channel: 2,
 		}}
 	}
@@ -44,7 +43,6 @@ var _ = Describe("ValidateWrite", func() {
 			EdgeNode: "Line1",
 			Device:   device,
 			Tag:      "Pressure",
-			Index:    1,
 			Channel:  2,
 		}}
 	}

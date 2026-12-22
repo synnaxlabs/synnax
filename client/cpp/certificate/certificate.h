@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/certificate/json.gen.h"
 #include "client/cpp/certificate/types.gen.h"
 #include "client/cpp/secret/json.gen.h"
@@ -23,8 +21,22 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/certificate/pb/certificate.pb.h"
-#include "core/pkg/transport/grpc/certificate/certificate.pb.h"
+namespace api::certificate::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::certificate {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class RefreshRequest;
+}
 
 namespace synnax::certificate {
 /// @brief Freighter retrieve transport.

@@ -85,7 +85,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Node: "ns=2;s=Temp", Index: idx.Key(), Channel: chs[0].Key()},
+				{Node: "ns=2;s=Temp", Channel: chs[0].Key()},
 			},
 			Writes: []server.Write{{Node: "ns=2;s=Valve", Channel: chs[1].Key()}},
 		}
@@ -98,9 +98,7 @@ var _ = Describe("Signals", Ordered, func() {
 			env.Node.DB,
 			[]channel.Key{idx.Key(), chs[0].Key(), chs[1].Key()},
 		))
-		Expect(uses[0]).To(ContainElement(
-			channel.Use{Holder: holder, Direction: channel.DirectionWrite},
-		))
+		Expect(uses[0]).ToNot(ContainElement(HaveField("Holder", holder)))
 		Expect(uses[1]).To(ContainElement(
 			channel.Use{Holder: holder, Direction: channel.DirectionWrite},
 		))

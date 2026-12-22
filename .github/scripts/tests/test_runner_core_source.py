@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "runner_core_source.sh"
 
@@ -45,15 +45,14 @@ def source(
     log = tmp_path / "log"
     result = subprocess.run(
         [str(SCRIPT), core],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "IDS": str(ids_file),
-            "REDIRECT": redirect,
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GH_TOKEN": "token",
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            IDS=str(ids_file),
+            REDIRECT=redirect,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GH_TOKEN="token",
+        ),
         capture_output=True,
         text=True,
     )

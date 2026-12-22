@@ -318,7 +318,15 @@ inline void write_pdo_from_value(
     }
 
     if (bit_length == 24) {
-        const auto src_val = x::telem::cast<uint32_t>(casted);
+        uint32_t src_val = 0;
+        if (data_type.matches({x::telem::FLOAT32_T, x::telem::FLOAT64_T})) {
+            // A float type on a 24-bit entry holds an unsigned integer. Saturate it,
+            // since a float outside the range of uint32_t has no defined conversion.
+            constexpr double MAX = 0x00FFFFFF;
+            const auto v = x::telem::cast<double>(casted);
+            src_val = static_cast<uint32_t>(v > 0 ? std::min(v, MAX) : 0);
+        } else
+            src_val = x::telem::cast<uint32_t>(casted);
         const uint32_t masked_val = src_val & 0x00FFFFFF;
 
         if (bit_offset > 0) {

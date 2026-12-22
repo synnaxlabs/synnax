@@ -854,6 +854,9 @@ x::errors::Error Master::write(
 
 std::pair<uint32_t, x::errors::Error>
 Master::read(const uint16_t position, const uint16_t index, const uint8_t sub_index) {
+    // libethercat dereferences the master of each call.
+    if (this->ec_master == nullptr)
+        return {0, coe::read_error(index, sub_index, errors::SDOFailure{})};
     return sdo_reader(*this->api, this->ec_master, ring_position(position))(
         index,
         sub_index

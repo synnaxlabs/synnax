@@ -9,17 +9,16 @@
 
 package password
 
-import (
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
-)
-
-// Handle sets the username of the password. It returns a validation error when the
-// username is empty.
+// Handle sets the username of the password. It returns a validation error that names
+// the rule a changed username breaks.
 func (s SetUsernamePayload) Handle(p Password) (Password, error) {
-	if s.Username == "" {
-		return Password{}, errors.Wrap(validate.ErrValidation, "username: required")
+	if s.Username == p.Username {
+		return p, nil
 	}
-	p.Username = s.Username
+	username, err := enforceUsername(s.Username)
+	if err != nil {
+		return Password{}, err
+	}
+	p.Username = username
 	return p, nil
 }

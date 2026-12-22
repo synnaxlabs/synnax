@@ -134,7 +134,6 @@ var _ = Describe("Service", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   ch[0],
 			Channel: ch[1],
 		}}
 	}
@@ -144,7 +143,6 @@ var _ = Describe("Service", func() {
 			EdgeNode: "Line1",
 			Device:   device,
 			Tag:      tag,
-			Index:    ch[0],
 			Channel:  ch[1],
 		}}
 	}
@@ -321,17 +319,9 @@ var _ = Describe("Service", func() {
 					)),
 				))
 			},
-			Entry("a plain read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return ch[0]
-			}),
 			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
 				return ch[1]
-			}),
-			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-				return ch[0]
 			}),
 			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}

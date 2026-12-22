@@ -28,8 +28,18 @@
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
-#include "core/pkg/service/tcp/server/pb/tcp_server.pb.h"
+namespace api::tcp_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::tcp_server::pb {
+class Server;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::tcp::server {
 

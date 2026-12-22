@@ -3029,14 +3029,17 @@ stage s { y := tank{limit = 300} }`)
 })
 
 func mustParseProgram(code string) parser.IProgramContext {
+	GinkgoHelper()
 	return MustSucceed(parser.Parse(code))
 }
 
 func mustParseStatement(code string) parser.IStatementContext {
+	GinkgoHelper()
 	return MustSucceed(parser.ParseStatement(code))
 }
 
 func mustParseExpression(expr string) parser.IExpressionContext {
+	GinkgoHelper()
 	return MustSucceed(parser.ParseExpression(expr))
 }
 

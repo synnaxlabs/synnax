@@ -14,8 +14,10 @@ import "github.com/synnaxlabs/x/errors"
 // Prepared reports that the file of the log of generation next is ready, or the error
 // that kept it from being made. The log switches to a ready file before a frame that
 // would pass three quarters of the live log or that follows a Commit that did not fit,
-// or at once for a Switch that waits for it. After an error, it asks for the file again
-// on the first such frame at least PrepareRetry later.
+// or at once for a Switch that waits for it. Entries that wait for the file go on at
+// the next step. After an error, it asks for the file again on the first such frame at
+// least PrepareRetry later, and the entries that wait are refused or go as when the
+// file is full.
 func (l *Log) Prepared(next uint64, err error) {
 	l.mu.Lock()
 	l.mu.asked = false
@@ -26,9 +28,9 @@ func (l *Log) Prepared(next uint64, err error) {
 	} else {
 		l.mu.prepared, l.mu.prepareErr = max(l.mu.prepared, next), nil
 	}
-	asked := l.mu.switchAsked
+	wake := l.mu.switchAsked || l.mu.held
 	l.mu.Unlock()
-	if asked {
+	if wake {
 		l.signal()
 	}
 }

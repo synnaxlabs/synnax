@@ -64,6 +64,7 @@ var _ = Describe("Reduced read after a failed seek", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{late},
+				nil,
 				(10 * telem.SecondTS).Range(16*telem.SecondTS),
 			)).To(Succeed())
 			span := telem.TimeSpan(1e6) * telem.Second

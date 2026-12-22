@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	channelv2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -504,6 +505,57 @@ var _ = Describe("Text holder", func() {
 		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
 			Expect(edit(ctx, uuid.New(), text.Edit{Start: 0, End: 0, Text: " "})).
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Migration", func() {
+		It("Should keep a positive duration and an issued reset channel, and "+
+			"clear the rest", func(ctx SpecContext) {
+			output := createData(ctx)
+			issued := createData(ctx)
+			unissued := createData(ctx)
+			staged := MustSucceed(json.Marshal(channelv2.StagedCalculation{
+				Expression: "return 1.0",
+				Operations: []channelv1.Operation{
+					{Type: channelv1.OperationTypeMin},
+					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
+					{
+						Type:         channelv1.OperationTypeAvg,
+						Duration:     telem.Second,
+						ResetChannel: issued.Key(),
+					},
+					{Type: channelv1.OperationTypeMax, ResetChannel: unissued.Key()},
+				},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return tx.Set(
+					ctx,
+					[]byte(channelv2.CalculationKVPrefix+output.Key().String()),
+					staged,
+				)
+			})).To(Succeed())
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: "Composition",
+				Migrations: []gorp.Migration{svc.Migration(
+					statuses,
+					func(k channel.Key) bool { return k == issued.Key() },
+				)},
+			})).To(Succeed())
+			var c calculation.Calculation
+			Expect(svc.NewRetrieve().
+				Where(calculation.MatchOutputs(output.Key())).
+				Entry(&c).
+				Exec(ctx, db)).To(Succeed())
+			Expect(c.Operations).To(Equal([]calculation.Operation{
+				{Variant: calculation.MinOperation{}},
+				{Variant: calculation.MaxOperation{}},
+				{Variant: calculation.AvgOperation{Window: calculation.Window{
+					Duration: new(telem.Second),
+					Reset:    new(issued.Key()),
+				}}},
+				{Variant: calculation.MaxOperation{}},
+			}))
 		})
 	})
 })

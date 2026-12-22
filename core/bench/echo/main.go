@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 type message struct {
@@ -78,7 +79,11 @@ func run(
 	certFile string,
 	insecure bool,
 ) (err error) {
-	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
+	listenAddr, err := xnet.Parse(string(addr))
+	if err != nil {
+		return err
+	}
+	tlsConfig, err := newTLSConfig(listenAddr.Host, certFile, insecure)
 	if err != nil {
 		return err
 	}
@@ -100,7 +105,7 @@ func run(
 		err = errors.Combine(err, <-ran)
 	}()
 	srv, err := server.Serve(server.Config{
-		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
+		Listeners: []server.Listener{{Address: listenAddr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
 			&server.GRPCBranch{},
@@ -117,17 +122,17 @@ func run(
 	return srv.Close()
 }
 
-// newTLSConfig makes a CA and a node certificate for addr in memory and writes the PEM
+// newTLSConfig makes a CA and a node certificate for host in memory and writes the PEM
 // trust anchor to certFile.
 func newTLSConfig(
-	addr address.Address,
+	host string,
 	certFile string,
 	insecure bool,
 ) (*tls.Config, error) {
 	fs := xfs.NewMem()
 	ca, err := cert.NewFactory(cert.FactoryConfig{
 		FS:    fs,
-		Hosts: []address.Address{addr},
+		Hosts: []string{host},
 	})
 	if err != nil {
 		return nil, err
@@ -142,7 +147,7 @@ func newTLSConfig(
 	if err != nil {
 		return nil, err
 	}
-	src, err := auto.NewSource(ca, addr)
+	src, err := auto.NewSource(ca, host)
 	if err != nil {
 		return nil, err
 	}

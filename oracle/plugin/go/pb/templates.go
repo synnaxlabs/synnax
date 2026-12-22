@@ -17,7 +17,6 @@ import (
 )
 
 var templateFuncs = template.FuncMap{
-	"join":    strings.Join,
 	"lcFirst": lcFirst,
 }
 

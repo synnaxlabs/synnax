@@ -13,7 +13,9 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -247,6 +249,71 @@ var _ = Describe("Run", func() {
 			})
 	})
 
+	Describe("End of the context", func() {
+		It("Should fail the run with the panic of a recovery whose engine sees the "+
+			"context end", func(ctx SpecContext) {
+			runCtx, cancel := context.WithCancelCause(ctx)
+			DeferCleanup(func() { cancel(nil) })
+			ended := errors.New("ended")
+			var opens atomic.Int32
+			Expect(violation(runCtx, crash.Config{
+				Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+					// The second open is the first recovery. It ends the context of
+					// the run while the engine starts a goroutine that is slow to
+					// settle.
+					if opens.Add(1) == 2 {
+						cancel(ended)
+						if err := GoRun(ctx, busy)(); err != nil {
+							return nil, err
+						}
+					}
+					return openPlainLog(plainOpts{})(ctx, fs)
+				},
+				Commits: 4,
+				Stride:  1,
+				Profile: crash.Strict,
+			})).To(SatisfyAll(
+				MatchError(ContainSubstring("crash: a check panicked")),
+				MatchError(ContainSubstring("context ended with ended")),
+			))
+		})
+
+		It("Should keep the violation that the run found before a check panicked",
+			func(ctx SpecContext) {
+				var opens atomic.Int32
+				calls := 0
+				err := violation(ctx, crash.Config{
+					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+						// The first open is the workload, whose commits fail once its
+						// ctx ends. The audits break a rule from the third on, after
+						// the first image, and the sixth open panics.
+						n := opens.Add(1)
+						if n == 6 {
+							panic("taco")
+						}
+						e, err := openPlainLog(plainOpts{})(ctx, fs)
+						if err != nil {
+							return nil, err
+						}
+						if n == 1 {
+							return ctxCommits{e}, nil
+						}
+						return audited{
+							Engine: e,
+							err:    errors.New("taco"),
+							fails:  func(call int) bool { return call >= 3 },
+							calls:  &calls,
+						}, nil
+					},
+					Commits:    4,
+					Stride:     1,
+					Profile:    crash.Strict,
+					Exhaustive: true,
+				})
+				Expect(broke(err)).To(Equal(crash.R5))
+			})
+	})
+
 	Describe("Exhaustive", func() {
 		It(
 			"Should check each crash image and list each violation",
@@ -452,6 +519,27 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 	})
 	Expect(broke(err)).ToNot(BeZero())
 	return cause
+}
+
+// busy runs for 50 ms without parking.
+func busy(context.Context) error {
+	for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); {
+	}
+	return nil
+}
+
+// ctxCommits is an engine whose Commit fails once its ctx ends.
+type ctxCommits struct{ crash.Engine }
+
+func (c ctxCommits) Commit(
+	ctx context.Context,
+	r crash.Record,
+	want crash.Ack,
+) (crash.Ack, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.Engine.Commit(ctx, r, want)
 }
 
 // watched is an engine that records the cause of its ctx when it closes.

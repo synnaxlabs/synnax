@@ -52,6 +52,14 @@ Program::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_root() = v;
     }
+    if (this->time_groups.has_value()) {
+        auto *wrapper = pb.mutable_time_groups();
+        for (const auto &item: *this->time_groups) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
+    }
     pb.set_wasm(this->wasm.data(), this->wasm.size());
     for (const auto &[k, v]: this->output_memory_bases)
         (*pb.mutable_output_memory_bases())[k] = v;
@@ -79,6 +87,14 @@ Program::from_proto(const ::arc::program::pb::Program &pb) {
         auto [v, err] = ::arc::ir::Scope::from_proto(pb.root());
         if (err) return {{}, err};
         cpp.root = v;
+    }
+    if (pb.has_time_groups()) {
+        cpp.time_groups.emplace();
+        if (auto err = x::pb::from_proto_repeated<::arc::ir::TimeGroup>(
+                *cpp.time_groups,
+                pb.time_groups().values()
+            ))
+            return {{}, err};
     }
     cpp.wasm.assign(pb.wasm().begin(), pb.wasm().end());
     for (const auto &[k, v]: pb.output_memory_bases())

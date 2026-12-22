@@ -411,12 +411,89 @@ const computedColorResolver: ColorResolver = (el) => {
   };
 };
 
+// The presentation attributes other than fill and stroke that a <style> rule can set.
+const STYLED_PROPERTIES = [
+  "clip-path",
+  "clip-rule",
+  "display",
+  "dominant-baseline",
+  "fill-opacity",
+  "fill-rule",
+  "filter",
+  "font-family",
+  "font-size",
+  "font-style",
+  "font-weight",
+  "letter-spacing",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "mask",
+  "opacity",
+  "paint-order",
+  "stop-color",
+  "stop-opacity",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-opacity",
+  "stroke-width",
+  "text-anchor",
+  "visibility",
+];
+
+const STILL_ATTRIBUTE = "data-pluto-normalize";
+
+type Styled = Map<Element, Array<[property: string, value: string]>>;
+
+const styleRules = (rules: CSSRuleList): CSSStyleRule[] =>
+  Array.from(rules).flatMap((rule) => {
+    if (rule instanceof CSSStyleRule) return [rule];
+    if (rule instanceof CSSGroupingRule) return styleRules(rule.cssRules);
+    return [];
+  });
+
+// styledOf reads the computed value of each property that a <style> rule of svg
+// declares on an element. It decides from the rules, since a declared value can equal
+// the inherited one.
+const styledOf = (svg: SVGSVGElement): Styled => {
+  const rules = Array.from(svg.querySelectorAll("style")).flatMap((el) =>
+    el.sheet == null ? [] : styleRules(el.sheet.cssRules),
+  );
+  return new Map(
+    [svg, ...svg.querySelectorAll("*")].map((el) => {
+      const matched = rules.filter((rule) => el.matches(rule.selectorText));
+      const computed = getComputedStyle(el);
+      const values = STYLED_PROPERTIES.filter((p) =>
+        matched.some((rule) => rule.style.getPropertyValue(p) !== ""),
+      ).map((p): [string, string] => [p, computed.getPropertyValue(p)]);
+      return [el, values];
+    }),
+  );
+};
+
+// keepStyled writes each value of styled onto its element. A look hides and shows a
+// part through its inline display, so display goes inline, where a look can override
+// it.
+const keepStyled = (styled: Styled): void =>
+  styled.forEach((values, el) => {
+    if (!el.isConnected) return;
+    values.forEach(([p, value]) => {
+      if (p === "display" && el instanceof SVGElement) el.style.setProperty(p, value);
+      else el.setAttribute(p, value);
+    });
+  });
+
 /// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
-/// normalizeElement), and serializes it back. Colors are resolved with the browser's
-/// cascade engine, so it must run in a DOM environment; the SVG is briefly attached
-/// off-screen so getComputedStyle can resolve <style> rules and inherited paint. Throws
-/// a ValidationError if the input is empty or does not parse as an SVG, so callers can
-/// surface the failure to the user rather than storing an unusable symbol.
+/// normalizeElement), and serializes it back. It also keeps the other presentation
+/// properties that <style> rules set, such as stroke-width. Colors are resolved with
+/// the browser's cascade engine, so it must run in a DOM environment; the SVG is
+/// briefly attached off-screen so getComputedStyle can resolve <style> rules and
+/// inherited paint. Throws a ValidationError if the input is empty or does not parse as
+/// an SVG, so callers can surface the failure to the user rather than storing an
+/// unusable symbol.
 export const normalizeSVG = (svgString: string): string => {
   if (svgString.trim().length === 0) throw new ValidationError("The file is empty.");
   const svg = parseSVG(svgString);
@@ -426,10 +503,17 @@ export const normalizeSVG = (svgString: string): string => {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText =
     "position:absolute;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none";
+  // Stops animations, so computed values are the base values and not a keyframe.
+  const still = document.createElement("style");
+  still.textContent = `[${STILL_ATTRIBUTE}] *{animation:none!important;transition:none!important}`;
+  host.setAttribute(STILL_ATTRIBUTE, "");
+  host.appendChild(still);
   host.appendChild(svg);
   document.body.appendChild(host);
   try {
+    const styled = styledOf(svg);
     normalizeElement(svg, computedColorResolver);
+    keepStyled(styled);
   } finally {
     host.remove();
   }

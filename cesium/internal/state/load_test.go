@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -43,6 +44,19 @@ var _ = Describe("Load", func() {
 		s.Load([]uint32{6, 9}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
 		Expect(chs[1]).To(BeNil())
+	})
+})
+
+var _ = Describe("Keys", func() {
+	It("Should return each key that the state holds, and leave out one that a Drop "+
+		"took out", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		run(s)
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5), uint32(6)))
+		Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5)))
 	})
 })
 
@@ -113,6 +127,25 @@ var _ = Describe("Cuts", func() {
 				Expect(seals).To(HaveLen(1))
 				Expect(taken).To(Equal(taken100))
 				Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(BeEmpty())
+			}, uint64(1)),
+			Entry("a take back of a segment sealed with no durable Seal", func() {
+				c := commitOne()
+				Expect(a.durable([]log.Record{create(id, 9, 9), c})).To(Succeed())
+				n := MustSucceed(w.NewAlignment())
+				Expect(w.Commit(nil, commit(1, n, 0, 200, 200, slot(id, 16)))).
+					Error().To(Succeed())
+				Expect(MustSucceed(w.Seal(9)).Length).To(Equal(uint32(16)))
+				seals, taken := MustSucceed2(w.TakeBack())
+				Expect(
+					seals,
+				).To(Equal([]log.Seal{{Segment: id, Length: 8, TailCRC: 24}}))
+				Expect(taken).To(Equal([]state.Taken{
+					{Key: 9, TimeRange: telem.TimeStamp(200).Range(201)},
+				}))
+				segs := segments(s.Channel(9))
+				Expect(segs).To(HaveLen(1))
+				Expect(segs[0].Sealed).To(BeTrue())
+				Expect(pointerList(segs[0].Pointers)).To(HaveLen(1))
 			}, uint64(1)),
 			Entry("a take back of a segment with no durable Create", func() {
 				commitOne()

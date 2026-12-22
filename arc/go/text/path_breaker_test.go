@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -145,7 +146,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)...)
 		parsed := MustSucceed(text.Parse(text.Text{Raw: source}, cfg))
 		_, diagnostics := text.Analyze(ctx, parsed, root, cfg)
-		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It("B6 rejects an assignment to a module constant through a bare path", func(
@@ -166,6 +167,6 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 			"authority (g 200)\nfunc g() f64 {\n    return 1.0\n}\n"+
 				"stand.sensors.pt_01 -> stand.valve_cmd",
 		)
-		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 	})
 })

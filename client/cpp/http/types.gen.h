@@ -64,6 +64,10 @@ struct WriteEndpoint {
     bool disabled = false;
     /// @brief method is the HTTP method used to send the request.
     std::string method = ::x::http::METHOD_POST;
+    /// @brief idempotent is true when a command sent twice has the same effect as one,
+    /// so the task may send it again after the device may have run it. A PUT or DELETE
+    /// endpoint is idempotent whatever this value is.
+    bool idempotent = false;
     /// @brief path is the URL path appended to the device's base URL.
     ::x::http::Path path = "";
     /// @brief headers contains additional headers merged into the request.
