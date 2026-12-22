@@ -166,9 +166,9 @@ var _ = Describe("Check: live calculations while others change", func() {
 			}
 			r.edit = func(key channel.Key, expression string) {
 				GinkgoHelper()
-				Expect(creator.Apply(ctx, key, calculation.NewSetAction(
-					calculation.SetPayload{
-						Path: []string{"expression"}, Value: "return " + expression,
+				Expect(creator.Apply(ctx, key, calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{
+						Expression: "return " + expression,
 					},
 				))).To(Succeed())
 			}
