@@ -113,6 +113,46 @@ var _ = Describe("Channel moves", Ordered, func() {
 		return g, dead, live, s, u
 	}
 
+	It("Should plan a format_split note on a move and apply the move with the plan's "+
+		"token", func(ctx SpecContext) {
+		g := group.Group{
+			Name:  `rig "` + UniqueChannelName() + `"`,
+			Scope: resource.TypeChannel,
+		}
+		ch := createChannel(ctx, UniqueChannelName(), nil)
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
+			}}},
+		}}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		u := createUser(ctx, all, channel.ResourceID(ch.Key()), g.ResourceID())
+		Grant(ctx, db, layer, u, []access.Action{access.ActionRetrieve}, a.ResourceID())
+		noted := impact.Entry{
+			Record: a.ResourceID(),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteFormatSplit},
+		}
+		change := moveChannels(g, ch.Key())
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: change},
+		))
+		Expect(planned.Entries).To(ConsistOf(noted))
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: change,
+			Token:  planned.Token,
+		}))
+		Expect(applied).To(Equal(planned))
+		Expect(groupOf(ctx, ch.Key())).To(Equal(&g.Key))
+	})
+
 	It("Should plan and apply a move that heals, moving a schematic onto the channel",
 		func(ctx SpecContext) {
 			g, dead, live, s, u := setUp(ctx)

@@ -372,94 +372,6 @@ func main() {
 			Expect(result).To(BeNil())
 		})
 
-		It(
-			"should not edit the prefix of a dashed channel name",
-			func(ctx SpecContext) {
-				dashed := []symbol.Symbol{{
-					Name: "sensor-1",
-					Type: types.Chan(types.F32()),
-					Kind: symbol.KindChannel,
-					ID:   44,
-				}}
-				server = MustSucceed(lsp.New(lsp.Config{
-					NewRoot:          func() *symbol.Symbol { return NewRoot(nil, dashed...) },
-					AllowDashedNames: true,
-				}))
-				server.SetClient(&MockClient{})
-				OpenArcDocument(server, ctx, docURI, "func test() {\n"+
-					"    sensor f32 := 1.0\n"+
-					"    y := sensor + sensor-1\n"+
-					"}")
-				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-					Position:     protocol.Position{Line: 1, Character: 4},
-					NewName:      "s",
-				}))
-				Expect(result).ToNot(BeNil())
-				Expect(result.Changes[docURI]).To(ConsistOf(
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 1, Character: 4},
-							End:   protocol.Position{Line: 1, Character: 10},
-						},
-						NewText: "s",
-					},
-					protocol.TextEdit{
-						Range: protocol.Range{
-							Start: protocol.Position{Line: 2, Character: 9},
-							End:   protocol.Position{Line: 2, Character: 15},
-						},
-						NewText: "s",
-					},
-				))
-			},
-		)
-
-		It("should rename a whole dashed variable name", func(ctx SpecContext) {
-			server = MustSucceed(lsp.New(lsp.Config{
-				NewRoot:          func() *symbol.Symbol { return NewRoot(nil) },
-				AllowDashedNames: true,
-			}))
-			server.SetClient(&MockClient{})
-			OpenArcDocument(server, ctx, docURI, "func test() {\n"+
-				"    ox-pt-1 f64 := 1.0\n"+
-				"    y := ox-pt-1 + 1.0\n"+
-				"}")
-			position := protocol.Position{Line: 2, Character: 13}
-			prepared := MustSucceed(
-				server.PrepareRename(ctx, &protocol.PrepareRenameParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-					Position:     position,
-				}),
-			)
-			Expect(prepared).To(Equal(&protocol.Range{
-				Start: protocol.Position{Line: 2, Character: 9},
-				End:   protocol.Position{Line: 2, Character: 16},
-			}))
-			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-				Position:     position,
-				NewName:      "ox",
-			}))
-			Expect(result).ToNot(BeNil())
-			Expect(result.Changes[docURI]).To(ConsistOf(
-				protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 1, Character: 4},
-						End:   protocol.Position{Line: 1, Character: 11},
-					},
-					NewText: "ox",
-				},
-				protocol.TextEdit{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 2, Character: 9},
-						End:   protocol.Position{Line: 2, Character: 16},
-					},
-					NewText: "ox",
-				},
-			))
-		})
-
 		It("should return nil for empty word", func(ctx SpecContext) {
 			content := `func test() {
 
@@ -822,7 +734,7 @@ func main() {
 		)
 
 		It(
-			"Should leave a name that a local takes after the rename",
+			"Should quote a name that a local takes after the rename",
 			func(ctx SpecContext) {
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -832,10 +744,24 @@ func main() {
 				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
 					{
 						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: "'x'",
+					},
+					{
+						Range: protocol.Range{
 							Start: protocol.Position{Line: 2, Character: 15},
 							End:   protocol.Position{Line: 2, Character: 20},
 						},
 						NewText: "x",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: "'x'",
 					},
 					{
 						Range: protocol.Range{
@@ -850,14 +776,44 @@ func main() {
 		)
 
 		DescribeTable(
-			"Should rename the channel when no name in the document can take the new "+
-				"name",
+			"Should write each name in quotes when the new name needs them",
 			func(ctx SpecContext, name string) {
-				Expect(server.Rename(ctx, &protocol.RenameParams{
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 14},
 					NewName:      name,
-				})).To(Equal(&protocol.WorkspaceEdit{}))
+				}))
+				bare, path := "'"+name+"'", "'stand."+name+"'"
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: bare,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 9},
+							End:   protocol.Position{Line: 2, Character: 20},
+						},
+						NewText: path,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: bare,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 20},
+							End:   protocol.Position{Line: 3, Character: 31},
+						},
+						NewText: path,
+					},
+				}))
 				Expect(renamed).To(Equal([]int{7}))
 			},
 			Entry("a name with a space", "pt 02"),

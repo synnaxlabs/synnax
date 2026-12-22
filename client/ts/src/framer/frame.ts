@@ -71,9 +71,7 @@ export interface Digest extends Record<channel.Key | channel.Name, SeriesDigest[
 const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   const arrKeys = array.toArray(columns);
   if (arrKeys.length === 0) return null;
-  if (typeof arrKeys[0] === "number") return "key";
-  if (!isNaN(parseInt(arrKeys[0], 10))) return "key";
-  return "name";
+  return typeof arrKeys[0] === "number" ? "key" : "name";
 };
 
 const validateMatchedColsAndSeries = (
@@ -184,7 +182,7 @@ export class Frame {
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const col = channel.lookupOf(k);
+          const col = channel.recordLookup(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;

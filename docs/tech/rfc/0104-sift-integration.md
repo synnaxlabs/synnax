@@ -33,7 +33,8 @@ RFC replaces it.
 - **Ingestion config**: The Sift schema of an asset's flows, found by `client_key`. Its
   flows cannot change.
 - **Position**: For one index channel, the time before which Sift has confirmed every
-  sample of the channels on that index.
+  sample of the channels on that index. For one channel with no index, the time before
+  which Sift has confirmed every sample of that channel.
 
 ## 3 Principles
 
@@ -64,7 +65,7 @@ the fake server and a local Sift.
 ### 4.1 Engine
 
 `sift/ingest` sends both modes. Its inputs are a connection, an asset, channel keys, a
-start position for each index, and an optional end.
+start position for each index and each channel with no index, and an optional end.
 
 - **Read**: `framer.Service.OpenIterator` (`core/pkg/service/framer/service.go:215`)
   reads from the position, one chunk of the index at a time, then reads the data
@@ -80,10 +81,12 @@ start position for each index, and an optional end.
 - **Flows**: One flow per index channel, named after it, holds the channels it indexes,
   ordered by key. Index samples become message timestamps and are not sent as Sift
   channels. A channel missing from a frame gets an `Empty` value, and a timestamp with
-  no values sends nothing. The engine rejects a virtual channel, a calculated channel, a
-  channel with no index, and a data type Sift cannot store: the Core stores none of the
-  first three, so a restart could not send them again. Sift publishes no maximum number
-  of channels per flow, and each index sends as one flow.
+  no values sends nothing. The channels with no index share one flow, named after the
+  task, or after its first channel in an upload or when an index has the name of the
+  task (RFC 0120 Phase 42). The engine rejects a virtual channel, a calculated channel,
+  and a data type Sift cannot store: the Core stores neither of the first two, so a
+  restart could not send them again. Sift publishes no maximum number of channels per
+  flow, and each index sends as one flow.
 - **Ingestion config**: `client_key` is `synnax-` and 32 hex characters of a SHA-256 of
   the asset and the ordered flow schemas. The engine lists by key, then creates, and an
   `AlreadyExists` from a create at the same time resolves by a second list. A changed

@@ -52,8 +52,6 @@ Effect = Literal[
     "update_text",
 ]
 
-NOTE_UNREADABLE_PATH: Literal["unreadable_path"] = "unreadable_path"
-
 NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
 
 NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
@@ -61,7 +59,7 @@ NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
 NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
 
 
-Note = Literal["unreadable_path", "bare_rebind", "format_split", "unparsed"]
+Note = Literal["bare_rebind", "format_split", "unparsed"]
 
 
 class Entry(BaseModel):

@@ -34,34 +34,51 @@ TEST(TestChannel, testCreate) {
 /// wrong data type.
 TEST(TestChannel, testCreateValidation) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
-        client.channels.create(
-            make_unique_channel_name("validation"),
-            x::telem::FLOAT64_T,
-            0,
-            true
-        ),
-        x::errors::VALIDATION
-    );
+    Channel ch{
+        .name = make_unique_channel_name("validation"),
+        .data_type = x::telem::FLOAT64_T,
+        .is_index = true,
+    };
+    ASSERT_OCCURRED_AS(client.channels.create(ch), x::errors::VALIDATION);
 }
 
-/// @brief it should create an index based channel and assign it a non-zero key.
+/// @brief it should create a channel on an index channel from a Channel that names it.
 TEST(TestChannel, testCreateIndex) {
-    auto client = new_test_client();
-    const auto index_name = make_unique_channel_name("test_index");
-    auto index = ASSERT_NIL_P(
-        client.channels.create(index_name, x::telem::TIMESTAMP_T, 0, true)
+    const auto client = new_test_client();
+    const auto index = create_index_channel(client);
+    const auto indexed = create_indexed_channel(
+        client,
+        "test_indexed",
+        x::telem::FLOAT64_T,
+        index.key
     );
-    const auto indexed_name = make_unique_channel_name("test_indexed");
-    auto indexed = ASSERT_NIL_P(
-        client.channels.create(indexed_name, x::telem::FLOAT64_T, index.key, false)
-    );
-    ASSERT_EQ(index.name, index_name);
+    ASSERT_TRUE(index.is_index);
     ASSERT_FALSE(index.key == 0);
-    ASSERT_EQ(indexed.name, indexed_name);
     ASSERT_FALSE(indexed.key == 0);
     ASSERT_EQ(indexed.index, index.key);
 }
+
+/// @brief it should create a stored channel with no index from a name and a data type.
+TEST(TestChannel, testCreateStoredByDefault) {
+    const auto client = new_test_client();
+    const auto created = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("stored"), x::telem::FLOAT64_T)
+    );
+    const auto channel = ASSERT_NIL_P(client.channels.retrieve(created.key));
+    ASSERT_FALSE(channel.is_virtual);
+    ASSERT_FALSE(channel.is_index);
+    ASSERT_EQ(channel.index, 0);
+}
+
+template<typename C, typename T>
+concept CreatesWith = requires(const C &client, const T third) {
+    client.create(std::string{}, x::telem::FLOAT64_T, third);
+};
+
+/// @brief it should refuse a key after the data type, which would convert to a true
+/// is_virtual.
+static_assert(CreatesWith<Client, bool>);
+static_assert(!CreatesWith<Client, Key>);
 
 /// @brief it should create a virtual channel and assign it a non-zero key.
 TEST(TestChannel, testCreateVirtual) {
@@ -159,11 +176,15 @@ TEST(TestChannel, testRetrieveByNameNotFound) {
     ASSERT_EQ(err.data(), name + " does not exist");
 }
 
-/// @brief it should read a path that holds only digits as a key.
-TEST(TestChannel, testRetrieveDigitsAsKey) {
+/// @brief it should read a string that holds only digits as a path, not as a key.
+TEST(TestChannel, testRetrieveDigitsAsPath) {
     const auto client = new_test_client();
     const auto ch = create_virtual_channel(client);
-    const auto got = ASSERT_NIL_P(client.channels.retrieve(std::to_string(ch.key)));
+    const auto digits = std::to_string(ch.key);
+    const auto [_, err] = client.channels.retrieve(digits);
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(err.data(), digits + " does not exist");
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(ch.key));
     ASSERT_EQ(got.key, ch.key);
 }
 

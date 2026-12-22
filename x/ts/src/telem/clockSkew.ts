@@ -56,8 +56,6 @@ export class ClockSkewCalculator {
   }
 
   exceeds(threshold: CrudeTimeSpan): boolean {
-    const skewVal = this.skew.valueOf();
-    const abs = skewVal < 0n ? -skewVal : skewVal;
-    return abs > new TimeSpan(threshold).valueOf();
+    return this.skew.abs().greaterThan(threshold);
   }
 }
