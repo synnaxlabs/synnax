@@ -22,8 +22,8 @@ const START = TimeStamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 
 describe("Check: the time of a live channel with no clock", () => {
-  // The Core streams such a channel with clock 0 and no time, so the stamp of each write
-  // is the only time a log or a value has for it.
+  // The Core streams such a channel with clock 0 and no time, so the stamp of each
+  // write is the only time a log or a value has for it.
   it.each(["virtual", "calculated"] as const)(
     "should time a %s channel by the stamps of its writes",
     async (kind) => {
@@ -39,7 +39,7 @@ describe("Check: the time of a live channel with no clock", () => {
         store,
         joins: new join.Joins(store),
         onWait: () => {},
-        openStreamer: async (config) => await core.openStreamer(config),
+        openStreamer: async (config) => core.openStreamer(config),
         removalDelay: TimeSpan.ZERO,
       });
       const latest = new cacheLatest.Latest(
