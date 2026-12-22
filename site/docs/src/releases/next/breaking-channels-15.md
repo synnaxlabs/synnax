@@ -9,4 +9,6 @@ topic: Channels
   `--disable-channel-name-validation` flag is gone: a Core that sets it to `true` does
   not start, so remove it from your command, your environment, and your config file. The
   upgrade adds the quotes to the Arc automations and the calculated channels that you
-  have.
+  have. A variable, function, parameter, or stage can no longer hold a dash, so the
+  upgrade writes `_` in its place: `my-fn` becomes `my_fn`. A warning status names each
+  place to check.
