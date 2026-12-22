@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -160,6 +161,173 @@ var _ = Describe("Handoff", func() {
 		),
 		Entry("in another data type", 13*telem.SecondTS, telem.Int32T),
 	)
+
+	It(
+		"Should let a waiting writer go on after a writer that wrote only earlier samples",
+		func(ctx SpecContext) {
+			cfg := config(clock)
+			first := MustSucceed(db.OpenWriter(ctx, cfg))
+			cfg.Start, cfg.Inheriting = 11*telem.SecondTS, true
+			early := MustSucceed(db.OpenWriter(ctx, cfg))
+			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
+			for _, step := range []struct {
+				w      *cesium.Writer
+				stamps telem.Series
+			}{
+				{first, telem.NewSeriesSecondsTSV(10, 13)},
+				{early, telem.NewSeriesSecondsTSV(5, 6)},
+				{waiting, telem.NewSeriesSecondsTSV(14)},
+			} {
+				mustWrite(ctx, step.w, telem.UnaryFrame(clock, step.stamps))
+				mustCommit(ctx, step.w)
+				Expect(step.w.Close(ctx)).To(Succeed())
+			}
+			Expect(stored(ctx, clock)).To(Equal(int64(5)))
+		},
+	)
+
+	Describe("With stored data past the start of a waiting writer", func() {
+		// answer opens a database that stores the stamps of before. A holder that
+		// starts
+		// at 10 s commits samples and closes, and a waiting writer that starts at 20 s
+		// then writes stamps. answer returns the stored stamps in seconds, and the
+		// error
+		// of the waiting writer. With restart, the database opens again before the
+		// holder.
+		answer := func(
+			ctx SpecContext,
+			restart bool,
+			before, samples, stamps []telem.TimeStamp,
+		) ([]int64, error) {
+			GinkgoHelper()
+			disk := fs.NewMem()
+			var (
+				db   *cesium.DB
+				stop func()
+			)
+			open := func() {
+				GinkgoHelper()
+				db = openDBOnFS(ctx, disk, cesium.WithPointerLog())
+				stop = StartRun(db.Run)
+			}
+			shut := func() {
+				GinkgoHelper()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+			}
+			write := func(w *cesium.Writer, seconds []telem.TimeStamp) error {
+				_, _, err := w.Write(ctx, telem.UnaryFrame(
+					clock,
+					telem.NewSeriesSecondsTSV(slices.Clone(seconds)...),
+				), nil)
+				if err != nil {
+					return err
+				}
+				_, _, err = w.Commit(ctx, nil)
+				return err
+			}
+			open()
+			cfg := config(clock)
+			cfg.Start = before[0] * telem.SecondTS
+			backfill := MustSucceed(db.OpenWriter(ctx, cfg))
+			Expect(write(backfill, before)).To(Succeed())
+			Expect(backfill.Close(ctx)).To(Succeed())
+			if restart {
+				shut()
+				open()
+			}
+			defer shut()
+			cfg.Start = 10 * telem.SecondTS
+			holder := MustSucceed(db.OpenWriter(ctx, cfg))
+			cfg.Start, cfg.Inheriting = 20*telem.SecondTS, true
+			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
+			if len(samples) > 0 {
+				Expect(write(holder, samples)).To(Succeed())
+			}
+			Expect(holder.Close(ctx)).To(Succeed())
+			err := write(waiting, stamps)
+			if err == nil {
+				Expect(waiting.Close(ctx)).To(Succeed())
+			} else {
+				Expect(waiting.Close(ctx)).To(MatchError(err))
+			}
+			var got []int64
+			for _, s := range MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, clock),
+			).Get(clock).Series {
+				for _, t := range s.Unmarshal[telem.TimeStamp]() {
+					got = append(got, int64(t/telem.SecondTS))
+				}
+			}
+			return got, err
+		}
+		for _, restart := range []bool{false, true} {
+			name := "with no restart"
+			if restart {
+				name = "after a restart"
+			}
+			DescribeTable(
+				"Should store the free samples of a waiting writer "+name,
+				func(ctx SpecContext, before, held, stamps []telem.TimeStamp, want []int64) {
+					got, err := answer(ctx, restart, before, held, stamps)
+					Expect(err).To(Succeed())
+					Expect(got).To(Equal(want))
+				},
+				Entry("after the stored data, and a commit of 10 s",
+					[]telem.TimeStamp{19, 20, 21},
+					[]telem.TimeStamp{10}, []telem.TimeStamp{22},
+					[]int64{10, 19, 20, 21, 22}),
+				Entry(
+					"after the stored data, and no commit",
+					[]telem.TimeStamp{
+						19,
+						20,
+						21,
+					},
+					nil,
+					[]telem.TimeStamp{22},
+					[]int64{19, 20, 21, 22},
+				),
+				Entry("before the stored data, and a commit of 10 s",
+					[]telem.TimeStamp{19, 20, 21},
+					[]telem.TimeStamp{10}, []telem.TimeStamp{5, 6},
+					[]int64{5, 6, 10, 19, 20, 21}),
+				Entry("before the stored data, and no commit",
+					[]telem.TimeStamp{19, 20, 21}, nil,
+					[]telem.TimeStamp{5, 6}, []int64{5, 6, 19, 20, 21}),
+				Entry("from its start to later stored data, after a commit of 10 s",
+					[]telem.TimeStamp{30, 31}, []telem.TimeStamp{10},
+					[]telem.TimeStamp{20, 21}, []int64{10, 20, 21, 30, 31}),
+				Entry("from its start to later stored data, after no commit",
+					[]telem.TimeStamp{30, 31}, nil,
+					[]telem.TimeStamp{20, 21}, []int64{20, 21, 30, 31}),
+			)
+			DescribeTable("Should refuse a sample over stored data "+name,
+				func(ctx SpecContext, held []telem.TimeStamp, stamp telem.TimeStamp,
+					want []int64,
+				) {
+					got, err := answer(
+						ctx,
+						restart,
+						[]telem.TimeStamp{19, 20, 21},
+						held,
+						[]telem.TimeStamp{stamp, 23},
+					)
+					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(err).To(MatchError(ContainSubstring("its stored data from")))
+					Expect(got).To(Equal(want))
+				},
+				Entry("20 s, after a commit of 10 s", []telem.TimeStamp{10},
+					telem.TimeStamp(20), []int64{10, 19, 20, 21}),
+				Entry("21 s, after a commit of 10 s", []telem.TimeStamp{10},
+					telem.TimeStamp(21), []int64{10, 19, 20, 21}),
+				Entry("20 s, after no commit", nil,
+					telem.TimeStamp(20), []int64{19, 20, 21}),
+				Entry("21 s, after no commit", nil,
+					telem.TimeStamp(21), []int64{19, 20, 21}),
+			)
+		}
+	})
 
 	// newOther returns the key of a new int64 channel of the clock, other than data,
 	// and adds its type to dataTypes.
