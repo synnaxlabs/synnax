@@ -310,8 +310,7 @@
 - A part under the pointer shows at full strength.
 - A pointer on a button previews its lens after 120 ms, then at once on the next button.
   A click keeps it, and the highlight stays on the kept lens. A touch previews nothing.
-- Escape returns to All, after it clears a selection. The controls stay shown while a
-  lens other than All is kept.
+- Escape returns to All. The controls stay shown while a lens other than All is kept.
 - The kept lens belongs to the window, never to the schematic.
 
 ## Sensors

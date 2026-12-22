@@ -53,7 +53,14 @@ export const LensPicker = ({ preview, onPreview }: LensPickerProps): ReactElemen
   const dispatch = Session.useDispatch();
   const lens = Session.Schematic.useSelectLens();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A picker that goes away under the pointer gets no pointer leave.
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      onPreview(null);
+    },
+    [onPreview],
+  );
   const show = (next: Session.Schematic.Lens | null): void => {
     clearTimeout(timer.current);
     onPreview(next);
