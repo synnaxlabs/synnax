@@ -36,7 +36,8 @@
         ],
         "method": "GET",
         "path": "/api/status",
-        "query_params": []
+        "query_params": [],
+        "response_headers": []
       }
     ],
     "key": "00000000-0000-0000-0000-000000000007",
