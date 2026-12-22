@@ -13,7 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
 from console.plot import Plot
-from framework.utils import create_indexed_channel, create_time_index, hold
+from framework.utils import hold
 from x import random_name
 from x.telem import to_float
 
@@ -140,9 +140,9 @@ class CalculatedChannels(ConsoleCase):
         time_name = f"calc_live_time_{self.suffix}"
         input_name = f"calc_live_input_{self.suffix}"
         calc_name = f"calc_live_{self.suffix}"
-        index = create_time_index(self.client, time_name)
-        create_indexed_channel(
-            self.client, input_name, data_type=sy.DataType.INT32, index_key=index.key
+        index = self.client.channels.create(name=time_name, is_index=True)
+        self.client.channels.create(
+            name=input_name, data_type=sy.DataType.INT32, index=index.key
         )
         self.client.calculations.create(
             name=calc_name, expression=f"return {input_name} * 2"

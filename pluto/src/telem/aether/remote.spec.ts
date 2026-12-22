@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  AccessDeniedError,
   type channel,
   DataType,
   framer,
@@ -1022,6 +1023,39 @@ describe("remote", () => {
         false,
         false,
       ]);
+    });
+
+    describe("with no access to the time channel", () => {
+      const DENIED = "No access to the time";
+      const connectDenied = (core: SyntheticCore): telem.Client =>
+        connect(core, {
+          readRemote: async (tr, keys, reduction) => {
+            const frame = await core.readTimed(tr, keys, reduction);
+            vi.spyOn(frame, "time").mockImplementation(() => {
+              throw new AccessDeniedError(DENIED);
+            });
+            return frame;
+          },
+        });
+
+      it("should draw an xy line, which needs no time", async () => {
+        const core = createCore({ channels: 2 });
+        const [x, y] = core.data.map((c) => c.key);
+        const source = create(connectDenied(core), { channel: y, xChannel: x });
+        await settle(source);
+        expect(source.value().data[1].length).toBeGreaterThan(0);
+      });
+
+      it("should name the refusal on a line over time", async () => {
+        const core = createCore();
+        const source = create(connectDenied(core), { channel: core.data[0].key });
+        await expect
+          .poll(() => source.value().status, POLL)
+          .toMatchObject({
+            variant: "error",
+            description: expect.stringContaining(DENIED),
+          });
+      });
     });
 
     it("should draw an xy line's home view with decimate at every zoom", async () => {

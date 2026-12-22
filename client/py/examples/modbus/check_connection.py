@@ -56,10 +56,8 @@ print()
 # Check if channels exist
 print("Checking for channels...")
 expected_channels = [
-    "modbus_time",
     "input_register_0",
     "input_register_1",
-    "modbus_cmd_time",
     "coil_cmd_0",
     "coil_cmd_1",
     "holding_reg_cmd_0",

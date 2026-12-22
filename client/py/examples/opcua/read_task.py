@@ -54,26 +54,16 @@ client = sy.Synnax()
 # Retrieve the OPC UA server from Synnax
 server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
-# Create an index channel that will be used to store the timestamps for the data.
-opcua_time = client.channels.create(
-    name="opcua_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the my_float_0 and my_float_1 node data from the
 # server. These floats are continuously updated with sine wave values by the OPC UA
 # server.
 my_float_0 = client.channels.create(
     name="my_float_0",
-    index=opcua_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 my_float_1 = client.channels.create(
     name="my_float_1",
-    index=opcua_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
