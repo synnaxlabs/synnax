@@ -144,23 +144,27 @@ describe("Controls.Controls", () => {
   });
 
   it("should show a failed deploy while the Core is unreachable", async () => {
-    const values = runningValues();
+    const failed = createTaskStatus({
+      variant: "error",
+      message: "Failed to deploy changes",
+    });
+    // The form clones its values, so the time comes from the form, as in a deploy.
+    const FailedControls = () => (
+      <Task.Controls.Controls
+        failure={{
+          status: failed,
+          taskStatusTime: Task.useStatus()?.time,
+          configHash: CONFIG_HASH,
+        }}
+        onDeploy={vi.fn()}
+        onStop={vi.fn()}
+      />
+    );
     await renderInTaskFormWithClient(
       <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
-        <Task.Controls.Controls
-          failure={{
-            status: createTaskStatus({
-              variant: "error",
-              message: "Failed to deploy changes",
-            }),
-            taskStatusTime: values.status.time,
-            configHash: CONFIG_HASH,
-          }}
-          onDeploy={vi.fn()}
-          onStop={vi.fn()}
-        />
+        <FailedControls />
       </Synnax.TestProvider>,
-      { client, values },
+      { client, values: runningValues() },
     );
     expect(await screen.findByText("Failed to deploy changes")).toBeTruthy();
     expect(screen.queryByText("Status unknown")).toBeNull();
