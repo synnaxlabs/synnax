@@ -26,6 +26,31 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// stepRemoveFS removes a directory as a real disk does: each file in it in name order,
+// then the directory.
+type stepRemoveFS struct{ xfs.FS }
+
+func (f stepRemoveFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return stepRemoveFS{FS: sub}, err
+}
+
+func (f stepRemoveFS) Remove(name string) error {
+	info, err := f.Stat(name)
+	if err == nil && info.IsDir() {
+		infos, err := f.List(name)
+		if err != nil {
+			return err
+		}
+		for _, info := range infos {
+			if err = f.Remove(path.Join(name, info.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return f.FS.Remove(name)
+}
+
 var _ = Describe("A crash during the delete of a converted channel", func() {
 	const undone = "0000000000000001.seg.0000000000000001.undone"
 	var (
@@ -119,8 +144,8 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 			}
 		}
 		syncAll(disk, "")
-		_, closeDB := openConverted(ctx, disk)
-		closeDB()
+		_, closeFirst := openConverted(ctx, disk)
+		closeFirst()
 		syncAll(disk, "")
 		var (
 			mu     sync.Mutex
@@ -128,7 +153,7 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 			armed  bool
 			failed error
 		)
-		db, closeDB := openConverted(ctx, &snapFS{inner: disk, onEvent: func() {
+		snaps := &snapFS{inner: disk, onEvent: func() {
 			mu.Lock()
 			defer mu.Unlock()
 			if !armed || failed != nil {
@@ -142,7 +167,8 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 				}
 				images = append(images, image)
 			}
-		}})
+		}}
+		db, closeDB := openConverted(ctx, stepRemoveFS{FS: snaps})
 		Expect(afterOrphans(ctx, db)).To(Succeed())
 		mu.Lock()
 		armed = true

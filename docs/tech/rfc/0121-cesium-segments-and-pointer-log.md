@@ -277,7 +277,12 @@ between two truncations. The old binary warns about the unknown root file and ig
 log; `Delete` returns at its log sync. Its body is the key, then zero. The Drop record
 clears the intent of its key. A head holds every live intent in section 9, so an intent
 outlives a switch. The conversion carries the records of `delete-intents` into section 9
-of the first head.
+of the first head. The files of a key go after its Drop, so a crash between the two
+leaves a directory that no intent names. When that directory holds a file of the old
+layout, the removal first writes the empty file `0000000000000000.dropped` in it and
+syncs both, then logs the Drop. An open removes each directory with that file and no
+segment. The removal takes the file last, after a sync of the other removals. An undo
+renames the file as it does each file of the new layout.
 
 ### 4.2 The Cesium API
 
@@ -351,19 +356,19 @@ no channel file: the log writer makes the directory and syncs the root before th
 record of its first segment, and open loads a directory with no channel file as such a
 clock when the state holds at least one segment of its key and each is a clock segment
 of that key. With no segment, the directory is a create or a removal that a crash cut
-short: when it holds only segment, check, and undone files, open removes it as a drop
-does, which keeps each undone file (§9.0). Else open loads the key as torn, so a later
-create can write over it. A channel file that fails its check, or data segments with no
-channel file, still skip the key with a report. Open then skips that key alone: a data
-channel whose clock it skips still reads and deletes, since each segment names its clock
-and the clock's segments hold the stamps. A writer on that clock, and a create of a
-channel on it, are refused. `<g>`, `<p>`, and `<S>` are 16 lowercase hex digits, and
-`<key>` is decimal (`cesium/delete.go:69`). All integers are little-endian. Cesium
-renames no file while it runs, so no rename crosses two directories. `SyncDir` of the
-directory follows each create and each remove that a later step depends on. A file is
-unlinked only after a durable head or a durable later frame covers the record that makes
-it dead, and no reader pins it, so the cut of an acked frame (§6, fault 5d) never leaves
-a live segment with no file.
+short: when it holds only segment, check, and undone files, or the mark of a Drop
+(§4.1), open removes it as a drop does, which keeps each undone file (§9.0). Else open
+loads the key as torn, so a later create can write over it. A channel file that fails
+its check, or data segments with no channel file, still skip the key with a report. Open
+then skips that key alone: a data channel whose clock it skips still reads and deletes,
+since each segment names its clock and the clock's segments hold the stamps. A writer on
+that clock, and a create of a channel on it, are refused. `<g>`, `<p>`, and `<S>` are 16
+lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`). All integers are
+little-endian. Cesium renames no file while it runs, so no rename crosses two
+directories. `SyncDir` of the directory follows each create and each remove that a later
+step depends on. A file is unlinked only after a durable head or a durable later frame
+covers the record that makes it dead, and no reader pins it, so the cut of an acked
+frame (§6, fault 5d) never leaves a live segment with no file.
 
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
