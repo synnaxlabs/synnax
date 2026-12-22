@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
@@ -58,7 +59,8 @@ type Config struct {
 	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
-	// a frame left with no samples. Values below 2 keep every sample.
+	// a frame left with no samples. Values below 2 keep every sample. A factor above 1
+	// takes no video channel, since a video frame needs each frame before it.
 	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. Zero disables
 	// throttling.
@@ -70,6 +72,12 @@ type Config struct {
 	// responses so the client can detect a silently dead connection. Zero disables
 	// them. Applied at open; ignored on later requests.
 	KeepAlive telem.TimeSpan `json:"keep_alive"`
+	// Backlog is the most responses that wait for a slow reader before the relay drops
+	// frames. A response that holds only video does not count. Applied at open; ignored
+	// on later requests. No client sets it.
+	//
+	// [OPTIONAL] - Defaults to 1, so a reader inside the Core acts on recent samples.
+	Backlog int `json:"-"`
 }
 
 var _ config.Config[Config] = Config{}
@@ -82,6 +90,8 @@ func (c Config) Validate() error {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
 	validateUntimed(v, c.Keys, c.UntimedKeys)
+	v.GreaterThanEq("backlog", c.Backlog, 0)
+	v.LessThanEq("backlog", c.Backlog, ResponseBufferSize)
 	return v.Error()
 }
 
@@ -126,21 +136,27 @@ func (c Config) Override(other Config) Config {
 	c.ThrottleRate = override.Numeric(c.ThrottleRate, other.ThrottleRate)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.KeepAlive = override.Numeric(c.KeepAlive, other.KeepAlive)
+	c.Backlog = override.Numeric(c.Backlog, other.Backlog)
 	return c
 }
 
 func (c Config) distribution() framer.StreamerConfig {
 	return framer.StreamerConfig{
-		Keys:            c.Keys,
-		UntimedKeys:     c.UntimedKeys,
-		SendOpenAck:     &c.SendOpenAck,
-		ExcludeGroups:   c.ExcludeGroups,
-		MissedRequested: &c.MissedRequested,
+		Keys:          c.Keys,
+		UntimedKeys:   c.UntimedKeys,
+		SendOpenAck:   &c.SendOpenAck,
+		ExcludeGroups: c.ExcludeGroups,
+		// The video stage needs each marker, and drops those that nobody asked for.
+		MissedRequested: new(true),
 	}
 }
 
 // ServiceConfig is the configuration for opening a new streamer service.
 type ServiceConfig struct {
+	// DB is used to look up the data types of downsampled channels.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 	// Calculation updates the calculation request manager with the requested keys.
 	//
 	// [REQUIRED]
@@ -153,6 +169,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Now returns the current time.
+	//
+	// [OPTIONAL] - Defaults to telem.Now.
+	Now func() telem.TimeStamp
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -166,6 +186,8 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Calculation = override.Nil(cfg.Calculation, other.Calculation)
 	cfg.Channel = override.Nil(cfg.Channel, other.Channel)
 	cfg.Framer = override.Nil(cfg.Framer, other.Framer)
+	cfg.DB = override.Nil(cfg.DB, other.DB)
+	cfg.Now = override.Nil(cfg.Now, other.Now)
 	return cfg
 }
 
@@ -174,6 +196,8 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("calculation", cfg.Calculation)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("framer", cfg.Framer)
+	v.NotNil("db", cfg.DB)
+	v.NotNil("now", cfg.Now)
 	return v.Error()
 }
 
@@ -182,7 +206,7 @@ func (cfg ServiceConfig) Validate() error {
 type Service struct{ cfg ServiceConfig }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{Now: telem.Now}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -194,31 +218,37 @@ var (
 	utAddr         address.Address = "updater_transform"
 	downsampleAddr address.Address = "downsample"
 	throttleAddr   address.Address = "throttle"
+	videoAddr      address.Address = "video"
 )
 
 const (
-	// ResponseBufferSize is the most responses that each stage of a streamer buffers,
-	// and that a reader of a streamer buffers.
+	// ResponseBufferSize is the most responses that each stage of a streamer buffers.
+	// The last stage buffers Config.Backlog, and does not count a response that holds
+	// only video.
 	ResponseBufferSize = 200
-	// BufferSize is the most responses that a streamer and its reader buffer: one
-	// ResponseBufferSize each for the downsample stage, the throttle stage, and the
-	// reader.
+	// BufferSize is the most responses that a streamer buffers: one ResponseBufferSize
+	// each for the downsample stage, the throttle stage, and the video stage. A reader
+	// adds no buffer of its own, since video limits hold only in the video stage.
 	BufferSize        = 3 * ResponseBufferSize
 	requestBufferSize = 10
 )
 
 func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
-	cfg, err := config.New(Config{}, cfgs...)
+	cfg, err := config.New(Config{Backlog: 1}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
+	if err = s.validateDownsampled(ctx, cfg.DownsampleFactor, cfg.Keys); err != nil {
+		return nil, err
+	}
 	p := plumber.New()
+	video := newVideoQueue(cfg, s.cfg.Now)
 	dist, err := s.cfg.Framer.NewStreamer(cfg.distribution())
 	if err != nil {
 		return nil, err
 	}
 	p.SetSegment(distAddr, dist)
-	ut, err := s.newCalculationUpdaterTransform(ctx, cfg)
+	ut, err := s.newCalculationUpdaterTransform(ctx, cfg, video)
 	if err != nil {
 		return nil, err
 	}
@@ -235,25 +265,60 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 		p.MustConnect[Response](routeOutletFrom, throttleAddr, ResponseBufferSize)
 		routeOutletFrom = throttleAddr
 	}
+	p.SetSegment(videoAddr, video)
+	p.MustConnect[Response](routeOutletFrom, videoAddr, 1)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
 		RouteInletsTo:    []address.Address{utAddr},
-		RouteOutletsFrom: []address.Address{routeOutletFrom},
+		RouteOutletsFrom: []address.Address{videoAddr},
 	}, nil
 }
 
 func (s *Service) newCalculationUpdaterTransform(
 	ctx context.Context,
 	cfg Config,
+	video *videoQueue,
 ) (confluence.Segment[Request, framer.StreamerRequest], error) {
 	ut := &calculationUpdaterTransform{
 		Instrumentation: s.cfg.Instrumentation,
 		calcManager:     s.cfg.Calculation.OpenRequestManager(),
-		channelSvc:      s.cfg.Channel,
+		validate: func(ctx context.Context, keys channel.Keys) error {
+			return s.validateDownsampled(ctx, cfg.DownsampleFactor, keys)
+		},
+		stage: video.stage,
 	}
 	ut.Transform = ut.transform
 	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
 		return nil, errors.Join(err, ut.calcManager.Close())
 	}
 	return ut, nil
+}
+
+// validateDownsampled returns an error when factor drops samples and keys holds a video
+// channel, since the frames that remain do not decode.
+func (s *Service) validateDownsampled(
+	ctx context.Context,
+	factor uint32,
+	keys channel.Keys,
+) error {
+	if factor <= 1 || len(keys) == 0 {
+		return nil
+	}
+	var video []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.cfg.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Where(channel.MatchDataTypes(telem.VideoT)).
+			Entries(&video).
+			Exec(ctx, snap)
+	}); err != nil {
+		return err
+	}
+	v := validate.New()
+	for _, ch := range video {
+		v.Ternaryf(
+			"downsample_factor", true, "cannot downsample video channel %d", ch.Key(),
+		)
+	}
+	return v.Error()
 }
