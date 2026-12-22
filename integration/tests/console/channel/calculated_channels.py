@@ -144,7 +144,7 @@ class CalculatedChannels(ConsoleCase):
         create_indexed_channel(
             self.client, input_name, data_type=sy.DataType.INT32, index_key=index.key
         )
-        self.client.channels.create(
+        self.client.calculations.create(
             name=calc_name, expression=f"return {input_name} * 2"
         )
 
