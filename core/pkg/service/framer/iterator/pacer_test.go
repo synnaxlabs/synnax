@@ -318,7 +318,24 @@ var _ = Describe("Pacer", Ordered, func() {
 				if !joinFirst {
 					slices.Reverse(keys)
 				}
-				out := read(ctx, iterator.Config{Keys: keys}, 2*telem.Second)
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				out := make(map[channel.Key][]telem.Series)
+				// A Next over the gap finds no samples and returns false.
+				var found []bool
+				for range 7 {
+					found = append(found, iter.Next(2*telem.Second))
+					for key, s := range iter.Value().Entries() {
+						out[key] = append(out[key], s)
+					}
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(found).To(Equal(
+					[]bool{true, true, false, false, false, true, true},
+				))
 				Expect(values(out[ticks.Key()])).To(Equal(
 					[]float32{1, 2, 3, 4, 11, 12, 13, 14},
 				))
