@@ -434,7 +434,8 @@ func textSiteStatus(site channelv1.TextSite, holder string) status.Status[any] {
 	case site.Captured:
 		why = "a symbol that the text declares later also holds that name"
 		fix = "To use the symbol, declare it above that line. To use the channel, " +
-			"rename the symbol, then write the new name."
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
 	case site.BesideCapture:
 		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
 			"the name of one of its reads"
@@ -447,7 +448,7 @@ func textSiteStatus(site channelv1.TextSite, holder string) status.Status[any] {
 			Description: fmt.Sprintf(
 				"The text of %s %q uses channel %q without quotes at line %d, column "+
 					"%d. The upgrade did not add them, because %s. To use the channel, "+
-					"write %s there.",
+					"write %s there, or its path when the channel is in a folder.",
 				noun,
 				holder,
 				site.Name,

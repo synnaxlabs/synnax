@@ -380,15 +380,7 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
-	misread, err := s.misread(
-		ctx,
-		snap,
-		ht.lookups,
-		c,
-		id,
-		scopeAt,
-		text.References(src, cfg),
-	)
+	misread, err := s.misread(ctx, snap, ht.lookups, c, id, scopeAt, src)
 	if err != nil {
 		return holderText{}, false, err
 	}
@@ -433,10 +425,10 @@ func (s *Service) planSource(
 	return ht, true, nil
 }
 
-// misread returns each top-level channel that c moves and whose name in refs, the
-// references of the text of the record id, resolver.BareGuard refuses. The name stands
-// for a channel in a folder that the record keeps, so an edit to the new path of the
-// top-level channel would let the text read it with no error.
+// misread returns each top-level channel that c moves and whose name in src, the text
+// of the record id, resolver.BareGuard refuses. The name stands for a channel in a
+// folder that the record keeps, so an edit to the new path of the top-level channel
+// would let the text read it with no error.
 func (s *Service) misread(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -444,9 +436,13 @@ func (s *Service) misread(
 	c change,
 	id resource.ID,
 	scopeAt func(line, column int) *symbol.Symbol,
-	refs []text.Reference,
+	src string,
 ) (set.Set[channel.Key], error) {
+	if len(c.channels) == 0 {
+		return nil, nil
+	}
 	var (
+		refs = text.References(src, s.textConfig())
 		top  = make(map[channel.Key]string)
 		read = make(set.Set[channel.Key])
 	)

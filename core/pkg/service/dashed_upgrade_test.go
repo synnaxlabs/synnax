@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -116,24 +117,38 @@ var _ = Describe("Dashed name upgrade", func() {
 		Expect(expressionOf(ctx, n, stored[3].Key())).To(Equal("return a - b + a-b"))
 	})
 
-	It("Should warn once for a dashed name in text that does not parse, also when the "+
-		"upgrade renames no channel", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
-		arcs := storeArcs(ctx, n, []string{"x := := pt-01"}, nil)
-		openDashed(ctx, n)
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := := pt-01"))
-		Expect(
-			statusDescriptions(ctx, n, "Kept a channel name without quotes in text"),
-		).
-			To(ConsistOf(
-				`The text of Arc "text" uses channel "pt-01" without quotes at line 1, ` +
-					`column 9. The upgrade did not add them, because the text does not ` +
-					`parse, or its names do not bind. To use the channel, write ` +
-					`'pt-01' there.`,
-			))
-		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
-	})
+	DescribeTable(
+		"Should warn once for the missing quotes of a dashed name in text that "+
+			"does not parse, also when the upgrade renames no channel",
+		func(ctx SpecContext, folders ...groupv1.Group) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"pt-01"}, func(cs []channelv1.Channel) {
+				for _, f := range folders {
+					cs[0].Group = &f.Key
+				}
+			}, folders...)
+			arcs := storeArcs(ctx, n, []string{"x := := pt-01"}, nil)
+			openDashed(ctx, n)
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := := pt-01"))
+			Expect(
+				statusDescriptions(
+					ctx,
+					n,
+					"Kept a channel name without quotes in text",
+				),
+			).
+				To(ConsistOf(
+					`The text of Arc "text" uses channel "pt-01" without quotes at ` +
+						`line 1, column 9. The upgrade did not add them, because the ` +
+						`text does not parse, or its names do not bind. To use the ` +
+						`channel, write 'pt-01' there, or its path when the channel is ` +
+						`in a folder.`,
+				))
+			Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
+		},
+		Entry("at the top level"),
+		Entry("in a folder", folder("plant")),
+	)
 
 	It("Should quote a dashed name in an imported v0.62 Arc file", func(
 		ctx SpecContext,
