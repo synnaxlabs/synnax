@@ -38,7 +38,8 @@ The Console creates a channel for the stream and names it after the camera, such
 `Test_stand_camera_video`. **Channel** shows the name. The camera keeps the channel of
 each path, so a new task on the same path writes to the same channel. To let go of a
 channel that you no longer need, right-click the camera, select **Edit connection**, and
-remove its stream. You can then delete the channel.
+remove its stream. The Console asks first when a task reads that stream. You can then
+delete the channel.
 
 Do not put a password in the path, because everyone who can see the task can read it.
 Set the login on the camera.

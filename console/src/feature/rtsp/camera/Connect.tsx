@@ -9,7 +9,7 @@
 
 import "@/feature/rtsp/camera/Connect.css";
 
-import { rack, type rtsp } from "@synnaxlabs/client";
+import { DisconnectedError, rack, type rtsp } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,9 +17,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { type Flux, Synnax } from "@synnaxlabs/pluto";
+import { deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import {
@@ -34,6 +35,7 @@ import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { Task } from "@/platform/task";
@@ -57,39 +59,79 @@ const AUTH_ITEMS = (
   </>
 );
 
+const READ_TASKS = { where: { type: { eq: `${INTEGRATION_KEY}_read` } } } as const;
+
+/**
+ * Returns a function that asks before a stream that tasks read is removed. Resolves
+ * with false when the user keeps the stream.
+ */
+const useConfirmRemove = (): ((path: string) => Promise<boolean>) => {
+  const client = Synnax.use();
+  const confirm = Modals.useConfirm();
+  const { get } = Form.useContext();
+  return async (path) => {
+    if (client == null) throw new DisconnectedError();
+    const device = get(formPath.key).value;
+    const tasks = await client.tasks.retrieve(READ_TASKS);
+    const names = tasks
+      .filter(({ config }) => config.device === device && config.path === path)
+      .map(({ name }) => name);
+    if (names.length === 0) return true;
+    const [reads, verb] =
+      names.length === 1 ? ["reads", "it gets"] : ["read", "they get"];
+    const confirmed = await confirm({
+      title: "RTSP camera.Remove stream",
+      message: `Remove the stream ${path}?`,
+      description: `${strings.naturalLanguageJoin(names)} ${reads} this stream. At the next deploy, ${verb} a new channel, and plots and views of the old channel get no more data.`,
+      confirm: { label: "Remove" },
+    });
+    return confirmed === true;
+  };
+};
+
 const Streams = (): ReactElement | null => {
   const reads = Form.useFieldValue(formPath.reads);
-  const { value: removed, onChange } = Form.useField(formPath.removedReads);
+  const { get, set } = Form.useContext();
+  const removed = Form.useFieldValue(formPath.removedReads);
+  const confirmRemove = useConfirmRemove();
+  const handleError = Status.useErrorHandler();
   const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const kept = reads.filter(({ key }) => !removed.includes(key));
   if (kept.length === 0) return null;
-  const handleRemove = (key: string, n: number) => {
-    const next = kept[n + 1] ?? kept[n - 1];
-    // With no stream left, the dialog takes the focus.
-    const target =
-      next == null
-        ? buttons.current[key]?.closest("dialog")
-        : buttons.current[next.key];
-    onChange([...removed, key]);
-    target?.focus();
-  };
+  const handleRemove = ({ key, path }: rtsp.camera.Read, n: number) =>
+    handleError(async () => {
+      if (!(await confirmRemove(path))) return;
+      const next = kept[n + 1] ?? kept[n - 1];
+      // With no stream left, the dialog takes the focus.
+      const target =
+        next == null
+          ? buttons.current[key]?.closest("dialog")
+          : buttons.current[next.key];
+      set(formPath.removedReads, [...get(formPath.removedReads).value, key]);
+      target?.focus();
+    }, "Failed to remove stream");
   return (
     <Form.Section title="Streams">
-      {kept.map(({ key, path, channel }, n) => (
-        <Flex.Box key={key} x align="center" className={CSS.B("rtsp-camera-stream")}>
+      {kept.map((read, n) => (
+        <Flex.Box
+          key={read.key}
+          x
+          align="center"
+          className={CSS.B("rtsp-camera-stream")}
+        >
           <Text.Text level="small" overflow="fade" grow>
-            {path}
+            {read.path}
           </Text.Text>
-          <Task.ChannelName channel={channel} />
+          <Task.ChannelName channel={read.channel} />
           <Button.Button
             ref={(el) => {
-              buttons.current[key] = el;
+              buttons.current[read.key] = el;
             }}
             variant="text"
             size="small"
             textColor={9}
-            tooltip={`Remove stream ${path}`}
-            onClick={() => handleRemove(key, n)}
+            tooltip={`Remove stream ${read.path}`}
+            onClick={() => handleRemove(read, n)}
           >
             <Icon.Close />
           </Button.Button>

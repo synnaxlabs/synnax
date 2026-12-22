@@ -10,7 +10,7 @@
 import { rtsp, type secret } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
@@ -253,6 +253,59 @@ describe("RTSP.Camera.useConnectModal", () => {
     expect(await result()).toBe(camera.key);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(stored.reads).toEqual([read]);
+  });
+
+  it("should ask before it removes a stream that a task reads", async () => {
+    const channels = await client.channels.create(
+      ["read", "unread"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "video",
+        virtual: true,
+      })),
+    );
+    const camera = await createOnRunningRack({
+      reads: channels.map(({ key }, i) => ({
+        key: `${i}`,
+        path: `/${i}`,
+        channel: key,
+      })),
+    });
+    cameras.push(camera.key);
+    const name = uniqueName("reader");
+    const reader = await client.tasks.create(
+      {
+        name,
+        type: RTSP.Task.READ_TYPE,
+        config: RTSP.Task.READ_SCHEMAS.config.parse({ device: camera.key, path: "/0" }),
+      },
+      RTSP.Task.READ_SCHEMAS,
+    );
+    const { result } = await renderModalOpener(
+      RTSP.Camera.useConnectModal,
+      [{ deviceKey: camera.key }],
+      { client },
+    );
+    const find = async (path: string) =>
+      await screen.findByRole("button", { name: `Remove stream ${path}` });
+    fireEvent.click(await find("/0"));
+    expect(
+      await screen.findByText(new RegExp(`^${name} reads this stream`)),
+    ).toBeTruthy();
+    const dialogs = screen.getAllByRole("dialog");
+    fireEvent.click(
+      within(dialogs[dialogs.length - 1]).getByRole("button", { name: /^Cancel/ }),
+    );
+    await waitFor(() => expect(screen.queryByText("Remove the stream /0?")).toBeNull());
+    fireEvent.click(await find("/0"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Remove(?! stream)/ }));
+    await waitFor(() => expect(screen.queryByText("/0")).toBeNull());
+    await waitFor(async () => expect(document.activeElement).toBe(await find("/1")));
+    pressSubmit();
+    expect(await result()).toBe(camera.key);
+    const { reads } = await client.rtsp.cameras.retrieve({ key: camera.key });
+    expect(reads.map(({ path }) => path)).toEqual(["/1"]);
+    // The Core keeps a camera that a task uses.
+    await client.tasks.delete(reader.key);
   });
 
   it("should keep the focus in the form as streams are removed", async () => {
