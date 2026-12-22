@@ -17,6 +17,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
@@ -282,6 +283,38 @@ describe("Panel.Mosaic", () => {
 
   const isTabFocused = (utils: RenderResult, key: string): boolean =>
     tabEl(utils, key).classList.contains("lyra--alt-color");
+
+  describe("long tab names", () => {
+    const LONG_NAME = "Pressurization test with a really long descriptive plot name";
+    const PANE_WIDTH = 560;
+
+    it("should keep the tabs beside a selected long name in the strip", async () => {
+      const [before, long, after] = [viewTab(), viewTab(), viewTab()];
+      const p = await createPanel(before, long, after);
+      const Name = (): ReactElement => {
+        const isLong = Panel.useTabKey() === long.key;
+        return <Text.Text overflow="fade">{isLong ? LONG_NAME : "Tank"}</Text.Text>;
+      };
+      const utils = await renderMosaic({
+        panelKey: p.key,
+        selected: [long.key],
+        tabName: () => <Name />,
+        style: { width: PANE_WIDTH, height: 300 },
+      });
+      await waitFor(() => expect(utils.getByText(LONG_NAME)).toBeTruthy());
+      const strip = utils.getByRole("tablist").getBoundingClientRect();
+      const create = utils
+        .getByRole("tablist")
+        .querySelector(".pluto-panel-mosaic__create");
+      assert(create != null, "create button not found");
+      expect(
+        tabEl(utils, before.key).getBoundingClientRect().left,
+      ).toBeGreaterThanOrEqual(strip.left);
+      expect(tabEl(utils, after.key).getBoundingClientRect().right).toBeLessThanOrEqual(
+        create.getBoundingClientRect().left,
+      );
+    });
+  });
 
   // splitPanel arranges the four tabs into two leaves: [a1, a2] on the left and
   // [b1, b2] on the right.

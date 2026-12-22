@@ -42,6 +42,7 @@
     --pluto-tabs-tab-width: 25rem;
     --pluto-tabs-tab-min-width: 11rem;
     --pluto-tabs-selected-min-width: var(--pluto-tabs-tab-min-width);
+    --pluto-tabs-name-max-width: none;
 
     &::-webkit-scrollbar {
         display: none;
@@ -283,6 +284,7 @@
         .lyra-text {
             margin: 0 2rem;
             padding: 0 0.25rem;
+            max-width: var(--pluto-tabs-name-max-width);
         }
 
         /* The parts of a name sit close. Only the last one keeps the margin. */

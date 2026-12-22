@@ -133,6 +133,10 @@
        past it. */
     --pluto-tabs-selected-min-width: min-content;
     --pluto-tabs-tab-min-width: 11rem;
+
+    /* The selected tab never shrinks, so an uncapped name pushes its neighbors out of
+       the strip. */
+    --pluto-tabs-name-max-width: 40rem;
 }
 
 .pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__selector--default.lyra--direction-x {
