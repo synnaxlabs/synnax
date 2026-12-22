@@ -32,7 +32,6 @@ import {
   createContext,
   type CSSProperties,
   type FC,
-  Fragment,
   isValidElement,
   type PointerEvent,
   type PropsWithChildren,
@@ -290,27 +289,40 @@ const nudgeStyle = (nudge: xy.XY): CSSProperties =>
 
 const ITEM_CLASS = CSS.BE("grid", "movable");
 
-const itemProps = (
-  { item: { children, itemKey, fixed }, nudge }: Side["items"][number],
-  held?: string,
-  onDrag?: StartDrag,
-): ElementProps => {
-  const style = { ...children.props.style, ...nudgeStyle(nudge) };
-  if (onDrag == null) return { style };
-  if (fixed === true) return { style: { ...style, cursor: "default" } };
-  return {
-    style,
-    className: CSS.cls(
+interface PlacedItemProps
+  extends xy.XY, Pick<ItemProps, "itemKey" | "fixed">, Pick<SlotProps, "onDrag"> {
+  children: ItemElement;
+  held: boolean;
+}
+
+// PlacedItem keeps its element while its props stay the same, so a live value does not
+// draw the item again. The React Compiler skips a component with no JSX, so the fragment
+// stays.
+const PlacedItem = ({
+  x,
+  y,
+  itemKey,
+  fixed = false,
+  held,
+  onDrag,
+  children,
+}: PlacedItemProps): ReactElement => {
+  const props: ElementProps = {
+    style: { ...children.props.style, ...nudgeStyle({ x, y }) },
+  };
+  if (onDrag != null && !fixed) {
+    props.className = CSS.cls(
       children.props.className,
-      ITEM_CLASS,
+      CSS.BE("grid", "movable"),
       Cursor.DRAG_CLASS,
       "nodrag",
       "nopan",
-      held === itemKey && CSS.M("held"),
-    ),
-    [ITEM_ATTRIBUTE]: itemKey,
-    onPointerDown: (e) => onDrag(e, itemKey),
-  };
+      held && CSS.M("held"),
+    );
+    props[ITEM_ATTRIBUTE] = itemKey;
+    props.onPointerDown = (e) => onDrag(e, itemKey);
+  }
+  return <>{cloneElement(children, props)}</>;
 };
 
 const Slot = ({
@@ -335,10 +347,18 @@ const Slot = ({
         style={style}
         {...flexOf(side)}
       >
-        {side.items.map((placed) => (
-          <Fragment key={placed.item.itemKey}>
-            {cloneElement(placed.item.children, itemProps(placed, held, onDrag))}
-          </Fragment>
+        {side.items.map(({ item: { itemKey, fixed, children }, nudge }) => (
+          <PlacedItem
+            key={itemKey}
+            itemKey={itemKey}
+            fixed={fixed}
+            x={nudge.x}
+            y={nudge.y}
+            held={held === itemKey}
+            onDrag={onDrag}
+          >
+            {children}
+          </PlacedItem>
         ))}
       </Flex.Box>
     </SlotContext>

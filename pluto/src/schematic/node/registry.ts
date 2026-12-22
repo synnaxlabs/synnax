@@ -250,6 +250,7 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
  * Changes the config to the variant the input names. Each field the new variant
  * accepts keeps its value, except the symbol that the config draws. Each channel in a
  * slot of the config moves to the same slot of the new config when that slot is empty.
+ * Each item around the symbol keeps its side of the screen.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
  * @param spec - The symbol of a new symbol node. The node drops the bindings that it
@@ -267,6 +268,13 @@ export const changeConfig = <V extends Variant>(
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
   if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
+  // Items keep their side of the screen when only one of the two bodies turns.
+  if ("places" in config && "places" in fields)
+    fields.places = Places.reframe(
+      config.places,
+      Places.frameOf(config),
+      Places.frameOf(fields),
+    );
   const next =
     fields.variant === SYMBOL_VARIANT && spec != null
       ? schematic.dropOrphans(fields, spec.states, spec.commands)
