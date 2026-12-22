@@ -1420,6 +1420,7 @@ func (p *Plugin) generateArrayConversion(
 			cppFieldName,
 			pbAccessorName,
 			typeRef,
+			field.Optional,
 			data,
 		)
 	}
@@ -2037,25 +2038,40 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 func (p *Plugin) generateNestedArrayConversion(
 	cppFieldName, pbAccessorName string,
 	typeRef resolution.TypeRef,
+	isOptional bool,
 	data *templateData,
 ) (forward, backward string) {
-	if forward, backward, ok := p.structNestedArrayConversion(
-		cppFieldName,
+	src, dst := "this->"+cppFieldName, "cpp."+cppFieldName+"."
+	if isOptional {
+		src, dst = "*this->"+cppFieldName, "cpp."+cppFieldName+"->"
+	}
+	forward, backward, ok := p.structNestedArrayConversion(
+		src,
+		dst,
 		pbAccessorName,
 		typeRef,
 		data,
-	); ok {
-		return forward, backward
-	}
-
-	forward = fmt.Sprintf(`for (const auto& item : this->%s) {
+	)
+	if !ok {
+		forward = fmt.Sprintf(`for (const auto& item : %s) {
         auto* wrapper = pb.add_%s();
         for (const auto& v : item) wrapper->add_values(v);
-    }`, cppFieldName, pbAccessorName)
-
-	backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s())
-        cpp.%s.push_back({wrapper.values().begin(), wrapper.values().end()});`, pbAccessorName, cppFieldName)
-
+    }`, src, pbAccessorName)
+		backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s())
+        %spush_back({wrapper.values().begin(), wrapper.values().end()});`, pbAccessorName, dst)
+	}
+	if !isOptional {
+		return forward, backward
+	}
+	// Proto holds an optional nested array as a plain repeated field, so an empty one
+	// reads back as absent.
+	forward = fmt.Sprintf(`if (this->%s.has_value()) {
+        %s
+    }`, cppFieldName, forward)
+	backward = fmt.Sprintf(`if (!pb.%s().empty()) {
+        cpp.%s.emplace();
+        %s
+    }`, pbAccessorName, cppFieldName, backward)
 	return forward, backward
 }
 
@@ -2064,7 +2080,7 @@ func (p *Plugin) generateNestedArrayConversion(
 // helpers, so the nested conversion type-checks and propagates errors. It returns false
 // when the inner element is not a struct.
 func (p *Plugin) structNestedArrayConversion(
-	cppFieldName, pbAccessorName string,
+	src, dst, pbAccessorName string,
 	typeRef resolution.TypeRef,
 	data *templateData,
 ) (forward, backward string, ok bool) {
@@ -2090,19 +2106,19 @@ func (p *Plugin) structNestedArrayConversion(
 		}
 	}
 	innerCppType := p.typeRefToCppForTranslator(innerElem, data)
-	forward = fmt.Sprintf(`for (const auto& item : this->%s) {
+	forward = fmt.Sprintf(`for (const auto& item : %s) {
         auto* wrapper = pb.add_%s();
         for (const auto& v : item) {
             auto [v_pb, err] = v.to_proto();
             if (err) return {{}, err};
             *wrapper->add_values() = v_pb;
         }
-    }`, cppFieldName, pbAccessorName)
+    }`, src, pbAccessorName)
 	backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s()) {
         std::vector<%s> inner;
         if (auto err = x::pb::from_proto_repeated<%s>(inner, wrapper.values())) return {{}, err};
-        cpp.%s.push_back(std::move(inner));
-    }`, pbAccessorName, innerCppType, innerCppType, cppFieldName)
+        %spush_back(std::move(inner));
+    }`, pbAccessorName, innerCppType, innerCppType, dst)
 	return forward, backward, true
 }
 

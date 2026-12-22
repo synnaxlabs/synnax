@@ -1866,6 +1866,37 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should return the error of an optional nested array",
+			func(field, result string) {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Pair struct {
+						value uint32
+					}
+
+					Pairs = Pair[]
+					IDs = uuid[]
+
+					Thing struct {
+						key uuid
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"if pb.Items != nil {\n\t\tval, err := func() ("+result+", error) {",
+						"r.Items = val",
+					).
+					ToNotContain("r.Items = func()")
+			},
+			Entry("of structs", "items Pairs[]?", "[]thing.Pairs"),
+			Entry("of UUIDs", "items IDs[]?", "[]thing.IDs"),
+		)
+
 		Context("nested array of primitive", func() {
 			It("Should map each inner array as its own Go type", func() {
 				resp := MustGenerate(`

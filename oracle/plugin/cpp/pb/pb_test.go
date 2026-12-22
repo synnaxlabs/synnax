@@ -1083,6 +1083,43 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 
 		Context("nested array handling (array of arrays)", func() {
+			DescribeTable(
+				"Should read an optional nested array through its value",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Pairs = Pair[]
+					Words = string[]
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->items.has_value()) {",
+							"for (const auto& item : *this->items) {",
+							"if (!pb.items().empty()) {",
+							"cpp.items.emplace();",
+						).
+						ToContain(expected...).
+						ToNotContain(
+							"for (const auto& item : this->items)",
+							"cpp.items.push_back",
+						)
+				},
+				Entry("of structs", "items Pairs[]?",
+					"cpp.items->push_back(std::move(inner));"),
+				Entry("of primitives", "items Words[]?",
+					"cpp.items->push_back({wrapper.values().begin()"),
+			)
+
 			It(
 				"Should use wrapper messages for nested arrays via alias",
 				func() {
