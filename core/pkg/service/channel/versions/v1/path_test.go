@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -217,6 +218,26 @@ var _ = Describe("Path rename", func() {
 				),
 			),
 		)
+
+		It("Should keep each name of Hold and write the others", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow")},
+				map[v1.Key]string{1: "plant.pt", 2: "plant.flow"},
+			)
+			w.Hold = set.New("pt")
+			res := MustSucceed(w.RewriteAll(ctx, []v1.Source{
+				program("func f() f64 { return pt + flow }"),
+				program("func g() f64 { return pt }"),
+			}))
+			Expect(res[0].Text).To(Equal("func f() f64 { return pt + plant.flow }"))
+			Expect(res[0].References).To(ConsistOf(
+				SatisfyAll(HaveField("Name", "pt"), HaveField("Kept", true)),
+				SatisfyAll(HaveField("Name", "flow"), HaveField("Kept", false)),
+			))
+			Expect(res[1].Text).To(Equal("func g() f64 { return pt }"))
+		})
 
 		DescribeTable(
 			"Should write the path of an alias whose channel name a later variable takes",
