@@ -16,20 +16,17 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Layers cuts a frame into frames that hold one series of each channel, with a limited
-// number of samples. A calculation takes one series of each input per cycle, so its
-// join must not pass the stamps of a second series before that series arrives.
+// Layers cuts a frame into frames that hold one series of each channel. A calculation
+// takes one series of each input per cycle, so its join must not pass the stamps of a
+// second series before that series arrives.
 type Layers struct {
-	// most is the most samples of a series in a layer.
-	most int
-	// whole is the frame when it is one layer.
+	// whole is the frame when no channel has two series.
 	whole framer.Frame
 	// loose holds the series without a stamp for each sample, until the first layer.
 	loose  framer.Frame
 	queues []queue
-	// next is where the next layer ends: the start of the second series of any channel
-	// that is left, or the stamp of the first sample past most of a first one. It is
-	// telem.TimeStampMax when the next layer holds all that is left.
+	// next is the start of the second series of any channel that is left, or
+	// telem.TimeStampMax when no channel has two.
 	next telem.TimeStamp
 	done bool
 }
@@ -49,17 +46,15 @@ type piece struct {
 }
 
 // NewLayers returns the layers of the series in fr of the channels in keys, and of
-// their clocks, with at most most samples of each series in a layer. Samples with one
-// stamp stay together, past most too. A frame in which none of these channels has two
-// series, or a series of more than most samples, is one layer, whole.
-func NewLayers(fr framer.Frame, keys set.Set[channel.Key], most int) *Layers {
+// their clocks. A frame in which none of these has two series is one layer, whole.
+func NewLayers(fr framer.Frame, keys set.Set[channel.Key]) *Layers {
 	clocks := make(set.Set[channel.Key])
 	for key, s := range fr.Entries() {
 		if keys.Contains(key) && s.Clock != 0 {
 			clocks.Add(channel.Key(s.Clock))
 		}
 	}
-	l := &Layers{most: most, next: telem.TimeStampMax}
+	l := &Layers{next: telem.TimeStampMax}
 	seen := make(map[channel.Key]int, len(keys)+len(clocks))
 	for key, s := range fr.Entries() {
 		if !keys.Contains(key) && !clocks.Contains(key) {
@@ -67,9 +62,6 @@ func NewLayers(fr framer.Frame, keys set.Set[channel.Key], most int) *Layers {
 		}
 		if seen[key]++; seen[key] > 1 {
 			l.next = min(l.next, s.TimeRange.Start)
-		}
-		if clocks.Contains(key) && int(s.Len()) > most {
-			l.next = min(l.next, s.ValueAt[telem.TimeStamp](most))
 		}
 	}
 	if l.next == telem.TimeStampMax {
@@ -136,15 +128,9 @@ func (l *Layers) Next() (layer framer.Frame, next telem.TimeStamp, ok bool) {
 	}
 	next, l.next, l.done = l.next, telem.TimeStampMax, true
 	for _, q := range l.queues {
-		if len(q.pieces) == 0 {
-			continue
-		}
-		l.done = false
+		l.done = l.done && len(q.pieces) == 0
 		if len(q.pieces) > 1 {
 			l.next = min(l.next, q.pieces[1].start)
-		}
-		if p := q.pieces[0]; int(p.times.Len())-p.from > l.most {
-			l.next = min(l.next, p.times.ValueAt[telem.TimeStamp](p.from+l.most))
 		}
 	}
 	return layer, next, true

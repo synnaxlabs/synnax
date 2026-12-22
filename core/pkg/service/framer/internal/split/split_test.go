@@ -142,13 +142,12 @@ var _ = Describe("Cut", func() {
 })
 
 var _ = Describe("Layers", func() {
-	const most = 8
 	keys := set.New(value, other)
 
 	It("Should give a frame with one series of each channel whole", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2)
 		fr = timed(fr, other, otherClock, 0, 1, 5)
-		l := split.NewLayers(fr, keys, most)
+		l := split.NewLayers(fr, keys)
 		layer, next, ok := l.Next()
 		Expect(ok).To(BeTrue())
 		Expect(next).To(Equal(telem.TimeStampMax))
@@ -158,7 +157,7 @@ var _ = Describe("Layers", func() {
 	})
 
 	It("Should give a frame with no series once", func() {
-		Expect(cycles(split.NewLayers(framer.Frame{}, keys, most))).To(Equal([]cycle{
+		Expect(cycles(split.NewLayers(framer.Frame{}, keys))).To(Equal([]cycle{
 			{next: telem.TimeStampMax},
 		}))
 	})
@@ -168,7 +167,7 @@ var _ = Describe("Layers", func() {
 		fr = timed(fr, value, clock, 0, 1)
 		fr = timed(fr, value, clock, 2, 3)
 		fr = timed(fr, value, clock, 4, 5)
-		Expect(cycles(split.NewLayers(fr, keys, most))).To(Equal([]cycle{
+		Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{
 			{
 				value: [][]int64{{1}},
 				other: [][]int64{{1, 2}},
@@ -187,7 +186,7 @@ var _ = Describe("Layers", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1)
 		fr = timed(fr, value, clock, 2, 3)
 		fr = timed(fr, other, otherClock, 0, 4)
-		Expect(cycles(split.NewLayers(fr, keys, most))).To(Equal([]cycle{
+		Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{
 			{value: [][]int64{{1}}, next: 3 * telem.SecondTS},
 			{value: [][]int64{{3}}, other: [][]int64{{4}}, next: telem.TimeStampMax},
 		}))
@@ -196,7 +195,7 @@ var _ = Describe("Layers", func() {
 	It("Should give all of a frame whose second series starts with the first", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2)
 		fr = timed(fr, value, clock, 5, 1, 2)
-		Expect(cycles(split.NewLayers(fr, keys, most))).To(Equal([]cycle{
+		Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{
 			{value: [][]int64{{1, 2}, {1, 2}}, next: telem.TimeStampMax},
 		}))
 	})
@@ -206,7 +205,7 @@ var _ = Describe("Layers", func() {
 		fr = timed(fr, value, clock, 2, 3)
 		fr = fr.Append(other, telem.NewSeriesV[int64](7))
 		fr = fr.Append(other, at(telem.NewSeriesV[int64](8), 0, 1))
-		l := split.NewLayers(fr, keys, most)
+		l := split.NewLayers(fr, keys)
 		// The series of other have no time range, so their start is 0.
 		Expect(cycles(l)).To(Equal([]cycle{
 			{other: [][]int64{{7}, {8}}, next: 0},
@@ -220,7 +219,7 @@ var _ = Describe("Layers", func() {
 		fr = timed(fr, value, clock, 2, 2)
 		fr = timed(fr, other, otherClock, 0, 1)
 		fr = timed(fr, other, otherClock, 2, 2)
-		Expect(cycles(split.NewLayers(fr, keys, most))).To(Equal([]cycle{
+		Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{
 			{value: [][]int64{{1}}, other: [][]int64{{1}}, next: 2 * telem.SecondTS},
 			{value: [][]int64{{2}}, other: [][]int64{{2}}, next: telem.TimeStampMax},
 		}))
@@ -237,7 +236,7 @@ var _ = Describe("Layers", func() {
 		fr = timed(fr, value, clock, 2, 2)
 		fr = timed(fr, value, clock, 4, 4)
 		var got [][]string
-		l := split.NewLayers(fr, keys, most)
+		l := split.NewLayers(fr, keys)
 		for layer, _, ok := l.Next(); ok; layer, _, ok = l.Next() {
 			got = append(got, layer.Get(other).Series[0].Unmarshal[string]())
 		}
@@ -248,7 +247,7 @@ var _ = Describe("Layers", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3)
 		fr = timed(fr, other, otherClock, 0, 1)
 		fr = timed(fr, other, otherClock, 2, 2)
-		l := split.NewLayers(fr, set.New(value), most)
+		l := split.NewLayers(fr, set.New(value))
 		layer, next, ok := l.Next()
 		Expect(ok).To(BeTrue())
 		Expect(next).To(Equal(telem.TimeStampMax))
@@ -256,35 +255,6 @@ var _ = Describe("Layers", func() {
 		_, _, ok = l.Next()
 		Expect(ok).To(BeFalse())
 	})
-
-	It("Should end a layer after the most samples of a series", func() {
-		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3, 4, 5)
-		fr = timed(fr, other, otherClock, 0, 2, 4)
-		Expect(cycles(split.NewLayers(fr, keys, 2))).To(Equal([]cycle{
-			{
-				value: [][]int64{{1, 2}},
-				other: [][]int64{{2}},
-				next:  3 * telem.SecondTS,
-			},
-			{
-				value: [][]int64{{3, 4}},
-				other: [][]int64{{4}},
-				next:  5 * telem.SecondTS,
-			},
-			{value: [][]int64{{5}}, next: telem.TimeStampMax},
-		}))
-	})
-
-	It(
-		"Should keep more than the most samples together when they have one stamp",
-		func() {
-			fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 2, 2, 3)
-			Expect(cycles(split.NewLayers(fr, keys, 2))).To(Equal([]cycle{
-				{value: [][]int64{{1}}, next: 2 * telem.SecondTS},
-				{value: [][]int64{{2, 2, 2, 3}}, next: telem.TimeStampMax},
-			}))
-		},
-	)
 
 	It("Should allocate in proportion to the series", func() {
 		allocated := func(n int) uint64 {
@@ -297,7 +267,7 @@ var _ = Describe("Layers", func() {
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			count := 0
-			l := split.NewLayers(fr, keys, most)
+			l := split.NewLayers(fr, keys)
 			for _, _, ok := l.Next(); ok; _, _, ok = l.Next() {
 				count++
 			}
