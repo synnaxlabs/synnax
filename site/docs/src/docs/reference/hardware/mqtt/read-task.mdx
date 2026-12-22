@@ -674,10 +674,13 @@ message and its fields, and the data types that each field type can write to.
 
 The task read some messages that it cannot record. The description gives the topic and
 the reason for the last one, such as `field temp: no value at /temp`, a payload that
-matches no message, or a timestamp that is not after the last one written. A field that
-the task cannot read drops only the fields on its index channel, or the field alone when
-its channel is virtual, and the other fields of the payload still write. The warning
-clears 5 seconds after the last skip.
+matches no message, or a timestamp that is not after the last one written.
+
+A field that the task cannot read drops the fields on its index channel. With no index
+channel, it drops the other stored fields of its message that have none either. A field
+on a virtual channel drops alone. Fields that different multiplexor values select drop
+separately. The other fields of the payload still write. The warning clears 5 seconds
+after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>
