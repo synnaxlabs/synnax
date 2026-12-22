@@ -660,7 +660,7 @@ var _ = Describe("Path upgrade", func() {
 				),
 				entry(
 					"as a function that a stage of a variable calls",
-					"func pt(v f64) f64 {\n\treturn v\n}\n"+
+					"func pt() {v f64} f64 {\n\treturn v\n}\n"+
 						"main := sequence {\n\tstage a {\n\t\tcopy -> pt() -> out\n"+
 						"\t}\n}\ntrig => main",
 				),
