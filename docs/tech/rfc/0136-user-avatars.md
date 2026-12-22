@@ -217,7 +217,8 @@ shows initials on a color, never a generic icon.
   the badge at the far right. Before a login, the badge is only the status icon, with
   the Core's name and address on hover.
 - The login card shows the Core's name and address. The Core list, the login form, and
-  the projects share one card height.
+  the projects share one card height. The login card grows only for login providers or
+  an invite code.
 - Log out returns to the header of the Projects card.
 - A logout clears the saved username and display name
   (`console/src/platform/core/useLogOut.ts`), so the Core list names nobody. Two saved

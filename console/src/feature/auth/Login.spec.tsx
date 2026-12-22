@@ -875,8 +875,10 @@ describe("Auth login", () => {
       await redeemWithPassword();
       await vi.waitFor(() => expect(server.held).toBe(1));
       expect(getBySelector(container, BACK).getAttribute("aria-disabled")).toBe("true");
-      expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
-        "true",
+      await vi.waitFor(() =>
+        expect(
+          findButton("Log in with company-sso").getAttribute("aria-disabled"),
+        ).toBe("true"),
       );
       fireEvent.click(getBySelector(container, BACK));
       hold.release();

@@ -22,7 +22,8 @@
   the Core badge at the far right. Before a login, the badge is only the status icon,
   with the name and address of the Core on hover.
 - The login card shows the name and address of the Core under the logo. The Core list,
-  the login form, and the projects share one card height, so the card never moves.
+  the login form, and the projects share one card height, so the card does not move
+  between them. The login card grows only for login providers or an invite code.
 - Picking a Core always shows the login form. A logout keeps no login details.
 - Settings opened on the project splash puts its "Projects" back button at the top of
   its section list, above the collapse button, never in the islands.

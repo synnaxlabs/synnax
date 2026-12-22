@@ -166,7 +166,7 @@ const Content = ({ items }: ItemsProps): ReactElement => {
 const CoreButton = ({ items }: ItemsProps): ReactElement => {
   const status = Synnax.useConnectionStatus();
   return (
-    <Dialog.Frame>
+    <Dialog.Frame maxHeight={480}>
       <Tooltip.Dialog location={location.BOTTOM_LEFT}>
         <Summary status={status} />
         {/* Button disables itself on "loading" and "disabled", and the badge must

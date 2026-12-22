@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -243,6 +244,40 @@ describe("Core.Badge", () => {
     });
     clickCoreBadge(container);
     expect(await screen.findByText("Edit connection")).toBeTruthy();
+  });
+
+  it("should fit the whole Core menu while the Core is unreachable", async () => {
+    mocks.coreSelectable = true;
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: {
+        ...UNREACHABLE,
+        details: {
+          ...UNREACHABLE.details,
+          error: new Error(
+            "Cannot reach Local at localhost:9090. The server may be down, or it may use TLS",
+          ),
+          nodeVersion: "0.62.0",
+        },
+      },
+      preloadedState: createStateWithUser("Core-user"),
+    });
+    const items = ["About", "Users", "Secrets", "Certificates", "License"];
+    const { container } = render(
+      <Core.Badge
+        coreItems={items.map((name) => (
+          <Menu.Item key={name} itemKey={name}>
+            {name}
+          </Menu.Item>
+        ))}
+      />,
+      { wrapper },
+    );
+    clickCoreBadge(container);
+    const menu = await screen.findByRole("dialog");
+    expect(within(menu).getByText("Disconnect")).toBeTruthy();
+    // the height applies once the frame places the dialog
+    await waitFor(() => expect(menu.scrollHeight).toBe(menu.clientHeight));
   });
 
   it("should not offer to edit the connection on a pinned dev server", async () => {
