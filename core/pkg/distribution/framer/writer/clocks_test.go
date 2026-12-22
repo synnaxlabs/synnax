@@ -227,16 +227,16 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			return w
 		}
-		// interleaved returns a frame at the stamp s whose keys alternate between
-		// the clocks, with the value of each data channel set to its key.
-		interleaved := func(s telem.TimeStamp) frame.Frame {
+		// interleaved returns a frame at second 10 whose keys alternate between the
+		// clocks, with the value of each data channel set to its key.
+		interleaved := func() frame.Frame {
 			keys := channel.Keys{
 				clockB[1], clockA[0], clockA[2], clockB[0], clockA[1], clockB[2],
 			}
 			series := make([]telem.Series, len(keys))
 			for i, key := range keys {
 				if key == clockA[0] || key == clockB[0] {
-					series[i] = telem.NewSeriesSecondsTSV(s)
+					series[i] = telem.NewSeriesSecondsTSV(10)
 				} else {
 					series[i] = telem.NewSeriesV(int64(key))
 				}
@@ -253,7 +253,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		It("Should relay each series of a write of several clocks in the order "+
 			"of the frame", func(ctx SpecContext) {
 			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved(10)
+			fr := interleaved()
 			Expect(w.Write(fr)).To(BeTrue())
 			out := relayed(ctx)
 			Expect(out.KeysSlice()).To(Equal(fr.KeysSlice()))
@@ -268,7 +268,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			"clock that another session controls", func(ctx SpecContext) {
 			open(ctx, "holder", clockB, 200)
 			w := open(ctx, "w", append(clockA, clockB...), 100)
-			Expect(w.Write(interleaved(10))).To(BeFalse())
+			Expect(w.Write(interleaved())).To(BeFalse())
 			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key{
 				clockA[0], clockA[2], clockA[1],
 			}))
@@ -287,16 +287,16 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key(clockB)))
 		})
 
-		// clocksFrame returns a frame at the stamp s of each clock in turn, with
-		// the value of each data channel set to its key.
-		clocksFrame := func(s telem.TimeStamp, clocks ...channel.Keys) frame.Frame {
+		// clocksFrame returns a frame at second 10 of each clock in turn, with the
+		// value of each data channel set to its key.
+		clocksFrame := func(clocks ...channel.Keys) frame.Frame {
 			var (
 				keys   channel.Keys
 				series []telem.Series
 			)
 			for _, c := range clocks {
 				keys = append(keys, c...)
-				series = append(series, telem.NewSeriesSecondsTSV(s))
+				series = append(series, telem.NewSeriesSecondsTSV(10))
 				for _, key := range c[1:] {
 					series = append(series, telem.NewSeriesV(int64(key)))
 				}
@@ -331,7 +331,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			))
 			DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
 			w := open(ctx, "w", append(clockB, clockC...), 100)
-			fr := clocksFrame(10, clockC, clockB)
+			fr := clocksFrame(clockC, clockB)
 			Expect(w.Write(fr)).To(BeFalse())
 			expectRelayed(
 				relayed(ctx),
@@ -344,7 +344,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			ctx SpecContext,
 		) {
 			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved(10)
+			fr := interleaved()
 			outside := clockC[1]
 			keys := append(channel.Keys{outside}, fr.KeysSlice()...)
 			series := append(
@@ -360,7 +360,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			ctx SpecContext,
 		) {
 			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved(10)
+			fr := interleaved()
 			keys := append(channel.Keys{clockC[1]}, fr.KeysSlice()...)
 			series := append(
 				[]telem.Series{telem.NewSeriesV[int64](7)},
@@ -407,7 +407,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			"controls", func(ctx SpecContext) {
 			open(ctx, "holder", clockC, 200)
 			w := open(ctx, "w", append(clockB, clockC...), 100)
-			fr := clocksFrame(10, clockC, clockB)
+			fr := clocksFrame(clockC, clockB)
 			Expect(w.Write(fr)).To(BeFalse())
 			expectRelayed(relayed(ctx), fr, clockB)
 		})

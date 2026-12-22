@@ -598,6 +598,7 @@ var _ = Describe("Log", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
+				DeferCleanup(cancel)
 				DeferCleanup(closeLog)
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(5)))
 				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(6)))
