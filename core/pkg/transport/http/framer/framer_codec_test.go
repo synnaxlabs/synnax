@@ -16,7 +16,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"

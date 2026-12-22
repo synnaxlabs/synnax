@@ -848,6 +848,30 @@ var _ = Describe("CSV", func() {
 			},
 		)
 
+		It("Should write one line a stamp for a calculation and its time", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			writeSeconds(ctx, index, channels, 1, 2, 3)
+			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + channels[0].Name + " * 2",
+			}))
+			stamps := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return time.of(" + calculated.Name + ")",
+			}))
+			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, response(
+				[]svcchannel.Channel{calculated, stamps},
+				nil,
+				svcframer.IteratorConfig{},
+			))))).To(Equal([]string{
+				"1000000000,2,1000000000",
+				"2000000000,4,2000000000",
+				"3000000000,6,3000000000",
+			}))
+		})
+
 		It(
 			"Should write the newest rows of a latest read of a calculated channel",
 			func(
