@@ -15,7 +15,9 @@
 #
 # Writes the module (fips.so, fips.dylib, or fips.dll) and the license to <out>, and the
 # tool to <tool-dir>. Do not ship the tool: it stays at the version of the module, so it
-# gets no security fixes. Section 11.1 of the security policy of certificate 5586 sets the source and the
+# gets no security fixes.
+#
+# Section 11.1 of the security policy of certificate 5586 sets the source and the
 # commands: Configure with enable-fips and no other option, then make. Do not add an
 # option, or the module is no longer the validated one.
 # https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5586

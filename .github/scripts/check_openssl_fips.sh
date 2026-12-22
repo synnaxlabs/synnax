@@ -9,9 +9,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Sets up the module in <dir> with the openssl tool as each computer must, and fails when
-# the tool refuses the module or loads another version of it. The tool can be newer than
-# the module.
+# Sets up the module in <dir> with the openssl tool as each computer must, and fails
+# when the tool refuses the module or loads another version of it. The tool can be newer
+# than the module.
 #
 # Usage: check_openssl_fips.sh <dir> <version> <tool>
 set -euo pipefail
