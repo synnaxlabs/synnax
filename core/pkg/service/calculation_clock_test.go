@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -322,6 +323,15 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(calc.Reads).To(Equal([]channel.Key{timed.Key()}))
 		Expect(calc.Primary).To(BeNil())
 		Expect(calc.Operations).To(BeEmpty())
+		clocks := MustSucceed(
+			c.layer.Calculation.Clocks(ctx, c.node.DB, channel.Keys(calc.Reads)),
+		)
+		MustSucceed(compiler.Compile(ctx, c.node.DB, compiler.Config{
+			ChannelService: c.layer.Channel,
+			Channel:        ch,
+			Calculation:    calc,
+			Clocks:         clocks,
+		}))
 		infos := lo.Filter(
 			told(c, ctx, keptMessage),
 			func(s status.Status[any], _ int) bool { return s.Name == idx.Name },

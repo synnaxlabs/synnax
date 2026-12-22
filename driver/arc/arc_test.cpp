@@ -5557,18 +5557,24 @@ TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
     constexpr std::uint64_t WRITER = 9;
     using Publish = std::function<
         void(const std::vector<double> &, const std::vector<x::telem::Timestamp> &)>;
-    const auto check = [&](const synnax::channel::Channel &base,
+    // A quoted calculation has a space in its name.
+    const auto check = [&](const bool quoted,
+                           const synnax::channel::Channel &base,
                            const std::vector<synnax::channel::Key> &inputs,
                            const Publish &publish) {
-        const auto value = this->create_calculated("temp_f", base.name + " * 2");
+        const auto value = this->create_calculated(
+            quoted ? "temp f" : "temp_f",
+            base.name + " * 2"
+        );
+        const auto read = quoted ? "'" + value.name + "'" : value.name;
         const auto stamp = this->create_calculated(
             "temp_f_time",
-            "time.of(" + value.name + ")"
+            "time.of(" + read + ")"
         );
         const auto kept = this->create_channel("kept", x::telem::FLOAT64_T);
         const auto kept_time = this->create_channel("kept_time", x::telem::TIMESTAMP_T);
         const auto task = this->create_task(
-            "func keep() {\n    " + kept.name + " = " + value.name + "\n    " +
+            "func keep() {\n    " + kept.name + " = " + read + "\n    " +
                 kept_time.name + " = " + stamp.name + "\n}\n\n" + stamp.name +
                 " -> keep()",
             inputs
@@ -5620,15 +5626,20 @@ TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
         SCOPED_TRACE("from the Core");
         const auto [base, index] = this->create_indexed("temp_a");
         std::uint32_t alignment = 0;
-        check(base, {base.key, index.key}, [&](const auto &values, const auto &stamps) {
-            this->publish_timed(base, index, values, stamps, alignment);
-            alignment += static_cast<std::uint32_t>(values.size());
-        });
+        check(
+            false,
+            base,
+            {base.key, index.key},
+            [&](const auto &values, const auto &stamps) {
+                this->publish_timed(base, index, values, stamps, alignment);
+                alignment += static_cast<std::uint32_t>(values.size());
+            }
+        );
     }
     {
         SCOPED_TRACE("from a local task, on an index");
         const auto [base, index] = this->create_indexed("temp_b");
-        check(base, {base.key, index.key}, publish_local(base));
+        check(true, base, {base.key, index.key}, publish_local(base));
         this->bus->close_writer(WRITER);
     }
     {
@@ -5638,7 +5649,7 @@ TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
             x::telem::FLOAT64_T,
             false
         ));
-        check(base, {base.key}, publish_local(base));
+        check(false, base, {base.key}, publish_local(base));
         this->bus->close_writer(WRITER);
     }
 }

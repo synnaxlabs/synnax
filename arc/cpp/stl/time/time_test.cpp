@@ -2664,7 +2664,8 @@ TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
     ASSERT_EQ(f.errors.size(), 1U);
     const auto of = f.next("of");
     ASSERT_EQ(f.errors.size(), 2U);
-    EXPECT_EQ(f.errors[1], f.errors[0]);
+    ASSERT_OCCURRED_AS(f.errors[1], f.errors[0]);
+    EXPECT_EQ(f.errors[1].data, f.errors[0].data);
     ASSERT_TRUE(on.has_value());
     ASSERT_TRUE(of.has_value());
     EXPECT_EQ(on.value().time, std::vector<int64_t>{200});
