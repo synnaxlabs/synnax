@@ -227,7 +227,7 @@ Two fixes come first, for strings and JSON as much as video:
 A segment of a `video` channel is a version 1 segment (RFC 0121 §5.1) with a 20-byte
 trailer. `segment.Config` picks the trailer from a `Variable` flag
 (`cesium/internal/segment/segment.go:103`). A trailer kind (fixed, variable, or video)
-takes its place, so no other segment changes on disk. Three groups of code take the
+takes its place, so no other segment changes on disk. Four groups of code take the
 16-byte trailer as the longest or the only variable one, and change with it:
 
 - **Buffers and bounds**: `cache.go:68`, `read.go:194`, `read_vec_unix.go:73`,
@@ -235,6 +235,9 @@ takes its place, so no other segment changes on disk. Three groups of code take 
 - **Field offsets**: `trailerAt` (`seek.go:136`), the `tcrc` check of `readTrailer`
   (`seek.go:163`), `crcOffset` (`read.go:317`), the search for a valid trailer
   (`search.go:163` to `:165`), and the place of `tcrc` (`segment.go:469`).
+- **Candidate groups**: `passingTail` (`search.go:94`) and `passingAt` (`search.go:130`)
+  share one read of a block among the candidates of one flag value, so they group by
+  trailer kind.
 - **Callers that set the flag**: `cesium/engine.go:1396`, `cesium/writer_log.go:597`,
   and `cesium/repair_place.go:347`.
 
