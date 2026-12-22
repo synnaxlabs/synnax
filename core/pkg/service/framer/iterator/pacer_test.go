@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"runtime"
@@ -33,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -465,6 +467,111 @@ var _ = Describe("Pacer", Ordered, func() {
 				[]float32{2, 8, 4, 6, 40, 42, 44, 46},
 			))
 		}, NodeTimeout(time.Minute))
+
+		// The check of converted data cuts the samples whose stamps fall. A read before
+		// it meets them.
+		DescribeTable("Should give a read of a held input that falls only samples at "+
+			"their stored stamps, or the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("falls_%d", chunk)
+				fast, _ := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				_, index := create(ctx, name+"_slow", []float64{1, 2, 3, 4, 9}, tens)
+				overwrite(disk, index, stampsAt(1, 2, 3, 4, 9), stampsAt(1, 5, 4, 5, 9))
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []telem.Series
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					got = append(got, iter.Value().Get(calc.Key()).Series...)
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				if chunk == 100 {
+					Expect(err).ToNot(HaveOccurred())
+				}
+				var sums []float32
+				if len(got) > 0 {
+					sums = values(got)
+				}
+				if err != nil {
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+				} else {
+					Expect(sums).To(HaveLen(10))
+				}
+				for i, sum := range sums {
+					// The slow channel holds 10 at 1 s, 20 and then 40 at 5 s, 30 at
+					// 4 s, and 90 at 9 s.
+					held := []float32{10}
+					switch {
+					case i >= 8:
+						held = []float32{90}
+					case i >= 4:
+						held = []float32{20, 40}
+					}
+					Expect(held).To(ContainElement(sum - float32(1000*(i+1))))
+				}
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
+
+		DescribeTable("Should read on past a whole chunk of a primary that falls, or "+
+			"give the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("primary_falls_%d", chunk)
+				fast, index := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				create(ctx, name+"_slow", []float64{1, 5, 8}, tens)
+				overwrite(
+					disk,
+					index,
+					stampsAt(span(1, 10)...),
+					stampsAt(1, 7, 2, 3, 4, 5, 6, 8, 9, 10),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []float32
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					series := iter.Value().Get(calc.Key()).Series
+					if len(series) > 0 {
+						got = append(got, values(series)...)
+					}
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				want := []float32{1010, 2050, 8080, 9080, 10080}
+				if err != nil {
+					Expect(chunk).To(BeNumerically("<", 100))
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+					want = want[:len(got)]
+				}
+				Expect(got).To(HaveExactElements(want))
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
 
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
@@ -2744,6 +2851,75 @@ var _ = Describe("Pacer", Ordered, func() {
 				"times_stored_late", false, every(250.5, 1)),
 			Entry("when the second is behind on a stored clock",
 				"times_stored_behind", false, every(1, 0.25)),
+		)
+
+		It(
+			"Should keep the smallest and the largest value of a repeated number at the "+
+				"end of a read",
+			func(ctx SpecContext) {
+				at := make([]float64, 12)
+				for i := range at {
+					at[i] = 1 + float64(i)/4
+				}
+				input, index := create(ctx, "last_a", at, func(s float64) float32 {
+					switch s {
+					case 3.25:
+						return 900
+					case 3.5:
+						return -900
+					}
+					return float32(s)
+				})
+				// A store of an older release can hold a stamp more than once.
+				overwrite(
+					disk,
+					index,
+					stampsAt(at...),
+					stampsAt(1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3, 3, 3),
+				)
+				create(ctx, "last_b", []float64{1}, tens)
+				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "last_inner",
+					Expression: "return last_a + last_b",
+					Primary:    new(input.Key()),
+				}))
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "last_outer",
+					Expression: "return last_inner - last_a",
+				}))
+				valuesOf := func(fr framer.Frame) (out []float32) {
+					for _, s := range fr.Get(outer.Key()).Series {
+						out = append(out, s.Unmarshal[float32]()...)
+					}
+					return out
+				}
+				// The inner calculation gives an output for each repeat of the stamp,
+				// and the outer one reads each beside the last repeat.
+				full := readAll(ctx, 0, telem.Reduction{}, outer)
+				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
+				Expect(
+					values[len(values)-4:],
+				).To(Equal([]float32{9.25, 906.25, -893.75, 10}))
+				last := numbers[len(numbers)-1]
+				Expect(numbers[len(numbers)-4:]).
+					To(Equal([]telem.Alignment{last, last, last, last}))
+				for _, chunk := range []int64{0, 3} {
+					fr := readAll(
+						ctx,
+						chunk,
+						telem.Reduction{Variant: telem.LimitReduction{
+							Aggregation: telem.AggregationMinMax,
+							PointLimit:  4,
+						}},
+						outer,
+					)
+					Expect(
+						valuesOf(fr),
+					).To(ContainElements(float32(906.25), float32(-893.75)))
+					Expect(fr.TimeOf(outer.Key()).Series).
+						To(HaveLen(len(fr.Get(outer.Key()).Series)))
+				}
+			},
 		)
 	})
 })

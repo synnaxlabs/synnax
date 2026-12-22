@@ -12,7 +12,6 @@ package join_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -41,28 +40,6 @@ var _ = Describe("Join", func() {
 			Entry("a primary whose alignment steps by more than 1", 0, values(1),
 				stepped(stamps(0, 1), 2), "primary input 0 steps its alignment by 2"),
 		)
-
-		It("Should leave an input as it was when a Push fails part way", func() {
-			j := newJoin(2, 0, 0)
-			Expect(j.Push(1, values(10, 20, 30), stamps(0, 1, 2, 1.5))).
-				To(MatchError(ContainSubstring("does not follow")))
-			Expect(j.Push(1, values(40), stamps(3, 3))).To(Succeed())
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 3))).To(Succeed())
-			var out join.Output
-			j.Next(telem.TimeStampMax, &out)
-			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{3, 1, []float64{2, 40}}}))
-			Expect(out.Missing).To(Equal([]int{1}))
-		})
-
-		It("Should refuse a primary stamp before one that Next passed", func() {
-			j := newJoin(1, 0, 0)
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 2))).To(Succeed())
-			var out join.Output
-			j.Next(telem.TimeStamp(2*telem.Second), &out)
-			Expect(j.Push(0, values(3), stamps(2, 1))).
-				To(MatchError(ContainSubstring("does not follow")))
-		})
 
 		DescribeTable("Should refuse numbers that do not match the stamps",
 			func(count int) {
