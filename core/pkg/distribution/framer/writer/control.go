@@ -410,6 +410,28 @@ func (g *gates) drain(
 	}
 }
 
+// wait waits until done closes. The caller holds no lock. The write that closes done
+// can wait for the running write in turn, so as drain does, wait drops the channels
+// that the running write lost before each wait. It returns true at once when drop does.
+func (g *gates) wait(
+	ctx context.Context,
+	done <-chan struct{},
+	unwritten []cesium.ChannelKey,
+) (bool, error) {
+	for {
+		if g.drop(unwritten) {
+			return true, nil
+		}
+		select {
+		case <-done:
+			return false, nil
+		case <-g.flight.Lost():
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
 // drop drops the channels that the running write lost and has not sent to Cesium, so
 // that no write waits for them, and keeps the others until the write ends. The keys of
 // unwritten, the clock that the write calls Cesium for next, count as not sent. drop

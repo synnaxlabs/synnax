@@ -9,7 +9,7 @@
 
 import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { Runtime } from "@/session/runtime";
@@ -49,16 +49,19 @@ describe("Connection", () => {
       connParams: CONNECTION_PARAMS,
     });
     render(<Shell.Connection core={CORE} />, { wrapper });
-    expect(await screen.findByText("Connected")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Connected" })).toBeTruthy();
   });
 
-  it("should put the host of an IPv6 Core in brackets", async () => {
+  it("should name the Core, with an IPv6 host in brackets, on hover", async () => {
     const { wrapper } = await createStatusConsoleWrapper({
       client: null,
       status: UNLICENSED_STATUS,
     });
     render(<Shell.Connection core={{ ...CORE, host: "::1" }} />, { wrapper });
-    expect(await screen.findByText(`[::1]:${CORE.port}`)).toBeTruthy();
+    fireEvent.pointerOver(await screen.findByRole("button"), { pointerType: "mouse" });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText(CORE.name)).toBeTruthy();
+    expect(within(tooltip).getByText(`[::1]:${CORE.port}`)).toBeTruthy();
   });
 
   it("should check a Core that shares the host and port but not the TLS mode", async () => {
@@ -67,7 +70,7 @@ describe("Connection", () => {
       connParams: CONNECTION_PARAMS,
     });
     render(<Shell.Connection core={{ ...CORE, insecure: false }} />, { wrapper });
-    expect(await screen.findByText("Unreachable")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Unreachable" })).toBeTruthy();
   });
 
   it("should check a CNSA 2.0 Core through the TLS proxy", async () => {
@@ -82,7 +85,7 @@ describe("Connection", () => {
     });
     const core = { ...CORE, insecure: false, cnsa2: true };
     render(<Shell.Connection core={core} />, { wrapper });
-    expect(await screen.findByText("Unreachable")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Unreachable" })).toBeTruthy();
     const { host, port } = CONNECTION_PARAMS;
     expect(urls()).toContain(`${TLS_PROXY}/${host}/${port}/api/v1/connectivity/check`);
   });
@@ -101,7 +104,7 @@ describe("Connection", () => {
     const urls = captureFetchURLs();
     const core = { ...CORE, insecure: false, cnsa2: true };
     render(<Shell.Connection core={core} />, { wrapper });
-    expect(await screen.findByText("Unreachable")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Unreachable" })).toBeTruthy();
     expect(urls().filter((url) => url.startsWith("https://"))).toEqual([]);
   });
 
@@ -111,8 +114,8 @@ describe("Connection", () => {
       connParams: { ...CONNECTION_PARAMS, password: "not-seldon" },
     });
     render(<Shell.Connection core={CORE} />, { wrapper });
-    expect(await screen.findByText("Connected")).toBeTruthy();
-    expect(screen.queryByText("Unreachable")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Connected" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Unreachable" })).toBeNull();
   });
 
   it("should stay nominal when the Core refuses requests for want of a license", async () => {
@@ -121,8 +124,8 @@ describe("Connection", () => {
       status: UNLICENSED_STATUS,
     });
     render(<Shell.Connection core={CORE} />, { wrapper });
-    expect(await screen.findByText("Connected")).toBeTruthy();
-    expect(screen.queryByText("Unreachable")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Connected" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Unreachable" })).toBeNull();
   });
 
   it("should stay nominal when the Core reports an incompatible version", async () => {
@@ -142,7 +145,7 @@ describe("Connection", () => {
       },
     });
     render(<Shell.Connection core={CORE} />, { wrapper });
-    expect(await screen.findByText("Connected")).toBeTruthy();
-    expect(screen.queryByText("Unreachable")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Connected" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Unreachable" })).toBeNull();
   });
 });

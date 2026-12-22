@@ -49,7 +49,7 @@ const ZOOMS = [0.5, 0.75, 1, 1.5];
 const COLOR = color.construct("#00ff00");
 
 const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
-const CONTENT = `.react-flow__node[data-id="a"] .${CSS.BE("readout", "content")}`;
+const READING = `.react-flow__node[data-id="a"] .${CSS.BE("readout", "reading")}`;
 
 type Store = ReturnType<typeof useReactFlowStoreApi>;
 type ReadoutNode = Node<{ units: string }, "custom">;
@@ -372,7 +372,7 @@ describe("Readout content", () => {
       parseFloat(outer.borderTopLeftRadius) - parseFloat(outer.borderTopWidth);
     expect(inner).toBeGreaterThan(0);
     expect(
-      parseFloat(getComputedStyle(queryElement(CONTENT)).borderTopLeftRadius),
+      parseFloat(getComputedStyle(queryElement(READING)).borderTopLeftRadius),
     ).toBe(inner);
     expect(Primitive.contentRadius(LIGHT)).toBe(inner);
   });

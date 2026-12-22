@@ -73,6 +73,8 @@ type logWriter struct {
 	lost      []error
 	// plan is the placement of the checked frame of a writer with a source.
 	plan timeOfPlan
+	// adapt is the state of an adaptive group, and nil for every other group.
+	adapt *adaptive
 	// clockKey is the key of the clock while w does not write it. It joins keys at the
 	// first write that holds a series of the clock.
 	clockKey *logKey
@@ -977,6 +979,9 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 	}
 	if n <= 0 {
 		return clock, 0, nil
+	}
+	if w.adapt != nil {
+		return w.adapt.present(w, clock, n, count)
 	}
 	want := len(w.keys)
 	if w.clockKey != nil && w.clockKey.frame == w.frames {

@@ -11,9 +11,11 @@ package cesium
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -137,6 +139,14 @@ func handoff(
 		return refuse(err)
 	}
 	moved, whole := old.movable(next, keys)
+	// A pause move keeps a key of from on the clock, so no writer can be the gainer of
+	// the clock while from holds the segments that the move left.
+	if invariants.Enabled && whole && slices.ContainsFunc(
+		old.extra,
+		func(lk *logKey) bool { return lk.unclaimed != nil && lk.w != nil },
+	) {
+		panic("cesium: a handoff of a whole clock whose writer holds left segments")
+	}
 	if len(moved) == 0 {
 		return nil
 	}
