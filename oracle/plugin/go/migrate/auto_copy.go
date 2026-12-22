@@ -538,7 +538,9 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
 		)
 	}
-	targetResolved, targetRef, ok := resolution.Dealias(form.Target, c.oldTable)
+	targetResolved, targetRef, ok := resolution.Dealias(
+		withDefaults(form.Target, form.TypeParams), c.oldTable,
+	)
 	if !ok {
 		targetRef = form.Target
 		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, form.Target.Name)
@@ -547,18 +549,7 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 		return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
 	}
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
-		newTarget, _ := c.newCounterpart(targetResolved)
-		var newSF resolution.StructForm
-		if form, ok := newTarget.Form.(resolution.StructForm); ok {
-			newSF = form
-		}
-		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
-		return decorateWithTypeParams(
-			c.flatStructFunc(
-				goName, oldName, newName, oldSF, c.newAliasForm(typ, newSF),
-			),
-			form.TypeParams,
-		)
+		return c.wrappedStructFunc(typ, targetResolved, sf, targetRef, form.TypeParams)
 	}
 	// A Go alias is its target's type, so the variants keep the union's names.
 	if uf, isUnion := targetResolved.Form.(resolution.UnionForm); isUnion {
@@ -569,23 +560,61 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
 }
 
-// newAliasForm returns newSF with the type arguments of the new alias of typ, or newSF
-// itself when the new alias has none to apply.
-func (c *collector) newAliasForm(
+// wrappedStructFunc builds the field-by-field conversion for typ, an alias or distinct
+// type of the struct target with form sf, reached through targetRef.
+func (c *collector) wrappedStructFunc(
+	typ, target resolution.Type,
+	sf resolution.StructForm,
+	targetRef resolution.TypeRef,
+	tparams []resolution.TypeParam,
+) funcData {
+	newTarget, _ := c.newCounterpart(target)
+	var newSF resolution.StructForm
+	if form, ok := newTarget.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
+	return decorateWithTypeParams(
+		c.flatStructFunc(
+			naming.GetGoName(typ),
+			c.resolveTypeName(typ, c.oldTable),
+			c.resolveNewTypeName(typ),
+			substituteTypeParams(sf, targetRef.TypeArgs),
+			c.newWrappedForm(typ, newSF),
+		),
+		tparams,
+	)
+}
+
+// newWrappedForm returns newSF with the type arguments of the new alias or distinct
+// type of typ, or newSF itself when the new type has none to apply.
+func (c *collector) newWrappedForm(
 	typ resolution.Type, newSF resolution.StructForm,
 ) resolution.StructForm {
-	newAlias, ok := c.newCounterpart(typ)
+	newType, ok := c.newCounterpart(typ)
 	if !ok {
 		return newSF
 	}
-	af, ok := newAlias.Form.(resolution.AliasForm)
-	if !ok {
+	var target resolution.TypeRef
+	switch form := newType.Form.(type) {
+	case resolution.AliasForm:
+		target = withDefaults(form.Target, form.TypeParams)
+	case resolution.DistinctForm:
+		target = withDefaults(form.Base, form.TypeParams)
+	default:
 		return newSF
 	}
-	if _, newTargetRef, ok := resolution.Dealias(af.Target, c.newTable); ok {
+	if _, newTargetRef, ok := resolution.Dealias(target, c.newTable); ok {
 		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
 	}
 	return newSF
+}
+
+// withDefaults fills each defaulted type parameter of tparams in ref with its default,
+// as the generated Go type does.
+func withDefaults(
+	ref resolution.TypeRef, tparams []resolution.TypeParam,
+) resolution.TypeRef {
+	return resolution.SubstituteTypeRef(ref, resolution.TypeArgMap(tparams, nil))
 }
 
 func (c *collector) distinctFunc(
@@ -599,6 +628,14 @@ func (c *collector) distinctFunc(
 		return decorateWithTypeParams(
 			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
 		)
+	}
+	base, baseRef, ok := resolution.Dealias(
+		withDefaults(form.Base, form.TypeParams), c.oldTable,
+	)
+	if ok {
+		if sf, isStruct := base.Form.(resolution.StructForm); isStruct {
+			return c.wrappedStructFunc(typ, base, sf, baseRef, form.TypeParams)
+		}
 	}
 	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
 }
