@@ -58,9 +58,15 @@ TypeScript, and Python each get a constructor and an accessor for a frame. Arc a
 refuses a channel of a type it does not know, with an error that names the channel
 (`arc/go/analyzer/types/channel.go`).
 
-A `video` channel is virtual only until Phase 11: the Core refuses a stored one. A
-segment written before then would have the plain variable trailer, which Phase 11
-changes for the type (§4.2).
+From Phase 2, which adds the first reader of the header, the framer writer refuses a
+sample shorter than its header, with an unknown codec, or with a flag bit it does not
+know. The check sits beside that of the data type
+(`core/pkg/service/framer/writer/validator.go:139`), and its error names the channel. So
+each later reader trusts the header.
+
+A `video` channel is virtual only until Phase 11: the Core refuses a stored one, both on
+a create and on the type change that Phase 52 of RFC 0120 adds. A segment written before
+then would have the plain variable trailer, which Phase 11 changes for the type (§4.2).
 
 ### 3.1 Cameras
 
@@ -124,11 +130,15 @@ video key, and it finds video by the data type of each series:
 - **Other channels**: Their responses keep their order and today's limit. At 200 queued
   responses the stage stops its reads, so the relay drops as it does today. A response
   that acknowledges a request is never dropped.
+- **Key updates**: Responses leave in the order of the requests they apply, so a queued
+  frame never follows a response with a later `Applied`
+  (`core/pkg/distribution/framer/codec/codec.go:311`). A request that removes a video
+  key drops its queue, as the relay streamer drops the frames it buffered.
 - **New viewers**: A viewer waits for the next keyframe. The camera form advises a
   keyframe every 2 s or less.
-- **Downsampling**: A stream with a `downsample_factor` refuses a video key, at open and
-  in a later request, since the frames that remain do not decode. A throttle only merges
-  responses, so it is safe.
+- **Downsampling**: A stream with a `downsample_factor` above 1 refuses a video key, at
+  open and in a later request, since the frames that remain do not decode. A factor of 0
+  or 1 keeps every frame. A throttle only merges responses, so it is safe.
 
 ### 3.4 The Console feed
 
@@ -194,6 +204,10 @@ The time of a recorded frame follows these rules:
 - **Camera time**: `time_source: "camera"` uses the RTCP sender reports instead, for a
   camera that NTP or PTP keeps in step. The task drops frames until the first report.
 - **Order**: A stamp always increases. After a reconnect the smoothing starts again.
+  After a restart with a longer `delay`, or a change to a slower camera clock, the first
+  stamps can lie at or before the last stored one. The task drops those frames, counts
+  them in its status, and starts at the next keyframe, as the MQTT read task drops such
+  samples (`core/pkg/service/mqtt/read_task.go:518`).
 
 ### 4.1 Reads of variable-density channels
 
@@ -210,8 +224,17 @@ Two fixes come first, for strings and JSON as much as video:
 ### 4.2 Keyframe positions in the trailers
 
 A segment of a `video` channel is a version 1 segment (RFC 0121 §5.1) with a 20-byte
-trailer. The trailer size already depends on the data type
-(`cesium/internal/segment/segment.go:103`), so no other segment changes.
+trailer. `segment.Config` picks the trailer from a `Variable` flag
+(`cesium/internal/segment/segment.go:103`). A trailer kind (fixed, variable, or video)
+takes its place, so no other segment changes on disk. Three groups of code take the
+16-byte trailer as the longest or the only variable one, and change with it:
+
+- **Buffers and bounds**: `cache.go:68`, `read.go:194`, `read_vec_unix.go:73`,
+  `search.go:42`, and `segment.go:223`, `:310`, `:420`, and `:548`.
+- **Field offsets**: `trailerAt` (`seek.go:136`), the search for a valid trailer
+  (`search.go:163`), and the place of `tcrc` (`segment.go:469`).
+- **Callers that set the flag**: `cesium/engine.go:1396`, `cesium/writer_log.go:598`,
+  and `cesium/repair_place.go:347`.
 
 | Offset | Field       | Meaning                                                                             |
 | ------ | ----------- | ----------------------------------------------------------------------------------- |
@@ -230,7 +253,8 @@ segment restores `last_key` from the last trailer and the open block, as it rest
 `SeekKeyframe`, a new iterator command beside `SeekLE` (`cesium/iterator.go:256`), moves
 to the last keyframe at or before a time. It walks the block of that time, then takes
 `last_key` of the block before it, then goes to the segment before. It returns false
-when a delete took the keyframe. It fails on a channel that is not `video`.
+when a delete took the keyframe, or when the segment before holds another type, from
+before a type change. It fails on a channel that is not `video`.
 
 What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
 another frame (calculated, not measured):
@@ -294,22 +318,24 @@ RFC 0120. Phase 13 starts after its Phase 54, which creates task channels in the
 Phase 5 is done when two cameras from different makers each stream for an hour with no
 broken frame.
 
-| Phase | Scope                                               | Touches                                                                                                                                                                                                                                                 | Depends on |
-| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add the `video` data type                           | `schemas/x/telem.oracle`, `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `x/cpp/telem`, `core/pkg/service/channel`                                                                                                                                     | -          |
-| 2     | Drop video to a keyframe for slow viewers           | `core/pkg/service/framer/streamer`, `core/pkg/api/framer`                                                                                                                                                                                               | 1          |
-| 3     | Give the Console every frame and its losses         | `client/ts/src/framer`                                                                                                                                                                                                                                  | 1          |
-| 4     | Add RTSP cameras as devices                         | `schemas/synnax/rtsp_camera.oracle`, `schemas/synnax/resource.oracle`, `core/pkg/service/rtsp/camera`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/rtsp`, `client/py/synnax/rtsp` | 1          |
-| 5     | Read an RTSP camera into a video channel            | `schemas/synnax/rtsp.oracle`, `core/pkg/service/rtsp`, `core/pkg/service/layer.go`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`                                                                                                                       | 4          |
-| 6     | Connect and read cameras in the Console             | `console/src/feature/rtsp`, `console/src/feature/device`, `console/src/feature/task`, `console/src/app`                                                                                                                                                 | 5          |
-| 7     | Add the video view resource                         | `schemas/synnax/video.oracle`, `schemas/synnax/resource.oracle`, `core/pkg/service/video`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/video`, `client/py/synnax/video`           | -          |
-| 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                               | 2, 3, 7    |
-| 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/session/video`, `console/src/app`, `site/docs`                                                                                                                                                                | 6, 8       |
-| 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                       | -          |
-| 11    | Keep keyframe positions in video segments           | `cesium/internal/segment`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                | 1, 5, 10   |
-| 12    | Seek to keyframes through the API and clients       | `schemas/synnax/framer.oracle`, `core/pkg/distribution/framer/iterator`, `core/pkg/service/framer/iterator`, `core/pkg/api/framer`, `core/pkg/transport/http/framer`, `client/ts/src/framer`, `client/py/synnax/framer`                                 | 11         |
-| 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                            | 9, 11      |
-| 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                           | 12, 13     |
+| Phase | Scope                                               | Touches                                                                                                                                                                                                                                                                                        | Depends on |
+| ----- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add the `video` data type                           | `schemas/x/telem.oracle`, `schemas/x/versions/telem`, `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `x/cpp/telem`, `core/pkg/service/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `lyra/src/icon`, `pluto/src/telem`, `site/docs`                                            | -          |
+| 2     | Drop video to a keyframe for slow viewers           | `x/go/telem`, `core/pkg/service/framer/writer`, `core/pkg/service/framer/streamer`, `core/pkg/api/framer`                                                                                                                                                                                      | 1          |
+| 3     | Give the Console every frame and its losses         | `client/ts/src/framer`                                                                                                                                                                                                                                                                         | 1          |
+| 4     | Add RTSP cameras as devices                         | `schemas/synnax/rtsp_camera.oracle`, `schemas/synnax/versions/rtsp_camera`, `schemas/synnax/resource.oracle`, `core/pkg/service/rtsp/camera`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/rtsp`, `client/py/synnax/rtsp` | 1          |
+| 5     | Read an RTSP camera into a video channel            | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `x/go/telem`, `core/pkg/service/rtsp`, `core/pkg/service/layer.go`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`                                                                                                                | 4          |
+| 6     | Connect and read cameras in the Console             | `console/src/feature/rtsp`, `console/src/feature/device`, `console/src/feature/task`, `console/src/app`                                                                                                                                                                                        | 5          |
+| 7     | Add the video view resource                         | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `schemas/synnax/resource.oracle`, `core/pkg/service/video`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/video`, `client/py/synnax/video`                 | -          |
+| 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
+| 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/session/video`, `console/src/app`, `site/docs`                                                                                                                                                                                                       | 6, 8       |
+| 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
+| 11    | Keep keyframe positions in video segments           | `cesium/internal/segment`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                                                       | 1, 5, 10   |
+| 12    | Seek to keyframes through the API and clients       | `schemas/synnax/framer.oracle`, `core/pkg/distribution/framer/iterator`, `core/pkg/service/framer/iterator`, `core/pkg/api/framer`, `core/pkg/transport/http/framer`, `client/ts/src/framer`, `client/py/synnax/framer`                                                                        | 11         |
+| 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 11      |
+| 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 12, 13     |
 
-Nothing in a stable release changes shape. The data type, the camera, the task config,
-the view, and the video segment are new, and Phases 13 and 14 add optional fields.
+Nothing in a stable release changes shape before Phase 13: the data type, the camera,
+the task config, the view, and the video segment are new. Phases 13 and 14 add fields to
+the task config and the view. Each mints a version of the record with a migration, once
+a stable release holds the version before it.
