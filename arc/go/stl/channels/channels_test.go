@@ -1853,6 +1853,30 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should fire once on each stamp of a clock when a repeat holds later stamps",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					writeIndex(31, st(3, 0), 100, 101)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					channelState.ClearReads()
+					// The writer of other data repeats 101 and brings 102 and 103.
+					writeIndex(31, st(3, 1), 101, 102, 103)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					out := *progState.Node("s0").OutputTime(0)
+					Expect(out).To(MatchSeriesDataV[telem.TimeStamp](102, 103))
+					Expect(out.Alignment).To(Equal(st(3, 2)))
+					channelState.ClearReads()
+					// The clock brings 102 and 103 itself, and then a new stamp.
+					writeIndex(31, st(3, 2), 102, 103)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeIndexNoise(31, 104, st(3, 4))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(104)))
+				},
+			)
+
+			It(
 				"Should hold the current and the highest stretches of a clock, 64 in all",
 				func(ctx SpecContext) {
 					src := newSource("s0", 31)
