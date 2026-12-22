@@ -78,6 +78,20 @@ describe("Open.use", () => {
     );
   });
 
+  it("should open a data channel with no index in a line plot", async () => {
+    const data = await client.channels.create({
+      name: uniqueName("free"),
+      dataType: DataType.FLOAT32,
+    });
+    const { wrapper, store } = await createConsoleWrapper({ client });
+    await selectTestProject(store, client);
+    const { result } = renderHook(Open.use, { wrapper });
+    act(() => {
+      result.current(createResource(channel.resourceID(data.key), data.name));
+    });
+    await resolveFocusedTab(store, client, isResourceOf("lineplot"));
+  });
+
   it("should open an index in a log", async () => {
     const { index } = await createIndexed();
     const { wrapper, store } = await createConsoleWrapper({ client });
