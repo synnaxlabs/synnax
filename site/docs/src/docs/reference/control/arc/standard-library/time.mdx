@@ -225,7 +225,8 @@ type of the value.
   the channel gives in the same call. It gives 0 when the channel has no sample, or when
   its index has no stamp for the sample yet.
 - Runs -> as a flow statement, once for each new series of the channel. It sends the
-  timestamps of the series.
+  timestamps of the series. It skips a series that does not convert to the data type of
+  the channel, and reports the error.
 
 ```arc channels="tank_pt, tank_pt_stamps"
 import time

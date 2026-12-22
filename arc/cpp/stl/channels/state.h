@@ -355,7 +355,7 @@ public:
     /// @brief returns the error of the conversion of ser to the data type of the
     /// channel of key, or nil when it converts.
     [[nodiscard]] x::errors::Error
-    convertible(types::ChannelKey key, const x::telem::Series &ser) const;
+    conversion_error(types::ChannelKey key, const x::telem::Series &ser) const;
 
     void write_channel_u8(types::ChannelKey key, uint8_t value);
     void write_channel_u16(types::ChannelKey key, uint16_t value);

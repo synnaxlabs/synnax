@@ -181,7 +181,10 @@ class On : public runtime::node::Node {
         // A node of samples skips a series that does not convert, and a function that
         // reads both must get each sample with its own stamp.
         if (this->emits == Emits::Time)
-            return {time.deep_copy(), this->state.convertible(this->curr_key, ser)};
+            return {
+                time.deep_copy(),
+                this->state.conversion_error(this->curr_key, ser)
+            };
         return ::x::telem::convert(ser, this->data_type);
     }
 

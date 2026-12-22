@@ -601,8 +601,8 @@ std::string Node::channel_text(const types::ChannelKey key) const {
 }
 
 x::errors::Error
-Node::convertible(const types::ChannelKey key, const x::telem::Series &ser) const {
-    return this->state.channel->convertible(key, ser);
+Node::conversion_error(const types::ChannelKey key, const x::telem::Series &ser) const {
+    return this->state.channel->conversion_error(key, ser);
 }
 
 const Series &Node::input_time(const size_t param_index) const {
