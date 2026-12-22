@@ -576,6 +576,36 @@ var _ = Describe("Commands", func() {
 			Entry("up to 5 s ahead of the clock", last+1-5*s, last+1),
 		)
 
+		DescribeTable(
+			"Should leave out a command more than 1 s behind the last one of "+
+				"its own subject",
+			func(ctx SpecContext, isCommand bool, own telem.TimeStamp, out bool) {
+				if !isCommand {
+					known = nil
+				}
+				clock.set(100 * s)
+				write := openAs(ctx, automation, index, valve)
+				sent, late := write(commands(last))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last}))
+				Expect(late).To(BeEmpty())
+				sent, late = write(commands(own))
+				if out {
+					Expect(sent.Get(valve).Len()).To(BeZero())
+					Expect(late).To(Equal([]writer.Late{leftOut(own, last, valve)}))
+					Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last}))
+				} else {
+					Expect(valuesIn(sent)).To(Equal([]uint8{0}))
+					Expect(late).To(BeEmpty())
+					Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last, last + 1}))
+				}
+			},
+			Entry("1 s behind", true, last-s, false),
+			Entry("more than 1 s behind", true, last-s-1, true),
+			Entry("9.9 s behind", true, last-9900*ms, true),
+			Entry("more than 1 s behind, of a channel that is not known as a command",
+				false, last-s-1, true),
+		)
+
 		It("Should only send a command that would go more than 5 s ahead of the clock",
 			func(ctx SpecContext) {
 				storeOther(ctx, script, last)

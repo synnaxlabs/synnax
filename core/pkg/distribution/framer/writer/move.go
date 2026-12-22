@@ -88,6 +88,23 @@ func (s *session) byAge(
 	return old, fresh
 }
 
+// behind splits keys by whether a command at the time own is more than maxCommandAge
+// older than the last command on the channel, of any subject.
+func (s *session) behind(
+	keys []cesium.ChannelKey,
+	own telem.TimeStamp,
+) (behind, rest []cesium.ChannelKey) {
+	for _, key := range keys {
+		times := s.commands[key]
+		if times != nil && own < times.last()-telem.TimeStamp(maxCommandAge) {
+			behind = append(behind, key)
+		} else {
+			rest = append(rest, key)
+		}
+	}
+	return behind, rest
+}
+
 // keepTime writes in as writeFitting does, without the channels of left, and leaves out
 // each sample that has no room at its own time.
 func (s *session) keepTime(
@@ -132,7 +149,9 @@ func (s *session) leaving(
 }
 
 // placeCommand stores in, one sample of the clock of w that late refused. The channels
-// of old keep its time, and those of fresh take the time that movedTime gives.
+// of old keep its time, and those of fresh take the time that movedTime gives. It
+// leaves out each channel of fresh whose last command, of any subject, is more than
+// maxCommandAge newer.
 func (s *session) placeCommand(
 	ctx context.Context,
 	w *clockWriter,
@@ -146,12 +165,24 @@ func (s *session) placeCommand(
 		keptRefused bool
 		err         error
 	)
+	behind, fresh := s.behind(fresh, stampAt(in.Get(w.clock), 0))
+	if len(behind) > 0 {
+		s.addLate(late, behind, LateOutcomeLeftOut)
+	}
+	left := slices.Concat(old, behind)
 	if len(old) > 0 {
+		fresh := slices.Concat(fresh, behind)
 		if kept, keptRefused, err = s.keepTime(ctx, w, in, fresh, write); err != nil {
 			return kept, false, err
 		}
 	}
-	out, refused, err := s.leaving(ctx, w, old, func() (cesium.Frame, bool, error) {
+	if len(fresh) == 0 && len(left) > 0 {
+		for key := range in.Entries() {
+			keptRefused = keptRefused || w.lackedAtRead(key)
+		}
+		return kept, keptRefused, nil
+	}
+	out, refused, err := s.leaving(ctx, w, left, func() (cesium.Frame, bool, error) {
 		return s.move(ctx, w, in, late, write)
 	})
 	return kept.Extend(out), keptRefused || refused, err
@@ -212,6 +243,8 @@ func (s *session) placeUnstored(
 		return cesium.Frame{}, false, nil
 	}
 	old, fresh := s.byAge(w, in)
+	behind, fresh := s.behind(fresh, stampAt(in.Get(w.clock), 0))
+	old = append(old, behind...)
 	var refused bool
 	for key := range in.Entries() {
 		refused = refused || w.lackedAtRead(key)

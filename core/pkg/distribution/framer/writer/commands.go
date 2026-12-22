@@ -87,6 +87,13 @@ func (t *commandTimes) besides(subject string) telem.TimeStamp {
 	return t.newest
 }
 
+// last returns the time of the newest command of any subject.
+func (t *commandTimes) last() telem.TimeStamp {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.newest
+}
+
 // openCommands returns the times of each indexed data channel of ws.
 func (cs *controls) openCommands(
 	ws []*clockWriter,
