@@ -11,10 +11,11 @@ package cesium_test
 
 import (
 	"context"
+	"os"
 	"path"
 	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -51,8 +52,29 @@ func (f stepRemoveFS) Remove(name string) error {
 	return f.FS.Remove(name)
 }
 
+// createFS calls onCreate with the base name of each file that a call may create.
+type createFS struct {
+	xfs.FS
+	onCreate func(name string)
+}
+
+func (f createFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return createFS{FS: sub, onCreate: f.onCreate}, err
+}
+
+func (f createFS) Open(name string, flag int) (xfs.File, error) {
+	if flag&os.O_CREATE != 0 {
+		f.onCreate(path.Base(name))
+	}
+	return f.FS.Open(name, flag)
+}
+
 var _ = Describe("A crash during the delete of a converted channel", func() {
-	const undone = "0000000000000001.seg.0000000000000001.undone"
+	const (
+		undone = "0000000000000001.seg.0000000000000001.undone"
+		mark   = "0000000000000000.dropped"
+	)
 	var (
 		disk    *fault.FS
 		all     []cesium.ChannelKey
@@ -69,6 +91,7 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
 		root := oldRootOf("one-writer")
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		syncAll(disk, "")
 		all, want = keysOf(root), heldBy(ctx, root)
 		data = 0
 		for _, k := range root {
@@ -193,8 +216,10 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		Entry("of a directory with a file of an undo", false, []string{undone}),
 	)
 
-	It("Should remove the old files at the next open when a read held them after the "+
-		"Drop, also when that removal is cut short", func(ctx SpecContext) {
+	// markedImage returns the image of a crash while a read holds the files of data
+	// after its Drop.
+	markedImage := func(ctx context.Context) *fault.FS {
+		GinkgoHelper()
 		db, closeDB := openConverted(ctx, disk)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -210,7 +235,13 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 		closeDB()
-		Expect(namesOf(image, data)).To(ContainElement("meta.json"))
+		Expect(namesOf(image, data)).To(ContainElements("meta.json", mark))
+		return image
+	}
+
+	It("Should remove the old files at the next open when a read held them after the "+
+		"Drop, also when that removal is cut short", func(ctx SpecContext) {
+		image := markedImage(ctx)
 		// A removal takes the files one by one, so a crash can leave any of them.
 		cut := MustSucceed(image.Crash(fault.CrashConfig{}))
 		Expect(cut.Remove(path.Join(channelKeyToPath(data), "meta.json"))).To(Succeed())
@@ -221,25 +252,57 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		}
 	})
 
+	It("Should free the key and leave the directory to the next open when the sync "+
+		"after the removals fails", func(ctx SpecContext) {
+		dir := channelKeyToPath(data)
+		errs := make(chan error, 10)
+		db, closeDB := openConverted(ctx, syncRefuseFS{
+			FS:      disk,
+			target:  path.Join(dir, "meta.json"),
+			synced:  dir,
+			removed: &atomic.Bool{},
+		}, cesium.WithErrorHandler(func(err error) { errs <- err }))
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(errs).Should(Receive(MatchError(errSyncRefused)))
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+		Expect(namesOf(disk, data)).To(ConsistOf(mark))
+		closeDB()
+		Expect(checkGone(ctx, disk, []cesium.ChannelKey{data}, nil)).To(BeTrue())
+	})
+
+	It("Should set the mark aside in an undo, so that a new conversion keeps the "+
+		"channel", func(ctx SpecContext) {
+		image := markedImage(ctx)
+		suffix := MustSucceed(cesium.UndoPointerLog(image))
+		Expect(namesOf(image, data)).To(ContainElement(mark + suffix))
+		Expect(namesOf(image, data)).ToNot(ContainElement(mark))
+		for range 2 {
+			db, closeDB := openConverted(ctx, image)
+			Expect(bytesOf(ctx, db, all)).To(Equal(subsetOf(want, all)))
+			closeDB()
+		}
+	})
+
 	It("Should write no mark for a channel with no old files", func(ctx SpecContext) {
 		native := MustSucceed(fault.New(fault.Config{}))
 		var (
-			mu     sync.Mutex
-			marked bool
+			mu      sync.Mutex
+			created []string
 		)
-		db, closeDB := openConverted(ctx, &snapFS{inner: native, onEvent: func() {
-			mu.Lock()
-			defer mu.Unlock()
-			names, err := treeOf(native)
-			for name := range names {
-				marked = marked || err != nil || strings.HasSuffix(name, ".dropped")
-			}
-		}})
+		db, closeDB := openConverted(ctx, createFS{
+			FS: native,
+			onCreate: func(name string) {
+				mu.Lock()
+				defer mu.Unlock()
+				created = append(created, name)
+			},
+		})
 		breakWrite(ctx, db, 10, 11, 12)
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
 		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
 		closeDB()
-		Expect(marked).To(BeFalse())
+		Expect(created).To(ContainElement(HaveSuffix(".seg")))
+		Expect(created).ToNot(ContainElement(mark))
 		Expect(native.Exists(channelKeyToPath(breakData))).To(BeFalse())
 	})
 })

@@ -278,11 +278,12 @@ log; `Delete` returns at its log sync. Its body is the key, then zero. The Drop 
 clears the intent of its key. A head holds every live intent in section 9, so an intent
 outlives a switch. The conversion carries the records of `delete-intents` into section 9
 of the first head. The files of a key go after its Drop, so a crash between the two
-leaves a directory that no intent names. When that directory holds a file of the old
-layout, the removal first writes the empty file `0000000000000000.dropped` in it and
-syncs both, then logs the Drop. An open removes each directory with that file and no
-segment. The removal takes the file last, after a sync of the other removals. An undo
-renames the file as it does each file of the new layout.
+leaves a directory that no intent names. When that directory holds an entry other than a
+segment, check, undone, or channel file, such as a file of the old layout, the removal
+first writes the empty file `0000000000000000.dropped` in it and syncs both, then logs
+the Drop. An open removes each directory with that file and no segment. The removal
+takes the file last, after a sync of the other removals. An undo renames the file as it
+does each file of the new layout.
 
 ### 4.2 The Cesium API
 

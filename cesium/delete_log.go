@@ -462,9 +462,9 @@ func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
 	return users
 }
 
-// droppedFile is the empty file that marks a channel directory with files of the old
-// layout as that of a dropped key. The Drop clears the intent of the key, and without
-// the mark the next Open cannot tell the directory from one that the conversion left.
+// droppedFile is the empty file that marks a channel directory as that of a dropped key
+// when Open would not remove it by its files alone, such as one with files of the old
+// layout. The Drop clears the intent of the key, so only the mark tells the next Open.
 const droppedFile = "0000000000000000.dropped"
 
 // markDropped writes droppedFile in the channel directory dir when dir holds a file
@@ -517,8 +517,8 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 // layout and the segment files that a repair set aside, and then syncs the directory
 // so that the removals of the other files last. A failed sync is marked with
 // errUnsynced. It removes droppedFile only once the removals of the other files last,
-// so a removal that a crash cuts short stays marked, and a failed sync before that is
-// not marked with errUnsynced. A missing directory counts as removed.
+// so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
+// missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	entries, err := fs.List(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -544,16 +544,17 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 			return true, err
 		}
 	}
-	if dropped {
-		if err = fs.SyncDir(name); err != nil {
-			return true, err
-		}
-		if !kept {
-			return false, fs.Remove(name)
-		}
-		if err = fs.Remove(path.Join(name, droppedFile)); err != nil {
-			return true, err
-		}
+	if err = fs.SyncDir(name); err != nil {
+		return true, errors.Mark(err, errUnsynced)
+	}
+	if !dropped {
+		return true, nil
+	}
+	if !kept {
+		return false, fs.Remove(name)
+	}
+	if err = fs.Remove(path.Join(name, droppedFile)); err != nil {
+		return true, err
 	}
 	if err = fs.SyncDir(name); err != nil {
 		return true, errors.Mark(err, errUnsynced)
