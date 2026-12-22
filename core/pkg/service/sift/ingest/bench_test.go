@@ -334,3 +334,70 @@ func BenchmarkStream(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkBacklog measures the time a stream takes to send a long backlog of many
+// sessions. In "alternating", each session writes half of the channels, so each channel
+// has a gap in every second session.
+func BenchmarkBacklog(b *testing.B) {
+	const (
+		channels = 10
+		sessions = 200
+		count    = 1_000
+		total    = sessions * count
+	)
+	for _, bc := range []struct {
+		name string
+		// every is how many sessions apart the sessions of one channel are.
+		every int
+	}{
+		{name: "dense", every: 1},
+		{name: "alternating", every: 2},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			env := openBenchEnv(b)
+			defer env.close(b)
+			keys := env.createChannels(b, channels)
+			for i := range sessions {
+				written := channel.Keys{keys[0]}
+				for j, key := range keys[1:] {
+					if (i+j)%bc.every == 0 {
+						written = append(written, key)
+					}
+				}
+				start := telem.SecondTS + telem.TimeStamp(i*count)*telem.MicrosecondTS
+				w := MustSucceed(env.framer.OpenWriter(b.Context(), framer.WriterConfig{
+					Keys:           written,
+					Start:          start,
+					ControlSubject: testSubject,
+				}))
+				MustSucceed(w.Write(benchFrame(written, start, count)))
+				if err := w.Close(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				b.StopTimer()
+				engine, server, closeAll := env.openBenchEngine(b, keys[1:])
+				b.StartTimer()
+				stop := GoRun(b.Context(), func(ctx context.Context) error {
+					from := ingest.Positions{keys[0]: 0}
+					return errors.Skip(engine.Stream(ctx, from, nil), context.Canceled)
+				})
+				for server.Received() < total {
+					runtime.Gosched()
+				}
+				b.StopTimer()
+				if err := stop(); err != nil {
+					b.Fatal(err)
+				}
+				closeAll()
+				b.StartTimer()
+			}
+			b.ReportMetric(
+				float64(b.Elapsed().Nanoseconds())/float64(b.N*total),
+				"ns/stamp",
+			)
+		})
+	}
+}
