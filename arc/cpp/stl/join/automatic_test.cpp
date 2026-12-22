@@ -325,7 +325,7 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
             const auto wake = f.join->wake();
             const auto at = want.value("wake", "");
             ASSERT_EQ(wake.has_value(), !at.empty());
-            if (wake.has_value()) EXPECT_EQ(*wake, std::stoll(at));
+            if (wake.has_value()) { EXPECT_EQ(wake.value(), std::stoll(at)); }
         }
     }
 }
