@@ -516,6 +516,53 @@ var _ = Describe("Channels with no index", func() {
 				Expect(crashed).To(Equal([]int64{5, 6}))
 			})
 
+			It("Should store a channel with no index on the index of its source", func(
+				ctx SpecContext,
+			) {
+				idx, src := indexed(ctx)
+				k, next := data(ctx), data(ctx)
+				s := auto(ctx, "source", 100, writer.Config{
+					Keys: channel.Keys{idx, src},
+				})
+				Expect(s.Write(timed(idx, src, seconds(1, 2), 10, 20))).To(BeTrue())
+				w := timesOf(ctx, "writer", src, k)
+				Expect(w.Clocks()).To(Equal(writer.PickedClocks{k: idx}))
+				Expect(
+					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+				).To(BeTrue())
+				// A second writer takes the time of k, which the writer of idx stamps.
+				after := timesOf(ctx, "after", k, next)
+				Expect(
+					after.Write(frame.NewUnary(next, telem.NewSeriesV[int64](7, 8))),
+				).To(BeTrue())
+				Expect(after.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+				for key, want := range map[channel.Key][]int64{k: {5, 6}, next: {7, 8}} {
+					live, crashed := stored(ctx, key)
+					Expect(live).To(Equal(want))
+					Expect(crashed).To(Equal(want))
+					_, clocks := read(ctx, key)
+					Expect(clocks).To(Equal([]uint32{uint32(idx)}))
+				}
+				Expect(MustSucceed(db.Read(
+					ctx,
+					telem.TimeRangeMax,
+					uint32(k),
+				)).Get(uint32(k)).Series[0].TimeRange).
+					To(Equal(telem.SecondTS.Range(2*telem.SecondTS + 1)))
+				// A later writer of k gives its own time, on a clock that is no index.
+				own := auto(ctx, "own", 100, writer.Config{
+					Keys:  channel.Keys{k},
+					Start: 5 * telem.SecondTS,
+				})
+				Expect(own.Clocks()[k]).ToNot(Equal(idx))
+				Expect(own.Write(timed(own.Clocks()[k], k, seconds(5), 9))).To(BeTrue())
+				samples, clocks := read(ctx, k)
+				Expect(samples).To(Equal([]int64{5, 6, 9}))
+				Expect(clocks).
+					To(Equal([]uint32{uint32(idx), uint32(own.Clocks()[k])}))
+			})
+
 			It("Should keep the samples of a writer whose source takes its time from "+
 				"another live channel", func(ctx SpecContext) {
 				root, src, k := data(ctx), data(ctx), data(ctx)
@@ -610,22 +657,6 @@ var _ = Describe("Channels with no index", func() {
 				_, clocks := read(ctx, k)
 				Expect(slices.Compact(clocks)).To(Equal(slices.Compact(moved)))
 			})
-		})
-
-		It("Should refuse a channel with no index whose source has one", func(
-			ctx SpecContext,
-		) {
-			_, src := indexed(ctx)
-			Expect(open(ctx, writer.Config{
-				Keys:   channel.Keys{data(ctx)},
-				TimeOf: src,
-				Start:  telem.SecondTS,
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"has no index channel, and the time_of source has one",
-				)),
-			))
 		})
 
 		It("Should refuse a channel with an index whose source has none", func(

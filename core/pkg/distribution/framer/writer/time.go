@@ -332,21 +332,15 @@ func (s *Service) checkTimeOf(
 				"is an index channel, so it cannot take the time of another channel",
 			)
 		}
-		if ch.Index() == source.Index() {
+		// Storage picks the clock of a channel with no index, so it takes any clock.
+		if ch.Index() == source.Index() || ch.Index() == 0 {
 			continue
-		}
-		if ch.Index() == 0 {
-			return channelInvalid(
-				key,
-				"has no index channel, and the time_of source has one. Both need the "+
-					"same index channel, or none",
-			)
 		}
 		if source.Index() == 0 {
 			return channelInvalid(
 				key,
 				"has an index channel, and the time_of source has none. Both need the "+
-					"same index channel, or none",
+					"same index channel",
 			)
 		}
 		return channel.Error{Key: key, Err: errors.Wrap(
