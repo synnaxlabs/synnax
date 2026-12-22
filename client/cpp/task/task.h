@@ -26,8 +26,21 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/api/task/pb/task.pb.h"
-#include "core/pkg/transport/grpc/task/task.pb.h"
+namespace api::task::pb {
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::task {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class RetrieveRequest;
+}
 
 namespace synnax::task {
 

@@ -21,7 +21,6 @@ import (
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/unsafe"
@@ -195,12 +194,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	req rack.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(req.Actions))
-	for i, a := range req.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(req.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         uint32(req.Key),

@@ -26,7 +26,9 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
+
+var validatePattern1 = regexp.MustCompile("[^[:space:]]")
 
 // Key uniquely identifies a CAN bus.
 type Key = uuid.UUID
@@ -34,14 +36,21 @@ type Key = uuid.UUID
 // Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend string
 
-// BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
-const BackendSocketcan Backend = "socketcan"
+const (
+	// BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
+	BackendSocketcan Backend = "socketcan"
+	// BackendKvaser reaches the bus through Kvaser's CANlib library on Windows.
+	BackendKvaser Backend = "kvaser"
+	// BackendGsUSB reaches the bus through a USB adapter with candleLight firmware,
+	// such as the CANable 2, on Windows.
+	BackendGsUSB Backend = "gs_usb"
+)
 
 // IsValid reports whether b is one of the defined Backend
 // values.
 func (b Backend) IsValid() bool {
 	switch b {
-	case BackendSocketcan:
+	case BackendSocketcan, BackendKvaser, BackendGsUSB:
 		return true
 	default:
 		return false
@@ -70,6 +79,50 @@ func (s SocketcanAdapter) Validate() error {
 	return v.Error()
 }
 
+// KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows.
+type KvaserAdapter struct {
+	// Ean is the product number of the adapter, as its label shows it, such as
+	// 73-30130-01424-4.
+	Ean string `json:"ean" msgpack:"ean"`
+	// Serial is the serial number of the adapter. 0 when the adapter has none, as a
+	// virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+	Serial uint64 `json:"serial" msgpack:"serial"`
+	// Interface is the number of the CAN interface on the adapter. The first interface
+	// is 0.
+	Interface uint8 `json:"interface" msgpack:"interface"`
+}
+
+func (KvaserAdapter) isAdapterVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (k KvaserAdapter) Validate() error {
+	v := validate.New()
+	v.Ternary("ean", !validatePattern0.MatchString(string(k.Ean)), "EAN must be in the form 73-30130-01424-4")
+	v.LessThanEq("serial", k.Serial, 9007199254740991)
+	return v.Error()
+}
+
+// GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware, such as
+// the CANable 2, on Windows.
+type GsUSBAdapter struct {
+	// Serial is the serial number that the adapter reports over USB.
+	Serial string `json:"serial" msgpack:"serial"`
+	// Interface is the number of the CAN interface on the adapter. The first interface
+	// is 0.
+	Interface uint8 `json:"interface" msgpack:"interface"`
+}
+
+func (GsUSBAdapter) isAdapterVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GsUSBAdapter) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("serial", g.Serial)
+	return v.Error()
+}
+
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 type Adapter struct {
 	Variant AdapterVariant
@@ -85,6 +138,16 @@ func (u Adapter) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type Backend `json:"backend"`
 			SocketcanAdapter
 		}{Type: BackendSocketcan, SocketcanAdapter: v})
+	case KvaserAdapter:
+		return json.MarshalEncode(enc, struct {
+			Type Backend `json:"backend"`
+			KvaserAdapter
+		}{Type: BackendKvaser, KvaserAdapter: v})
+	case GsUSBAdapter:
+		return json.MarshalEncode(enc, struct {
+			Type Backend `json:"backend"`
+			GsUSBAdapter
+		}{Type: BackendGsUSB, GsUSBAdapter: v})
 	default:
 		return errors.Newf("Adapter: unknown variant %T", v)
 	}
@@ -119,6 +182,24 @@ func (u *Adapter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.SocketcanAdapter
+	case BackendKvaser:
+		var v struct {
+			Type Backend `json:"backend"`
+			KvaserAdapter
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.KvaserAdapter
+	case BackendGsUSB:
+		var v struct {
+			Type Backend `json:"backend"`
+			GsUSBAdapter
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GsUSBAdapter
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -135,6 +216,10 @@ func (u Adapter) Backend() Backend {
 	switch u.Variant.(type) {
 	case SocketcanAdapter:
 		return BackendSocketcan
+	case KvaserAdapter:
+		return BackendKvaser
+	case GsUSBAdapter:
+		return BackendGsUSB
 	}
 	return ""
 }
@@ -146,6 +231,10 @@ func (u Adapter) Validate() error {
 	v.Ternary("backend", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SocketcanAdapter:
+		v.Exec(variant.Validate)
+	case KvaserAdapter:
+		v.Exec(variant.Validate)
+	case GsUSBAdapter:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -191,8 +280,6 @@ func (f FD) Validate() error {
 
 // ReadChannels holds the channels that a deploy made for one message.
 type ReadChannels struct {
-	// Index is the index channel of the message's fields.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channels maps the pointer of each JSON field, and the key of each other field, to
 	// the channel that holds it.
 	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
@@ -204,14 +291,101 @@ type WriteChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
 
-// StatusDetails identifies the bus and rack that a status pertains to.
+// State is the state of a bus, as the Driver that opens it sees it.
+type State string
+
+const (
+	// StateErrorActive is a controller that sends and receives with few errors.
+	StateErrorActive State = "error_active"
+	// StateErrorWarning is a controller whose error counter reached 96.
+	StateErrorWarning State = "error_warning"
+	// StateErrorPassive is a controller whose error counter reached 128, so it no
+	// longer signals errors to the other nodes.
+	StateErrorPassive State = "error_passive"
+	// StateBusOff is a controller that left the bus after too many errors.
+	StateBusOff State = "bus_off"
+	// StateAdapterMissing is a bus whose adapter the host of the Driver does not have.
+	StateAdapterMissing State = "adapter_missing"
+	// StateClosed is a bus whose adapter the Driver does not have open.
+	StateClosed State = "closed"
+)
+
+// IsValid reports whether s is one of the defined State
+// values.
+func (s State) IsValid() bool {
+	switch s {
+	case StateErrorActive, StateErrorWarning, StateErrorPassive, StateBusOff, StateAdapterMissing, StateClosed:
+		return true
+	default:
+		return false
+	}
+}
+
+// StatusDetails identifies the bus and rack of a status, and holds the health of the
+// bus.
 type StatusDetails struct {
 	// Rack is the key of the rack the bus belongs to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Bus is the key of the bus.
 	Bus Key `json:"bus" msgpack:"bus"`
-	// Connected is true when a task on the bus holds its adapter open.
+	// Connected is true when a task on the bus holds its adapter open, and false while
+	// the controller is bus-off.
 	Connected bool `json:"connected" msgpack:"connected"`
+	// State is the state of the bus.
+	State State `json:"state" msgpack:"state"`
+	// TxErrors is the transmit error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	TxErrors *uint16 `json:"tx_errors,omitzero" msgpack:"tx_errors,omitempty"`
+	// RxErrors is the receive error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	RxErrors *uint16 `json:"rx_errors,omitzero" msgpack:"rx_errors,omitempty"`
+	// ErrorFrames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
+	ErrorFrames uint64 `json:"error_frames" msgpack:"error_frames"`
+	// Dropped is the number of frames that the host lost since the first task on the
+	// bus started. An adapter that reports a loss with no count adds 1.
+	Dropped uint64 `json:"dropped" msgpack:"dropped"`
+	// Overruns is the number of frames that the adapter lost since the first task on
+	// the bus started. An adapter that reports a loss with no count adds 1.
+	Overruns uint64 `json:"overruns" msgpack:"overruns"`
+	// BusLoad is the part of the bus time that frames use, in percent, as the adapter
+	// last measured it. It is unset while the adapter is closed, and when the adapter
+	// does not report it.
+	BusLoad *uint8 `json:"bus_load,omitzero" msgpack:"bus_load,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *StatusDetails) SetDefaults() {
+	s.State = StateClosed
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *StatusDetails) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *StatusDetails) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain StatusDetails
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s StatusDetails) Validate() error {
+	v := validate.New()
+	v.Ternaryf("state", !s.State.IsValid(), "invalid state: %v", s.State)
+	return v.Error()
 }
 
 // Status is the status of a bus.
@@ -277,7 +451,7 @@ func (b Bus) Validate() error {
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(b.Name)), "Name must contain a character that is not a space")
 	}
 	v.GreaterThan("bitrate", b.Bitrate, 0)
 	v.Exec(func() error { return validate.PathedError(b.Adapter.Validate(), "adapter") })

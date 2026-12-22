@@ -354,13 +354,9 @@ class Alignment(ConsoleCase):
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
 
-        valve = schematic.create_symbol(
-            Valve(
-                label=CHANNEL_NAME,
-                state_channel=CHANNEL_NAME,
-                command_channel=CHANNEL_NAME,
-            )
-        )
+        # With no channel the valve has no readout or badges, which would cover the
+        # center of the symbol below it once the symbols share a column.
+        valve = schematic.create_symbol(Valve(label=CHANNEL_NAME))
         valve.move(delta_x=0, delta_y=50)
 
         setpoint = schematic.create_symbol(

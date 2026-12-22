@@ -45,9 +45,16 @@ var _ = Describe("Translator", func() {
 			Message: "Bus open",
 			Labels:  []label.Key{uuid.New()},
 			Details: bus.StatusDetails{
-				Rack:      rack.NewKey(1, 2),
-				Bus:       b.Key,
-				Connected: true,
+				Rack:        rack.NewKey(1, 2),
+				Bus:         b.Key,
+				Connected:   true,
+				State:       bus.StateErrorPassive,
+				TxErrors:    new(uint16(128)),
+				RxErrors:    new(uint16(0)),
+				ErrorFrames: 5_000_000_000,
+				Dropped:     7,
+				Overruns:    2,
+				BusLoad:     new(uint8(37)),
 			},
 		}
 		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
@@ -55,6 +62,25 @@ var _ = Describe("Translator", func() {
 
 	It("Should round trip a classic bus with no CAN FD", func() {
 		b := newBus()
+		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
+	})
+
+	It("Should round trip a bus on a Kvaser adapter", func() {
+		b := newBus()
+		b.Adapter = bus.Adapter{Variant: bus.KvaserAdapter{
+			Ean:       "73-30130-01424-4",
+			Serial:    21728,
+			Interface: 1,
+		}}
+		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
+	})
+
+	It("Should round trip a bus on a gs_usb adapter", func() {
+		b := newBus()
+		b.Adapter = bus.Adapter{Variant: bus.GsUSBAdapter{
+			Serial:    "0042002F3033510D35323839",
+			Interface: 1,
+		}}
 		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
 	})
 

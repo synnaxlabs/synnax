@@ -1013,6 +1013,55 @@ TEST_F(SessionLimitPoolTest, CooldownDoubles) {
     ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::SESSION_REJECTED);
 }
 
+/// @brief it should let a waiting command connect during the cooldown to a server that
+/// is off, since that attempt holds no Session, and should not make the cooldown
+/// longer for other callers.
+TEST_F(SessionLimitPoolTest, WaitingCommandConnectsDuringCooldown) {
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
+    auto now = std::chrono::steady_clock::now();
+    Pool pool(
+        testutil::create_store(),
+        {.min_cooldown = std::chrono::seconds(5), .now = [&now] { return now; }}
+    );
+    this->server->stop();
+    for (int i = 0; i < 3; ++i)
+        ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::NOT_OPENED);
+    auto [paused, err] = pool.acquire(conn_cfg, "[test] ");
+    EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
+    now += std::chrono::seconds(4);
+    ASSERT_OCCURRED_AS_P(
+        pool.acquire(conn_cfg, "[test] ", NO_DEADLINE, true),
+        errors::NOT_OPENED
+    );
+    now += std::chrono::seconds(1);
+    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::NOT_OPENED);
+    this->server = std::make_unique<testutil::Server>(server_cfg);
+    ASSERT_TRUE(this->server->start_and_wait());
+    auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ", NO_DEADLINE, true));
+    EXPECT_TRUE(conn);
+}
+
+/// @brief it should make a waiting command wait out the cooldown of a server that
+/// rejects Sessions, so the command does not use up its last ones.
+TEST_F(SessionLimitPoolTest, WaitingCommandKeepsCooldownAfterRejectedSessions) {
+    const auto now = std::chrono::steady_clock::now();
+    Pool pool(testutil::create_store(), {.now = [now] { return now; }});
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    for (int i = 0; i < 3; ++i)
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
+    auto [conn, err] = pool.acquire(
+        conn_cfg,
+        "[test] ",
+        std::chrono::steady_clock::time_point::max(),
+        true
+    );
+    EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
+}
+
 /// @brief it should close a connection that no one used for the idle timeout, with no
 /// call to the Pool.
 TEST_F(SessionLimitPoolTest, ClosesIdleConnections) {

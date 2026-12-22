@@ -36,8 +36,29 @@
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/http/server/pb/http_server.pb.h"
-#include "core/pkg/service/http/server/pb/http_server.pb.h"
+namespace api::http_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::http_server::pb {
+class BaseResponse;
+class HealthCheck;
+class Read;
+class ReadRequest;
+class Request;
+class Response;
+class ResponseBooleanPayload;
+class ResponseNullPayload;
+class ResponseNumberPayload;
+class ResponseStringPayload;
+class Server;
+class StatusDetails;
+class Where;
+class Write;
+}
 
 namespace synnax::http::server {
 
@@ -312,8 +333,6 @@ struct Read {
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
     ::x::payload::Pointer pointer = "";
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.
     ::synnax::channel::Key channel = 0;
 

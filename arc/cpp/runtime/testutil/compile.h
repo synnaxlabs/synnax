@@ -49,10 +49,15 @@ class Channels {
 
     [[nodiscard]] std::pair<synnax::channel::Channel, x::errors::Error>
     create(const synnax::Synnax &client, const ChannelSpec &spec) const {
-        const auto name = make_unique_channel_name(spec.name);
-        if (spec.is_index) return client.channels.create(name, spec.data_type, 0, true);
-        if (spec.index.empty()) return client.channels.create(name, spec.data_type);
-        return client.channels.create(name, spec.data_type, this->key(spec.index));
+        synnax::channel::Channel ch{
+            .name = make_unique_channel_name(spec.name),
+            .data_type = spec.data_type,
+            .is_index = spec.is_index,
+            .is_virtual = !spec.is_index && spec.index.empty(),
+        };
+        if (!spec.index.empty()) ch.index = this->key(spec.index);
+        auto err = client.channels.create(ch);
+        return {std::move(ch), std::move(err)};
     }
 
 public:

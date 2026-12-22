@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -18,9 +20,12 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/websocket/server/server.h"
@@ -148,73 +153,27 @@ void StatusCache::claim(const synnax::task::Key &key) {
 }
 
 namespace {
-/// @returns the lookup of the name and rack of the serial ports that ports reads. A key
-/// that is not a UUID names no port.
+/// @returns the lookup of the name and rack of the devices of one type, which a Where
+/// selects. A key that is not a UUID names no device.
+/// @param client holds devices, the client of the type.
+template<typename Where, typename Client>
 StatusOwnerLookup
-serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
-    return [ports = std::move(ports)](const std::vector<std::string> &keys) {
+lookup(const std::shared_ptr<synnax::Synnax> &client, const Client &devices) {
+    return [devices = std::shared_ptr<const Client>(client, &devices)](
+               const std::vector<std::string> &keys
+           ) {
         std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::serial::port::Key> port_keys;
+        std::vector<x::uuid::UUID> parsed;
         for (const auto &key: keys)
-            if (auto [port_key, err] = x::uuid::UUID::parse(key); !err)
-                port_keys.push_back(port_key);
-        if (port_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_ports, err] = ports->retrieve(
-            synnax::serial::port::Where{.key = port_keys}
-        );
+            if (auto [uuid, err] = x::uuid::UUID::parse(key); !err)
+                parsed.push_back(uuid);
+        if (parsed.empty()) return std::pair{found, x::errors::NIL};
+        const auto [matches, err] = devices->retrieve(Where{.key = parsed});
         if (err) return std::pair{found, err};
-        for (const auto &port: found_ports)
-            found[port.key.to_string()] = StatusOwner{
-                .name = port.name,
-                .rack = port.rack,
-            };
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
-/// @returns the lookup of the name and rack of the TCP servers that servers reads. A
-/// key that is not a UUID names no server.
-StatusOwnerLookup
-tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
-    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::tcp::server::Key> server_keys;
-        for (const auto &key: keys)
-            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
-                server_keys.push_back(server_key);
-        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_servers, err] = servers->retrieve(
-            synnax::tcp::server::Where{.key = server_keys}
-        );
-        if (err) return std::pair{found, err};
-        for (const auto &server: found_servers)
-            found[server.key.to_string()] = StatusOwner{
-                .name = server.name,
-                .rack = server.rack,
-            };
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
-/// @returns the lookup of the name and rack of the WebSocket servers that servers
-/// reads. A key that is not a UUID names no server.
-StatusOwnerLookup
-websocket_servers(std::shared_ptr<const synnax::websocket::server::Client> servers) {
-    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::websocket::server::Key> server_keys;
-        for (const auto &key: keys)
-            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
-                server_keys.push_back(server_key);
-        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_servers, err] = servers->retrieve(
-            synnax::websocket::server::Where{.key = server_keys}
-        );
-        if (err) return std::pair{found, err};
-        for (const auto &server: found_servers)
-            found[server.key.to_string()] = StatusOwner{
-                .name = server.name,
-                .rack = server.rack,
+        for (const auto &dev: matches)
+            found[dev.key.to_string()] = StatusOwner{
+                .name = dev.name,
+                .rack = dev.rack,
             };
         return std::pair{found, x::errors::NIL};
     };
@@ -235,26 +194,16 @@ DeviceStatusCache::DeviceStatusCache(
     DeviceStatusCache(
         client->statuses,
         {
+            {synnax::can::bus::TYPE_RESOURCE_ID.type,
+             lookup<synnax::can::bus::Where>(client, client->can.buses)},
             {synnax::serial::port::TYPE_RESOURCE_ID.type,
-             serial_ports(
-                 std::shared_ptr<const synnax::serial::port::Client>(
-                     client,
-                     &client->serial.ports
-                 )
-             )},
+             lookup<synnax::serial::port::Where>(client, client->serial.ports)},
             {synnax::tcp::server::TYPE_RESOURCE_ID.type,
-             tcp_servers(
-                 std::shared_ptr<const synnax::tcp::server::Client>(
-                     client,
-                     &client->tcp.servers
-                 )
-             )},
+             lookup<synnax::tcp::server::Where>(client, client->tcp.servers)},
             {synnax::websocket::server::TYPE_RESOURCE_ID.type,
-             websocket_servers(
-                 std::shared_ptr<const synnax::websocket::server::Client>(
-                     client,
-                     &client->websocket.servers
-                 )
+             lookup<synnax::websocket::server::Where>(
+                 client,
+                 client->websocket.servers
              )},
         },
         rack
@@ -269,10 +218,41 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
     if (!status.details.is_null() && !status.details.is_object())
         throw std::invalid_argument("the details of a device status must be an object");
     std::lock_guard lock{this->mu};
-    this->entries[std::move(owner)] = Entry{
-        .status = std::move(status),
-        .version = ++this->versions,
-    };
+    auto [it, inserted] = this->entries.try_emplace(std::move(owner));
+    auto &entry = it->second;
+    if (!inserted && entry.pending &&
+        (entry.status.variant != status.variant ||
+         entry.status.message != status.message))
+        entry.earlier.push_back(std::move(entry.status));
+    entry.status = std::move(status);
+    entry.pending = true;
+    entry.version = ++this->versions;
+    trim(entry);
+}
+
+void DeviceStatusCache::trim(Entry &entry) {
+    if (entry.earlier.size() <= MAX_EARLIER) return;
+    const auto extra = static_cast<std::ptrdiff_t>(entry.earlier.size() - MAX_EARLIER);
+    entry.earlier.erase(entry.earlier.begin(), entry.earlier.begin() + extra);
+}
+
+void DeviceStatusCache::restore(
+    const synnax::resource::ID &owner,
+    const std::uint64_t version,
+    std::vector<synnax::status::Status<x::json::json>> unsent
+) {
+    const auto it = this->entries.find(owner);
+    if (it == this->entries.end() || unsent.empty()) return;
+    auto &entry = it->second;
+    // The last of unsent is the status of the entry, unless a later status replaced it.
+    if (entry.version == version) unsent.pop_back();
+    entry.earlier.insert(
+        entry.earlier.begin(),
+        std::make_move_iterator(unsent.begin()),
+        std::make_move_iterator(unsent.end())
+    );
+    entry.pending = true;
+    trim(entry);
 }
 
 x::errors::Error DeviceStatusCache::flush() {
@@ -280,13 +260,18 @@ x::errors::Error DeviceStatusCache::flush() {
     using Pending = std::tuple<
         synnax::resource::ID,
         std::uint64_t,
-        synnax::status::Status<x::json::json>>;
+        std::vector<synnax::status::Status<x::json::json>>>;
     std::unordered_map<std::string, std::vector<Pending>> by_type;
     {
         std::lock_guard lock{this->mu};
-        for (const auto &[owner, entry]: this->entries)
-            if (entry.pending)
-                by_type[owner.type].emplace_back(owner, entry.version, entry.status);
+        for (auto &[owner, entry]: this->entries) {
+            if (!entry.pending) continue;
+            // Cleared here, so a status set during the writes keeps none of these.
+            entry.pending = false;
+            auto statuses = std::exchange(entry.earlier, {});
+            statuses.push_back(entry.status);
+            by_type[owner.type].emplace_back(owner, entry.version, std::move(statuses));
+        }
     }
     x::errors::Error first_err = x::errors::NIL;
     for (auto &[type, pending]: by_type) {
@@ -297,25 +282,37 @@ x::errors::Error DeviceStatusCache::flush() {
         auto [found, retrieve_err] = this->owners.at(type)(keys);
         if (retrieve_err) {
             if (!first_err) first_err = retrieve_err;
+            std::lock_guard lock{this->mu};
+            for (auto &[owner, version, statuses]: pending)
+                this->restore(owner, version, std::move(statuses));
             continue;
         }
-        for (auto &[owner, version, status]: pending) {
+        for (auto &[owner, version, statuses]: pending) {
             const auto dev = found.find(owner.key);
             const bool here = dev != found.end() && dev->second.rack == this->rack;
+            std::size_t sent = 0;
             x::errors::Error err = x::errors::NIL;
-            if (here) {
+            // One status per call, since the Core streams one change of a status for
+            // each call.
+            for (; here && sent < statuses.size(); sent++) {
+                auto &status = statuses[sent];
                 status.name = dev->second.name;
                 status.details["rack"] = this->rack;
-                err = this->statuses.set(status);
-                if (err && !first_err) first_err = err;
+                if (err = this->statuses.set(status); err) break;
             }
+            if (err && !first_err) first_err = err;
             std::lock_guard lock{this->mu};
-            const auto it = this->entries.find(owner);
-            if (it == this->entries.end() || it->second.version != version) continue;
-            if (!here)
-                this->entries.erase(it);
-            else if (!err)
-                it->second.pending = false;
+            if (!here) {
+                const auto it = this->entries.find(owner);
+                if (it != this->entries.end() && it->second.version == version)
+                    this->entries.erase(it);
+            } else if (err)
+                this->restore(
+                    owner,
+                    version,
+                    {std::make_move_iterator(statuses.begin() + sent),
+                     std::make_move_iterator(statuses.end())}
+                );
         }
     }
     return first_err;

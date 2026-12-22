@@ -122,8 +122,6 @@ export const LIST_FIELDS: readonly string[] = [
   "rack",
   "name",
   "serial",
-  "read_index",
-  "write_state_index",
   "model",
   "group",
 ];

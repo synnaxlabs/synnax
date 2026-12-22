@@ -17,6 +17,8 @@
 # progress, which would show as a failed check.
 
 name: Merge - Auto
+# The CI failure digest names the pull request from this.
+run-name: "Merge - Auto #${{ inputs.pr }}"
 
 on:
   workflow_dispatch:

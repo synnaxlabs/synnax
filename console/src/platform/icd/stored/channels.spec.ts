@@ -16,25 +16,31 @@ import { ICD } from "@/platform/icd";
 describe("ICD.Stored", () => {
   describe("bindingsOf", () => {
     const [a, a2, b, c, g, i] = Array.from({ length: 6 }, () => uuid.create());
-    const dataTypes = new Map<channel.Key, string>([
-      [1, "float64"],
-      [2, "string"],
-      [4, "int32"],
+    // 1 and 4 are on index 10, 5 on index 20, 2 is virtual, and 10 is an index.
+    const stored = new Map<channel.Key, ICD.Stored.Channel>([
+      [1, { dataType: "float64", index: 10 }],
+      [2, { dataType: "string", index: 0 }],
+      [4, { dataType: "int32", index: 10 }],
+      [5, { dataType: "float64", index: 20 }],
+      [10, { dataType: "timestamp", index: 10 }],
     ]);
     const channelsOf = (
       fields: {
         key: string;
         pointer: string;
-        type: "float" | "integer" | "string";
+        type: "float" | "integer" | "string" | "timestamp";
         scale?: number;
+        timeFormat?: "unix_ms";
       }[],
       written = new Set<channel.Key>(),
+      index: channel.Key = 0,
     ) =>
       ICD.Stored.bindingsOf(
-        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4 },
+        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4, "/o": 5, "/t": 10 },
         fields.map((f) => icd.jsonFieldZ.parse({ name: "field", ...f })),
         written,
-        dataTypes,
+        stored,
+        index,
       ).map(({ field, channel }) => [field, channel]);
 
     it("should bind each field to the channel stored for its pointer", () => {
@@ -62,7 +68,7 @@ describe("ICD.Stored", () => {
         position: 1,
       });
       expect(
-        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), dataTypes).map(
+        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), stored).map(
           ({ field, channel }) => [field, channel],
         ),
       ).toEqual([[c, 1]]);
@@ -110,6 +116,72 @@ describe("ICD.Stored", () => {
       expect(channelsOf([{ key: g, pointer: "/gone", type: "float" }])).toEqual([
         [g, 0],
       ]);
+    });
+
+    it("should bind no channel on another index than the message's", () => {
+      expect(
+        channelsOf([{ key: a, pointer: "/o", type: "float" }], new Set(), 10),
+      ).toEqual([[a, 0]]);
+    });
+
+    it("should bind no index channel, even to a timestamp field", () => {
+      expect(
+        channelsOf(
+          [{ key: a, pointer: "/t", type: "timestamp", timeFormat: "unix_ms" }],
+          new Set(),
+          10,
+        ),
+      ).toEqual([[a, 0]]);
+    });
+
+    it("should bind a virtual channel whatever the index of the message", () => {
+      expect(
+        channelsOf([{ key: b, pointer: "/b", type: "string" }], new Set(), 20),
+      ).toEqual([[b, 2]]);
+    });
+
+    it("should keep the fields of one call on the index of the first that binds", () => {
+      expect(
+        channelsOf([
+          { key: a, pointer: "/a", type: "float" },
+          { key: g, pointer: "/o", type: "float" },
+        ]),
+      ).toEqual([
+        [a, 1],
+        [g, 0],
+      ]);
+    });
+  });
+
+  describe("indexOf", () => {
+    const [time, f] = [uuid.create(), uuid.create()];
+    const stored = new Map<channel.Key, ICD.Stored.Channel>([
+      [1, { dataType: "float64", index: 20 }],
+      [10, { dataType: "timestamp", index: 10 }],
+    ]);
+    const message = (bindings: [string, channel.Key][]) => ({
+      time,
+      bindings: bindings.map(([field, channel]) => ({ field, channel })),
+    });
+
+    it("should return the index channel of the time field before the index of an earlier field", () => {
+      expect(
+        ICD.Stored.indexOf(
+          message([
+            [f, 1],
+            [time, 10],
+          ]),
+          stored,
+        ),
+      ).toBe(10);
+    });
+
+    it("should return the index of the first bound channel without a time index", () => {
+      expect(ICD.Stored.indexOf(message([[f, 1]]), stored)).toBe(20);
+    });
+
+    it("should return 0 when no bound channel is known", () => {
+      expect(ICD.Stored.indexOf(message([[f, 99]]), stored)).toBe(0);
     });
   });
 

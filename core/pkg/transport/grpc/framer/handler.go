@@ -105,6 +105,23 @@ func (t frameWriterRequestTranslator) Backward(
 			ControlSubject:    subj,
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
 			AutoIndex:         msg.Config.AutoIndex,
+			ArrivalTimed:      msg.Config.ArrivalTimed,
+			TimeOf:            channel.Key(msg.Config.TimeOf),
+		}
+		if len(msg.Config.TimeGroups) > 0 {
+			r.Config.TimeGroups = make([]channel.Keys, len(msg.Config.TimeGroups))
+			for i, g := range msg.Config.TimeGroups {
+				r.Config.TimeGroups[i] = channel.KeysFromUint32(g.GetKeys())
+			}
+		}
+		if len(msg.Config.DataTypes) > 0 {
+			r.Config.DataTypes = make(
+				map[channel.Key]telem.DataType,
+				len(msg.Config.DataTypes),
+			)
+			for k, dt := range msg.Config.DataTypes {
+				r.Config.DataTypes[channel.Key(k)] = telem.DataType(dt)
+			}
 		}
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
@@ -137,6 +154,7 @@ func (frameWriterResponseTranslator) Forward(
 		End:          int64(msg.End),
 		Error:        errors.TranslatePayloadForward(msg.Err),
 		Unauthorized: !msg.Authorized,
+		Clocks:       msg.Clocks.Uint32(),
 	}, nil
 }
 

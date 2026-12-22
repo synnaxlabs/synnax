@@ -213,6 +213,30 @@ def start(
     return processes
 
 
+def start_isolated(*, binary: Path, login: SynnaxConnection, log_path: Path) -> Process:
+    """Starts a Core of a test's own and waits until it runs. The Core listens on a
+    free local port without TLS, takes the username and password of login, keeps its
+    data on disk, and runs no Driver.
+
+    :raises RuntimeError: If the Core does not start.
+    """
+    connection = dataclasses.replace(
+        login,
+        server_address="localhost",
+        port=_free_port(),
+        secure=False,
+        ca_cert=None,
+    )
+    core = Core(connection=connection, log_path=log_path)
+    process = Process(binary=binary, core=core, persisted=True, driver_disabled=True)
+    try:
+        process.wait_ready()
+    except BaseException:
+        stop([process])
+        raise
+    return process
+
+
 def stop(processes: list[Process]) -> None:
     """Interrupts each Core so it stops its Driver, then kills a Core that does not
     exit in time."""
@@ -228,3 +252,9 @@ def _listening(host: str, port: int) -> bool:
             return True
     except OSError:
         return False
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("localhost", 0))
+        return int(s.getsockname()[1])

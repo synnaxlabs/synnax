@@ -210,6 +210,37 @@ var _ = Describe("Deleter", Ordered, func() {
 				))
 				Expect(w.Close()).To(Succeed())
 			})
+			It("Should name the data channel when a writer holds it and its index has "+
+				"no stamps yet", func(ctx SpecContext) {
+				index := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:     "held_index",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}}))[0]
+				data := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:       "held_data",
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}}))[0]
+				subject := control.Subject{Key: "holder", Name: "Holder"}
+				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: subject,
+					Keys:           channel.Keys{data.Key()},
+					Start:          10 * telem.SecondTS,
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				Expect(s.dist.Framer.DeleteTimeRange(
+					ctx,
+					channel.Keys{index.Key(), data.Key()},
+					(10 * telem.SecondTS).Range(13*telem.SecondTS),
+				)).To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(HavePrefix(fmt.Sprintf(
+						"channel <%d>: cannot access time range ",
+						data.Key(),
+					))),
+				))
+			})
 		})
 		Describe("Channel not found", func() {
 			Specify("By key", func(ctx SpecContext) {

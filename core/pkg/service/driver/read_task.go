@@ -42,9 +42,9 @@ type Source interface {
 type Batch struct {
 	// Frame holds the samples to write.
 	Frame framer.Frame
-	// EndDomains holds index channels of the task. The task ends their domains after
-	// it writes Frame, which frees the time before their next samples for a writer in
-	// persist mode.
+	// EndDomains holds index channels of the task and clocks of its time groups. The
+	// task ends their domains after it writes Frame, which frees the time before their
+	// next samples for a writer in persist mode.
 	EndDomains channel.Keys
 }
 
@@ -53,6 +53,10 @@ func (b Batch) Empty() bool { return b.Frame.Empty() && len(b.EndDomains) == 0 }
 
 // Reader produces the batches of one run of a ReadTask.
 type Reader interface {
+	// Start gives the reader the clock that storage picked for each channel in the time
+	// groups of the task. A frame holds the times of a group under its clock. The task
+	// calls Start once, before the first Read, and not when its writer fails to open.
+	Start(clocks framer.PickedClocks)
 	// Read blocks until the next batch is ready or ctx is cancelled. An empty batch
 	// with a nil error writes nothing and reports the source as healthy. An error
 	// that matches ErrTemporary makes the task warn, back off, and call Read again.
@@ -90,6 +94,12 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channels channel.Keys
+	// TimeGroups holds the stored channels in Channels with no index channel. The
+	// channels of one group take their times together, and a frame holds all of them
+	// or none.
+	//
+	// [OPTIONAL]
+	TimeGroups []channel.Keys
 	// Task is the stored task this instance runs.
 	//
 	// [REQUIRED]
@@ -127,6 +137,7 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Channels = override.Slice(c.Channels, other.Channels)
+	c.TimeGroups = override.Slice(c.TimeGroups, other.TimeGroups)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
 	}
@@ -219,6 +230,7 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 	if w, err = t.openWriter(ctx, fail); err != nil {
 		return err
 	}
+	r.Start(w.clocks)
 	for {
 		b, err := r.Read(readCtx)
 		if b.Empty() && readCtx.Err() != nil {
@@ -247,6 +259,8 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 
 // frameWriter streams the frames of one run to the Core.
 type frameWriter struct {
+	// clocks holds the clock that storage picked for each channel of the time groups.
+	clocks   framer.PickedClocks
 	requests confluence.Inlet[framer.WriterRequest]
 	sCtx     signal.Context
 	cancel   context.CancelFunc
@@ -259,12 +273,13 @@ func (t *ReadTask) openWriter(
 ) (*frameWriter, error) {
 	// A stop cancels ctx, but the writer must still write its last frames and commit.
 	ctx = context.WithoutCancel(ctx)
-	sw, err := t.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+	sw, clocks, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Key:  t.cfg.Task.Key.String(),
 			Name: t.cfg.Task.Name,
 		},
 		Keys:              t.cfg.Channels,
+		TimeGroups:        t.cfg.TimeGroups,
 		Mode:              t.cfg.Mode,
 		ErrOnUnauthorized: new(true),
 	})
@@ -291,7 +306,12 @@ func (t *ReadTask) openWriter(
 		fail(errWriterClosed)
 		return nil
 	}, signal.RecoverWithErrOnPanic())
-	return &frameWriter{requests: requests, sCtx: sCtx, cancel: cancel}, nil
+	return &frameWriter{
+		clocks:   clocks,
+		requests: requests,
+		sCtx:     sCtx,
+		cancel:   cancel,
+	}, nil
 }
 
 // write sends b to the writer, also during a stop, so that a stop drops no frame that

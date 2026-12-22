@@ -151,10 +151,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = validateTree(next.Root); err != nil {
+			if err := validateTree(next.Root); err != nil {
 				return nil, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)

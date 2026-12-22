@@ -21,7 +21,6 @@ import {
   TooLargeError,
   ValidationError,
 } from "@/index";
-import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { task } from "@/task";
 import {
@@ -30,6 +29,7 @@ import {
   holdChanges,
   waitForCacheCurrent,
 } from "@/testutil";
+import { udp } from "@/udp";
 
 const client = createTestClient();
 
@@ -41,12 +41,13 @@ const createChannel = async (): Promise<channel.Channel> =>
     dataType: DataType.FLOAT32,
   });
 
-const createPlot = async (ch: channel.Key): Promise<lineplot.LinePlot> => {
-  const proj = await client.projects.create({ name: id.create() });
-  return await client.lineplots.create({
-    project: proj.key,
+const createSocket = async (ch: channel.Key): Promise<udp.socket.Socket> => {
+  const rack = await client.racks.create({ name: id.create() });
+  return await client.udp.sockets.create({
+    rack: rack.key,
     name: id.create(),
-    channels: { y1: [ch] },
+    local: { port: 5020 },
+    reads: { "entry#message": { channels: { "/lat": ch } } },
   });
 };
 
@@ -72,11 +73,11 @@ const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannel
 describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
-    const plot = await createPlot(ch.key);
+    const socket = await createSocket(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
+        record: udp.socket.resourceID(socket.key),
         effect: "detach",
         choices: [],
         notes: [],
@@ -91,7 +92,7 @@ describe("impact", () => {
 
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
-    await createPlot(ch.key);
+    await createSocket(ch.key);
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
@@ -101,7 +102,7 @@ describe("impact", () => {
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
     const stale = await client.impact.plan(deleteOf(ch.key));
-    const plot = await createPlot(ch.key);
+    const socket = await createSocket(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
       .catch((e: unknown) => e);
@@ -109,7 +110,7 @@ describe("impact", () => {
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
+        record: udp.socket.resourceID(socket.key),
         effect: "detach",
         choices: [],
         notes: [],

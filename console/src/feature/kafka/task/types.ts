@@ -106,8 +106,6 @@ export type ReadSchemas = typeof READ_SCHEMAS;
 
 export const WRITE_TYPE = `${PREFIX}_write`;
 
-const writeConfigZ = kafka.writeConfigZ;
-
 export interface WriteTarget extends kafka.WriteTarget {}
 
 // The Core skips disabled targets, so only the enabled ones need a topic.
@@ -139,7 +137,7 @@ export const deployWriteConfigZ = kafka.writeConfigZ.extend({
 
 export const WRITE_SCHEMAS = {
   type: z.literal(WRITE_TYPE),
-  config: writeConfigZ,
+  config: kafka.writeConfigZ,
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 

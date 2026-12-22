@@ -27,7 +27,9 @@
 
 #include "driver/bus/device.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/session.h"
+#include "driver/can/status.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/icd/reader.h"
@@ -35,14 +37,18 @@
 #include "driver/transport/connection.h"
 
 namespace driver::can {
+/// @brief returns the report that sets the status of a CAN bus through ctx, for the
+/// next flush of its device statuses.
+Report report_status(std::shared_ptr<task::Context> ctx);
+
 /// @brief Subscribe subscribes a read task to the session of its bus.
 /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus cannot
 /// open with its settings, as Sessions::acquire does.
 using Subscribe = std::function<
     std::pair<std::unique_ptr<Subscription>, x::errors::Error>()>;
 
-/// @brief Source reads the ICD messages of the entries of a read task from the frames
-/// of its subscription to the session of its bus.
+/// @brief Source reads the ICD messages of the entries of a read task from its
+/// subscription to the session of its bus.
 class Source final : public common::Source {
     Subscribe subscribe;
     icd::Reader reader;
@@ -50,9 +56,9 @@ class Source final : public common::Source {
     bool data_saving_disabled;
     /// @brief sub is the subscription to the session while the source runs.
     std::unique_ptr<Subscription> sub;
-    /// @brief frames holds the frames of the last read.
-    std::vector<Frame> frames;
-    /// @brief stamp is the time of the last frame.
+    /// @brief messages holds the messages of the last read.
+    std::vector<Message> messages;
+    /// @brief stamp is the time of the last message.
     x::telem::Timestamp stamp;
 
 public:
@@ -83,19 +89,19 @@ public:
     /// it.
     x::errors::Error stop() override;
 
-    /// @brief reads into fr the messages of up to bus::BATCH frames: the frames that
-    /// arrive within bus::READ_TIMEOUT, and then the frames that the subscription
-    /// holds. A frame takes the time at which the host received it, or 1 ns after the
-    /// last frame when that is later. A frame that matches no message adds nothing. A
-    /// read after frames were dropped warns that the task or the host dropped frames.
+    /// @brief reads into fr up to bus::BATCH messages: the messages that arrive within
+    /// bus::READ_TIMEOUT, and then the messages that the subscription holds. A message
+    /// takes the time that the session gives its last frame, or 1 ns after the last
+    /// message when that is later. A read after a loss warns that the task or the host
+    /// dropped frames, or that a message of several frames did not arrive whole.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
-    /// bus-off, with the command that fixes it. A read returns the frames that
-    /// arrived before the port failed, and the next read returns the error.
+    /// bus-off, with what to check or the command that fixes it. A read returns the
+    /// frames that arrived before the port failed, and the next read returns the error.
     common::ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override;
 };
 
 /// @brief configures a read task that reads entries from the CAN bus dev, through a
-/// subscription to the session of dev in sessions with the filters of the messages of
+/// subscription to the session of dev in sessions that selects the messages of
 /// entries.
 /// @param cfg the options of the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the

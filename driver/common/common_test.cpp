@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -29,12 +30,85 @@ TEST(DataSavingWriterMode, testDataSavingEnabled) {
     EXPECT_EQ(mode, synnax::framer::WriterMode::PersistStream);
 }
 
+struct OneGroupCase {
+    std::string name;
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    std::vector<std::vector<synnax::channel::Key>> groups;
+};
+
+class OneGroupWriterConfigTest : public testing::TestWithParam<OneGroupCase> {};
+
+/// @brief it should group the stored channels and open the writer on their indexes.
+TEST_P(OneGroupWriterConfigTest, testGroupsStoredChannels) {
+    const auto &c = GetParam();
+    const auto cfg = one_group_writer_config(
+        c.channels,
+        synnax::framer::WriterMode::PersistStream
+    );
+    EXPECT_EQ(cfg.channels, c.keys);
+    EXPECT_EQ(cfg.time_groups, c.groups);
+    EXPECT_EQ(cfg.mode, synnax::framer::WriterMode::PersistStream);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases,
+    OneGroupWriterConfigTest,
+    testing::Values(
+        OneGroupCase{
+            .name = "MixOfVirtualAndStored",
+            .channels =
+                {{.key = 1, .index = 10},
+                 {.key = 2, .is_virtual = true},
+                 {.key = 3, .index = 10}},
+            .keys = {1, 2, 3, 10},
+            .groups = {{1, 3}},
+        },
+        OneGroupCase{
+            .name = "TwoIndexes",
+            .channels = {{.key = 1, .index = 20}, {.key = 2, .index = 10}},
+            .keys = {1, 2, 10, 20},
+            .groups = {{1, 2}},
+        },
+        OneGroupCase{
+            .name = "StoredWithNoIndex",
+            .channels = {{.key = 1}, {.key = 2, .index = 10}},
+            .keys = {1, 2, 10},
+            .groups = {{1, 2}},
+        },
+        OneGroupCase{
+            .name = "AllVirtual",
+            .channels =
+                {{.key = 1, .is_virtual = true}, {.key = 2, .is_virtual = true}},
+            .keys = {1, 2},
+            .groups = {},
+        },
+        OneGroupCase{.name = "Empty", .channels = {}, .keys = {}, .groups = {}}
+    ),
+    [](const testing::TestParamInfo<OneGroupCase> &info) { return info.param.name; }
+);
+
 /// @brief it should retry without a limit, at most 5 s apart.
 TEST(UnlimitedRetryConfig, testRetriesWithoutLimit) {
     const auto cfg = unlimited_retry_config("task");
     EXPECT_EQ(cfg.name, "task");
     EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
     EXPECT_EQ(cfg.max_interval, 5 * x::telem::SECOND);
+}
+
+/// @brief it should retry a write without a limit, with several tries before a command
+/// gets too old.
+TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
+    const auto cfg = write_retry_config("task");
+    EXPECT_EQ(cfg.name, "task");
+    EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
+    EXPECT_EQ(cfg.interval(100), x::telem::SECOND);
+    auto waited = x::telem::TimeSpan::ZERO();
+    std::size_t tries = 1;
+    for (; waited + cfg.interval(tries) < MAX_COMMAND_AGE; tries++)
+        waited = waited + cfg.interval(tries);
+    EXPECT_GE(tries, 5);
+    EXPECT_EQ(write_retry_config("task", 7).max_retries, 7);
 }
 
 /// @brief it should show a license warning at once.

@@ -40,7 +40,6 @@ describe("OPC UA server queries", async () => {
           key: data.key.toString(),
           node: "i=2258",
           field: "",
-          index: index.key,
           channel: data.key,
         },
       ],

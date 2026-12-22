@@ -20,16 +20,16 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/testutil"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkCommitPointerLog writes one frame of float32 samples and commits it per
 // iteration, on the pointer log layout and an in-memory file system, so the state of
-// each commit is what it measures. A writer of the pointer log writes one clock, so
-// each case has one index.
+// each commit is what it measures. A goroutine syncs the writer when its SyncDue fires.
 func BenchmarkCommitPointerLog(b *testing.B) {
 	for _, c := range []struct{ indexes, channels, samples int }{
 		{indexes: 1, channels: 32, samples: 125},
@@ -42,9 +42,25 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 			c.samples,
 		)
 		b.Run(name, func(b *testing.B) {
-			db := openBenchDB(b, true, cesium.WithPointerLog())
-			benchmarkCommit(b, db, c.indexes, c.channels, c.samples)
+			db := openBenchDB(b, true)
+			benchmarkCommit(b, db, c.indexes, c.channels, c.samples, false)
 		})
+	}
+}
+
+// BenchmarkCommitGroupsPointerLog is BenchmarkCommitPointerLog on frames of several
+// indexes, each written by one writer with a group for each index, or by one writer for
+// each index.
+func BenchmarkCommitGroupsPointerLog(b *testing.B) {
+	for _, indexes := range []int{1, 4, 16} {
+		for _, grouped := range []bool{false, true} {
+			b.Run(fmt.Sprintf("indexes=%d/grouped=%t", indexes, grouped), func(
+				b *testing.B,
+			) {
+				db := openBenchDB(b, true)
+				benchmarkCommit(b, db, indexes, 32*indexes, 125, grouped)
+			})
+		}
 	}
 }
 
@@ -52,8 +68,9 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 // does not write its clock, on stamps that a writer of the clock stores in the same
 // iteration, and commits it, on the pointer log on an in-memory file system. The clock
 // first holds sealed segments of earlier stamps. The write and commit of the clock are
-// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
-// which syncs the clock inside the timer.
+// outside the timer. A goroutine for each writer syncs it inside the timer when its
+// SyncDue fires, and a sync of data calls the SyncClock of its writer, which syncs the
+// clock.
 func BenchmarkCommitDataPointerLog(b *testing.B) {
 	const samples = 125
 	for _, c := range []struct{ channels, sealed int }{
@@ -85,19 +102,23 @@ func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
 
 func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool) {
 	b.Helper()
-	db := openBenchDB(b, true, cesium.WithPointerLog())
-	keys := createIndexedChannels(b, db, 1, channels)
+	db := openBenchDB(b, true)
+	keys, chs := createIndexedChannels(1, channels)
 	clock := openBenchClock(b, db, keys[:1])
 	start := sealClock(b, clock, keys[0], sealed)
 	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels:  keys[1:],
-		Clock:     1,
-		Start:     start,
-		SyncClock: clock.Sync,
+		Groups: []cesium.Group{{
+			Index:     1,
+			Keys:      keys[1:],
+			SyncClock: clock.Sync,
+		}},
+		Types: testutil.Types(chs...),
+		Start: start,
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	stop := serveSyncDue(b, clock, data)
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	stamp := func() {
@@ -134,6 +155,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 			b.Error(err)
 		}
 	}
+	stop()
 	// The close of the clock syncs the stamps that the last commits of data need.
 	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(b.Context()); err != nil {
@@ -173,12 +195,14 @@ func openBenchClock(
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: channels,
+		Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 		Clock:    1,
 		Start:    telem.SecondTS,
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	return w
 }
 
@@ -210,7 +234,7 @@ func BenchmarkOpenPointerLog(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		db, err := cesium.Open(b.Context(), dir, cesium.WithPointerLog())
+		db, err := cesium.Open(b.Context(), dir)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -230,14 +254,13 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		b.Context(),
 		"",
 		cesium.WithFS(fsys),
-		cesium.WithPointerLog(),
 	)
 	if err != nil {
 		b.Fatal(err)
 	}
-	stop := testutil.GoRun(b.Context(), db.Run)
-	keys := createIndexedChannels(b, db, 1, 0)
-	w := openClockWriters(b, db, keys, 1, 0)[0]
+	stop := xtestutil.GoRun(b.Context(), db.Run)
+	keys, chs := createIndexedChannels(1, 0)
+	w := openClockWriters(b, db, chs, keys, 1, 0, false)[0]
 	file, err := fsys.Open(log.Name(1), os.O_RDONLY)
 	if err != nil {
 		b.Fatal(err)
@@ -283,38 +306,57 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 }
 
 // openClockWriters opens one writer for each clock of keys, in which the keys of each
-// index start at the index.
+// index start at the index, or one writer with a group for each clock when grouped. chs
+// give the data type of each key.
 func openClockWriters(
 	b *testing.B,
 	db *cesium.DB,
+	chs []testutil.Channel,
 	keys []cesium.ChannelKey,
 	indexes, perIndex int,
+	grouped bool,
 ) []*cesium.Writer {
 	b.Helper()
-	writers := make([]*cesium.Writer, indexes)
-	for i := range writers {
+	groups := make([]cesium.Group, indexes)
+	for i := range groups {
 		group := keys[i*(perIndex+1) : (i+1)*(perIndex+1)]
+		groups[i] = cesium.Group{Index: group[0], Keys: group}
+	}
+	perWriter := 1
+	if grouped {
+		perWriter = indexes
+	}
+	writers := make([]*cesium.Writer, indexes/perWriter)
+	for i := range writers {
 		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-			Channels: group,
-			Clock:    group[0],
-			Start:    telem.SecondTS,
+			Groups: groups[i*perWriter : (i+1)*perWriter],
+			Types:  testutil.Types(chs...),
+			Start:  telem.SecondTS,
 		})
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		writers[i] = w
 	}
 	return writers
 }
 
-func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int) {
+func benchmarkCommit(
+	b *testing.B,
+	db *cesium.DB,
+	indexes, channels, samples int,
+	grouped bool,
+) {
 	b.Helper()
 	perIndex := channels / indexes
-	keys := createIndexedChannels(b, db, indexes, perIndex)
-	writers := openClockWriters(b, db, keys, indexes, perIndex)
+	keys, chs := createIndexedChannels(indexes, perIndex)
+	writers := openClockWriters(b, db, chs, keys, indexes, perIndex, grouped)
+	perWriter := len(keys) / len(writers)
 	data := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	start := telem.SecondTS
+	stop := serveSyncDue(b, writers...)
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {
@@ -331,7 +373,7 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 			series[i] = time
 		}
 		for i, w := range writers {
-			lo, hi := i*(perIndex+1), (i+1)*(perIndex+1)
+			lo, hi := i*perWriter, (i+1)*perWriter
 			if _, _, err := w.Write(
 				b.Context(),
 				telem.MultiFrame(keys[lo:hi], series[lo:hi]),
@@ -345,14 +387,10 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 				b.Fatal(err)
 			}
 		}
-		for _, w := range writers {
-			if err := w.Sync(b.Context()); err != nil {
-				b.Fatal(err)
-			}
-		}
 		start += telem.TimeStamp(samples)
 	}
 	b.StopTimer()
+	stop()
 	for _, w := range writers {
 		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
@@ -365,9 +403,9 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 // channel and its clock. Run it with -cpu 8 for 8 readers.
 func BenchmarkSeekPointerLog(b *testing.B) {
 	const n = 100_000
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	stamps := make([]telem.TimeStamp, n)
 	for i := range stamps {
 		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
@@ -378,7 +416,7 @@ func BenchmarkSeekPointerLog(b *testing.B) {
 			telem.NewSeriesV(stamps...),
 			telem.NewSeriesV(make([]float32, n)...),
 		},
-	)); err != nil {
+	), chs...); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
@@ -413,9 +451,9 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 		n       = 100_000
 		readers = 8
 	)
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	stamps := make([]telem.TimeStamp, n)
 	for i := range stamps {
 		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
@@ -426,10 +464,10 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 			telem.NewSeriesV(stamps...),
 			telem.NewSeriesV(make([]float32, n)...),
 		},
-	)); err != nil {
+	), chs...); err != nil {
 		b.Fatal(err)
 	}
-	stop := commitInLoop(b, db, keys, stamps[n-1]+1)
+	stop := commitInLoop(b, db, chs, keys, stamps[n-1]+1)
 	b.ReportAllocs()
 	b.ResetTimer()
 	var wg sync.WaitGroup
@@ -462,23 +500,26 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 	}
 }
 
-// commitInLoop writes and commits one sample of the channels that createBenchChannels
-// creates, from stamp from on, in a loop until the returned function stops it.
+// commitInLoop writes and commits one sample of keys, an index and a float32 channel
+// that chs give, from stamp from on, in a loop until the returned function stops it.
 func commitInLoop(
 	b *testing.B,
 	db *cesium.DB,
+	chs []testutil.Channel,
 	keys []cesium.ChannelKey,
 	from telem.TimeStamp,
 ) (stop func() error) {
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    testutil.Types(chs...),
 		Clock:    keys[0],
 		Start:    from,
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	done, written := make(chan struct{}), make(chan error, 1)
 	go func() {
 		for stamp := from; ; stamp++ {
@@ -516,17 +557,18 @@ func BenchmarkCutPointerLog(b *testing.B) {
 		n     = 1 << 23
 		chunk = 1 << 16
 	)
-	db := openBenchDB(b, false, cesium.WithPointerLog())
+	db := openBenchDB(b, false)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    testutil.Types(withIndex(keys[0], keys[1], telem.Float32T)...),
 		Clock:    keys[0],
 		Start:    telem.SecondTS,
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	values := make([]float32, chunk)
 	for c := range n / chunk {
@@ -553,6 +595,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)
@@ -567,23 +610,18 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 		n     = 1 << 21
 		chunk = 1 << 16
 	)
-	db := openBenchDB(b, false, cesium.WithPointerLog())
+	db := openBenchDB(b, false)
 	keys := []cesium.ChannelKey{1, 2}
-	if err := db.CreateChannel(
-		b.Context(),
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.StringT},
-	); err != nil {
-		b.Fatal(err)
-	}
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    testutil.Types(withIndex(keys[0], keys[1], telem.StringT)...),
 		Clock:    keys[0],
 		Start:    telem.SecondTS,
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	strs := make([]string, chunk)
 	for c := range n / chunk {
@@ -611,6 +649,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -29,6 +30,7 @@ type readResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
+	servers      *server.Service
 	reads        read.Resolver
 	ins          alamos.Instrumentation
 }
@@ -77,14 +79,18 @@ func (r readResolver) resolve(
 	}, nil
 }
 
-// hash writes to h the payload of each ICD message that an enabled endpoint of cfg
-// reads, so an edit to the format of one changes the config hash of the task.
+// hash writes to h how the Driver connects to the server of cfg, and the payload of
+// each ICD message that an enabled endpoint of cfg reads, so an edit to either changes
+// the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
+	if err := r.servers.Hash(ctx, snap, h, cfg.Device); err != nil {
+		return err
+	}
 	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 

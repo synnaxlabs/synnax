@@ -17,6 +17,20 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
+export const STATES = [
+  "error_active",
+  "error_warning",
+  "error_passive",
+  "bus_off",
+  "adapter_missing",
+  "closed",
+] as const;
+const stateZSchema = z.enum(STATES);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
+export const stateZ: StateZ = stateZSchema;
+export type State = z.infer<typeof stateZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -24,7 +38,7 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-export const BACKENDS = ["socketcan"] as const;
+export const BACKENDS = ["socketcan", "kvaser", "gs_usb"] as const;
 const backendZSchema = z.enum(BACKENDS);
 type BackendZSchema = typeof backendZSchema;
 export interface BackendZ extends BackendZSchema {}
@@ -40,8 +54,6 @@ export interface FDZ extends FDZSchema {}
 export const fdZ: FDZ = fdZSchema;
 export interface FD extends z.infer<typeof fdZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.
@@ -87,29 +99,124 @@ export interface SocketcanAdapterZ extends SocketcanAdapterZSchema {}
 export const socketcanAdapterZ: SocketcanAdapterZ = socketcanAdapterZSchema;
 export interface SocketcanAdapter extends z.infer<typeof socketcanAdapterZ> {}
 
-const adapterZSchema = z.discriminatedUnion("backend", [socketcanAdapterZ]);
+const kvaserAdapterZSchema = z.object({
+  backend: z.literal("kvaser"),
+  /**
+   * ean is the product number of the adapter, as its label shows it, such as
+   * 73-30130-01424-4.
+   */
+  ean: z
+    .string()
+    .regex(
+      /^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$/u,
+      "EAN must be in the form 73-30130-01424-4",
+    ),
+  /**
+   * serial is the serial number of the adapter. 0 when the adapter has none, as a
+   * virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+   */
+  serial: z.int().nonnegative().max(9007199254740991),
+  /**
+   * interface is the number of the CAN interface on the adapter. The first interface is
+   * 0.
+   */
+  interface: zod.uint8,
+});
+type KvaserAdapterZSchema = typeof kvaserAdapterZSchema;
+export interface KvaserAdapterZ extends KvaserAdapterZSchema {}
+/** KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows. */
+export const kvaserAdapterZ: KvaserAdapterZ = kvaserAdapterZSchema;
+export interface KvaserAdapter extends z.infer<typeof kvaserAdapterZ> {}
+
+const gsUSBAdapterZSchema = z.object({
+  backend: z.literal("gs_usb"),
+  /** serial is the serial number that the adapter reports over USB. */
+  serial: z.string().min(1, "Serial is required"),
+  /**
+   * interface is the number of the CAN interface on the adapter. The first interface is
+   * 0.
+   */
+  interface: zod.uint8,
+});
+type GsUSBAdapterZSchema = typeof gsUSBAdapterZSchema;
+export interface GsUSBAdapterZ extends GsUSBAdapterZSchema {}
+/**
+ * GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware, such as
+ * the CANable 2, on Windows.
+ */
+export const gsUSBAdapterZ: GsUSBAdapterZ = gsUSBAdapterZSchema;
+export interface GsUSBAdapter extends z.infer<typeof gsUSBAdapterZ> {}
+
+const adapterZSchema = z.discriminatedUnion("backend", [
+  socketcanAdapterZ,
+  kvaserAdapterZ,
+  gsUSBAdapterZ,
+]);
 type AdapterZSchema = typeof adapterZSchema;
 export interface AdapterZ extends AdapterZSchema {}
 /** Adapter is the CAN adapter that the Driver opens to reach a bus. */
 export const adapterZ: AdapterZ = adapterZSchema;
-export type Adapter = SocketcanAdapter;
+export type Adapter = SocketcanAdapter | KvaserAdapter | GsUSBAdapter;
 
 export const ADAPTER_SCHEMAS: {
   [K in Backend]: z.ZodType<Extract<Adapter, { backend: K }>>;
 } = {
   socketcan: socketcanAdapterZ,
+  kvaser: kvaserAdapterZ,
+  gs_usb: gsUSBAdapterZ,
 };
 const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the bus belongs to. */
   rack: rack.keyZ,
   /** bus is the key of the bus. */
   bus: keyZ,
-  /** connected is true when a task on the bus holds its adapter open. */
+  /**
+   * connected is true when a task on the bus holds its adapter open, and false while
+   * the controller is bus-off.
+   */
   connected: z.boolean().default(false),
+  /** state is the state of the bus. */
+  state: stateZ.default("closed"),
+  /**
+   * txErrors is the transmit error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
+   */
+  txErrors: zod.uint16.optional(),
+  /**
+   * rxErrors is the receive error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
+   */
+  rxErrors: zod.uint16.optional(),
+  /**
+   * errorFrames is the number of error frames on the bus since the first task on the
+   * bus started. Each protocol error, such as a bad checksum or a frame that no node
+   * acknowledged, puts one error frame on the bus. A change of the state of the
+   * controller is not an error frame.
+   */
+  errorFrames: z.int().nonnegative().default(0),
+  /**
+   * dropped is the number of frames that the host lost since the first task on the bus
+   * started. An adapter that reports a loss with no count adds 1.
+   */
+  dropped: z.int().nonnegative().default(0),
+  /**
+   * overruns is the number of frames that the adapter lost since the first task on the
+   * bus started. An adapter that reports a loss with no count adds 1.
+   */
+  overruns: z.int().nonnegative().default(0),
+  /**
+   * busLoad is the part of the bus time that frames use, in percent, as the adapter
+   * last measured it. It is unset while the adapter is closed, and when the adapter
+   * does not report it.
+   */
+  busLoad: zod.uint8.optional(),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}
-/** StatusDetails identifies the bus and rack that a status pertains to. */
+/**
+ * StatusDetails identifies the bus and rack of a status, and holds the health of the
+ * bus.
+ */
 export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 

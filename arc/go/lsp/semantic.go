@@ -94,7 +94,7 @@ func (s *Server) SemanticTokensFull(
 		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
@@ -111,6 +111,7 @@ func extractSemanticTokens(
 	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
+	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -136,6 +137,11 @@ func extractSemanticTokens(
 		}
 		if member, ok := members[i]; ok {
 			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
+			continue
+		}
+		// A member of a stage or sequence parameter is a stage or a sequence.
+		if parameterMembers.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeStage)
 			continue
 		}
 		var prevType, nextType int
@@ -222,6 +228,31 @@ func pathChannelIdents(
 			out = make(set.Set[int])
 		}
 		out.Add(p.Idents...)
+	}
+	return out
+}
+
+// parameterMemberIdents returns the index of each identifier in tokens that names a
+// member of a stage or sequence parameter.
+func parameterMemberIdents(
+	tokens []antlr.Token,
+	imports set.Set[int],
+	docIR ir.IR,
+) set.Set[int] {
+	if docIR.Symbols == nil {
+		return nil
+	}
+	var out set.Set[int]
+	for _, p := range text.Paths(tokens, imports) {
+		first := tokens[p.Idents[0]]
+		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
+		if scope.BodyInput(p.Name) == nil {
+			continue
+		}
+		if out == nil {
+			out = make(set.Set[int])
+		}
+		out.Add(p.Idents[1:]...)
 	}
 	return out
 }
@@ -509,7 +540,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerAND, parser.ArcLexerOR,
+		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
 		tokenType = SemanticTokenTypeKeyword
@@ -556,20 +587,21 @@ func expandStringToken(
 	docIR ir.IR,
 	cfg parser.Config,
 ) []lsp.Token {
-	text := t.GetText()
-	prefixLen, segs, ok := fmtStrSegments(text)
+	lit := t.GetText()
+	prefixLen, segs, ok := fmtStrSegments(lit)
 	if !ok {
 		return plainStringTokens(t, prefixLen)
 	}
 	e := fmtStrEmitter{
 		docIR:   docIR,
 		cfg:     cfg,
-		text:    text,
+		text:    lit,
 		bodyOff: prefixLen + fmtStrDelimLen,
 		at:      tokenPositions(t),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
 	e.emit(prefixLen, e.bodyOff, SemanticTokenTypeString)
+	placed := text.Placeholders([]antlr.Token{t}, cfg)
 	for _, seg := range segs {
 		if !seg.IsPlaceholder {
 			e.emit(seg.Start+e.bodyOff, seg.End+e.bodyOff, SemanticTokenTypeString)
@@ -583,10 +615,11 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(ctx, seg)
+		e.emitInner(ctx, seg, placed[0].Tokens)
+		placed = placed[1:]
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}
-	e.emit(len(text)-fmtStrDelimLen, len(text), SemanticTokenTypeString)
+	e.emit(len(lit)-fmtStrDelimLen, len(lit), SemanticTokenTypeString)
 	return e.tokens
 }
 
@@ -668,9 +701,16 @@ func (e *fmtStrEmitter) emit(a, b int, tt uint32) {
 
 // emitInner emits the classified tokens of a placeholder. The placeholder's text has
 // its escapes applied, as the compiler parses it, and Offsets maps each of its bytes
-// back to the source.
-func (e *fmtStrEmitter) emitInner(ctx context.Context, seg literal.FmtStrSegment) {
+// back to the source. placed holds the tokens of the placeholder at their places in the
+// source, as text.Placeholders gives them.
+func (e *fmtStrEmitter) emitInner(
+	ctx context.Context,
+	seg literal.FmtStrSegment,
+	placed []antlr.Token,
+) {
 	inner := tokenizeContent(seg.Text, e.cfg)
+	channels := pathChannelIdents(ctx, placed, nil, e.docIR)
+	members := pathMemberIdents(ctx, placed, nil, e.docIR.Symbols)
 	runeStart := make([]int, 0, len(seg.Text)+1)
 	for i := range seg.Text {
 		runeStart = append(runeStart, i)
@@ -693,6 +733,14 @@ func (e *fmtStrEmitter) emitInner(ctx context.Context, seg literal.FmtStrSegment
 		}
 		a := e.bodyOff + seg.Offsets[runeStart[it.GetStart()]]
 		b := e.bodyOff + seg.Offsets[runeStart[it.GetStop()+1]]
+		if channels.Contains(i) {
+			e.emit(a, b, SemanticTokenTypeChannel)
+			continue
+		}
+		if member, ok := members[i]; ok {
+			e.emit(a, b, *mapSymbolKind(member.Kind))
+			continue
+		}
 		tt := classifyTokenAt(
 			ctx,
 			it,

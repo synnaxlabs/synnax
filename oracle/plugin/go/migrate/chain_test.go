@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/migrate"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +46,7 @@ func generateChain(resource, v0, v1, live string) map[string]string {
 		"schemas/synnax/"+resource+".oracle", resource,
 		analyzer.NewStandardFileLoader(root), table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 		Resolutions: table, RepoRoot: root, Versions: resolver,
 	}))
@@ -103,7 +104,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -215,7 +216,7 @@ Task struct {
 				"schemas/synnax/task.oracle", "task",
 				analyzer.NewStandardFileLoader(root), table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 				Resolutions: table, RepoRoot: root, Versions: resolver,
 			}))
@@ -293,7 +294,7 @@ Node struct extends base.Base {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -306,6 +307,103 @@ Node struct extends base.Base {
 		Expect(content).ToNot(BeEmpty())
 		Expect(content).To(ContainSubstring("Base: old.Base"))
 		Expect(content).To(ContainSubstring("Key: old.Key"))
+	})
+
+	It("Should leave a nested list of a shared generic of a changed type to the "+
+		"hand migration", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write("schemas/synnax/versions/base/v0.oracle", `
+Wrap struct<T extends record> {
+	value T
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/base.oracle", `
+@go output "core/pkg/service/base"
+
+Wrap struct<T extends record> {
+	value T
+}
+`)
+		write("schemas/synnax/versions/node/v0.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		write("schemas/synnax/versions/node/v1.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		chains := MustSucceed(versions.Discover(root))
+		resolver := versions.NewResolver(
+			chains, analyzer.NewStandardFileLoader(root),
+		)
+		table := resolution.NewTable()
+		diag := analyzer.AnalyzeSeeded(
+			`
+import "schemas/synnax/base"
+
+@go output "core/pkg/service/node"
+
+Item struct {
+	name string
+	color string
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+}
+`,
+			"schemas/synnax/node.oracle", "node",
+			analyzer.NewStandardFileLoader(root), table,
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
+			Resolutions: table, RepoRoot: root, Versions: resolver,
+		}))
+		var content string
+		for _, f := range resp.Files {
+			if f.Path == "core/pkg/service/node/versions/v1/migrate.gen.go" {
+				content = string(f.Content)
+			}
+		}
+		Expect(content).ToNot(BeEmpty())
+		Expect(content).To(ContainSubstring("Key: old.Key"))
+		Expect(content).ToNot(ContainSubstring("Groups: old.Groups"))
 	})
 
 	It("Should route a bumped dependency pin through its exported wrapper", func() {
@@ -380,7 +478,7 @@ Node struct {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -473,7 +571,7 @@ Node struct {
 			"schemas/synnax/node.oracle", "node",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -558,6 +656,154 @@ Board struct {
 				"Entries: entries",
 			},
 			[]string{"Entries: old.Entries"},
+		),
+		Entry("leaves a map of lists of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
+		Entry("leaves a list of maps of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
+		Entry("requires a hand-written step for an alias of a nested list of a "+
+			"changed type",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+}
+`,
+			true,
+			[]string{"return migrateGrid(ctx, old)"},
+			[]string{"Grid(old)"},
 		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
@@ -2959,6 +3205,131 @@ Scan struct {
 			[]string{"Msg: old.Msg", "Data: old.Data"},
 			nil,
 		),
+		Entry("migrates a struct whose type parameter default changed",
+			"channel",
+			`Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`,
+			true,
+			[]string{"func autoMigrateChannel", "Key: old.Key"},
+			[]string{"Value:"},
+		),
+		Entry("migrates an alias whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
+			[]string{"Value:", "X(old)"},
+		),
+		Entry("migrates a distinct type whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
+			[]string{"Value:", "X(old)"},
+		),
 	)
 
 	It("Should keep a member with another live output in a frozen migration", func() {
@@ -3038,7 +3409,7 @@ Tag struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}))
@@ -3083,7 +3454,7 @@ func generateMove(shared, nodeV0, nodeV1, live string, hand ...string) (string, 
 		"schemas/synnax/node.oracle", "node",
 		analyzer.NewStandardFileLoader(root), table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	resp, err := migrate.New().Generate(&plugin.Request{
 		Resolutions: table, RepoRoot: root, Versions: resolver,
 	})

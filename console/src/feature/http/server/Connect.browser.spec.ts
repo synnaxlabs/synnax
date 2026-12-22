@@ -249,6 +249,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Basic"));
     expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
+    expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
   it("should save basic auth with no password", async () => {

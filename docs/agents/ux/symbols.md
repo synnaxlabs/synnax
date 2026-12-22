@@ -73,24 +73,35 @@
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
-  the level, or darker where the level is already light.
+  the level, or darker where the level is already light. With its level color on Auto,
+  the line draws in the wall color.
+- A vessel shows its medium. A tank or cylinder with no fill color tints its inside in
+  the wall color at 10%, over an opaque ground, as a pipe at rest does. With its level
+  color on Auto, a tank's level fills at 65% of the wall color, opaque. A color that a
+  person picks draws as picked, and a picked fill draws under a live level.
 
 ## Live lines
 
 - A line with no source keeps its static look. In Telemetry, set a state to a local
-  value or read it from a channel. Tubes show State and Rate together before Contents.
-  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
-  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
-  electric signal and connection take Rate. Data takes Messages.
-- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
-  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+  value or read it from a channel. Tubes take Flow and Contents, and a capillary takes
+  Contents only. Vacuum, power, electric signal, and connection take Flow. Data takes
+  Messages.
+- One channel drives the flow of a line, and its data type decides what the line shows.
+  A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
+  form shows no nominal rate. Any other channel, or a local value, is a rate that sets
+  speed and direction. A line whose channel type is not known shows the unknown badge.
+- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
+  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
+  stops motion. The tint eases between values over 250 ms.
+- A line keeps the color its user picked in every state: with no flow, empty, stale, or
+  with no data. A missing reading or a deleted channel clears the tint and the marks. A
+  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
 - A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
-  while the line moves. Off removes it.
+  motion holds the marks still. A line has no glow.
 
 ## Line parts
 
@@ -141,8 +152,8 @@
   Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
   them too, since each draws a pair of the grid. A pick swaps the built-in name to the
   new pair, as one undo step. The node keeps each binding whose state the new valve has
-  and drops the rest. A label that still reads the old valve's label takes the new
-  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+  and drops the rest. A valve that still has the default name of the old one takes that
+  of the new one, as Change symbol does. A pick that keeps the pair changes nothing.
 - With several items selected, the Valve section edits each grid valve, and says "N of
   M" when other items are selected too. A part that the valves do not share shows Mixed.
   A pick sets that part on each valve, and each keeps its other part.
@@ -159,12 +170,12 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
-  unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
-  state has no source draws hollow in its color, a normally open valve too, so it reads
-  as neither open nor shut. Its Default field shows no entry, and an entry that a person
-  picks there draws instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
+  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
+  or stale badge shows that the data is lost. A built-in valve whose state has no source
+  draws hollow in its color, a normally open valve too, so it reads as neither open nor
+  shut. Its Default field shows no entry, and an entry that a person picks there draws
+  instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -187,9 +198,79 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
-  line gray with an empty casing, unless its stopped state has a color of its own. An
-  ejector's jet shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
+  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
+  shows only while it runs.
+- No line or part that takes its user's color turns gray for its state, because gray
+  would replace that color. Filled and empty show open and shut, running and stopped, or
+  on and off. The stale and unknown badges show lost data. A part that never takes the
+  user's color, such as a lamp, may rest in gray.
+
+## Readouts
+
+- One symbol, the Readout, shows any channel: a number, text, or the name of an entry
+  when it has an enumeration. The channel's type picks between them, so the form asks
+  for no kind. Never add a symbol for one kind of content.
+- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
+  weight 500. The units are one level down, 14 px in gray l9, with no divider before
+  them. A readout keeps the level it stores. A readout beside a symbol stores none, so
+  it is always h4.
+- The number, the word, and the text are gray l11, unless the readout has a text color.
+- With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
+  setpoint, and an input stay blank.
+- The color of a name's entry fills the strip under the box, and the person's fill,
+  stroke, and text color always stay. An entry with no color leaves the strip empty. An
+  enumeration with no colors has no strip. The box is as wide as the longest name, so it
+  stays still when the state changes, and the name sits in the middle.
+- A number and its units sit together in the middle of the box, with no divider. The
+  readout centers the longest number of the last 10 seconds, counted in digits before
+  the decimal point, so the decimal point stays still between 9.99 and 10.01. A minus
+  sign takes no part in the centering.
+- The text of a text channel sits in the middle of the box. Text wider than the box
+  starts at the left and fades at the right.
+- The width of a readout covers the whole box, units included, so two readouts with one
+  width are equally wide. With no width set, the box holds four whole digits in the
+  number's format, and it keeps its decimals and grows for a longer number. A number too
+  long for a width that the user set drops its decimals first, rounded, and gets them
+  back 10 seconds after the last long number. The box grows only when the whole digits
+  do not fit. A readout never hides a number behind a marker and never changes its
+  notation.
+- A number that matches no entry shows as the number and the unknown badge, never the
+  word Unknown, so an operator reads what the device sent. With no data the box shows
+  the dashes and has the badge.
+- With an enumeration or a text channel, the number's fields and the Redline tab hide.
+  Their stored settings stay.
+- The side connection points of a readout stay level with its number, with a strip or
+  without one, so a strip never bends a line. The bottom point sits under the strip.
+- Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
+  square. Each band's range is its color at 22%. A fill runs from the low end to the
+  value, in the color of the band it is in, or gray l9 below the first band. A value in
+  a band fills at least 4% of the strip. The number and the box never take a band's
+  color. A flashing band dims the fill to 25% over the box for the second half of each
+  second, never the number, and every flashing readout dims on one shared clock. A stale
+  value does not flash. A stale fill stays in place, faded to 40% over the box.
+- A symbol that names its state through an enumeration can show that state in a readout,
+  such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
+  symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
+  and the text of the Readout symbol, never a look of its own.
+- The word is the name of the entry that fills the body, from the same reading and the
+  same match, so the two never disagree. With no data the box shows the dashes, never
+  Closed, and the symbol's one badge shows that the data is lost. A reading that matches
+  no entry shows as its number.
+- A built-in symbol reads 0 and 1 with a tolerance. When a person picks an enumeration
+  with other values for it, the form stores an exact match, so each entry shows its own
+  name.
+- A readout starts on the side of the body away from the actuator, and it turns with the
+  symbol. A person drags it to another side, as a label, and it then stays on that side.
+  A drop on the start side lets it turn with the symbol again.
+- The readout of a valve's state and of a rate shows by default. Every other readout
+  hides by default, because the motion or the fill of the symbol shows its state. Show
+  readout on the Telemetry tab changes it. A node stores a choice only when it differs
+  from the default, so the default changes in one place, `showsReadoutByDefault`. A pump
+  sets its units, precision, and notation there too. A symbol with no channel, a local
+  state, or only a command has no reading, so it shows no readout.
+- Lines do not route around a readout, because its width can change with live data.
+- The rotate button of a selected symbol keeps clear of its label and its readout.
 
 ## Sensors
 
@@ -211,7 +292,8 @@
   middle with the value.
 - A process or position switch reads the switch enumeration and takes no command. A
   process switch's contact is open while normal and closed when tripped. A position
-  switch's light is lit while made. Both take the color of the state's entry.
+  switch's light is an outline that fills while made. Both take the color of the state's
+  entry.
 - Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
   bar take the node's color. Nothing else on a sensor does.
 - An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
@@ -223,7 +305,7 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol moves a label that reads the old symbol's label inside a bubble, and
+  Change symbol moves the label of a symbol with a default name inside a bubble, and
   moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
   above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
@@ -282,7 +364,7 @@
 - A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
   dilution unit read the switch enumeration and click to turn on and off. While on, a
   heater draws in the brightest ink, the analyzer's filament glows and its spectrum
-  lights, and helium fills a heat switch's gap and its capillary.
+  lights, and helium fills a heat switch's gap. Its capillary keeps the node's color.
 - A superconducting magnet reads the switch enumeration with no command. While it
   carries current, its field shows and its persistent switch's heater is lit.
 - A vacuum gauge holds its reading in a number state. Its display lights from the left
@@ -327,8 +409,8 @@
   meter sets its own ports, so a change to or from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
-- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
-  the node's color. Steel is in the sensors' grays.
+- The medium tints a meter's bore at 10%, as it tints a pipe's bore at rest, and the
+  walls take the node's color. Steel is in the sensors' grays.
 - A meter has no flange face of its own. A flanged pipe draws the whole flange at a
   meter, just past the fillets of its spool, as it does at every symbol but a valve.
 - `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
@@ -338,16 +420,17 @@
 ## Heat exchangers
 
 - An exchanger is cut open: one medium sits inside the other, and the outline names the
-  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  kind. Thirteen kinds, in the Heat exchangers group: general, U tube, fixed tube sheet,
   floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
-  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer. The heaters come
+  after them.
 - A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
   the shell side, with three U tubes or six straight tubes and four baffles inside. The
   tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
 - Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
   5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
   gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
-  spiral's winding) tints its bore at 28%, as a pipe does.
+  spiral's winding) tints its bore at 10%, as a pipe at rest does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
 - A plate and frame exchanger flanges its four ports itself, as the board draws them.
@@ -377,7 +460,7 @@
 
 ## Control
 
-- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+- Control hardware and safety devices are the Control hardware group: DAQ chassis, DAQ
   module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
   stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
 - Hardware is solid steel, seen from the front at its real proportion, in the sensors'
@@ -420,26 +503,28 @@
 
 ## Power
 
-- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+- Power devices are their own toolbar group, after the control hardware: battery, BMS,
   battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
   bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
-  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+  source, transformer, bus, ground, UPS, drive, power meter, insulation monitor, and
+  electric machine.
 - A device is a steel case in the sensors' grays, with a dark window that holds its IEC
   60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
   as a line with no tube, so a wire meets them with no step. Each end of a conductor is
   a handle.
 - Where the board tints the two sides of a converter or a transformer in two media, both
   take the node's color until color inheritance arrives.
-- A device reads the switch enumeration, on while energized, and takes no command. While
-  on, the marks and words in its window and a converter's tint take the color of its
-  state, and a fan's blades draw in the theme's brightest ink. While off, the marks are
-  gray l7. Fans stay still until a rate state can turn them.
+- A device reads the switch enumeration, on while energized, and takes no command. The
+  marks and words in its window take the color of its state, on or off. While on, the
+  window, or a power meter's face, tints at 22% of that color, and a fan's blades draw
+  in the theme's brightest ink. While off, the window has no tint. Fans stay still until
+  a rate state can turn them.
 - A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
   does, and are on while closed. A disconnect switch is worked by hand and only reports.
-  Closed, a blade lies on its axis and its qualifier is lit. Open, the blade swings up
-  32° and the load side is dead, in gray l6. A contactor's coil fills in the brightest
-  ink while on, as a valve's actuator fills.
-- A fuse is on while blown: its element parts at its neck and its load side is dead.
+  Closed, a blade lies on its axis. Open, the blade swings up 32°. Both sides keep the
+  node's color. A contactor's coil fills in the brightest ink while on, as a valve's
+  actuator fills.
+- A fuse is on while blown: its element parts at its neck and keeps its color.
 - A battery holds its state of charge in a number state. Its charge fills from the left
   over the state's range, and the line along its front moves with it. Its negative end,
   positive terminal, and sense harness are handles. A cycler has its AC side on the left
@@ -455,11 +540,11 @@
 
 ## Agitators
 
-- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+- Agitators are the Mixers and agitators group, after the heat exchangers: pitched blade
   turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
-  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
-  a line part in the process group. A jacketed reactor is a vessel with an agitator on
-  it, not a built-in.
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer, a
+  line part, comes last. A jacketed reactor is a vessel with an agitator on it, not a
+  built-in.
 - An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
   pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
   does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
@@ -583,8 +668,8 @@
 - A container selects as a group does: a click takes it, its members, and its lines, and
   a double-click goes inside.
 - Convert to container is on the menu of one box or one group. The container keeps the
-  size the box draws at and the box's label as its name, and takes in each part beside
-  it whose center its wall holds. It starts as a scope with the box outline.
+  size the box draws at and the name of the box, and takes in each part beside it whose
+  center its wall holds. It starts as a scope with the box outline.
 - Properties show Wall (Sealed, Shield, Enclosure, Scope) and Outline (Box, Can,
   Cabinet, Custom symbol). A custom outline shows a Symbol picker. A pick of a wall kind
   moves a built-in outline that is the outline of the old kind to that of the new kind:
@@ -624,24 +709,57 @@
 - A container draws its name above its wall, from its left edge, as a symbol draws its
   label. A container with no name draws none, and shows Container in the layers panel.
 
+## Symbol groups
+
+- The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
+  compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
+  groups come after them.
+- A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
+  sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
+  and a vent stack is a safety part. A heater goes with the heat exchangers.
+- Propulsion, Test equipment, and Cryogenics are field groups. Each holds only the parts
+  that its field alone uses, such as a thruster, a dynamometer, or a dilution unit.
+- Each group has its own icon, filled, in the look of the other Console icons. An icon
+  can be abstract when it reads as its kind, such as the signal of Sensors.
+- A code folder of drawings is not a group. Pluto lists the members of each group in one
+  table, and a symbol is in one group of its set at most.
+
+## Symbols tab
+
+- The groups are one list down the left side of the tab, and the list scrolls by itself.
+  The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
+- The symbol search and the Full and ISO switch sit in the toolbar header, after the
+  schematic's name.
+- New group is pinned at the end of the group list. Its dialog also offers Import group.
+- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
+  in its footer.
+
 ## ISO set
 
 - The library holds two sets of symbols: the full design, which is the default, and the
   ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
   Console remembers the pick for each schematic in its session. No setting changes the
   set of a schematic, a symbol, or a viewer.
+- A symbols tab cell shows its symbol at its size on the canvas at 100%, strokes
+  included, so a preview is a true miniature. Only a drawing too big for the cell
+  shrinks, as a whole. Each drawing stands on the bottom of its area, so a row of valves
+  shares one pipe line, and the title sits below it, clamped at two lines. The cell has
+  square corners.
 - The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
-  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
-  Both sets start with the General group.
+  Valves, Pumps and compressors, Fittings, Flowmeters, Safety, Heat exchangers, and
+  Mixers and agitators. Each ISO group has the name, icon, and place of its twin in the
+  full set. Both sets start with the General group.
 - An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
   filled with the ground, on lines that keep the full look. A solid mark takes the
   symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
   its F mark.
-- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
-  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
-  the colors of its entries never show. A symbol drawn in lines alone, such as an
-  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
-  fills its valve while open and its coil while energized.
+- An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
+  while it is open, running, or on, as a full design valve does, and is empty while it
+  is not. It never turns gray, and the colors of its entries never show. A symbol with
+  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
+  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
   symbol's color at the surface. Each keeps a tank's eight default points.
@@ -651,6 +769,21 @@
 - A pick of a set keeps the selected group when the set holds it, or a group of custom
   symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
   looks through the picked set.
+
+## Names and labels
+
+- Each symbol, line, and group has one name. The layers panel, the header of Properties,
+  the confirms, and a new line plot all use it.
+- A label draws the name, unless it has its own text. Show hides a label and keeps the
+  name. A button and an off-page reference have no Show, since the label is their face,
+  and a blank button can still send a command.
+- The Label section starts with Name, Text, and Show. An empty Text shows the name in
+  gray, since that is what the label draws. Rejected: a Name field above the tabs, which
+  takes a quarter of the panel.
+- With no name, a text box goes by its text, a line by its two ends, and any other item
+  by the default name of its type, such as Gate valve.
+- A new symbol takes the default name of its type. A text box, a drawn line, and a group
+  start with none.
 
 ## Schematic editing
 
@@ -733,12 +866,12 @@
   selection box, a symbol resize, a drag of a line segment, and a drag on the handle of
   a number field or a color picker in Properties. When a drag or a drop puts a symbol on
   a line and the line runs through it, one undo takes back both.
-- A dropped channel picks its symbol by data type, with no prompt: a number makes a
-  value and text makes a text display. Built-in channels drop the same way. A
-  `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
-  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
-  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
-  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
+- A dropped channel picks its symbol by data type, with no prompt: a number or text
+  makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
+  `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
+  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
+  stack in a column from the pointer, are selected, and undo in one step. A drop on a
+  symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
@@ -766,7 +899,7 @@
   scale on the screen. Handles keep their size up to 100% and grow with the square root
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
-  size.
+  size. The grid draws under every fill, so a tank or a group box covers it.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
@@ -834,8 +967,8 @@
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste
   skips group boxes and each field a target does not have, and a lock does not stop it.
-  Color follows the main color rule. Channels, label text, position, and keys are never
-  copied. A paste is one undo step.
+  Color follows the main color rule. Names, channels, label text, position, and keys are
+  never copied. A paste is one undo step.
 - The copied properties have their own store, so ⌘C and ⌘V keep the copied items. Copy
   and paste properties show and act only in edit mode, and the keys act only while the
   canvas has the focus.
@@ -883,8 +1016,8 @@
   Shift-click adds the range between two items, and Cmd-click adds or takes out one
   item, each with all it holds. Only a selection made on the canvas opens the groups
   that hold it.
-- A double-click opens the Properties tab. Rename is only on the menu. A group's name
-  goes to its box, and a symbol's name to its label.
+- A double-click opens the Properties tab. Rename is only on the menu, and works on a
+  symbol, a line, and a group.
 - Hover outlines the item on the canvas. A lock button shows on hover, and stays shown
   while the item is locked.
 - A right-click opens the canvas menu at the pointer, with the panel items on top:

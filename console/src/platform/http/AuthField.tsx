@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/http/AuthField.css";
-
 import type { http, rack } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -162,7 +160,7 @@ const LoginField = ({
     );
   };
   return (
-    <div className={CSS.BE("http-auth", "login")}>
+    <div className={CSS.B("login-field")}>
       <Input.Text value={value} onChange={onChange} />
       <Input.Item label="Password" padHelpText={false}>
         <Secret.Select

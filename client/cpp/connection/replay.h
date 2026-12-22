@@ -21,7 +21,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+namespace grpc::connectivity {
+class CheckResponse;
+}
 
 namespace synnax::connection {
 /// @brief holds the routes that the last answered check listed, and reports whether a

@@ -222,11 +222,7 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 			return err
 		}
 		if r.entries.changes == 0 && r.entries.Bound() && !r.entries.IsMultiple() {
-			return errors.Wrapf(
-				query.ErrNotFound,
-				"no %s found matching query",
-				types.PluralName[E](),
-			)
+			return errNoMatch[E]()
 		}
 		return nil
 	}
@@ -257,29 +253,34 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 		return false, err
 	}
 	if r.HasFilterKeys() {
-		keys := r.filter.keys.Keys()
-		if r.after != nil {
-			keys = storageOrder(keys, r.after)
-		}
-		if len(keys) == 0 {
-			return false, nil
-		}
-		if r.IsBareKeys() && r.prefix == nil {
-			return r.keysExist(snap, keys)
-		}
-		r.entries = Entries[K, E]{}
-		if _, err := r.execKeys(ctx, snap); err != nil {
-			return false, err
-		}
-		if r.keysRequired() {
-			return r.entries.changes == len(keys), nil
-		}
-		return r.entries.changes > 0, nil
+		return r.existsByKeys(ctx, snap)
 	}
 	r.entries = Entries[K, E]{}
 	r.limit = 1
 	if err := r.execFilter(ctx, snap); err != nil {
 		return false, err
+	}
+	return r.entries.changes > 0, nil
+}
+
+// existsByKeys is Exists for a query with filter keys.
+func (r Retrieve[K, E]) existsByKeys(ctx context.Context, snap Snapshot) (bool, error) {
+	keys := r.filter.keys.Keys()
+	if r.after != nil {
+		keys = storageOrder(keys, r.after)
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	if r.IsBareKeys() && r.prefix == nil {
+		return r.keysExist(snap, keys)
+	}
+	r.entries = Entries[K, E]{}
+	if _, err := r.execKeys(ctx, snap); err != nil {
+		return false, err
+	}
+	if r.keysRequired() {
+		return r.entries.changes == len(keys), nil
 	}
 	return r.entries.changes > 0, nil
 }
@@ -586,11 +587,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		return err
 	}
 	if r.entries.changes == 0 {
-		return errors.Wrapf(
-			query.ErrNotFound,
-			"no %s found matching query",
-			types.PluralName[E](),
-		)
+		return errNoMatch[E]()
 	}
 	return err
 }
@@ -604,9 +601,6 @@ const minWalkBatch = 128
 func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
 		matched []E
-		counted = set.New[K]()
-		moved   = make(map[K]E)
-		gorpCtx = newContext(ctx, snap)
 		batch   int
 		s       = sink[K, E]{reader: wrapReader[K, E](snap, r.keyPrefix)}
 	)
@@ -625,6 +619,48 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		matched = make([]E, 0, min(r.limit, minWalkBatch))
 		s.bind(&Entries[K, E]{entries: &matched}, false)
 	}
+	moved := make(map[K]E)
+	if err := r.walkOrdered(
+		newContext(ctx, snap),
+		&s,
+		batch,
+		snapshot,
+		moved,
+	); err != nil {
+		return err
+	}
+	s.flush()
+	switch {
+	case direct && len(moved) == 0:
+		r.entries.changes += s.kept
+		return nil
+	case direct:
+		matched = r.entries.values.all()
+	}
+	if snapshot || len(moved) > 0 {
+		matched = r.orderBy.sort(append(matched, slices.Collect(maps.Values(moved))...))
+	}
+	if r.limit > 0 {
+		matched = matched[:min(r.limit, len(matched))]
+	}
+	r.entries.replace(matched)
+	if r.entries.IsMultiple() || !r.entries.Bound() || len(matched) > 0 {
+		return nil
+	}
+	return errNoMatch[E]()
+}
+
+// walkOrdered walks the OrderQuery in batches of batch keys and keeps each match in s
+// until s holds the limit. A walk with snapshot set keeps every match. It adds the
+// matches that a commit moved out of walk order to moved, by key.
+func (r *Retrieve[K, E]) walkOrdered(
+	ctx Context,
+	s *sink[K, E],
+	batch int,
+	snapshot bool,
+	moved map[K]E,
+) error {
+	counted := set.New[K]()
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {
 		// A commit between two batches can move a counted key ahead of the walk.
 		if counted.Contains(k) {
@@ -633,7 +669,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		if r.limit > 0 {
 			s.left = r.limit - s.kept
 		}
-		_, match, err := r.filter.read(gorpCtx, k, r.prefix, &s)
+		_, match, err := r.filter.read(ctx, k, r.prefix, s)
 		if err != nil {
 			return err
 		}
@@ -657,24 +693,11 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			break
 		}
 	}
-	s.flush()
-	switch {
-	case direct && len(moved) == 0:
-		r.entries.changes += s.kept
-		return nil
-	case direct:
-		matched = r.entries.values.all()
-	}
-	if snapshot || len(moved) > 0 {
-		matched = r.orderBy.sort(append(matched, slices.Collect(maps.Values(moved))...))
-	}
-	if r.limit > 0 {
-		matched = matched[:min(r.limit, len(matched))]
-	}
-	r.entries.replace(matched)
-	if r.entries.IsMultiple() || !r.entries.Bound() || len(matched) > 0 {
-		return nil
-	}
+	return nil
+}
+
+// errNoMatch returns the error of a read of one entry that matches nothing.
+func errNoMatch[E any]() error {
 	return errors.Wrapf(
 		query.ErrNotFound,
 		"no %s found matching query",

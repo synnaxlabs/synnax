@@ -927,17 +927,17 @@ var _ = Describe("Writer", func() {
 			)
 
 			It(
-				"Should refuse an x1 channel that does not exist",
+				"Should refuse an x1 channel the Core never issued",
 				func(ctx SpecContext) {
 					plot := createPlot(ctx)
-					missing := channel.Key(1 << 30)
+					missing := channel.Key(404)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(lineplot.SetXChannelPayload{
 								Channel: &missing, Kind: xValue,
 							}),
 						}),
-					).To(MatchError(ContainSubstring("does not exist")))
+					).To(MatchError(ContainSubstring("was never issued")))
 				},
 			)
 
