@@ -1545,7 +1545,7 @@ describe("Kafka read form", () => {
             {
               message: message.key,
               time: fields[0].key,
-              bindings: fields.map(({ key }) => ({ field: key, channel: 0 })),
+              bindings: [{ field: fields[1].key, channel: 0 }],
             },
           ],
         });
@@ -1637,7 +1637,7 @@ describe("Kafka read form", () => {
         message: messages[1].key,
         time: faultTime.key,
       });
-      expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 2]);
+      expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 1]);
     });
 
     it("should link a new enumeration from a field with labels in the message of a new kind", async () => {
@@ -1774,7 +1774,7 @@ describe("Kafka read form", () => {
       ).toEqual([temp]);
     });
 
-    it("should index a new read of a held message by the time field that the message gains while the add saves", async () => {
+    it("should time a new read of a held message by the time field that the message gains while the add saves", async () => {
       const rec = await createRpmRecord();
       const untimed: icd.Message = {
         key: uuid.create(),
@@ -1829,7 +1829,7 @@ describe("Kafka read form", () => {
       });
       const [, read] = record.messages;
       expect(read.time).toBe(time.key);
-      expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+      expect(read.bindings.map(({ field }) => field)).not.toContain(time.key);
       const { messages } = await client.icds.retrieve(rec.icd);
       const message = messages.find(({ key }) => key === untimed.key);
       if (message == null) throw new Error("The fault message is gone");
@@ -1868,7 +1868,7 @@ describe("Kafka read form", () => {
       expect(record.messages[1]).toMatchObject({
         message: fault.message.key,
         time: fault.time.key,
-        bindings: [{ field: fault.time.key }, { field: fault.fault.key }],
+        bindings: [{ field: fault.fault.key }],
       });
     });
 
@@ -1900,7 +1900,7 @@ describe("Kafka read form", () => {
       ]);
       expect(record.messages[1].message).toBe(fault.message.key);
       expect(record.messages[1].bindings.map(({ field }) => field)).toEqual(
-        fields.map(({ key }) => key),
+        fields.slice(1).map(({ key }) => key),
       );
     });
 
@@ -2426,7 +2426,7 @@ describe("Kafka read form", () => {
         time: time.key,
       });
       expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual(
-        fields.map(({ key }) => key),
+        fields.slice(1).map(({ key }) => key),
       );
       const { messages } = await client.icds.retrieve(records[0].icd);
       expect(messages.map(({ name }) => name)).toEqual(["oven-1"]);
@@ -2499,13 +2499,12 @@ describe("Kafka read form", () => {
           "/state",
         ]);
         expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual([
-          time.key,
           temperature.key,
           fields[3].key,
         ]);
       });
 
-      it("should index a new key by the time field that the reused message gains", async () => {
+      it("should time a new key by the time field that the reused message gains", async () => {
         const temperature = createField("temperature", "float");
         const { draft, dev } = await renderRead({
           fields: [temperature],
@@ -2545,7 +2544,7 @@ describe("Kafka read form", () => {
         });
         const [read] = records[1].messages;
         expect(read.time).toBe(time.key);
-        expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+        expect(read.bindings.map(({ field }) => field)).not.toContain(time.key);
       });
 
       it("should add no record for a new key whose reused message is removed", async () => {
@@ -2604,7 +2603,7 @@ describe("Kafka read form", () => {
         time: time.key,
       });
       expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual(
-        fields.map(({ key }) => key),
+        fields.slice(1).map(({ key }) => key),
       );
     });
 
@@ -4595,7 +4594,10 @@ describe("Kafka read form", () => {
         "/time",
         "/pressure",
       ]);
-      expect(read.bindings).toHaveLength(3);
+      expect(read.bindings.map(({ field }) => field)).toEqual([
+        fields[0].key,
+        fields[2].key,
+      ]);
     });
 
     it("should keep a field that Any key reads pickable for a key with its own record", async () => {
@@ -5290,13 +5292,10 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
           time: time.key,
-          bindings: [
-            { field: temperature.key, channel: 0 },
-            { field: time.key, channel: 0 },
-          ],
+          bindings: [{ field: temperature.key, channel: 0 }],
         }),
       );
-      await screen.findByDisplayValue(`${dev.name}_oven_time`);
+      expect(screen.queryByDisplayValue(`${dev.name}_oven_time`)).toBeNull();
       expect(screen.queryByRole("treeitem", { name: /^time/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
@@ -5311,19 +5310,24 @@ describe("Kafka read form", () => {
       ["", false],
       [" of a record that is off", true],
     ])(
-      "should keep the index channel when the time moves to another field%s",
+      "should keep the channels on an old index when the time moves to another field%s",
       async (_, disabled) => {
         const timeCh = await createTimeChannel();
+        const ch = await client.channels.create({
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: timeCh.key,
+        });
+        const temperature = createField("temperature", "float");
         const time = createTimeField();
         const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
         const rec = await createRecord({
-          fields: [time, sent],
+          fields: [temperature, time, sent],
           time: time.key,
-          bound: { [time.key]: timeCh.key },
+          bound: { [temperature.key]: ch.key, [time.key]: timeCh.key },
         });
         const { draft } = await renderRead({ records: [{ ...rec, disabled }] });
         fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
-        await screen.findByDisplayValue(timeCh.name);
         fireEvent.click(await findDialogTriggerByText("time"));
         const dialogs = await screen.findAllByRole("dialog");
         fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("sent"));
@@ -5331,7 +5335,7 @@ describe("Kafka read form", () => {
           expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
             message: expect.any(String),
             time: sent.key,
-            bindings: [{ field: sent.key, channel: timeCh.key }],
+            bindings: [{ field: temperature.key, channel: ch.key }],
           }),
         );
       },
@@ -5369,10 +5373,7 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
           time: sent.key,
-          bindings: [
-            { field: time.key, channel: stamp.key },
-            { field: sent.key, channel: 0 },
-          ],
+          bindings: [{ field: time.key, channel: stamp.key }],
         }),
       );
     });
@@ -5383,19 +5384,18 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
           time: sent.key,
-          bindings: [
-            { field: time.key, channel: stamp.key },
-            { field: sent.key, channel: 0 },
-          ],
+          bindings: [{ field: time.key, channel: stamp.key }],
         }),
       );
     });
 
-    it("should not give the index to the old time field when it reads again", async () => {
+    it("should give the old time field a data channel with no index when it reads again", async () => {
       const sent = { ...createTimeField(), name: "sent_at", pointer: "/sent_at" };
       const logged = { ...createTimeField(), name: "logged_at", pointer: "/logged_at" };
+      const temperature = createField("temperature", "float");
       const { container, draft } = await renderRead({
-        fields: [createField("temperature", "float"), sent, logged],
+        fields: [temperature, sent, logged],
+        bound: { [temperature.key]: 0 },
       });
       const retrieveChannel = async (field: string) => {
         const bindings = await retrieveBindings(draft.key);
@@ -5408,8 +5408,7 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0].time).toBe(sent.key),
       );
       await deploy(container, draft.key);
-      const index = await retrieveChannel(sent.key);
-      expect(index.isIndex).toBe(true);
+      expect(await retrieveBindings(draft.key)).toHaveLength(1);
       fireEvent.click(await findDialogTriggerByText("sent_at"));
       const dialogs = await screen.findAllByRole("dialog");
       fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("logged_at"));
@@ -5424,14 +5423,14 @@ describe("Kafka read form", () => {
         ),
       );
       await deploy(container, draft.key);
-      expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
-      expect((await retrieveChannel(logged.key)).index).toBe(index.key);
+      const read = await retrieveChannel(sent.key);
+      expect([read.isIndex, read.index]).toEqual([false, 0]);
       fireEvent.click(await screen.findByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0].time).toBeUndefined(),
       );
       await deploy(container, draft.key);
-      expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+      expect((await retrieveChannel(sent.key)).key).toBe(read.key);
     });
   });
 
@@ -5813,22 +5812,6 @@ describe("Kafka read form", () => {
       expect(within(item).queryByRole("img", { name: "New channel" })).toBeNull();
     });
 
-    it("should preview the stored index of a record that binds none", async () => {
-      const index = await createTimeChannel();
-      const time = createTimeField();
-      const rec = await createRecord({
-        fields: [time, createField("temperature", "float")],
-        time: time.key,
-      });
-      await renderRead({
-        records: [rec],
-        beforeRender: async (dev) =>
-          await storeChannels(dev.key, rec, { index: index.key, channels: {} }),
-      });
-      fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
-      await screen.findByDisplayValue(index.name);
-    });
-
     it("should reuse the channels of a deploy that failed partway", async () => {
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await addMessage(rec, "status", [createField("pressure", "float")], KIND_MATCH);
@@ -5873,7 +5856,7 @@ describe("Kafka read form", () => {
       expect((await retrieveBindings(draft.key))[0].channel).toBe(channel);
     });
 
-    it("should create an index and a data channel for a record stamped by Kafka", async () => {
+    it("should create a data channel with no index for a record stamped by Kafka", async () => {
       const temperature = createField("temperature", "float");
       const { container, dev, draft } = await renderRead({ fields: [temperature] });
       const created = await deploy(container, draft.key);
@@ -5882,9 +5865,7 @@ describe("Kafka read form", () => {
       const dataCh = await client.channels.retrieve(binding.channel);
       expect(dataCh.name).toBe(`${dev.name}_oven_temperature`);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
-      const indexCh = await client.channels.retrieve(dataCh.index);
-      expect(indexCh.isIndex).toBe(true);
-      expect(indexCh.name).toBe(`${dev.name}_oven_time`);
+      expect(dataCh.index).toBe(0);
     });
 
     it("should name and store the channels of each topic apart", async () => {
@@ -5910,23 +5891,22 @@ describe("Kafka read form", () => {
       ).toBe(plant.ch.key);
     });
 
-    it("should bind the index field to the index of the data channels", async () => {
+    it("should create a data channel with no index and no channel for the time field", async () => {
       const time = createTimeField();
       const temperature = createField("temperature", "float");
       const { container, dev, draft } = await renderRead({
         fields: [time, temperature],
         recordKey: "pump",
         time: time.key,
+        bound: { [temperature.key]: 0 },
       });
       const created = await deploy(container, draft.key);
       const [read] = created.config.topics[0].records[0].messages;
-      const channelOf = (field: string) =>
-        read.bindings.find((b) => b.field === field)?.channel ?? 0;
-      const indexCh = await client.channels.retrieve(channelOf(time.key));
-      expect(indexCh.isIndex).toBe(true);
-      expect(indexCh.name).toBe(`${dev.name}_oven_pump_time`);
-      const dataCh = await client.channels.retrieve(channelOf(temperature.key));
-      expect(dataCh.index).toBe(indexCh.key);
+      expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
+      const dataCh = await client.channels.retrieve(read.bindings[0].channel);
+      expect(dataCh.index).toBe(0);
+      const name = [`${dev.name}_oven_pump_time`];
+      expect(await client.channels.retrieve({ name })).toEqual([]);
       expect(read.time).toBe(time.key);
     });
 
@@ -6003,7 +5983,7 @@ describe("Kafka read form", () => {
       expect(other.messages[0].bindings[0].channel).toBe(bindings[0].channel);
     });
 
-    it("should keep the channels of fields that have them", async () => {
+    it("should keep a channel on an index and give a new field one with no index", async () => {
       const index = await createTimeChannel();
       const existing = await client.channels.create({
         name: uniqueName("temperature"),
@@ -6019,7 +5999,7 @@ describe("Kafka read form", () => {
       const created = await deploy(container, draft.key);
       const [a, b] = created.config.topics[0].records[0].messages[0].bindings;
       expect(a.channel).toBe(existing.key);
-      expect((await client.channels.retrieve(b.channel)).index).toBe(index.key);
+      expect((await client.channels.retrieve(b.channel)).index).toBe(0);
     });
 
     it("should create virtual channels with no index for string fields", async () => {
@@ -6033,7 +6013,7 @@ describe("Kafka read form", () => {
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
     });
 
-    it("should give each message of a record its own index", async () => {
+    it("should give each message of a record channels with no index", async () => {
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await addMessage(rec, "flow", [createField("rate", "float")], KIND_MATCH);
       const { container, dev, draft } = await renderRead({ records: [rec] });
@@ -6042,10 +6022,10 @@ describe("Kafka read form", () => {
       const a = await client.channels.retrieve(first.bindings[0].channel);
       const b = await client.channels.retrieve(second.bindings[0].channel);
       expect(b.name).toBe(`${dev.name}_oven_rate`);
-      expect(a.index).not.toBe(b.index);
+      expect([a.index, b.index]).toEqual([0, 0]);
     });
 
-    it("should store a string field on the index of a number field", async () => {
+    it("should store a string field beside a number field", async () => {
       const { container, draft } = await renderRead({
         fields: [createField("mode", "string"), createField("temperature", "float")],
       });
@@ -6056,7 +6036,7 @@ describe("Kafka read form", () => {
       expect(modeCh.virtual).toBe(false);
       expect(modeCh.dataType.equals(DataType.STRING)).toBe(true);
       const temperatureCh = await client.channels.retrieve(temperature.channel);
-      expect(modeCh.index).toBe(temperatureCh.index);
+      expect([modeCh.index, temperatureCh.index]).toEqual([0, 0]);
     });
 
     it("should refuse a record that reads no fields", async () => {

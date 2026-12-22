@@ -147,17 +147,12 @@ const messageProps = (
   entry: bus.ReadEntry,
   read: number,
   prefix: string,
-): MessageProps => {
-  const { time, bindings } = entry.messages[read];
-  return {
-    path: entryPath(entry.key),
-    read,
-    prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
-    sourceLabel: "Arrival time",
-  };
-};
+): MessageProps => ({
+  path: entryPath(entry.key),
+  read,
+  prefix,
+  sourceLabel: "Arrival time",
+});
 
 interface EntryDetailsProps {
   /** The key of the entry. */

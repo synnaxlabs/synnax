@@ -9,7 +9,7 @@
 
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -19,7 +19,7 @@ import {
   ReadAdapter,
   WriteAdapter,
 } from "@/framer/adapter";
-import { Frame, NotFoundError } from "@/index";
+import { AccessDeniedError, Frame, NotFoundError, Unreachable } from "@/index";
 
 const INDEX = new channel.Channel({
   key: 1,
@@ -64,6 +64,98 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
 // read adapts frame as a read of keys.
 const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
   (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
+
+describe("A time that the read did not bring", () => {
+  type ClockReader = (clock: channel.Key) => Promise<void>;
+  const untimed = (): Frame => new Frame([3], [values([1, 2], 0n, 1)]);
+  const DENIED =
+    "No access to the time of d. Its times are on channel 1. Ask an administrator for " +
+    "access to that channel. You can still read the values of d";
+
+  // open returns an adapter over keys and the clocks that it asked the Core about.
+  const open = async (keys: channel.Key[] | channel.Name[], answer: ClockReader) => {
+    const asked: channel.Key[] = [];
+    const adapter = await ReadAdapter.open(retrieveChannels, keys, async (clock) => {
+      asked.push(clock);
+      await answer(clock);
+    });
+    return { adapter, asked };
+  };
+  const refuse: ClockReader = async () => {
+    throw new AccessDeniedError("no access");
+  };
+
+  it.each([[[3]], [["d"]]])(
+    "should name the channel and its clock when the Core refuses the clock of %s",
+    async (keys) => {
+      const { adapter, asked } = await open(keys, refuse);
+      const fr = await adapter.adaptStored(untimed());
+      const copy = new Frame();
+      copy.push(fr);
+      for (const f of [fr, new Frame(fr), copy]) {
+        const col = keys[0];
+        expect(() => f.time(col as channel.Key)).toThrow(AccessDeniedError);
+        expect(() => f.time(col as channel.Key)).toThrow(DENIED);
+        expect(() => f.time(f.series[0])).toThrow(DENIED);
+        expect(Array.from(f.get(col as channel.Key))).toEqual([1, 2]);
+      }
+      expect(asked).toEqual([1]);
+    },
+  );
+
+  it("should not wait for the Core in a live frame", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { adapter, asked } = await open([3], async () => await answer.promise);
+    const fr = adapter.adapt(untimed(), true);
+    expect(asked).toEqual([]);
+    expect(() => fr.time(3)).toThrow(NotFoundError);
+    answer.reject(new AccessDeniedError("no access"));
+    await vi.waitFor(() => expect(() => fr.time(3)).toThrow(DENIED));
+    expect(asked).toEqual([1]);
+  });
+
+  it.each([
+    ["allows the clock", async () => {}],
+    [
+      "has no such clock",
+      async () => {
+        throw new NotFoundError("gone");
+      },
+    ],
+    [
+      "is away",
+      async () => {
+        throw new Unreachable();
+      },
+    ],
+  ])("should not blame access when the Core %s", async (_, answer) => {
+    const { adapter, asked } = await open([3], answer);
+    const fr = await adapter.adaptStored(untimed());
+    expect(() => fr.time(3)).toThrow(NotFoundError);
+    expect(asked).toEqual([1]);
+  });
+
+  it.each([
+    [
+      "the frame holds",
+      [3],
+      [
+        [3, 1],
+        [values([1], 0n, 1), stamps([5n], 0n, 1)],
+      ],
+    ],
+    ["the read asks for as a channel", [3, 1], [[3], [values([1], 0n, 1)]]],
+    ["no sample needs", [3], [[3], [values([], 0n, 1)]]],
+    ["the channel does not have", [4], [[4], [values([1], 0n, 0)]]],
+  ] as Array<[string, channel.Key[], [channel.Key[], Series[]]]>)(
+    "should not ask about a time that %s",
+    async (_, keys, [cols, series]) => {
+      const { adapter, asked } = await open(keys, refuse);
+      await adapter.adaptStored(new Frame(cols, series));
+      expect(asked).toEqual([]);
+    },
+  );
+});
 
 describe("Frame.time across copies", () => {
   // timed returns a read of channel 3 whose time is on clock 1.
@@ -218,6 +310,56 @@ describe("Frame.time", () => {
     );
     expect(fr.time(3).series.map((s) => s.length)).toEqual([2, 1]);
     expect(Array.from(fr.time(3))).toEqual([5n, 6n, 9n]);
+  });
+
+  it("should give a series its time from the one series that holds it whole", async () => {
+    const fr = await read(
+      [3],
+      new Frame(
+        [3, 1, 1],
+        [
+          values([3, 4, 5], 2n, 1),
+          stamps([1n, 2n, 3n, 4n, 5n, 6n], 0n, 1),
+          stamps([3n, 4n], 2n, 1),
+        ],
+      ),
+    );
+    expect(fr.time(3).series).toHaveLength(1);
+    expect(Array.from(fr.time(3))).toEqual([3n, 4n, 5n]);
+  });
+
+  it("should give the first of two time series that start at one alignment", async () => {
+    const fr = await read(
+      [3],
+      new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]),
+    );
+    fr.push(
+      await read([3], new Frame([3, 1], [values([1], 0n, 1), stamps([6n], 0n, 1)])),
+    );
+    expect(Array.from(fr.time(3))).toEqual([5n, 5n]);
+  });
+
+  it("should not look at every time series for each data series", async () => {
+    const count = 1024;
+    const each = Array.from({ length: count }, (_, i) => i);
+    const fr = await read(
+      [3],
+      new Frame(
+        [...each.map(() => 3), ...each.map(() => 1)],
+        [
+          ...each.map((i) => values([i], BigInt(2 * i), 1)),
+          ...each.map((i) => stamps([BigInt(i)], BigInt(2 * i), 1)),
+        ],
+      ),
+    );
+    const lengths = vi.spyOn(Series.prototype, "length", "get");
+    try {
+      expect(fr.time(3).series).toHaveLength(count);
+      expect(lengths.mock.calls.length).toBeLessThan(32 * count);
+    } finally {
+      lengths.mockRestore();
+    }
+    expect(Array.from(fr.time(3))).toEqual(each.map(BigInt));
   });
 
   it("should step through the alignments of a reduced read by its multiple", async () => {

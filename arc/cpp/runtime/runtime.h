@@ -398,11 +398,10 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         writes.insert(key);
     const auto outputs = writes;
 
-    std::vector<types::ChannelKey> keys;
-    keys.reserve(reads.size() + writes.size());
-    keys.insert(keys.end(), reads.begin(), reads.end());
-    keys.insert(keys.end(), writes.begin(), writes.end());
-    auto [digests, state_err] = cfg.retrieve_channels(keys);
+    // A program can read a channel that it writes, and each digest makes a time group.
+    auto named = reads;
+    named.insert(writes.begin(), writes.end());
+    auto [digests, state_err] = cfg.retrieve_channels({named.begin(), named.end()});
     if (state_err) return {nullptr, state_err};
     std::set<types::ChannelKey> indexes;
     for (const auto &d: digests)

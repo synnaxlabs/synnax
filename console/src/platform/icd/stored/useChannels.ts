@@ -16,8 +16,8 @@ import type { Task } from "@/platform/task";
 
 export interface Channels {
   /**
-   * Each stored channel that exists, by key. It holds index channels too, so the time
-   * field's index is found; {@link bindingsOf} never binds a field to one.
+   * Each stored channel that exists, by key. {@link bindingsOf} never binds a field to
+   * an index channel among them.
    */
   channels: ReadonlyMap<channel.Key, Channel>;
   /**
@@ -39,9 +39,9 @@ export const useChannels = (
   );
   return {
     channels: new Map(
-      data?.map(({ key, dataType, isIndex, index }) => [
+      data?.map(({ key, dataType, isIndex }) => [
         key,
-        { dataType: dataType.toString(), index: isIndex ? key : index },
+        { dataType: dataType.toString(), isIndex },
       ]),
     ),
     bindDisabled: keys.length > 0 && variant !== "success",

@@ -14,7 +14,7 @@ from examples.modbus import ModbusSim
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index, create_virtual_channel
+from framework.utils import create_virtual_channel
 from tests.driver.modbus_task import assert_sim_coils
 from tests.driver.outage_case import (
     LEAD,
@@ -110,10 +110,7 @@ class _OutageControl(ModbusOutageCase):
     def setup(self) -> None:
         super().setup()
         for name in (COMMAND, STATE):
-            index = create_time_index(self.core, f"{name}_time")
-            self.core.channels.create(
-                name=name, data_type=sy.DataType.UINT8, index=index.key
-            )
+            self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
         create_virtual_channel(self.core, TRIGGER, data_type=sy.DataType.UINT8)
 
     def _arc(self, name: str, source: str) -> sy.Task:
@@ -180,8 +177,8 @@ class _OutageControl(ModbusOutageCase):
 
         def check() -> None:
             for channel in (COMMAND, STATE):
-                frame = self.core.read(window, [f"{channel}_time", channel])
-                times = frame[f"{channel}_time"].to_numpy()
+                frame = self.core.read(window, [channel])
+                times = frame.time(channel).to_numpy()
                 check_gap(channel, times, outage=outage, spacing=SPACING)
                 check_handoff(channel, times, frame[channel].to_numpy(), outage=outage)
 
