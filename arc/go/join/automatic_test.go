@@ -694,13 +694,13 @@ var _ = Describe("Join with no primary", func() {
 					apart := r.IntN(2) == 0
 					last := telem.TimeStampMin
 					for k, t := range other.stamps {
+						if misses && k > 0 && r.IntN(4) == 0 {
+							continue
+						}
 						if apart {
 							t = max(t, last+1)
 						}
 						last = t
-						if misses && k > 0 && r.IntN(4) == 0 {
-							continue
-						}
 						in := &inputs[i]
 						in.stamps = append(in.stamps, t)
 						if alone {
