@@ -282,6 +282,11 @@ class AccessClient(ResourceClient):
         self.layout.page.get_by_placeholder(
             self.USER_SEARCH_PLACEHOLDER, exact=True
         ).fill(name)
+        # The Core filters the list. A click before the result lands can miss the user.
+        others = self.layout.page.locator(self.USER_ITEM_SELECTOR).filter(
+            has_not_text=name
+        )
+        expect(others).to_have_count(0, timeout=5000)
         item = self._user_items(name).first
         try:
             item.wait_for(state="visible", timeout=5000)
