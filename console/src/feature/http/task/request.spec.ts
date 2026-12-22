@@ -139,6 +139,54 @@ describe("HTTP.Task.Request", () => {
       });
       expect(next.bindings).toEqual([createValue(page.key, "1")]);
     });
+
+    describe("a parameter bound to an empty value", () => {
+      const flag = createParameter("flag", "query");
+      const empty = {
+        http: icd.httpRequestZ.parse({ parameters: [page, flag] }),
+        bindings: [createValue(page.key, "1"), createValue(flag.key, "")],
+      };
+
+      it("should keep its empty binding on an edit of another row", () => {
+        const next = Request.setRows(empty, "query", [
+          { name: "page", value: "2" },
+          { name: "flag", value: "" },
+        ]);
+        expect(next.bindings).toEqual([
+          createValue(page.key, "2"),
+          createValue(flag.key, ""),
+        ]);
+      });
+
+      it("should bind a typed value, and bind nothing once the value is cleared again", () => {
+        const typed = Request.setRows(empty, "query", [
+          { name: "page", value: "1" },
+          { name: "flag", value: "x" },
+        ]);
+        expect(typed.bindings).toEqual([
+          createValue(page.key, "1"),
+          createValue(flag.key, "x"),
+        ]);
+        const cleared = Request.setRows(
+          { ...empty, bindings: typed.bindings },
+          "query",
+          [
+            { name: "page", value: "1" },
+            { name: "flag", value: "" },
+          ],
+        );
+        expect(cleared.bindings).toEqual([createValue(page.key, "1")]);
+      });
+
+      it("should keep its binding on a rename of its row", () => {
+        const next = Request.setRows(empty, "query", [
+          { name: "page", value: "1" },
+          { name: "on", value: "" },
+        ]);
+        expect(next.http.parameters).toEqual([page, { ...flag, name: "on" }]);
+        expect(next.bindings).toEqual(empty.bindings);
+      });
+    });
   });
 
   describe("removeParameter", () => {
@@ -175,6 +223,12 @@ describe("HTTP.Task.Request", () => {
     it("should unbind an empty value of a parameter with no default", () => {
       const id = createParameter("id", "path");
       expect(Request.typeValue([createValue(id.key, "1")], id, "")).toEqual([]);
+    });
+
+    it("should keep the binding of a value that the parameter shows now", () => {
+      const id = createParameter("id", "path");
+      const bindings = [createValue(id.key, "")];
+      expect(Request.typeValue(bindings, id, "")).toBe(bindings);
     });
   });
 

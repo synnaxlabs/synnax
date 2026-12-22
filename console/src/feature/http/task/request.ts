@@ -137,10 +137,25 @@ const typedValue = (value: string): string | undefined =>
   value === "" ? undefined : value;
 
 /**
+ * @returns bindings with the value that a user types for the parameter of field. A
+ * value that the parameter shows now keeps its binding as it is, so an empty value
+ * that the endpoint binds stays bound until the user changes it.
+ */
+const retype = (
+  bindings: icd.WriteBinding[],
+  field: icd.FieldKey,
+  value: string,
+): icd.WriteBinding[] =>
+  value === (valueOf(bindings, field) ?? "")
+    ? bindings
+    : setValue(bindings, field, typedValue(value));
+
+/**
  * @returns edit with the parameters of location set to rows. A row edits the name and
- * the value of the parameter at its position. Each row past the last parameter makes
- * an open parameter, with no default, and a binding of its value, as the migration of
- * a header or a query parameter does. An empty value binds nothing.
+ * the value of the parameter at its position, and a row whose value the parameter
+ * shows now keeps its binding. Each row past the last parameter makes an open
+ * parameter, with no default, and a binding of its value, as the migration of a header
+ * or a query parameter does. A changed or new empty value binds nothing.
  */
 export const setRows = (
   edit: Edit,
@@ -153,7 +168,7 @@ export const setRows = (
     const i = held.indexOf(p);
     if (i < 0 || i >= rows.length) return p;
     const { name, value } = rows[i];
-    bindings = setValue(bindings, p.key, typedValue(value));
+    bindings = retype(bindings, p.key, value);
     return name === p.name ? p : { ...p, name };
   });
   const added = rows.slice(held.length).map(({ name, value }) => {
@@ -175,13 +190,13 @@ export const removeParameter = (edit: Edit, key: icd.FieldKey): Edit => ({
 
 /**
  * @returns bindings with the value that a user types for the parameter of entry: none
- * for an empty value.
+ * for a changed empty value.
  */
 export const typeValue = (
   bindings: icd.WriteBinding[],
   entry: Pick<Entry, "key">,
   value: string,
-): icd.WriteBinding[] => setValue(bindings, entry.key, typedValue(value));
+): icd.WriteBinding[] => retype(bindings, entry.key, value);
 
 /**
  * @returns a new request message of line with a JSON payload of no fields, named after

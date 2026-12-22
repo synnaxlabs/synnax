@@ -1460,6 +1460,40 @@ describe("Read", () => {
     expect(value.placeholder).toBe("Empty");
   });
 
+  it("should keep an empty query value that the endpoint binds when another query value changes", async () => {
+    const page = icd.httpParameterZ.parse({ name: "page", location: "query" });
+    const flag = icd.httpParameterZ.parse({ name: "flag", location: "query" });
+    const bind = (field: string, value: string): icd.WriteBinding => ({
+      type: "value",
+      field,
+      value: { type: "string", value },
+    });
+    const { draft } = await renderWithServer([
+      await createEndpoint({
+        key: "ep1",
+        path: "/data",
+        parameters: [page, flag],
+        values: [bind(page.key, "1"), bind(flag.key, "")],
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const value = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Value 2",
+    });
+    expect(value.placeholder).toBe("Empty");
+    commitCell("Value 1", "2");
+    await waitFor(async () => {
+      const [saved] = await retrieveEndpoints(draft.key);
+      expect(saved.request?.bindings).toEqual([
+        bind(page.key, "2"),
+        bind(flag.key, ""),
+      ]);
+    });
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Value 2" }).placeholder,
+    ).toBe("Empty");
+  });
+
   it("should show the default of a header while the endpoint gives it no value", async () => {
     const accept = icd.httpParameterZ.parse({
       name: "Accept",
