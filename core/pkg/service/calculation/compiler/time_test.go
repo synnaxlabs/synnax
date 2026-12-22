@@ -50,9 +50,8 @@ var _ = Describe("time.of", func() {
 			LocalIndex: index.LocalKey,
 		})
 	}
-	// compileCalc creates the calculation name of expression and compiles it. A
-	// calculation that fails to compile cannot be created, so a spec of a failure
-	// creates one that reads a channel and changes its expression in change.
+	// compileCalc creates the calculation name of expression, applies change to it, and
+	// compiles it.
 	compileCalc := func(
 		ctx SpecContext,
 		name, expression string,
@@ -73,8 +72,8 @@ var _ = Describe("time.of", func() {
 			Calculation:    c,
 		})
 	}
-	// compileInvalid creates a calculation that reads read, then compiles expression in
-	// its place.
+	// compileInvalid compiles expression in place of that of a calculation that reads
+	// read, since a calculation that fails to compile cannot be created.
 	compileInvalid := func(
 		ctx SpecContext,
 		name string,
@@ -82,17 +81,12 @@ var _ = Describe("time.of", func() {
 		expression string,
 	) (compiler.Module, error) {
 		GinkgoHelper()
-		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
-			Expression: "return " + read.Name,
-		}))
-		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
-		c.Expression = expression
-		return compiler.Compile(ctx, db, compiler.Config{
-			ChannelService: channelSvc,
-			Channel:        out,
-			Calculation:    c,
-		})
+		return compileCalc(
+			ctx,
+			name,
+			"return "+read.Name,
+			func(c *calculation.Calculation) { c.Expression = expression },
+		)
 	}
 	nodesOf := func(mod compiler.Module, typ string) []ir.Node {
 		return lo.Filter(
@@ -119,6 +113,19 @@ var _ = Describe("time.of", func() {
 		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
 		Expect(body(mod)).ToNot(ContainSubstring("time.of"))
 		Expect(mod.Dependencies.Reads.Contains(a.Key())).To(BeTrue())
+	})
+
+	It("Should rewrite a call in a placeholder of a format string", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_fmt_a")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_fmt",
+			`return f"at {time.of(time_of_fmt_a)}"`,
+		))
+		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
+		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("{time_of_%d}", a.Key())))
 	})
 
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {

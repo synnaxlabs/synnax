@@ -101,6 +101,14 @@ std::string State::channel_text(const types::ChannelKey key) const {
     return "channel " + std::to_string(key);
 }
 
+x::errors::Error
+State::convertible(const types::ChannelKey key, const x::telem::Series &ser) const {
+    const auto it = this->data_types.find(key);
+    if (it == this->data_types.end() || ser.data_type() == it->second)
+        return x::errors::NIL;
+    return x::telem::convert(ser, it->second).second;
+}
+
 std::pair<Series, x::errors::Error>
 State::convert(const types::ChannelKey key, const Series &data) const {
     const auto it = this->data_types.find(key);

@@ -80,7 +80,7 @@ var (
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"alarm_at = time.of(pressure)\ntime.of(pressure) -> pressure_time",
+			"alarm_at = time.of(pressure)\ntime.of(pressure) -> pressure_stamps",
 		),
 	)
 	formatDoc = doc.New(

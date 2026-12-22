@@ -177,9 +177,12 @@ class On : public runtime::node::Node {
         const ::x::telem::Series &time,
         const size_t from
     ) const {
-        if (this->emits == Emits::Time) return {time.deep_copy(), x::errors::NIL};
-        if (from == 0) return ::x::telem::convert(ser, this->data_type);
-        return ::x::telem::convert(tail(ser, from), this->data_type);
+        if (from > 0) return this->data_of(tail(ser, from), time, 0);
+        // A node of samples skips a series that does not convert, and a function that
+        // reads both must get each sample with its own stamp.
+        if (this->emits == Emits::Time)
+            return {time.deep_copy(), this->state.convertible(this->curr_key, ser)};
+        return ::x::telem::convert(ser, this->data_type);
     }
 
     /// @brief moves the cursor past ser, whose ingest number is number and which

@@ -424,15 +424,18 @@ func (s *source) Next(ctx node.Context) {
 		} else if out, timeSeries, ok = s.alignToClock(number, ser, ab); !ok {
 			continue
 		}
+		var err error
 		if s.times {
-			out = timeSeries
+			// A source of samples skips such a series, and a function that reads both
+			// must get each sample with its own stamp.
+			out, err = timeSeries, s.state.convertible(s.currKey, out)
 		} else {
-			var err error
-			if out, err = telem.Convert(out, s.dataType); err != nil {
-				ctx.ReportError(s.state.readError(s.currKey, err))
-				s.take(number, ser, ab)
-				continue
-			}
+			out, err = telem.Convert(out, s.dataType)
+		}
+		if err != nil {
+			ctx.ReportError(s.state.readError(s.currKey, err))
+			s.take(number, ser, ab)
+			continue
 		}
 		*s.Output(0) = out
 		*s.OutputTime(0) = timeSeries
@@ -548,6 +551,17 @@ func (e ReadError) Error() string {
 
 // Unwrap returns the cause.
 func (e ReadError) Unwrap() error { return e.Err }
+
+// convertible returns the error of the conversion of ser to the data type of the
+// channel with key, or nil when it converts.
+func (ps *ProgramState) convertible(key uint32, ser telem.Series) error {
+	dt, ok := ps.dataTypes[key]
+	if !ok {
+		return nil
+	}
+	_, err := telem.Convert(ser, dt)
+	return err
+}
 
 func (ps *ProgramState) readError(key uint32, err error) ReadError {
 	return ReadError{Key: key, Name: ps.names[key], Err: err}

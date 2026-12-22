@@ -578,7 +578,7 @@ import time
 
 func stamp() {
     if pressure > 2.0 {
-        pressure_time = time.of(pressure) // the stamp of the value that the if read
+        alarm_at = time.of(pressure) // the stamp of the value that the if read
     }
 }
 time.of(pressure) -> pressure_stamps

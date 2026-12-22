@@ -145,13 +145,17 @@ func (c *Calculator) reportMissing(ctx context.Context, report Report) {
 	if c.waited < missingSteps || slices.Equal(missing, c.missing) {
 		return
 	}
-	sentences := make([]string, len(missing))
-	for i, in := range missing {
-		sentences[i] = fmt.Sprintf(
+	sentences := make([]string, 0, len(missing))
+	for _, in := range missing {
+		sentence := fmt.Sprintf(
 			"%s has no value yet, so %s has no output.",
 			c.cfg.Module.JoinInputs[in].Name,
 			c.Channel().Name,
 		)
+		// The samples and the stamps of one channel are two inputs.
+		if !slices.Contains(sentences, sentence) {
+			sentences = append(sentences, sentence)
+		}
 	}
 	if report(ctx, c.Channel().Key(), c.expression(), Status{
 		Name:        c.Channel().Name,

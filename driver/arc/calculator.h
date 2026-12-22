@@ -380,12 +380,16 @@ private:
     /// @brief returns the warning of the missing inputs that each module shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
-        for (const auto &m: this->modules)
+        for (const auto &m: this->modules) {
+            // The samples and the stamps of one channel are two inputs.
+            std::set<std::string> named;
             for (const auto input: m.shown) {
+                if (!named.insert(m.joined[input]).second) continue;
                 if (!description.empty()) description += ' ';
                 description += m.joined[input] + " has no value yet, so " + m.name +
                                " has no output.";
             }
+        }
         if (description.empty()) return {};
         return {"Input has no value", description};
     }

@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "name": "load the stamp of a stored sample, not its value",
+      "stored": { "values": [200], "start": 2 },
+      "out": 2
+    },
+    {
+      "name": "load the stamp of the last of several stored samples",
+      "stored": { "values": [300, 100, 200], "start": 4 },
+      "out": 6
+    }
+  ]
+}
