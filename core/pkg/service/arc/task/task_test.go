@@ -4637,11 +4637,8 @@ var _ = Describe("Task", func() {
 			It(
 				"Should store and send the commands of the other valves of a cycle",
 				func(ctx SpecContext) {
-					var (
-						names            []string
-						indexes, sensors [3]channel.Channel
-						valves           [3]channel.Channel
-					)
+					var indexes, sensors, valves [3]channel.Channel
+					names := make([]string, 0, 2*len(valves)+2)
 					for i := range valves {
 						indexes[i], valves[i] = createIndexed(ctx, "refused_valve")
 						_, sensors[i] = createIndexed(ctx, "refused_sensor")
@@ -4668,6 +4665,58 @@ var _ = Describe("Task", func() {
 							values, _ := readStored(ctx, indexes[i], valves[i])
 							g.Expect(values).To(Equal([]uint8{want}))
 						}
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and not send a command that is old, and send the next one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "old_valve")
+					_, sensor := createIndexed(ctx, "old_sensor")
+					receive := streamValves(ctx, valve)
+					click := telem.Now()
+					person := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{valveIdx.Key(), valve.Key()},
+						Start:          click,
+						ControlSubject: testSubject,
+					}))
+					Expect(person.Write(frame.NewMulti(
+						channel.Keys{valveIdx.Key(), valve.Key()},
+						[]telem.Series{
+							telem.NewSeriesV(click),
+							telem.NewSeriesV[uint8](1),
+						},
+					))).To(BeTrue())
+					Expect(person.Close()).To(Succeed())
+					receive(valve, 1)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n", sensor.Name, valve.Name,
+					)}, "test-old")
+					old := click.Add(-2 * telem.Second)
+					next := click.Add(telem.Millisecond)
+					write := openSensors(ctx, old, sensor)
+					write(sample{old, 2})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(SatisfyAll(
+							ContainSubstring(
+								"since the start, but did not send them on: "+
+									valve.Name+" (1).",
+							),
+							ContainSubstring("on the clock `"+valveIdx.Name+
+								"`, 2s before the other command"),
+						))
+					}).Should(Succeed())
+					write(sample{next, 3})
+					receive(valve, 3)
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{2, 1, 3}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{old, click, next}))
 					}).Should(Succeed())
 				},
 			)

@@ -98,6 +98,13 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
+	// subject is the key of the control subject of the session.
+	subject string
+	// commands holds the times of the last commands on each indexed data channel of the
+	// session. It is nil when the session does not stream.
+	commands map[cesium.ChannelKey]*commandTimes
+	// skipsLate is Config.SkipsLate.
+	skipsLate bool
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
@@ -147,7 +154,12 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
+		subject:         cfg.ControlSubject.Key,
+		skipsLate:       *cfg.SkipsLate,
 		sync:            *cfg.Sync,
+	}
+	if cfg.Mode.stream() {
+		ses.commands = s.controls.openCommands(ws)
 	}
 	ses.skipLacked = ses.lackedAtRead
 	return ses
@@ -685,7 +697,8 @@ func (s *session) maybeSync(ctx context.Context) error {
 }
 
 // relay sends written, the frame that the Cesium writers returned for a write of the
-// keys in, and leased to the relay as one frame when the writer streams.
+// keys in, and leased to the relay as one frame when the writer streams. A session that
+// skips late samples first takes the old commands out of written.
 func (s *session) relay(
 	ctx context.Context,
 	in []cesium.ChannelKey,
@@ -695,6 +708,10 @@ func (s *session) relay(
 	if !s.mode.stream() {
 		return nil
 	}
+	if s.skipsLate {
+		written = s.holdOld(written)
+	}
+	s.recordCommands(written)
 	fr := frame.NewFromStorage(written)
 	if len(s.leased) > 0 {
 		for key, series := range s.aligner.align(leased).Entries() {

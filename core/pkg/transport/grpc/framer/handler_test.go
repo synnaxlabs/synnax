@@ -424,6 +424,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Samples: 2,
 					Stamp:   7,
 					Last:    9,
+					Outcome: svcframer.WriterLateOutcomeHeld,
 				}},
 			})
 			res := exchange(
@@ -439,6 +440,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(res.Late[0].Samples).To(Equal(int64(2)))
 			Expect(res.Late[0].Stamp).To(Equal(int64(7)))
 			Expect(res.Late[0].Last).To(Equal(int64(9)))
+			Expect(res.Late[0].Outcome).To(Equal(int32(1)))
 		})
 
 		It("Should read the option of a writer that skips late samples", func(

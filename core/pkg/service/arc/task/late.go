@@ -18,46 +18,63 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/x/telem"
 )
 
-// lateSamples counts the samples that the writer of a task left out for their time.
-// Safe for concurrent use.
+// lateSamples counts the samples that the writer of a task did not stream for their
+// time.
 type lateSamples struct {
+	// leftOut counts those that are not stored, and held those that are.
+	leftOut, held *lateCounts
+}
+
+func newLateSamples(names map[channel.Key]string) *lateSamples {
+	return &lateSamples{leftOut: newLateCounts(names), held: newLateCounts(names)}
+}
+
+// add counts the samples of writes.
+func (l *lateSamples) add(writes []framer.WriterLate) {
+	for _, w := range writes {
+		if w.Outcome == framer.WriterLateOutcomeHeld {
+			l.held.add(w)
+		} else {
+			l.leftOut.add(w)
+		}
+	}
+}
+
+// lateCounts counts the late samples of each channel with one outcome. Safe for
+// concurrent use.
+type lateCounts struct {
 	// names holds the name of each channel of the task.
 	names map[channel.Key]string
 	mu    sync.Mutex
-	// samples holds the number of samples that each channel lost since the start.
+	// samples holds the number of late samples of each channel since the start.
 	samples map[channel.Key]int64
-	// newest is the last write that left samples out.
+	// newest is the last write that had late samples.
 	newest framer.WriterLate
 	// changed holds a signal while a change of samples waits for the reader.
 	changed chan struct{}
 }
 
-func newLateSamples(names map[channel.Key]string) *lateSamples {
-	return &lateSamples{
+func newLateCounts(names map[channel.Key]string) *lateCounts {
+	return &lateCounts{
 		names:   names,
 		samples: make(map[channel.Key]int64),
 		changed: make(chan struct{}, 1),
 	}
 }
 
-// add counts the samples of writes.
-func (l *lateSamples) add(writes []framer.WriterLate) {
-	if len(writes) == 0 {
-		return
-	}
+func (l *lateCounts) add(w framer.WriterLate) {
 	l.mu.Lock()
-	for _, w := range writes {
-		keys := w.Keys
-		if len(keys) == 0 {
-			keys = channel.Keys{w.Clock}
-		}
-		for _, key := range keys {
-			l.samples[key] += w.Samples
-		}
-		l.newest = w
+	keys := w.Keys
+	if len(keys) == 0 {
+		keys = channel.Keys{w.Clock}
 	}
+	for _, key := range keys {
+		l.samples[key] += w.Samples
+	}
+	l.newest = w
 	l.mu.Unlock()
 	select {
 	case l.changed <- struct{}{}:
@@ -65,21 +82,45 @@ func (l *lateSamples) add(writes []framer.WriterLate) {
 	}
 }
 
-// description names each channel that lost samples since the start and how many, and
-// the times of the last loss.
-func (l *lateSamples) description() string {
+// read returns the names of the channels with late samples since the start, each with
+// its count, and the last write that had some.
+func (l *lateCounts) read() (counts string, newest framer.WriterLate) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	lost := make([]string, 0, len(l.samples))
+	late := make([]string, 0, len(l.samples))
 	for _, key := range slices.Sorted(maps.Keys(l.samples)) {
-		lost = append(lost, fmt.Sprintf("%s (%d)", l.names[key], l.samples[key]))
+		late = append(late, fmt.Sprintf("%s (%d)", l.names[key], l.samples[key]))
 	}
-	return fmt.Sprintf(
+	return strings.Join(late, ", "), l.newest
+}
+
+// warnLeftOut returns the warning for the samples that the Core did not store.
+func (l *lateSamples) warnLeftOut() (message, description string) {
+	counts, newest := l.leftOut.read()
+	return "Core left out samples", fmt.Sprintf(
 		"The Core left out samples of these channels since the start: %s. A sample must "+
 			"have a later time than the one stored before it. The last one left out has "+
 			"the time %s, and the stored one %s. The automation still runs.",
-		strings.Join(lost, ", "),
-		l.newest.Stamp,
-		l.newest.Last,
+		counts,
+		newest.Stamp,
+		newest.Last,
+	)
+}
+
+// warnHeld returns the warning for the commands that the Core stored and did not send.
+func (l *lateSamples) warnHeld() (message, description string) {
+	counts, newest := l.held.read()
+	return "Old commands stored, not sent on", fmt.Sprintf(
+		"The Core stored old commands to these channels since the start, but did not "+
+			"send them on: %s. Each one was more than 1 s older than a command from "+
+			"another source. The last one has the time %s on the clock `%s`, %s before "+
+			"the other command (%s). If it was not old, that clock is behind: check the "+
+			"clocks of the Driver and its devices. Hardware on the same Driver as the "+
+			"automation can have acted on them already. The automation still runs.",
+		counts,
+		newest.Stamp,
+		l.held.names[newest.Clock],
+		telem.TimeSpan(newest.Last-newest.Stamp),
+		newest.Last,
 	)
 }

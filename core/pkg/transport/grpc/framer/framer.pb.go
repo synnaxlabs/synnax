@@ -486,8 +486,8 @@ type WriterResponse struct {
 	// with time_groups, clocks holds the clock of each group instead, in the order of the
 	// groups. Groups that share an index share a clock.
 	Clocks []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
-	// late holds, for a writer with skips_late, the samples that a write left out, with
-	// one entry for each clock.
+	// late holds, for a writer with skips_late, the samples that a write did not stream
+	// for their time. A clock can have more than one entry.
 	Late          []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -572,18 +572,21 @@ func (x *WriterResponse) GetLate() []*LateSamples {
 	return nil
 }
 
-// LateSamples describes the samples of one clock that a write left out for their time.
+// LateSamples describes samples of one clock that a write did not stream for their time.
 type LateSamples struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Clock uint32                 `protobuf:"varint,1,opt,name=clock,proto3" json:"clock,omitempty"`
-	// keys are the data channels that lost the samples.
+	// keys are the data channels of the samples.
 	Keys []uint32 `protobuf:"varint,2,rep,packed,name=keys,proto3" json:"keys,omitempty"`
-	// samples is the number of samples that each channel lost.
+	// samples is the number of samples of each channel.
 	Samples int64 `protobuf:"varint,3,opt,name=samples,proto3" json:"samples,omitempty"`
-	// stamp is the last stamp that does not fit, and last the one that it had to come
-	// after.
-	Stamp         int64 `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
-	Last          int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
+	// stamp is the last late stamp, and last the one that it had to come after, or the
+	// time of the last command of another subject when outcome is 1.
+	Stamp int64 `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
+	Last  int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
+	// outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
+	// that are stored and not streamed.
+	Outcome       int32 `protobuf:"varint,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -649,6 +652,13 @@ func (x *LateSamples) GetStamp() int64 {
 func (x *LateSamples) GetLast() int64 {
 	if x != nil {
 		return x.Last
+	}
+	return 0
+}
+
+func (x *LateSamples) GetOutcome() int32 {
+	if x != nil {
+		return x.Outcome
 	}
 	return 0
 }
@@ -870,13 +880,14 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x03end\x18\x05 \x01(\x03R\x03end\x12\"\n" +
 	"\funauthorized\x18\x06 \x01(\bR\funauthorized\x12\x16\n" +
 	"\x06clocks\x18\a \x03(\rR\x06clocks\x12,\n" +
-	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\"{\n" +
+	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\"\x95\x01\n" +
 	"\vLateSamples\x12\x14\n" +
 	"\x05clock\x18\x01 \x01(\rR\x05clock\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\rR\x04keys\x12\x18\n" +
 	"\asamples\x18\x03 \x01(\x03R\asamples\x12\x14\n" +
 	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
-	"\x04last\x18\x05 \x01(\x03R\x04last\"\x96\x02\n" +
+	"\x04last\x18\x05 \x01(\x03R\x04last\x12\x18\n" +
+	"\aoutcome\x18\x06 \x01(\x05R\aoutcome\"\x96\x02\n" +
 	"\x0fStreamerRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12+\n" +
 	"\x11downsample_factor\x18\x02 \x01(\rR\x10downsampleFactor\x12(\n" +

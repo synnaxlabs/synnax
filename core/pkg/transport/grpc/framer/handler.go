@@ -158,6 +158,7 @@ func (frameWriterResponseTranslator) Forward(
 			Samples: l.Samples,
 			Stamp:   int64(l.Stamp),
 			Last:    int64(l.Last),
+			Outcome: int32(l.Outcome),
 		})
 	}
 	return &WriterResponse{

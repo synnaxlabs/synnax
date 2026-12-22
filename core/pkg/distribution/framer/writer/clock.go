@@ -546,6 +546,8 @@ type clockWriter struct {
 	took bool
 	// unindexed is the group of a handle whose keys have no index, or nil.
 	unindexed *unindexedGroup
+	// sentAt is the time of the last commands of the handle that the session streamed.
+	sentAt telem.TimeStamp
 }
 
 // lock locks the entry of an own writer in the entry's own to read.

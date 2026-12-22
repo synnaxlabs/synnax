@@ -174,6 +174,10 @@ type Config struct {
 	// Late. Only a stream writer sees Late: Writer drops it. Without SkipsLate, such a
 	// write fails the writer. A writer that only persists cannot set it.
 	//
+	// With SkipsLate, a write also stores and does not stream each sample of an indexed
+	// data channel that is more than 1 s older than the last one that another control
+	// subject streamed on the channel since the Core started. Late names those too.
+	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate *bool
 }
@@ -410,7 +414,10 @@ func (s *Service) OnControlUpdate(
 // the claim holds, a writer open on one of keys waits. ClaimDelete fails with an error
 // that wraps cesium.ErrOpen when a writer holds one of keys.
 func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
-	return s.claims.claim(keys)
+	if release, err = s.claims.claim(keys); err == nil {
+		s.controls.commands.forget(keys)
+	}
+	return release, err
 }
 
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten
