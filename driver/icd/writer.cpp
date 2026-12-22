@@ -377,11 +377,15 @@ void Writer::drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken) {
     this->waiting.clear();
 }
 
-Writer::Result Writer::keep(const x::telem::Frame &fr) {
+Writer::Result Writer::keep(const x::telem::Frame &fr, const x::errors::Error &closed) {
     const auto rows = this->gather(fr);
     Result result;
-    for (std::size_t row = 0; row < rows; row++)
-        this->apply(row, result);
+    for (std::size_t row = 0; row < rows; row++) {
+        const bool good = this->apply(row, result);
+        if (!closed) continue;
+        std::swap(this->last, this->previous);
+        if (good) result.error = closed;
+    }
     return result;
 }
 

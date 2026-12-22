@@ -86,6 +86,19 @@ TEST(ConvertTest, Float64ToInt32Truncates) {
     expect_converts<std::int32_t>(series_of<double>({1.9, -1.9}), INT32_T, {1, -1});
 }
 
+/// @brief it should report the pairs of types that drop the fraction of a sample.
+TEST(ConvertTest, Truncates) {
+    EXPECT_TRUE(truncates(FLOAT32_T, INT64_T));
+    EXPECT_TRUE(truncates(FLOAT64_T, UINT8_T));
+    EXPECT_TRUE(truncates(FLOAT64_T, TIMESTAMP_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, FLOAT32_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, BOOLEAN_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, STRING_T));
+    EXPECT_FALSE(truncates(INT64_T, UINT8_T));
+    EXPECT_FALSE(truncates(STRING_T, INT64_T));
+    EXPECT_FALSE(truncates(FLOAT64_T, DataType()));
+}
+
 /// @brief it should lose the integers above 2^53 from int64 to float64.
 TEST(ConvertTest, Int64ToFloat64LosesPrecision) {
     expect_converts<double>(

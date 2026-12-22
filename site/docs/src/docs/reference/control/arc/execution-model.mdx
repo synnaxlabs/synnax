@@ -177,6 +177,7 @@ meantime, and the timestamp is more than 1 s older than that command, the Core s
 the old command but does not send it on. So it cannot undo the newer command. The
 automation keeps running with the warning "Old commands stored, not sent on". If the
 command was not old, a clock is behind: check the clocks of the Driver and its devices.
+If the Core also left out samples, the same warning names those too.
 
 Values that a function body writes to a channel get the current time, 1 ns apart. A
 function that reads a channel gets its latest value, or 0 before the first value.
