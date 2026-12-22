@@ -734,6 +734,35 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should write a command to a stored command channel with no index",
+			func(ctx SpecContext) {
+				_, indexed := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx, telem.Float64T)
+				pressure := edgeTag(
+					"pressure", createVirtual(ctx, telem.Float64T), "double",
+				)
+				pressure["command"] = map[string]any{
+					"type": "channel", "channel": indexed[0].Key(),
+				}
+				start(ctx, edgeConfig(dev,
+					commandTag(createVirtual(ctx, telem.Float64T), bare), pressure,
+				))
+				before := telem.Now()
+				host.sendCommand(
+					commandMetric("setpoint", 0, 2.5),
+					commandMetric("pressure", 0, 3.5),
+				)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, bare)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, indexed[0])).
+					To(MatchSeriesData(telem.NewSeriesV(3.5)))
+				Expect(storedTimes(ctx, bare)).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+			},
+		)
+
 		It("Should write each command that arrives within one step of the clock",
 			func(ctx SpecContext) {
 				stamp := telem.Now()

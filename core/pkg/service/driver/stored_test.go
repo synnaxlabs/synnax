@@ -49,6 +49,45 @@ var _ = Describe("LastStored", func() {
 		Expect(w.Close()).To(Succeed())
 	}
 
+	It("Should return the time of the last sample of a channel with no index", func(
+		ctx SpecContext,
+	) {
+		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		Expect(driver.LastStored(ctx, framerSvc, data.Key())).
+			To(Equal(telem.TimeStamp(0)))
+		// The second write is behind the first one.
+		for _, seconds := range [][]telem.TimeStamp{{20, 21, 22}, {1, 2, 3}} {
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{data.Key()},
+				Start:          seconds[0] * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[data.Key()], data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		Expect(driver.LastStored(ctx, framerSvc, data.Key())).
+			To(Equal(22 * telem.SecondTS))
+	})
+
+	It("Should return the latest time of several channels", func(ctx SpecContext) {
+		empty := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &empty)
+		})).To(Succeed())
+		write(ctx, 1, 2, 3)
+		Expect(driver.LastStored(ctx, framerSvc, empty.Key(), index.Key())).
+			To(Equal(3 * telem.SecondTS))
+	})
+
 	It("Should return zero for an index with no data", func(ctx SpecContext) {
 		Expect(driver.LastStored(ctx, framerSvc, index.Key())).
 			To(Equal(telem.TimeStamp(0)))

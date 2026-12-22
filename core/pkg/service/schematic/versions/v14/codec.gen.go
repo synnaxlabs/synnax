@@ -855,7 +855,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 			return err
 		}
 		w.String(v.Units)
-		w.Uint16(uint16(v.InlineSize))
+		if v.InlineSize != nil {
+			w.Bool(true)
+			w.Uint16(uint16(*v.InlineSize))
+		} else {
+			w.Bool(false)
+		}
 		w.String(string(v.Level))
 	case CylinderNodeConfig:
 		w.String("cylinder")
@@ -1799,8 +1804,18 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if v.Units, err = r.String(); err != nil {
 			return err
 		}
-		if v.InlineSize, err = r.Uint16(); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uint16
+				if hv, err = r.Uint16(); err != nil {
+					return err
+				}
+				v.InlineSize = &hv
+			}
 		}
 		{
 			rawV, err := r.String()

@@ -27,9 +27,9 @@ const bottom = (store: TestStore) =>
   store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom;
 
 describe("app/nav/bar/Top", () => {
-  it("should render the authenticated user from the live client", async () => {
+  it("should show the initials of the authenticated user from the live client", async () => {
     await renderBar(<Bar.Top />, withActiveProject());
-    expect(await screen.findByText("synnax", {})).toBeDefined();
+    expect(await screen.findByText("SY")).toBeDefined();
   });
 
   describe("secondary", () => {

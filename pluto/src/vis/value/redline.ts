@@ -7,22 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, TimeSpan } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
-
-/** How long a flashing band holds each of its two fills. */
-const FLASH_PERIOD = TimeSpan.milliseconds(500);
 
 /**
  * Builds the background color telemetry for a value painted through the given
  * redline.
- * @param source - The value's display telemetry. Its text is read as a number.
+ * @param source - The value's averaged sample, before it is rounded for display.
  * @param background - The fill where no band paints. Absent paints nothing.
  * @returns The color telemetry, or undefined when nothing paints.
  */
 export const backgroundTelem = (
-  source: telem.StringSourceSpec,
+  source: telem.NumberSourceSpec,
   { bands, smooth }: color.Scale,
   background?: color.Crude,
 ): telem.ColorSourceSpec | undefined => {
@@ -37,7 +34,7 @@ export const backgroundTelem = (
     segments: {
       source,
       band: telem.bandColor({ bands, background, smooth }),
-      ...(flashing ? { phase: telem.clock({ period: FLASH_PERIOD }) } : {}),
+      ...(flashing ? { phase: telem.flashClock() } : {}),
     },
     outlet: "band",
   });
