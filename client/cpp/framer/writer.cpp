@@ -34,7 +34,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(cfg.channels, canceler))
+    if (const auto codec_err = codec.update(cfg.channels, canceler, cfg.data_types))
         return {Writer(), codec_err};
     auto [net_writer, err] = this->writer_client->stream_cancellable(
         "/frame/write",
@@ -122,6 +122,9 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_time_of(this->time_of);
     for (const auto &group: this->time_groups)
         f->add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
+    auto &types = *f->mutable_data_types();
+    for (const auto &[key, dt]: this->data_types)
+        types[key] = dt.name();
     return x::errors::NIL;
 }
 

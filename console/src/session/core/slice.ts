@@ -56,8 +56,8 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    */
   clusterKey: z.string().optional(),
   /**
-   * The display name of the user whose session last opened on the Core. It stays after
-   * a logout, so two records at one address show whose each one is.
+   * The display name of the user whose session last opened on the Core. A logout
+   * clears it.
    */
   user: z.string().optional(),
 });
@@ -165,7 +165,8 @@ export interface ReorderPayload {
 
 export interface SetUserPayload {
   key: string;
-  user: string;
+  /** The display name, or undefined to clear it. */
+  user?: string;
 }
 
 export interface RecordLoginPayload {

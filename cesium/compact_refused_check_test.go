@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -88,15 +89,14 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			}
 			db := open(fs)
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
+			types := testutil.Types(
+				testutil.Channel{
 					Key: idx, IsIndex: true, DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key: data, Index: idx, DataType: telem.Int64T,
 				},
-			)).To(Succeed())
+			)
 			write := func(first int, values []int64) {
 				GinkgoHelper()
 				stamps := make([]telem.TimeStamp, len(values))
@@ -110,6 +110,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 						Clock:    idx,
 						Channels: keys,
 						Start:    stamp(first),
+						Types:    types,
 					},
 				))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(

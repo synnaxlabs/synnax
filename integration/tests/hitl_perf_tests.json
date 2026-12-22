@@ -12,6 +12,11 @@
       "tests": [{ "case": "hitl/ethercat_perf" }]
     },
     {
+      "sequence_name": "CAN",
+      "isolated": true,
+      "tests": [{ "case": "hitl/can_perf" }]
+    },
+    {
       "sequence_name": "LabJack",
       "isolated": true,
       "tests": [{ "case": "hitl/labjack_perf" }]

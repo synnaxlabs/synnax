@@ -574,6 +574,15 @@ var _ = Describe("Framer", func() {
 			),
 		)
 
+		It("Should decode the data types of a JSON writer config", func() {
+			var cfg apiframer.WriterConfig
+			Expect(json.Codec.Decode([]byte(`{"data_types":{"7":"float32"}}`), &cfg)).
+				To(Succeed())
+			Expect(cfg.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{7: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should decode the time ranges of a JSON body",
 			func(body string, expected []telem.TimeRange) {
