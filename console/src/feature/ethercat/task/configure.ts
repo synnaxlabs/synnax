@@ -199,7 +199,7 @@ export const hasIndex = (
  * indexName first. 0 when none has an index, and a deploy must create it with
  * Task.withSharedIndex.
  */
-export const retrieveIndex = async (
+const retrieveIndex = async (
   client: Synnax,
   slave: Slave,
   pdoType: PDOType,
@@ -254,7 +254,7 @@ const checkIndexFree = async (
  * @throws {Error} if a device other than the slave uses the identifier of the slave,
  * or if another slave binds a channel on that index.
  */
-export const retrieveOrphanIndex = async (
+const retrieveOrphanIndex = async (
   client: Synnax,
   slave: Slave,
   names: string[],
@@ -271,6 +271,27 @@ export const retrieveOrphanIndex = async (
   if (orphan == null) return 0;
   await checkIndexFree(client, slave, orphan.index, others);
   return orphan.index;
+};
+
+/**
+ * @returns the index that new channels of the slave for the side of pdoType join: the
+ * index of its mapped channels, the index of an orphaned channel, or the index that a
+ * failed deploy left. 0 when a deploy must create it with Task.withSharedIndex.
+ * @param names - The default names of the new channels, as for retrieveOrphanIndex.
+ * @throws {Error} as retrieveOrphanIndex does.
+ */
+export const retrieveJoinedIndex = async (
+  client: Synnax,
+  slave: Slave,
+  pdoType: PDOType,
+  names: string[],
+): Promise<channel.Key> => {
+  const mapped = await retrieveIndex(client, slave, pdoType);
+  if (mapped !== 0) return mapped;
+  const orphan = await retrieveOrphanIndex(client, slave, names);
+  if (orphan !== 0) return orphan;
+  const name = indexName(slave, pdoType);
+  return (await Task.retrieveLeftIndexes(client, [name])).get(name) ?? 0;
 };
 
 /**

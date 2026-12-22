@@ -9,8 +9,9 @@
 
 import { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { TimeStamp } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import {
@@ -138,12 +139,30 @@ describe("Read with typed devices", () => {
       key,
       labjack.device.set({ path: ["ports", "analog_input"], value: {} }),
     );
+    await client.write(TimeStamp.now(), { [ain0.index]: [TimeStamp.now()] });
     await client.channels.delete(ain0.key);
     const unmount = await failDeploy(key, [createAnalogReadChannel("AIN0")]);
     await screen.findByText(takenIndexMessage(`${identifier}_time`));
     unmount();
     const index = await client.channels.retrieve(ain0.index);
     expect(index.name).toBe(`${identifier}_time`);
+  });
+
+  it("should deploy after a lost connection left the new channels", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    const error = new Error("the connection is lost");
+    const lost = [
+      vi.spyOn(client.labjack.devices, "dispatch").mockRejectedValueOnce(error),
+      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+    ];
+    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
+    const unmount = await failDeploy(key, [createAnalogReadChannel("AIN0")]);
+    unmount();
+    const left = await client.channels.retrieve(`${identifier}_time`);
+    const task = await deploy(key, [createAnalogReadChannel("AIN0")]);
+    const ain0 = await client.channels.retrieve(task.config.channels[0].channel);
+    expect(ain0.index).toBe(left.key);
   });
 
   it("should refuse a second device with the same identifier", async () => {

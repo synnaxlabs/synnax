@@ -15,7 +15,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { array } from "@synnaxlabs/x";
+import { array, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
@@ -794,18 +794,33 @@ describe("channels", () => {
       expect((await client.channels.retrieve(keys[0])).name).toBe(name);
     });
 
-    it("should not take an index that a channel uses", async () => {
-      const used = await createIndex(uniqueName("index"));
-      await client.channels.create({
-        name: uniqueName("data"),
-        dataType: "float32",
-        index: used.key,
-      });
+    it("should not take an index that holds samples", async () => {
+      const live = await createIndex(uniqueName("index"));
+      await client.write(TimeStamp.now(), { [live.key]: [TimeStamp.now()] });
       const created: channel.Key[] = [];
-      await expect(Task.createIndexes(client, [used.name], created)).rejects.toThrow(
+      await expect(Task.createIndexes(client, [live.name], created)).rejects.toThrow(
         "already exists",
       );
       expect(created).toEqual([]);
+    });
+
+    it("should not take an index that a schematic reads", async () => {
+      const used = await createIndex(uniqueName("index"));
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      await client.schematics.create({
+        project: proj.key,
+        name: uniqueName("schematic"),
+        nodes: [
+          {
+            key: "value",
+            position: { x: 0, y: 0 },
+            config: { variant: "value", channel: used.key },
+          },
+        ],
+      });
+      await expect(Task.createIndexes(client, [used.name], [])).rejects.toThrow(
+        "already exists",
+      );
     });
 
     it("should not take an index in a folder", async () => {
@@ -818,6 +833,41 @@ describe("channels", () => {
       });
       const [key] = await Task.createIndexes(client, [foldered.name], []);
       expect(key).not.toBe(foldered.key);
+    });
+  });
+
+  describe("createChannels", () => {
+    it("should take a channel that a failed deploy left on the index", async () => {
+      const index = await createIndex(uniqueName("index"));
+      const spec = { dataType: "float32", index: index.key };
+      const left = await client.channels.create({ name: uniqueName("data"), ...spec });
+      const name = uniqueName("data");
+      const created: channel.Key[] = [];
+      const keys = await Task.createChannels(
+        client,
+        [
+          { name, ...spec },
+          { name: left.name, ...spec },
+        ],
+        created,
+      );
+      expect(keys[1]).toBe(left.key);
+      expect(created).toEqual([keys[0]]);
+      expect((await client.channels.retrieve(keys[0])).name).toBe(name);
+    });
+
+    it.each([
+      ["another data type", { dataType: "float64" }],
+      ["samples", {}],
+    ])("should not take a channel with %s", async (_, override) => {
+      const index = await createIndex(uniqueName("index"));
+      const spec = { name: uniqueName("data"), dataType: "float32", index: index.key };
+      const live = await client.channels.create({ ...spec, ...override });
+      const now = TimeStamp.now();
+      await client.write(now, { [index.key]: [now], [live.key]: [1] });
+      await expect(Task.createChannels(client, [spec])).rejects.toThrow(
+        "already exists",
+      );
     });
   });
 
@@ -911,6 +961,7 @@ describe("channels", () => {
 
     it("should name the index and keep the channel that holds its name", async () => {
       const taken = await createIndex(uniqueName("index"));
+      await client.write(TimeStamp.now(), { [taken.key]: [TimeStamp.now()] });
       await expect(
         Task.withSharedIndex(
           client,

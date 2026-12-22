@@ -57,12 +57,8 @@ const configureDevice = async <C extends ReadChannel>(
   try {
     if (createIndex) {
       modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_${spec.prefix}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      stored.index = index.key;
+      const name = `${identifier}_${spec.prefix}_time`;
+      [stored.index] = await Task.createIndexes(client, [name], []);
       stored.channels = {};
     }
     const toCreate: C[] = [];
@@ -70,15 +66,16 @@ const configureDevice = async <C extends ReadChannel>(
       if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
     if (toCreate.length > 0) {
       modified = true;
-      const created = await client.channels.create(
+      const created = await Task.createChannels(
+        client,
         toCreate.map((c) => ({
           name: spec.name(c, dev),
           dataType: spec.dataType,
           index: stored.index,
         })),
       );
-      created.forEach((c, i) => {
-        stored.channels[spec.keyOf(toCreate[i])] = c.key;
+      created.forEach((key, i) => {
+        stored.channels[spec.keyOf(toCreate[i])] = key;
       });
     }
   } finally {

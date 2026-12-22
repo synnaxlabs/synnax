@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, unique } from "@synnaxlabs/x";
+import { deep, TimeStamp, unique } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -515,7 +515,7 @@ describe("Write", () => {
     expect((await client.channels.retrieve(added.stateChannel)).index).toBe(index);
   });
 
-  it("should reuse the state index that is left when the state channels are gone", async () => {
+  it("should name the state index that is left when the state channels are gone", async () => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -537,12 +537,20 @@ describe("Write", () => {
     );
     const [{ stateChannel }] = firstTask.config.channels;
     const { index } = await client.channels.retrieve(stateChannel);
+    await client.write(TimeStamp.now(), { [index]: [TimeStamp.now()] });
     await client.channels.delete(stateChannel);
 
-    const { container, draft } = await renderWrite(config);
-    const second = await deployDraft(container, draft);
-    const [ch] = second.config.channels;
-    expect((await client.channels.retrieve(ch.stateChannel)).index).toBe(index);
+    const { container, statuses } = await renderWrite(config);
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `A channel named ${identifier}_state_time already exists\\. Rename or ` +
+          "delete it, or give the task a channel that it indexes, then deploy again\\.",
+      ),
+    );
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeBindings[0].state).toBeUndefined();
   });
 
   it("should reject a custom state name that a channel of another device holds", async () => {
@@ -612,11 +620,7 @@ describe("Write", () => {
       dataType: "timestamp",
       isIndex: true,
     });
-    await client.channels.create({
-      name: uniqueName("live"),
-      dataType: "float32",
-      index: held.key,
-    });
+    await client.write(TimeStamp.now(), { [held.key]: [TimeStamp.now()] });
     const slave = await createRackSlave(testRack.key, {
       identifier,
       pdos: createPDOs(),
@@ -883,18 +887,14 @@ describe("Write", () => {
     expect(ch.stateChannel).toBe(keyOf(names[1]));
   });
 
-  it("should not take a command index that a channel uses", async () => {
+  it("should not take a command index that holds samples", async () => {
     const cmdChannelName = uniqueName("ecat_cmd");
     const live = await client.channels.create({
       name: `${cmdChannelName}_cmd_time`,
       dataType: "timestamp",
       isIndex: true,
     });
-    await client.channels.create({
-      name: uniqueName("live"),
-      dataType: "float32",
-      index: live.key,
-    });
+    await client.write(TimeStamp.now(), { [live.key]: [TimeStamp.now()] });
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: createPDOs(),

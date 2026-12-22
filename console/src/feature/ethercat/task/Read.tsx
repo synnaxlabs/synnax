@@ -36,8 +36,7 @@ import {
   fillStartupParameters,
   indexName,
   retrieveByName,
-  retrieveIndex,
-  retrieveOrphanIndex,
+  retrieveJoinedIndex,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
@@ -286,15 +285,13 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   ): Promise<void> => {
     const before = deep.copy(slave);
     const names = missing.map((ch) => nameOf(slave, ch));
-    let found = await retrieveIndex(client, slave, "inputs");
-    if (found === 0) {
-      const defaults = missing.filter((ch) => primitive.isZero(ch.name));
-      found = await retrieveOrphanIndex(
-        client,
-        slave,
-        defaults.map((ch) => nameOf(slave, ch)),
-      );
-    }
+    const defaults = missing.filter((ch) => primitive.isZero(ch.name));
+    const found = await retrieveJoinedIndex(
+      client,
+      slave,
+      "inputs",
+      defaults.map((ch) => nameOf(slave, ch)),
+    );
     const toCreate = await bindOrphanedChannels({
       client,
       channels: missing,
@@ -313,15 +310,16 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       async (index) => {
         if (toCreate.length > 0) {
           const shared = await index();
-          const created = await client.channels.create(
+          const created = await Task.createChannels(
+            client,
             toCreate.map((ch, i) => ({
               name: createNames[i],
               dataType: readDataType(ch),
               index: shared,
             })),
           );
-          created.forEach((c, i) =>
-            bindReadChannel(slave, toCreate[i], c.key, dataTypes),
+          created.forEach((key, i) =>
+            bindReadChannel(slave, toCreate[i], key, dataTypes),
           );
         }
         await client.ethercat.slaves.dispatch(

@@ -199,12 +199,12 @@ const configureDevice = async (
   try {
     if (shouldCreateStateIndex) {
       modified = true;
-      const stateIndex = await client.channels.create({
-        name: `${identifier}_ao_state_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      ao.stateIndex = stateIndex.key;
+      const [stateIndex] = await Task.createIndexes(
+        client,
+        [`${identifier}_ao_state_time`],
+        [],
+      );
+      ao.stateIndex = stateIndex;
       for (const pair of Object.values(ao.channels)) pair.state = 0;
     }
     const commandsToCreate: CommandedChannel[] = [];
@@ -232,49 +232,49 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
-      const states = await client.channels.create(
+      const states = await Task.createChannels(
+        client,
         statesToCreate.map((c) => ({
           name: analogOutputStateName(c, dev),
           index: ao.stateIndex,
           dataType: "float32",
         })),
       );
-      states.forEach((s, i) => {
+      states.forEach((state, i) => {
         const key = statesToCreate[i].port.toString();
-        if (!(key in ao.channels)) ao.channels[key] = { state: s.key, command: 0 };
-        else ao.channels[key].state = s.key;
+        if (!(key in ao.channels)) ao.channels[key] = { state, command: 0 };
+        else ao.channels[key].state = state;
       });
     }
     if (commandsToCreate.length > 0) {
       modified = true;
-      const commandIndexes = await client.channels.create(
-        commandsToCreate.map((c) => ({
-          name: primitive.isNonZero(c.cmdChannelName)
+      const created: channel.Key[] = [];
+      const commandIndexes = await Task.createIndexes(
+        client,
+        commandsToCreate.map((c) =>
+          primitive.isNonZero(c.cmdChannelName)
             ? `${c.cmdChannelName}_time`
             : `${identifier}_ao_${c.port}_cmd_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        })),
+        ),
+        created,
       );
       // Left in place, the new indexes would take their names from a retry.
-      const commands = await client.channels
-        .create(
-          commandsToCreate.map((c, i) => ({
-            name: ANALOG_OUTPUT.name(c, dev),
-            index: commandIndexes[i].key,
-            dataType: "float32",
-          })),
-        )
-        .catch(async (e: unknown) => {
-          await client.channels
-            .delete(commandIndexes.map(({ key }) => key))
-            .catch(console.error);
-          throw errors.fromUnknown(e);
-        });
-      commands.forEach((s, i) => {
+      const commands = await Task.createChannels(
+        client,
+        commandsToCreate.map((c, i) => ({
+          name: ANALOG_OUTPUT.name(c, dev),
+          index: commandIndexes[i],
+          dataType: "float32",
+        })),
+      ).catch(async (e: unknown) => {
+        if (created.length > 0)
+          await client.channels.delete(created).catch(console.error);
+        throw errors.fromUnknown(e);
+      });
+      commands.forEach((command, i) => {
         const key = commandsToCreate[i].port.toString();
-        if (!(key in ao.channels)) ao.channels[key] = { state: 0, command: s.key };
-        else ao.channels[key].command = s.key;
+        if (!(key in ao.channels)) ao.channels[key] = { state: 0, command };
+        else ao.channels[key].command = command;
       });
     }
   } finally {

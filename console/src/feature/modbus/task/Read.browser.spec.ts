@@ -9,10 +9,10 @@
 
 import { channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
@@ -585,6 +585,38 @@ describe("Read", () => {
     expect(await client.channels.retrieve([`${dev.name}_time`])).toHaveLength(0);
   });
 
+  it("should deploy after a lost connection left the new channels", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("modbus_read");
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        {
+          ...Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
+          key: id.create(),
+          name,
+        },
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const error = new Error("the connection is lost");
+    const lost = [
+      vi.spyOn(client.modbus.servers, "dispatch").mockRejectedValueOnce(error),
+      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+    ];
+    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(name);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(left.key);
+  });
+
   it("should name the index and leave it alone when another channel holds its name", async () => {
     const dev = await createModbusServer(client);
     const name = `${channel.escapeInvalidName(dev.name)}_time`;
@@ -593,6 +625,7 @@ describe("Read", () => {
       dataType: "timestamp",
       isIndex: true,
     });
+    await client.write(TimeStamp.now(), { [taken.key]: [TimeStamp.now()] });
     const draft = await createDraft(client, {
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
       device: dev.key,

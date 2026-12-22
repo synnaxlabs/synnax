@@ -13,7 +13,7 @@ import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
@@ -25,6 +25,7 @@ import {
 import {
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -107,6 +108,28 @@ describe("AnalogRead", () => {
       fireEvent.click(await findIconButton(container, "tare"));
     });
     expect(args).toEqual({ keys: [float.key] });
+  });
+
+  it("should deploy after a lost connection left the new channels", async () => {
+    const dev = await createNIDevice(client);
+    const { container, draft } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { device: dev.key })],
+    });
+    const lost = vi
+      .spyOn(client.ni.devices, "dispatch")
+      .mockRejectedValueOnce(new Error("the connection is lost"));
+    onTestFinished(() => lost.mockRestore());
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(`${dev.identifier}_ai_time`);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.ANALOG_READ_SCHEMAS,
+    );
+    const ch = await client.channels.retrieve(config.channels[0].channel);
+    expect(ch.index).toBe(left.key);
   });
 
   it("should seed a voltage channel bound to the device on the task row", async () => {

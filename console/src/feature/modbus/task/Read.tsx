@@ -265,14 +265,15 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     async (index) => {
       if (toCreate.length > 0) {
         const shared = await index();
-        const channels = await client.channels.create(
+        const channels = await Task.createChannels(
+          client,
           toCreate.map((c, i) => ({
             name: names[i],
             dataType: readDataType(c) ?? DataType.UINT8.toString(),
             index: shared,
           })),
         );
-        channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
+        channels.forEach((key, i) => bound.set(toCreate[i].key, key));
       }
       enabled.forEach((c) => {
         c.channel = bound.get(c.key) ?? 0;

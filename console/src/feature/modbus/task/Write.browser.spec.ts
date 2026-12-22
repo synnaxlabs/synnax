@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
@@ -487,6 +487,43 @@ describe("Write", () => {
       const { container } = await renderWrite({ client, taskKey: draft.key });
       await clickFailedDeploy(container);
     };
+
+    it("should deploy after a lost connection left the command index", async () => {
+      const dev = await createModbusServer(client);
+      const name = uniqueName("modbus_cmd");
+      const taken = await client.channels.create({
+        name,
+        dataType: "uint8",
+        virtual: true,
+      });
+      const draft = await coilDraft(dev.key, name);
+      const lost = vi
+        .spyOn(client.channels, "delete")
+        .mockRejectedValueOnce(new Error("the connection is lost"));
+      onTestFinished(() => lost.mockRestore());
+      const failed = await renderWrite({ client, taskKey: draft.key });
+      await clickFailedDeploy(failed.container);
+      failed.unmount();
+      const left = await client.channels.retrieve(`${name}_time`);
+      await client.channels.delete(taken.key);
+      const cmd = await client.channels.retrieve(await deployCoil(draft));
+      expect(cmd.index).toBe(left.key);
+    });
+
+    it("should deploy after a lost connection left the typed command channel", async () => {
+      const dev = await createModbusServer(client);
+      const name = uniqueName("modbus_cmd");
+      const draft = await coilDraft(dev.key, name);
+      const lost = vi
+        .spyOn(client.modbus.servers, "dispatch")
+        .mockRejectedValueOnce(new Error("the connection is lost"));
+      onTestFinished(() => lost.mockRestore());
+      const failed = await renderWrite({ client, taskKey: draft.key });
+      await clickFailedDeploy(failed.container);
+      failed.unmount();
+      const left = await client.channels.retrieve(name);
+      expect(await deployCoil(draft)).toBe(left.key);
+    });
 
     it("should reuse the unbound channel of a generated name", async () => {
       const dev = await createModbusServer(client);

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  AccessDeniedError,
   channel,
   NotFoundError,
   PathError,
@@ -29,6 +30,171 @@ const retrieveChannel = async (
   }
 };
 
+/** @returns the channels at names in no folder, where a deploy creates its channels. */
+const retrieveTopLevel = async (
+  client: Client,
+  names: string[],
+  options: { used?: boolean; includeUses?: boolean },
+): Promise<channel.Channel[]> => {
+  if (names.length === 0) return [];
+  const { used, includeUses } = options;
+  // A name under "and" filters, so the Core leaves out a channel that the caller cannot
+  // retrieve instead of denying the request.
+  const found = await client.channels.retrieve({
+    where: {
+      and: [{ name: { in: names } }],
+      ...(used != null && { used: { eq: used } }),
+    },
+    includeUses,
+  });
+  return found.filter((ch) => ch.group == null);
+};
+
+/** @returns the keys of the channels at keys that hold no samples. */
+const retrieveEmpty = async (
+  client: Client,
+  keys: channel.Key[],
+): Promise<Set<channel.Key>> => {
+  if (keys.length === 0) return new Set();
+  try {
+    const latest = await client.readLatest(keys, 1);
+    return new Set(keys.filter((key) => latest.get(key).length === 0));
+  } catch (e) {
+    // A caller who cannot read a channel cannot know that it is empty.
+    if (AccessDeniedError.matches(e)) return new Set();
+    throw errors.fromUnknown(e);
+  }
+};
+
+/**
+ * @returns the channels that hold names and that a failed deploy can have left, by
+ * name. A deploy that lost its connection leaves channels, as its cleanup fails too. No
+ * record and no other channel uses them, and they hold no samples, so they are not the
+ * channels of another device, a task, or a script.
+ */
+export const retrieveLeftChannels = async (
+  client: Client,
+  names: string[],
+): Promise<Map<string, channel.Channel>> => {
+  const unused = (await retrieveTopLevel(client, names, { used: false })).filter(
+    (ch) => !ch.isIndex && !ch.virtual,
+  );
+  const empty = await retrieveEmpty(
+    client,
+    unused.map(({ key }) => key),
+  );
+  return new Map(unused.filter(({ key }) => empty.has(key)).map((ch) => [ch.name, ch]));
+};
+
+/**
+ * @returns the key of each index that holds one of names and that a failed deploy can
+ * have left, by name: it holds no samples, and nothing uses it but channels that
+ * nothing uses.
+ */
+export const retrieveLeftIndexes = async (
+  client: Client,
+  names: string[],
+): Promise<Map<string, channel.Key>> => {
+  const indexes = (await retrieveTopLevel(client, names, { includeUses: true })).filter(
+    (ch) => ch.isIndex && !ch.virtual,
+  );
+  // The channels to check for each index, or null when a record uses it. An index with
+  // no visible use is checked itself, as the caller can lack access to what uses it.
+  const checksOf = ({ key, uses = [] }: channel.Channel): channel.Key[] | null => {
+    if (uses.length === 0) return [key];
+    if (uses.some(({ id }) => id.type !== "channel")) return null;
+    return uses.map(({ id }) => Number(id.key));
+  };
+  const checks = indexes.flatMap((ch) => {
+    const keys = checksOf(ch);
+    return keys == null ? [] : [{ ch, keys }];
+  });
+  if (checks.length === 0) return new Map();
+  const unused = new Set(
+    (
+      await client.channels.retrieve({
+        where: {
+          and: [{ key: { in: checks.flatMap(({ keys }) => keys) } }],
+          used: { eq: false },
+        },
+      })
+    ).map(({ key }) => key),
+  );
+  const free = checks.filter(({ keys }) => keys.every((key) => unused.has(key)));
+  const empty = await retrieveEmpty(
+    client,
+    free.map(({ ch }) => ch.key),
+  );
+  return new Map(
+    free.filter(({ ch }) => empty.has(ch.key)).map(({ ch }) => [ch.name, ch.key]),
+  );
+};
+
+/**
+ * Creates an index for each of names. An index that a failed deploy left under the name
+ * takes the place of a new one.
+ *
+ * @param created - Gets the key of each new index, so that the caller can delete it
+ * when the deploy fails.
+ * @returns the key of each index, in the order of names.
+ */
+export const createIndexes = async (
+  client: Client,
+  names: string[],
+  created: channel.Key[],
+): Promise<channel.Key[]> => {
+  const keys = await retrieveLeftIndexes(client, names);
+  const missing = names.filter((name) => !keys.has(name));
+  if (missing.length > 0) {
+    const indexes = await client.channels.create(
+      missing.map((name) => ({ name, dataType: "timestamp", isIndex: true })),
+    );
+    created.push(...indexes.map(({ key }) => key));
+    indexes.forEach(({ key }, i) => keys.set(missing[i], key));
+  }
+  return names.map((name) => keys.get(name) ?? 0);
+};
+
+/** A channel that a deploy creates on an index. */
+export interface IndexedChannel {
+  name: string;
+  dataType: channel.New["dataType"];
+  index: channel.Key;
+}
+
+/**
+ * Creates channels on their indexes. A channel that a failed deploy left with the same
+ * name, data type, and index takes the place of a new one.
+ *
+ * @param created - Gets the key of each new channel, so that the caller can delete it
+ * when the deploy fails.
+ * @returns the key of each channel, in the order of channels.
+ */
+export const createChannels = async (
+  client: Client,
+  channels: IndexedChannel[],
+  created: channel.Key[] = [],
+): Promise<channel.Key[]> => {
+  const lefts = await retrieveLeftChannels(
+    client,
+    channels.map(({ name }) => name),
+  );
+  const keys = channels.map(({ name, dataType, index }) => {
+    const left = lefts.get(name);
+    if (left == null || left.index !== index) return 0;
+    if (!left.dataType.equals(dataType)) return 0;
+    // Each channel takes another one, so a repeated name fails in the Core.
+    lefts.delete(name);
+    return left.key;
+  });
+  const missing = channels.filter((_, i) => keys[i] === 0);
+  if (missing.length === 0) return keys;
+  const made = (await client.channels.create(missing)).map(({ key }) => key);
+  created.push(...made);
+  let next = 0;
+  return keys.map((key) => (key === 0 ? made[next++] : key));
+};
+
 /**
  * Creates a Core channel for values of dataType. A fixed-density channel gets its own
  * index named `${name}_time`; a variable-density one is virtual.
@@ -40,55 +206,8 @@ const createChannelWithIndex = async (
 ): Promise<channel.Channel> => {
   if (new DataType(dataType).isVariable)
     return await client.channels.create({ name, dataType, virtual: true });
-  const index = await client.channels.create({
-    name: `${name}_time`,
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  return await client.channels.create({ name, dataType, index: index.key });
-};
-
-/**
- * @returns the channels in no folder that hold names and that no record and no other
- * channel uses, by name. A deploy that lost its connection leaves such channels. A
- * retry can take them, since a channel of a device or a task is in use.
- */
-export const retrieveUnused = async (
-  client: Client,
-  names: string[],
-): Promise<Map<string, channel.Channel>> => {
-  if (names.length === 0) return new Map();
-  const found = await client.channels.retrieve({
-    where: { name: { in: names }, used: { eq: false } },
-  });
-  return new Map(found.filter((ch) => ch.group == null).map((ch) => [ch.name, ch]));
-};
-
-/**
- * Creates an index for each of names. An unused index that already has the name takes
- * the place of a new one.
- *
- * @param created - Gets the key of each new index, so that the caller can delete it
- * when the deploy fails.
- * @returns the key of each index, in the order of names.
- */
-export const createIndexes = async (
-  client: Client,
-  names: string[],
-  created: channel.Key[],
-): Promise<channel.Key[]> => {
-  const keys = new Map<string, channel.Key>();
-  for (const [name, ch] of await retrieveUnused(client, names))
-    if (ch.isIndex && !ch.virtual) keys.set(name, ch.key);
-  const missing = names.filter((name) => !keys.has(name));
-  if (missing.length > 0) {
-    const indexes = await client.channels.create(
-      missing.map((name) => ({ name, dataType: "timestamp", isIndex: true })),
-    );
-    created.push(...indexes.map(({ key }) => key));
-    indexes.forEach(({ key }, i) => keys.set(missing[i], key));
-  }
-  return names.map((name) => keys.get(name) ?? 0);
+  const [index] = await createIndexes(client, [`${name}_time`], []);
+  return await client.channels.create({ name, dataType, index });
 };
 
 /** The channels of one read source, as the properties of a device store them. */
@@ -610,14 +729,10 @@ export const retrieveSharedIndex = (
 const createSharedIndex = async (
   client: Client,
   name: string,
+  created: channel.Key[],
 ): Promise<channel.Key> => {
   try {
-    const created = await client.channels.create({
-      name,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    return created.key;
+    return (await createIndexes(client, [name], created))[0];
   } catch (e) {
     if (!PathError.matches(e)) throw errors.fromUnknown(e);
     const taken = await client.channels.retrieve({ name: [name] });
@@ -660,11 +775,12 @@ export interface SharedIndexSpec {
 /**
  * Runs deploy, which creates the new channels of a form and binds them to the device.
  * deploy calls index for the key of the shared index. When found is 0, the first call
- * creates the index named name. If deploy then fails, the new index is deleted with
- * each channel of names that sits on it, so that a retry can take the name again.
+ * creates the index named name, or takes the one that a failed deploy left. If deploy
+ * then fails, a new index is deleted with each channel of names that sits on it, so
+ * that a retry can take the name again.
  *
- * @throws an error that names the index when a channel holds its name. The form does
- * not take that channel, since it could be the index of another device.
+ * @throws an error that names the index when a channel that no failed deploy left holds
+ * its name, since it could be the index of another device.
  * @throws the error of deploy.
  */
 export const withSharedIndex = async <T>(
@@ -672,17 +788,18 @@ export const withSharedIndex = async <T>(
   { found, name, names }: SharedIndexSpec,
   deploy: (index: () => Promise<channel.Key>) => Promise<T>,
 ): Promise<T> => {
-  let created: channel.Key = 0;
+  const created: channel.Key[] = [];
+  let shared = found;
   const index = async (): Promise<channel.Key> => {
-    if (primitive.isNonZero(found)) return found;
-    if (primitive.isZero(created)) created = await createSharedIndex(client, name);
-    return created;
+    if (primitive.isZero(shared))
+      shared = await createSharedIndex(client, name, created);
+    return shared;
   };
   try {
     return await deploy(index);
   } catch (e) {
-    if (primitive.isNonZero(created))
-      await deleteSharedIndex(client, created, names).catch((cleanup: unknown) =>
+    if (created.length > 0)
+      await deleteSharedIndex(client, created[0], names).catch((cleanup: unknown) =>
         console.error("failed to delete the new index", cleanup),
       );
     throw errors.fromUnknown(e);

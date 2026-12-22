@@ -13,7 +13,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createNIDevice, renderNITaskForm } from "@/feature/ni/task/testutil";
@@ -149,6 +149,62 @@ describe("DigitalWrite", () => {
       NI.Task.DIGITAL_WRITE_SCHEMAS,
     );
     expect(config.channels[0].cmdChannel).not.toBe(0);
+  });
+
+  it("should deploy after a lost connection left the command index", async () => {
+    const dev = await createNIDevice(client);
+    const cmdChannelName = uniqueName("do_cmd");
+    const taken = await client.channels.create({
+      name: cmdChannelName,
+      dataType: "uint8",
+      virtual: true,
+    });
+    const { container, draft } = await renderDigitalWrite(
+      createConfig([createChannel(0, 0, { cmdChannelName })], dev.key),
+    );
+    const lost = vi
+      .spyOn(client.channels, "delete")
+      .mockRejectedValueOnce(new Error("the connection is lost"));
+    onTestFinished(() => lost.mockRestore());
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(`${cmdChannelName}_time`);
+    await client.channels.delete(taken.key);
+    await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+    );
+    const cmd = await client.channels.retrieve(cmdChannelName);
+    expect(cmd.index).toBe(left.key);
+  });
+
+  it("should deploy after a lost connection left every new channel", async () => {
+    const dev = await createNIDevice(client);
+    const cmdChannelName = uniqueName("do_cmd");
+    const { container, draft } = await renderDigitalWrite(
+      createConfig([createChannel(0, 0, { cmdChannelName })], dev.key),
+    );
+    const lost = vi
+      .spyOn(client.ni.devices, "dispatch")
+      .mockRejectedValueOnce(new Error("the connection is lost"));
+    onTestFinished(() => lost.mockRestore());
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(cmdChannelName);
+    await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+    );
+    const [target] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    const [pair] = Object.values(target.channels.channels);
+    expect(pair.command).toBe(left.key);
+    expect(pair.state).not.toBe(0);
   });
 
   it("should create the command and state channels of each device on deploy", async () => {

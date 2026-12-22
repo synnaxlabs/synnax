@@ -24,7 +24,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
-import { deep } from "@synnaxlabs/x";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -597,6 +597,26 @@ describe("Read", () => {
     expect(created.index).toBe(index.key);
   });
 
+  it("should deploy after a lost connection left the new channels", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel({ name: uniqueName("opcua_read") });
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(ch.name);
+    const error = new Error("the connection is lost");
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(error);
+    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error);
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(ch.name);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(left.key);
+  });
+
   it("should number the index and leave alone the channel that holds its name", async () => {
     const dev = await createOPCServer(client);
     const name = createIndexName(dev.name);
@@ -605,6 +625,7 @@ describe("Read", () => {
       dataType: "timestamp",
       isIndex: true,
     });
+    await client.write(TimeStamp.now(), { [taken.key]: [TimeStamp.now()] });
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     const { container } = await renderRead({ client, taskKey: draft.key });

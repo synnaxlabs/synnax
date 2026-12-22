@@ -288,28 +288,28 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const toCreate = config.channels.filter((c) => plan.creates.has(c.key));
   if (toCreate.length > 0) {
     const names = toCreate.map((c) => plan.creates.get(c.key) ?? "");
-    const indexes = await client.channels.create(
-      names.map((name) => ({
-        name: `${name}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      })),
+    const created: channel.Key[] = [];
+    const indexes = await Task.createIndexes(
+      client,
+      names.map((name) => `${name}_time`),
+      created,
     );
-    let commands: channel.Channel[];
     try {
-      commands = await client.channels.create(
+      const commands = await Task.createChannels(
+        client,
         toCreate.map((c, i) => ({
           name: names[i],
           dataType: commandDataType(c),
-          index: indexes[i].key,
+          index: indexes[i],
         })),
       );
+      commands.forEach((key, i) => bound.set(toCreate[i].key, key));
     } catch (e) {
       // Left in place, the indexes would take their names from a retry.
-      await client.channels.delete(indexes.map(({ key }) => key));
+      if (created.length > 0)
+        await client.channels.delete(created).catch(console.error);
       throw errors.fromUnknown(e);
     }
-    commands.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
   config.channels = config.channels.map((c) =>
     c.disabled ? c : { ...c, channel: bound.get(c.key) ?? 0 },

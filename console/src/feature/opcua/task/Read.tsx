@@ -247,6 +247,8 @@ interface ReadPlan {
   creates: Map<string, string>;
   /** The name of the index that deploying creates, when index is 0 and it creates. */
   indexName?: string;
+  /** The name of the index that a failed deploy can have left. Set with indexName. */
+  leftIndexName?: string;
   /** An entry that keeps a channel of another index, with that channel. */
   conflict?: { entry: ReadChannel; channel: channel.Channel };
 }
@@ -309,12 +311,12 @@ const planReads = (
     if (plan.conflict == null && !ch.virtual && ch.index !== index)
       plan.conflict = { entry: c, channel: ch };
   }
-  // A channel that holds the name could be the index of another task, so the task does
-  // not take it.
-  if (index === 0 && plan.creates.size > 0)
-    plan.indexName = planner.claim(
-      `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`,
-    );
+  // A channel that holds the name could be the index of another task, so the task takes
+  // it only when a failed deploy left it.
+  if (index === 0 && plan.creates.size > 0) {
+    plan.leftIndexName = `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`;
+    plan.indexName = planner.claim(plan.leftIndexName);
+  }
   return plan;
 };
 
@@ -378,28 +380,34 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   );
   let { index } = plan;
   let createdIndex: channel.Key | undefined;
-  if (toCreate.length > 0 && plan.indexName != null) {
-    const created = await client.channels.create({
-      name: plan.indexName,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    index = created.key;
-    createdIndex = index;
+  if (toCreate.length > 0 && plan.indexName != null && plan.leftIndexName != null) {
+    const { leftIndexName } = plan;
+    const left = await Task.retrieveLeftIndexes(client, [leftIndexName]);
+    index = left.get(leftIndexName) ?? 0;
+    if (index === 0) {
+      const created = await client.channels.create({
+        name: plan.indexName,
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      index = created.key;
+      createdIndex = index;
+    }
   }
   const createdKeys: channel.Key[] = [];
   const keys = new Map(plan.keeps);
   try {
     if (toCreate.length > 0) {
-      const channels = await client.channels.create(
+      const channels = await Task.createChannels(
+        client,
         toCreate.map((c) => ({
           name: plan.creates.get(c.key) ?? channelName(c),
           dataType: c.dataType,
           index,
         })),
+        createdKeys,
       );
-      createdKeys.push(...channels.map(({ key }) => key));
-      channels.forEach(({ key }, i) => {
+      channels.forEach((key, i) => {
         keys.set(toCreate[i].key, key);
         Device.bindRead(target.bindings, toCreate[i], key);
       });

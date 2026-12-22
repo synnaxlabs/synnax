@@ -19,7 +19,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { id } from "@synnaxlabs/x";
+import { id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -48,6 +48,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -1608,7 +1609,10 @@ describe("Read", () => {
       slave.key,
       ethercat.slave.set({ path: ["read_bindings"], value: [] }),
     );
-    await client.channels.delete(deployed.config.channels[0].channel);
+    const [{ channel: key }] = deployed.config.channels;
+    const { index } = await client.channels.retrieve(key);
+    await client.write(TimeStamp.now(), { [index]: [TimeStamp.now()] });
+    await client.channels.delete(key);
 
     const { container, statuses } = await renderRead(config);
     await clickDeploy(container);
@@ -1621,6 +1625,35 @@ describe("Read", () => {
     );
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([]);
+  });
+
+  it("should deploy after a lost connection left the new channels", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+    });
+    const name = uniqueName("ecat_read");
+    const { container, draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [
+        { ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY), name },
+      ],
+    });
+    const error = new Error("the connection is lost");
+    const lost = [
+      vi.spyOn(client.ethercat.slaves, "dispatch").mockRejectedValueOnce(error),
+      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+    ];
+    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(name);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      EtherCAT.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(left.key);
   });
 
   it("should put a new read channel on the renamed index", async () => {

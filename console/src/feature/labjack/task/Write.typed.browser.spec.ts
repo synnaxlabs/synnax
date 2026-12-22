@@ -9,8 +9,9 @@
 
 import { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { TimeStamp } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import {
@@ -152,6 +153,23 @@ describe("Write with typed devices", () => {
     );
   });
 
+  it("should deploy after a lost connection left the new channels", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    const draft = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
+    const error = new Error("the connection is lost");
+    const lost = [
+      vi.spyOn(client.labjack.devices, "dispatch").mockRejectedValueOnce(error),
+      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+    ];
+    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
+    await failDeploy(LabJack.Task.WRITE_TYPE, draft.key);
+    const left = await client.channels.retrieve(`${identifier}_write_state_time`);
+    await deploy(LabJack.Task.WRITE_TYPE, draft.key);
+    const state = await client.channels.retrieve(await stateOf(key));
+    expect(state.index).toBe(left.key);
+  });
+
   it("should give a new state the index after the index is renamed", async () => {
     const key = await createTypedLabJackDevice(client);
     const { identifier } = await client.labjack.devices.retrieve({ key });
@@ -181,6 +199,7 @@ describe("Write with typed devices", () => {
       key,
       labjack.device.set({ path: ["ports", "digital_output"], value: {} }),
     );
+    await client.write(TimeStamp.now(), { [dio0.index]: [TimeStamp.now()] });
     await client.channels.delete(dio0.key);
     const draft = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
     const { container, unmount } = await render(LabJack.Task.WRITE_TYPE, draft.key);

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, ethercat, Synnax } from "@synnaxlabs/client";
+import type { channel, ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -34,8 +34,7 @@ import {
   findChannelsToCreate,
   indexName,
   retrieveByName,
-  retrieveIndex,
-  retrieveOrphanIndex,
+  retrieveJoinedIndex,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveWriteChannel } from "@/feature/ethercat/task/create";
@@ -162,34 +161,6 @@ const setChannels = (
     ch.stateChannel = writeChannelOf(slave, ch, "state");
   });
 
-/**
- * @returns the index that the new state channels of the slave join, or 0 when the
- * deploy must create it. An index that a failed deploy left is taken by its name when
- * nothing uses it, or when an unused channel of the task is on it.
- */
-const retrieveStateIndex = async (
-  client: Synnax,
-  slave: ethercat.slave.Slave,
-  channels: EntryWriteChannel[],
-): Promise<channel.Key> => {
-  const mapped = await retrieveIndex(client, slave, "outputs");
-  if (mapped !== 0) return mapped;
-  const name = indexName(slave, "outputs");
-  const stateName = (ch: EntryWriteChannel) => writeChannelNames(slave, ch).state;
-  const holder = (await retrieveByName(client, [name])).get(name);
-  const unused = await Task.retrieveUnused(client, [name, ...channels.map(stateName)]);
-  // A custom name can be a live channel of another device.
-  const reusable = channels.filter((ch) => {
-    if (primitive.isZero(ch.stateChannelName)) return true;
-    const left = unused.get(stateName(ch));
-    return left != null && left.index === holder?.key;
-  });
-  const orphan = await retrieveOrphanIndex(client, slave, reusable.map(stateName));
-  if (orphan !== 0) return orphan;
-  const left = unused.get(name);
-  return left?.isIndex === true && !left.virtual ? left.key : 0;
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -223,16 +194,16 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     const cmdIndexNames = cmdMissing.map(cmdIndexName);
     const orphanCmdIndexes = await retrieveByName(client, cmdIndexNames);
     const cmdNames = cmdMissing.map((ch) => writeChannelNames(slave, ch).cmd);
-    const unusedCmds = await Task.retrieveUnused(client, cmdNames);
+    const leftCmds = await Task.retrieveLeftChannels(client, cmdNames);
     const cmdToCreate = await bindOrphanedChannels({
       client,
       slave: slave.key,
       channels: cmdMissing,
       names: cmdNames,
       // A custom name can be a live channel of another device, so it is safe to reuse
-      // only when nothing uses the channel. A default name holds the slave identifier.
+      // only when a failed deploy left it. A default name holds the slave identifier.
       index: (i) =>
-        primitive.isZero(cmdMissing[i].cmdChannelName) || unusedCmds.has(cmdNames[i])
+        primitive.isZero(cmdMissing[i].cmdChannelName) || leftCmds.has(cmdNames[i])
           ? orphanCmdIndexes.get(cmdIndexNames[i])?.key
           : undefined,
       mapped: mappedChannels(slave),
@@ -241,7 +212,15 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     const stateNames = stateMissing.map((ch) => writeChannelNames(slave, ch).state);
     const stateIndex =
       stateMissing.length > 0
-        ? await retrieveStateIndex(client, slave, stateMissing)
+        ? await retrieveJoinedIndex(
+            client,
+            slave,
+            "outputs",
+            // A custom name can be a live channel of another device.
+            stateMissing
+              .filter((ch) => primitive.isZero(ch.stateChannelName))
+              .map((ch) => writeChannelNames(slave, ch).state),
+          )
         : 0;
     const stateToCreate = await bindOrphanedChannels({
       client,
@@ -276,29 +255,31 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
               cmdToCreate.map(cmdIndexName),
               createdKeys,
             );
-            const cmdChannels = await client.channels.create(
+            const cmdChannels = await Task.createChannels(
+              client,
               cmdToCreate.map((ch, i) => ({
                 name: writeChannelNames(slave, ch).cmd,
                 dataType: entryDataType(ch),
                 index: cmdIndexes[i],
               })),
+              createdKeys,
             );
-            createdKeys.push(...cmdChannels.map(({ key }) => key));
             cmdToCreate.forEach((ch, i) =>
-              bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
+              bindWriteChannel(slave, ch, "command", cmdChannels[i]),
             );
           }
           if (stateToCreate.length > 0) {
-            const stateChannels = await client.channels.create(
+            const stateChannels = await Task.createChannels(
+              client,
               stateToCreate.map((ch, i) => ({
                 name: createStateNames[i],
                 dataType: entryDataType(ch),
                 index: shared,
               })),
+              createdKeys,
             );
-            createdKeys.push(...stateChannels.map(({ key }) => key));
             stateToCreate.forEach((ch, i) =>
-              bindWriteChannel(slave, ch, "state", stateChannels[i].key),
+              bindWriteChannel(slave, ch, "state", stateChannels[i]),
             );
           }
           await client.ethercat.slaves.dispatch(
