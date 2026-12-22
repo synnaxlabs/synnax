@@ -338,9 +338,9 @@ func createFree(
 }
 
 // createBare creates a stored channel with no index channel.
-func createBare(ctx context.Context, dt telem.DataType) channel.Channel {
+func createBare(ctx context.Context) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+	ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
