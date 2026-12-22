@@ -1939,15 +1939,17 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			clock.armed.Store(true)
 			opened = make(chan error, 1)
 			finished := make(chan struct{})
+			// The writer opens and closes after this node ends, and with it ctx.
+			specCtx := GinkgoT().Context()
 			go func() {
 				defer close(finished)
-				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
+				w, err := db.OpenWriter(specCtx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
 					Clock:    idxKey,
 					Types:    testutil.Types(idxCh),
 				})
 				if err == nil {
-					err = w.Close(ctx)
+					err = w.Close(specCtx)
 				}
 				opened <- err
 			}()

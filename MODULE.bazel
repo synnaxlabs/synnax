@@ -165,6 +165,11 @@ single_version_override(
 
 single_version_override(
     module_name = "openssl",
+    patch_strip = 1,
+    patches = [
+        # When its registry key is missing, OpenSSL closes a handle that it never set.
+        "//patches:openssl-windows-registry-handle.patch",
+    ],
     version = "3.5.10.bcr.1",
 )
 

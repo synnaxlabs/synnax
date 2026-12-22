@@ -115,6 +115,6 @@ locks a rule, add it to its file in the same PR.
 - explorer, view tab, filter chip, record page, Settings: `explorers.md`
 - status, toast: `statuses.md`
 - code block, code preview, log: `code-and-logs.md`
-- plot, legend, tooltip, axis: `plots.md`
+- plot, legend, tooltip, axis, video view: `plots.md`
 - response time, keys, focus, hover, copy, selection, drag: `interaction.md`
 - docs page: `docs-pages.md`
