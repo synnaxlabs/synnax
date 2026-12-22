@@ -339,10 +339,11 @@ timestamps from one of two sources:
 - **Arrival time** -> the time at which the payload arrives at the Core. The default.
 - **Payload value** -> a timestamp field of the message, its time field. The
   [type](/reference/hardware/icds/reference#types) of the field sets its format, and a
-  field with a constant default cannot be the source. When the time field writes an
-  index channel, its value goes to that index channel, and the other index channels of
-  the message take the arrival time. When it writes a data channel or no channel, its
-  value times each index channel of the message that no field writes.
+  field with a constant default cannot be the source.
+
+Each index channel takes the time of the first of these: a field of the message that
+writes the index channel, the time field when it writes no index channel, or the arrival
+time.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to

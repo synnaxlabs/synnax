@@ -214,10 +214,11 @@ The **Source** of a message sets the timestamps of its samples:
 - **Kafka timestamp** -> the timestamp of the Kafka record, in milliseconds. The
   default.
 - **Payload value** -> a timestamp **Field** of the message: ISO 8601, or Unix time in
-  seconds, milliseconds, microseconds, or nanoseconds. When the field writes an index
-  channel, its value goes to that index channel, and the other index channels of the
-  message take the Kafka timestamp. When it writes a data channel or no channel, its
-  value times each index channel of the message that no field writes.
+  seconds, milliseconds, microseconds, or nanoseconds.
+
+Each index channel takes the time of the first of these: a field of the message that
+writes the index channel, the time field when it writes no index channel, or the Kafka
+timestamp.
 
 Timestamps in an index channel must increase. A topic with more than one partition can
 deliver records out of time order. When a timestamp is not after the last one that the
