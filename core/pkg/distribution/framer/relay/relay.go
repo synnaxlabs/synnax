@@ -198,6 +198,7 @@ func (r *Relay) Close() error {
 var (
 	errStopped = errors.New("relay stopped")
 	errDropped = errors.New("relay dropped the streamer")
+	errReplace = errors.New("a streamer can only replace streamers of its own relay")
 )
 
 // sendDemand sends d to the tapper. It fails when ctx ends or the relay stops first.
@@ -226,21 +227,21 @@ func (r *Relay) removeDemand(addr address.Address, state *demandState) {
 	}
 }
 
-// connectToDelta connects a subscriber to the delta and returns it. Its responses close
-// when the delta drops it. It fails when ctx ends or the relay stops first. Call the
-// returned disconnect once, before or after the responses close.
+// connectToDelta connects s to the delta in the place of replaces, and returns its
+// subscriber. The responses of the subscriber close when the delta drops it, or when
+// another streamer replaces s. It fails when ctx ends or the relay stops first. Call
+// the returned disconnect once, before or after the responses close.
 func (r *Relay) connectToDelta(
 	ctx context.Context,
-	accepts func(Response) (Response, bool),
-	onDrop func(Response),
-	missedRequested bool,
+	s *streamer,
+	replaces []*streamer,
 ) (*subscriber, observe.Disconnect, error) {
-	s := &subscriber{
+	sub := &subscriber{
 		responses:       make(chan Response, r.cfg.StreamerBufferSize),
 		missed:          make(chan struct{}, 1),
-		accepts:         accepts,
-		onDrop:          onDrop,
-		missedRequested: missedRequested,
+		accepts:         s.accepts,
+		onDrop:          s.dropped,
+		missedRequested: s.missedRequested,
 		addr: address.Newf(
 			"%s_%s",
 			r.ins.Meta.Path,
@@ -248,21 +249,25 @@ func (r *Relay) connectToDelta(
 		),
 	}
 	select {
-	case r.delta.connections <- s:
+	case r.delta.connections <- connection{
+		subscriber: sub,
+		streamer:   s,
+		replaces:   replaces,
+	}:
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	case <-r.stopped:
 		return nil, nil, errStopped
 	}
-	return s, func() {
+	return sub, func() {
 		// Drain the frames in a separate goroutine, or the relay deadlocks.
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			for range s.responses {
+			for range sub.responses {
 			}
 		})
 		select {
-		case r.delta.disconnections <- s:
+		case r.delta.disconnections <- sub:
 		case <-r.stopped:
 		}
 		wg.Wait()

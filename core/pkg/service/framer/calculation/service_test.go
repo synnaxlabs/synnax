@@ -562,6 +562,55 @@ var _ = Describe("Calculation", Ordered, func() {
 				To(MatchSeriesDataV[float32](3, 5))
 		})
 
+		It("Should recompile a calculation whose own type stays the same", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					Expression: fmt.Sprintf("return %s > 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			before := calcs[0].DataType
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[int64](1, 3),
+			)))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcs[0].Key()).Series[0].Data).To(Equal([]byte{0, 1}))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					bases[0].Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Float32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			flushChanges(ctx)
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[float32](1.5, 2.5),
+			)))).To(BeTrue())
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			series := res.Frame.Get(calcs[0].Key()).Series[0]
+			Expect(series.DataType).To(Equal(before))
+			Expect(series.Data).To(Equal([]byte{0, 1}))
+		})
+
 		// The slow input holds the samples 10, 20, and 30 from before the change.
 		DescribeTable("Should start a calculation on stored samples from before the "+
 			"change", func(ctx SpecContext, after []float64, want float64) {

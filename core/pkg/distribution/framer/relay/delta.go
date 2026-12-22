@@ -44,6 +44,10 @@ type subscriber struct {
 	// dropped is true once disconnectAll closes responses. Only the delta goroutine
 	// reads or writes it, and a delta restarted after a panic runs on the same one.
 	dropped bool
+	// replaced is true once the delta closes responses because the streamer was
+	// replaced. Only the delta goroutine writes it. The receiver of responses may read
+	// it once they close.
+	replaced bool
 	// sent counts the responses the delta has put in responses. Only the delta
 	// goroutine reads or writes it.
 	sent uint64
@@ -139,15 +143,24 @@ func (s *subscriber) takeMissed(
 type delta struct {
 	confluence.AbstractUnarySink[Response]
 	ins            alamos.Instrumentation
-	connections    chan *subscriber
+	connections    chan connection
 	disconnections chan *subscriber
 	subscribers    []*subscriber
+}
+
+// connection asks the delta to connect a subscriber of a streamer.
+type connection struct {
+	*subscriber
+	streamer *streamer
+	// replaces holds the streamers that get no response after the connection. Each
+	// response goes to them or to the new subscriber, never to both.
+	replaces []*streamer
 }
 
 func newDelta(ins alamos.Instrumentation) *delta {
 	return &delta{
 		ins:            ins,
-		connections:    make(chan *subscriber),
+		connections:    make(chan connection),
 		disconnections: make(chan *subscriber),
 	}
 }
@@ -160,8 +173,8 @@ func (d *delta) Flow(ctx signal.Context, opts ...confluence.Option) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case s := <-d.connections:
-				d.subscribers = append(d.subscribers, s)
+			case c := <-d.connections:
+				d.connect(c)
 			case s := <-d.disconnections:
 				d.disconnect(s)
 			case res, ok := <-d.In.Outlet():
@@ -202,10 +215,32 @@ func (d *delta) send(res Response) {
 	}
 }
 
+func (d *delta) connect(c connection) {
+	if c.streamer.replaced {
+		// The streamer was replaced before it connected, or while it restarted.
+		c.replaced = true
+		close(c.responses)
+		return
+	}
+	for _, old := range c.replaces {
+		old.replaced = true
+		if i := slices.Index(d.subscribers, old.sub); i != -1 {
+			d.subscribers = slices.Delete(d.subscribers, i, i+1)
+			old.sub.replaced = true
+			close(old.sub.responses)
+		}
+	}
+	if len(c.replaces) > 0 {
+		c.streamer.takeOwed(c.replaces)
+	}
+	c.streamer.sub = c.subscriber
+	d.subscribers = append(d.subscribers, c.subscriber)
+}
+
 func (d *delta) disconnect(s *subscriber) {
 	i := slices.Index(d.subscribers, s)
 	if i == -1 {
-		if s.dropped {
+		if s.dropped || s.replaced {
 			return
 		}
 		d.ins.L.DPanic(fmt.Sprintf(

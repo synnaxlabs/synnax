@@ -35,12 +35,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
@@ -101,21 +101,35 @@ func (s *joinState) addStale(stale []join.Stale) {
 // in the frames that the calculators of the graph share. No channel has such a key, as
 // the key of a channel holds its node, which is never 0, above the low 20 bits. So a
 // calculator that reads the clock takes no such time for new samples of it. The zero
-// value is ready to use.
-type TimeKeys struct{ last uint32 }
+// value is ready to use. It is not safe for concurrent use.
+type TimeKeys struct {
+	last uint32
+	// used holds the key of each open calculator.
+	used set.Set[uint32]
+}
 
 // maxTimeKey is the largest key below the keys of the first node.
 const maxTimeKey = 1<<20 - 1
 
+// next returns a key that no open calculator has.
 func (k *TimeKeys) next() uint32 {
+	if k.used == nil {
+		k.used = make(set.Set[uint32])
+	}
 	k.last = k.last%maxTimeKey + 1
+	for k.used.Contains(k.last) {
+		k.last = k.last%maxTimeKey + 1
+	}
+	k.used.Add(k.last)
 	return k.last
 }
 
 type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
-	// The calculators of one graph share it. AppendWritten puts the clock back.
+	// The calculators of one graph share it, and each gives its key back when it
+	// closes.
+	// AppendWritten puts the clock back.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the calculated channel itself.
 	TimeKeys *TimeKeys
@@ -181,9 +195,20 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		cs      calcState
 		timeKey = uint32(cfg.Module.Clock)
 		groups  = cfg.Module.Dependencies.Groups
+		closers closers
+		budget  runtime.Budget
 	)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, closers.close(ctx))
+		}
+	}()
 	if cfg.TimeKeys != nil && timeKey != 0 {
 		timeKey = cfg.TimeKeys.next()
+		closers = append(closers, func(context.Context) error {
+			cfg.TimeKeys.used.Remove(timeKey)
+			return nil
+		})
 		groups = slices.Clone(groups)
 		for i, g := range groups {
 			if g.Clock == uint32(cfg.Module.Clock) {
@@ -209,15 +234,6 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		}
 		f = append(f, h)
 	}
-	var (
-		closers closers
-		budget  runtime.Budget
-	)
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, closers.close(ctx))
-		}
-	}()
 	if len(cfg.Module.WASM) > 0 {
 		var mod *wasm.Module
 		if mod, budget, err = openGuest(
@@ -416,10 +432,8 @@ func (c *Calculator) Channel() channel.Channel { return c.cfg.Module.Channel }
 
 func (c *Calculator) expression() string { return c.cfg.Module.Calculation.Expression }
 
-// Calculation returns the calculation the calculator runs.
-func (c *Calculator) Calculation() calculation.Calculation {
-	return c.cfg.Module.Calculation
-}
+// Module returns the compiled calculation that the calculator runs.
+func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
 
 // String returns a human-readable representation of the calculator including channel
 // properties like name, key, index, data type, and dependency count.
