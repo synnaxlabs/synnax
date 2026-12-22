@@ -23,6 +23,7 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
@@ -47,6 +48,7 @@ import (
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -178,6 +180,14 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apipassword.SetResponse,
 	]{}
 
+	// AVATAR
+	t.AvatarSet = noop.UnaryServer[avatar.SetRequest, struct{}]{}
+	t.AvatarRemove = noop.UnaryServer[avatar.RemoveRequest, struct{}]{}
+	t.AvatarRetrieve = noop.UnaryServer[
+		avatar.RetrieveRequest,
+		avatar.RetrieveResponse,
+	]{}
+
 	// LICENSE
 	t.LicenseRetrieve = noop.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]{}
 	t.LicenseActivate = noop.UnaryServer[license.ActivateRequest, license.ActivateResponse]{}
@@ -290,6 +300,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiwebsocketserver.DeleteRequest,
 		struct{},
 	]{}
+
+	// RTSP CAMERA
+	t.RTSPCameraCreate = noop.UnaryServer[
+		apirtspcamera.CreateRequest,
+		apirtspcamera.CreateResponse,
+	]{}
+	t.RTSPCameraRetrieve = noop.UnaryServer[
+		apirtspcamera.RetrieveRequest,
+		apirtspcamera.RetrieveResponse,
+	]{}
+	t.RTSPCameraDispatch = noop.UnaryServer[apirtspcamera.DispatchRequest, struct{}]{}
+	t.RTSPCameraDelete = noop.UnaryServer[apirtspcamera.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

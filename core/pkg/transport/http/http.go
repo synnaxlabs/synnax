@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
@@ -57,6 +58,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -169,6 +171,20 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthPasswordSet: unary[password.SetRequest, password.SetResponse](
 			router,
 			"/api/v1/auth/password/set",
+		),
+
+		// AVATAR
+		AvatarSet: unary[avatar.SetRequest, struct{}](
+			router,
+			"/api/v1/avatar/set",
+		),
+		AvatarRemove: unary[avatar.RemoveRequest, struct{}](
+			router,
+			"/api/v1/avatar/remove",
+		),
+		AvatarRetrieve: unary[avatar.RetrieveRequest, avatar.RetrieveResponse](
+			router,
+			"/api/v1/avatar/retrieve",
 		),
 
 		// USER
@@ -952,6 +968,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/websocket/server/delete",
+		),
+
+		// RTSP CAMERA
+		RTSPCameraCreate: unary[rtspcamera.CreateRequest, rtspcamera.CreateResponse](
+			router,
+			"/api/v1/rtsp/camera/create",
+		),
+		RTSPCameraRetrieve: unary[
+			rtspcamera.RetrieveRequest,
+			rtspcamera.RetrieveResponse,
+		](router, "/api/v1/rtsp/camera/retrieve"),
+		RTSPCameraDispatch: unary[rtspcamera.DispatchRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/dispatch",
+		),
+		RTSPCameraDelete: unary[rtspcamera.DeleteRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/delete",
 		),
 
 		// ACCESS
