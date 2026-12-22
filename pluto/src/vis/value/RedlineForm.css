@@ -72,12 +72,9 @@
     margin-top: 0.5rem;
 }
 
-/* A fixed width keeps the threshold inputs of bands and the floor the same width. */
+/* The minimum keeps the threshold inputs of bands and the floor the same width. */
 .pluto-redline-form__actions {
     flex-shrink: 0;
-    width: 11rem;
-
-    &:has(> :nth-child(3)) {
-        width: 16rem;
-    }
+    min-width: 11rem;
+    padding-right: 2rem;
 }
