@@ -122,7 +122,7 @@ var _ = Describe(
 					Equal(telem.NewSeriesV[int64](5, 6).Data),
 					"the close of the session returned: %v", followerErr,
 				)
-				Expect(followerErr).To(Succeed())
+				Expect(followerErr).ToNot(HaveOccurred())
 			},
 			Entry("while that writer closes another clock first", true),
 			Entry("before that writer closes", false),
