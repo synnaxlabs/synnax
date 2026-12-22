@@ -437,7 +437,13 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 			f.channels,
 			telem.TimeRange{Start: r.sent[key], End: gap},
 			func(stored framer.Frame) error {
-				return r.send(ctx, f, newKeyed(stored))
+				k := newKeyed(stored)
+				// The frame that marks a channel of k can still wait in the live
+				// stream, so every channel of k counts.
+				if err := r.sendBehind(ctx, f, carried(f, k)); err != nil {
+					return err
+				}
+				return r.send(ctx, f, k)
 			},
 		); err != nil {
 			return err
