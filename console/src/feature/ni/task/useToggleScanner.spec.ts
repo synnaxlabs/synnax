@@ -198,7 +198,7 @@ describe("useToggleScanner", () => {
         owner: task.resourceID(scanTask.key),
         variant: "warning",
         message: "No response to the start command",
-        details: { rack: r.key },
+        details: { rack: r.key, configHash: "deployed" },
       }),
     );
     const { toggle, expectNotification } = await renderToggle(r.key);
