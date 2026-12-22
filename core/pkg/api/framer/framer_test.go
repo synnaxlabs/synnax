@@ -2443,6 +2443,55 @@ var _ = Describe("Framer", func() {
 			)
 		})
 
+		Describe("Calculations of a virtual channel with an index", func() {
+			var calc, nested channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				index = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := svc.Channel.NewWriter(tx)
+					if err := w.Create(ctx, &index); err != nil {
+						return err
+					}
+					data = channel.Channel{
+						Name:       UniqueChannelName(),
+						DataType:   telem.Float32T,
+						Virtual:    true,
+						LocalIndex: index.LocalKey,
+					}
+					return w.Create(ctx, &data)
+				})).To(Succeed())
+				calc = createCalculated(ctx, data)
+				nested = createCalculated(ctx, calc)
+			})
+
+			DescribeTable(
+				"Should stream the time only to a subject that may read the index",
+				func(ctx SpecContext, withIndex, ofNested bool) {
+					ch := calc
+					if ofNested {
+						ch = nested
+					}
+					want := channel.Keys{ch.Key()}
+					if withIndex {
+						want = append(want, index.Key())
+					}
+					fr := stream(granted(ctx, withIndex, calc, nested), ctx, ch)
+					Expect(fr.KeysSlice()).To(ConsistOf(want))
+				},
+				Entry("for a subject that may", true, false),
+				Entry("for a subject that may not", false, false),
+				Entry("of a nested calculation, for a subject that may", true, true),
+				Entry(
+					"of a nested calculation, for a subject that may not", false, true,
+				),
+			)
+		})
+
 		It(
 			"Should stream a key update's channel untimed when its index is denied",
 			func(
