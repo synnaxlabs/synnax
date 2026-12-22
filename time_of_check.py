@@ -18,6 +18,9 @@ M={
  'arrival-again':(ST,'if stamps := b.arrival[i]; len(stamps.Data) > 0 {','if stamps := b.arrival[i]; len(stamps.Data) > 1<<30 {'),
  'stamp-first':(ST,'return times.ValueAt[telem.TimeStamp](-1)','return times.ValueAt[telem.TimeStamp](0)'),
  'convert-off':(CH,'out, err = timeSeries, s.state.conversionError(s.currKey, out)','out = timeSeries'),
+ 'arrived-ignored':(ST,'if b.arrivedTo == b.ingested {','if b.arrivedTo == b.ingested && b.arrived < 0 {'),
+ 'arrived-always':(ST,'if b.arrival == nil || len(b.arrival[len(b.arrival)-1].Data) == 0 {','if b != nil {'),
+ 'arrived-all':(ST,'	ps.arrivals = ps.arrivals[:0]\n','	_ = 0\n'),
  'reserve-off':(N,'	n.channels.SetReserveStamps(ctx.ReserveStamps)\n',''),
 }
 if len(sys.argv)==1: print(' '.join(M)); sys.exit()
