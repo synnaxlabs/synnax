@@ -12,12 +12,14 @@ package framer_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -865,6 +867,33 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 	})
 })
 
+// stampsOf returns the stamp of each output in seconds.
+func stampsOf(outputs []useOutput) []float64 {
+	stamps := make([]float64, len(outputs))
+	for i, o := range outputs {
+		stamps[i] = o.stamp
+	}
+	return stamps
+}
+
+// expectSame expects got to equal want, and names the first place where they differ, as
+// Equal cuts long lists before it.
+func expectSame[T comparable](what string, got, want []T) {
+	GinkgoHelper()
+	if slices.Equal(got, want) {
+		return
+	}
+	at := 0
+	for at < min(len(got), len(want)) && got[at] == want[at] {
+		at++
+	}
+	Fail(fmt.Sprintf(
+		"%s: %d outputs, want %d. From place %d on: %v, want %v",
+		what, len(got), len(want), at,
+		got[at:min(at+3, len(got))], want[at:min(at+3, len(want))],
+	))
+}
+
 // An echo, a calculation of the timing input alone, tells which stamps a live read got.
 var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 	DescribeTable("Should give an output at each stamp from the first on, equal to "+
@@ -879,11 +908,15 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				echo     = c.calculation(ctx, "echo", "pressure * 1")
 				w        = c.openWriter(ctx, "rig", 0, keys)
 				next     int
+				// began and ended hold when each write began and ended.
+				began, ended []time.Time
 			)
 			// write sends one frame. The samples of flow lie half a step after those
 			// of pressure.
 			write := func() {
 				GinkgoHelper()
+				began = append(began, time.Now())
+				defer func() { ended = append(ended, time.Now()) }()
 				var (
 					stamps = make([]telem.TimeStamp, 0, frameSize)
 					late   = make([]telem.TimeStamp, 0, frameSize)
@@ -909,11 +942,19 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 			for range 3 {
 				write()
 			}
+			// atStop returns the frame whose last sample of flow gives o, the output
+			// that live has more once pressure has stopped.
+			atStop := func(o useOutput) (int, bool) {
+				after := telem.TimeSpan(useStamp(o.stamp)-useOrigin) - step/2
+				sample := int(after / step)
+				return sample / frameSize, after%step == 0 && (sample+1)%frameSize == 0
+			}
 			for open := range 25 {
 				// The frames of the writer go on while the read opens.
 				var (
-					stop = make(chan struct{})
-					done = make(chan struct{})
+					stop  = make(chan struct{})
+					done  = make(chan struct{})
+					pause = make(chan chan int)
 				)
 				go func() {
 					defer GinkgoRecover()
@@ -922,14 +963,21 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						select {
 						case <-stop:
 							return
+						case sent := <-pause:
+							sent <- next - 1
+							time.Sleep(1600 * time.Millisecond)
 						default:
 							write()
 							time.Sleep(2 * time.Millisecond)
 						}
 					}
 				}()
-				s := c.stream(ctx, output, echo)
-				var got, echoed []useOutput
+				var (
+					got, echoed []useOutput
+					// atStops holds when the output at the stop in each frame came.
+					atStops = make(map[int]time.Time)
+					s       = c.stream(ctx, output, echo)
+				)
 				take := func() {
 					GinkgoHelper()
 					fr := s.next(
@@ -938,11 +986,31 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						len(got),
 						len(echoed),
 					)
-					got = outputsOf(fr, output, got)
+					for _, o := range outputsOf(fr, output, nil) {
+						in, ok := atStop(o)
+						if !ok {
+							got = append(got, o)
+							continue
+						}
+						Expect(atStops).ToNot(HaveKey(in), "open %d", open)
+						atStops[in] = time.Now()
+					}
 					echoed = outputsOf(fr, echo, echoed)
 				}
 				for len(echoed) < 4*frameSize {
 					take()
+				}
+				// The writer pauses in the first read, so pressure stops, and live has
+				// one output more.
+				if open == 0 {
+					sent := make(chan int)
+					pause <- sent
+					sample := <-sent
+					end := useSeconds(useOrigin.Add(step * telem.TimeSpan(sample)))
+					for echoed[len(echoed)-1].stamp <= end {
+						take()
+					}
+					Expect(atStops).To(HaveKey(sample / frameSize))
 				}
 				close(stop)
 				Eventually(done).Should(BeClosed())
@@ -953,16 +1021,19 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				}
 				s.close()
 				MustSucceed2(w.Commit())
-				stampsOf := func(outputs []useOutput) []float64 {
-					stamps := make([]float64, len(outputs))
-					for i, o := range outputs {
-						stamps[i] = o.stamp
+				// The next frame came at most this long after the one before it.
+				for in, at := range atStops {
+					if in+1 < len(ended) && ended[in+1].Before(at) {
+						at = ended[in+1]
 					}
-					return stamps
+					Expect(at.Sub(began[in])).To(BeNumerically(">=", join.Stop),
+						"open %d: pressure stopped after frame %d, but the writer sent on",
+						open, in)
 				}
-				Expect(stampsOf(got)).To(Equal(stampsOf(echoed)), "open %d", open)
-				Expect(got).To(Equal(c.history(ctx, output, got[0].stamp, last)),
-					"open %d", open)
+				expectSame(fmt.Sprintf("open %d, the stamps", open),
+					stampsOf(got), stampsOf(echoed))
+				expectSame(fmt.Sprintf("open %d, the history", open),
+					got, c.history(ctx, output, got[0].stamp, last))
 			}
 			Expect(w.Close()).To(Succeed())
 		},
