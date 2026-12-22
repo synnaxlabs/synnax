@@ -124,10 +124,14 @@ var _ = Describe("Calculator", Ordered, func() {
 			})).To(Succeed())
 		}
 		out := MustSucceed(creator.Create(ctx, calc))
+		record := MustSucceed(creator.CalculationOf(ctx, out.Key()))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
 			Channel:        out,
-			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
+			Calculation:    record,
+			Clocks: MustSucceed(
+				creator.Calculation.Clocks(ctx, db, record.Reads),
+			),
 		}))
 		return MustOpenContext(calculator.Open(
 			ctx,

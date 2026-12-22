@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -336,7 +337,12 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(found).To(Equal(
 					[]bool{true, true, false, false, false, true, true},
 				))
-				Expect(values(out[ticks.Key()])).To(Equal(
+				// A float32 holds no exact count of nanoseconds.
+				ticked := values(out[ticks.Key()])
+				for i, v := range ticked {
+					ticked[i] = float32(math.Round(float64(v)))
+				}
+				Expect(ticked).To(Equal(
 					[]float32{1, 2, 3, 4, 11, 12, 13, 14},
 				))
 				Expect(values(out[joined.Key()])).To(Equal(
