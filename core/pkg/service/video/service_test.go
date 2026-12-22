@@ -15,13 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -84,35 +78,6 @@ var _ = Describe("OpenService", func() {
 			)
 		},
 	)
-
-	It("Should wire up signals when a provider is configured", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{
-			DB: node.DB,
-		}))
-		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: node.DB,
-		}))
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groups)
-		sigs := MustSucceed(signals.New(signals.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Framer:  node.Framer,
-		}))
-		MustOpen(video.OpenService(ctx, video.ServiceConfig{
-			DB:      node.DB,
-			ImEx:    imex.NewService(),
-			Signals: sigs,
-		}))
-		for _, name := range []string{"sy_video_set", "sy_video_delete"} {
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().Where(channel.MatchNames(name)).
-				Entry(&ch).Exec(ctx, node.DB)).To(Succeed())
-			Expect(ch.Virtual).To(BeTrue())
-			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
-		}
-	})
 })
 
 var _ = Describe("Idempotency", func() {

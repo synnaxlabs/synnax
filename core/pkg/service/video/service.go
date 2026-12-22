@@ -22,11 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/video/versions"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
@@ -40,12 +38,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is the optional cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts an actions.Scoped onto the sy_video_set channel, and
-	// deletes flow through sy_video_delete.
-	//
-	// [OPTIONAL]
-	Signals *signals.Provider
 	// ImEx is the import/export registry that the video service registers itself with
 	// as the importer/exporter for video view resources during OpenService.
 	//
@@ -59,7 +51,6 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	return c
 }
@@ -116,37 +107,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = cfg.ImEx.RegisterImportExporter(s); !ok(err, nil) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_video_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-			Table:    tableName,
-		}); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Video]{
-			Changes:     s.table.Changes,
-			Resource:    ResourceID,
-			SetDisabled: new(true),
-		}); !ok(err, nil) {
-			return nil, err
-		}
-	}
 	return s, nil
 }
 
 // Close closes the video service and releases any resources.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// OnAction calls handler with each action batch that a transaction attaches, after the
-// transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
-// commit on its own goroutine. The returned Disconnect removes the handler.
-func (s *Service) OnAction(
-	handler func(context.Context, actions.Scoped[Key, Action]),
-) observe.Disconnect {
-	return s.state.OnChange(handler)
+// Changes returns the changes that c made to video views.
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Video] {
+	return s.table.Changes(c)
 }
+
+// Actions returns the action batches that writers attach to their transactions.
+func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
 // NewWriter opens a new writer for creating, updating, and deleting video views in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
