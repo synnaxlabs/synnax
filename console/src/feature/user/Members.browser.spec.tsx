@@ -123,6 +123,16 @@ describe("User.Members", () => {
     expect(await screen.findByText("Operator")).toBeTruthy();
   });
 
+  it("should show the initials of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    const name = `Zed ${uniqueName("quill")}`;
+    await client.users.rename(u.key, name);
+    await renderMembers();
+    await search(name);
+    const member = await screen.findByRole("option", { name });
+    expect(within(member).getByText("ZQ")).toBeTruthy();
+  });
+
   it("should change a user's role in place", async () => {
     const u = await createUser("Operator");
     await renderMembers();

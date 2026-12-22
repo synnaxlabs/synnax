@@ -9,7 +9,7 @@
 
 import "@/feature/core/Badge.css";
 
-import { type connection, status as clientStatus, type user } from "@synnaxlabs/client";
+import { type connection, status as clientStatus, user } from "@synnaxlabs/client";
 import { Avatar } from "@synnaxlabs/lyra/avatar";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -19,7 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Synnax, User } from "@synnaxlabs/pluto";
+import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
 import { location, primitive, TimeSpan, url } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -195,7 +195,11 @@ interface AccountHeaderProps {
 
 const AccountHeader = ({ current }: AccountHeaderProps): ReactElement => {
   const { data: role } = Access.Role.useResultForUser({ user: current.key });
-  const username = Session.Core.useSelectSelected()?.username ?? "";
+  // A user who logs in only through a provider has no password, so no username.
+  const { data: passwords } = Credential.Password.useResult({
+    subject: user.resourceID(current.key),
+  });
+  const username = passwords?.[0]?.username ?? "";
   return (
     <Flex.Box x align="center" gap="medium" className={CSS.BE("core-badge", "body")}>
       <Avatar.Avatar name={current.name} size="large" />
