@@ -128,13 +128,14 @@ do not reach Core streamers. A Core error on either writer closes both.
   write after it. After a live overlap, the forwarder stores the frames sent since the
   last commit in the spool before its queue, and the backlog writer sends them. When the
   spool is full, those frames go back to the front of the queue. Without a spool, the
-  forwarder drops and counts them, and goes on with its queue. Overlaps that repeat
-  within a minute, as after the host clock steps back, back off and show on the task
-  status. They never stop the forwarder. An overlap at a commit marks the frames since
-  the last commit, and the next writer commits each one alone. It finds the first frame
-  that the Core does not hold with a binary search over writer opens at authority 0,
-  which take no channel. A marked frame that the Core refuses as an overlap counts as
-  delivered.
+  forwarder drops and counts them, and goes on with its queue. While overlaps repeat
+  within a minute, as after the host clock steps back, the forwarder waits
+  `reopen_interval`, 1 s by default, before each new open, and shows them on the task
+  status. The wait does not grow, because each open succeeds. Overlaps never stop the
+  forwarder. An overlap at a commit marks the frames since the last commit, and the next
+  writer commits each one alone. It finds the first frame that the Core does not hold
+  with a binary search over writer opens at authority 0, which take no channel. A marked
+  frame that the Core refuses as an overlap counts as delivered.
 - **Hand-off**: The drainer gets the held segments that are left when the task stops or
   the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
   by default. No writer of the task claims the time of that segment, so the drainer can

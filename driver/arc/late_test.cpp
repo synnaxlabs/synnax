@@ -20,7 +20,6 @@
 
 namespace driver::arc {
 namespace {
-constexpr auto LEFT_OUT = synnax::framer::LateOutcome::LeftOut;
 constexpr auto OLD = synnax::framer::LateOutcome::Old;
 }
 
@@ -29,7 +28,6 @@ constexpr auto OLD = synnax::framer::LateOutcome::Old;
 TEST(ArcLateSamples, NamesEachChannelWithItsCount) {
     std::vector<common::Warning> warnings;
     late::Counter counter(
-        LEFT_OUT,
         true,
         {{1, "valve"}, {2, "pump"}},
         [&warnings](const auto &w) { warnings.push_back(w); }
@@ -62,12 +60,9 @@ TEST(ArcLateSamples, NamesEachChannelWithItsCount) {
 /// @brief it should count a write that holds only the time for the clock.
 TEST(ArcLateSamples, CountsAWriteWithNoDataForTheClock) {
     common::Warning warning;
-    late::Counter counter(
-        LEFT_OUT,
-        true,
-        {{9, "valve_time"}},
-        [&warning](const auto &w) { warning = w; }
-    );
+    late::Counter counter(true, {{9, "valve_time"}}, [&warning](const auto &w) {
+        warning = w;
+    });
     counter.add({.clock = 9, .samples = 4});
     EXPECT_TRUE(warning.description.contains("valve_time (4)."));
 }
@@ -75,7 +70,7 @@ TEST(ArcLateSamples, CountsAWriteWithNoDataForTheClock) {
 /// @brief it should clear the warning on reset and count from zero after it.
 TEST(ArcLateSamples, ResetClearsTheWarningAndTheCounts) {
     std::vector<common::Warning> warnings;
-    late::Counter counter(LEFT_OUT, true, {{1, "valve"}}, [&warnings](const auto &w) {
+    late::Counter counter(true, {{1, "valve"}}, [&warnings](const auto &w) {
         warnings.push_back(w);
     });
     counter.reset();
@@ -93,12 +88,9 @@ TEST(ArcLateSamples, ResetClearsTheWarningAndTheCounts) {
 /// how much older it was than the other command.
 TEST(ArcLateSamples, NamesTheClockOfAnOldCommand) {
     common::Warning warning;
-    late::Counter counter(
-        OLD,
-        true,
-        {{1, "valve"}, {9, "valve_time"}},
-        [&](const auto &w) { warning = w; }
-    );
+    late::Counter counter(true, {{1, "valve"}, {9, "valve_time"}}, [&](const auto &w) {
+        warning = w;
+    });
     // One write can hold an entry for each other command of a clock.
     counter.add({.clock = 9, .keys = {1}, .samples = 2, .outcome = OLD});
     counter.add(
@@ -125,21 +117,20 @@ TEST(ArcLateSamples, NamesTheClockOfAnOldCommand) {
 /// @brief it should count no samples with an outcome that only a newer Core knows.
 TEST(ArcLateSamples, CountsNoUnknownOutcome) {
     std::vector<common::Warning> warnings;
-    const auto keep = [&warnings](const auto &w) { warnings.push_back(w); };
-    late::Counter left_out(LEFT_OUT, true, {{1, "valve"}}, keep);
-    late::Counter old(OLD, true, {{1, "valve"}}, keep);
+    late::Counter counter(true, {{1, "valve"}}, [&warnings](const auto &w) {
+        warnings.push_back(w);
+    });
     const auto newer = static_cast<synnax::framer::LateOutcome>(2);
-    for (auto *counter: {&left_out, &old})
-        EXPECT_FALSE(
-            counter->add({.clock = 9, .keys = {1}, .samples = 1, .outcome = newer})
-        );
+    EXPECT_FALSE(
+        counter.add({.clock = 9, .keys = {1}, .samples = 1, .outcome = newer})
+    );
     EXPECT_TRUE(warnings.empty());
 }
 
 /// @brief it should say that the Core stored nothing when the task stores no data.
 TEST(ArcLateSamples, SaysThatOldCommandsAreNotStoredWithDataSavingOff) {
     common::Warning warning;
-    late::Counter counter(OLD, false, {{1, "valve"}}, [&warning](const auto &w) {
+    late::Counter counter(false, {{1, "valve"}}, [&warning](const auto &w) {
         warning = w;
     });
     counter.add({.clock = 9, .keys = {1}, .samples = 2, .outcome = OLD});
@@ -150,21 +141,34 @@ TEST(ArcLateSamples, SaysThatOldCommandsAreNotStoredWithDataSavingOff) {
     )) << warning.description;
 }
 
-/// @brief it should give a warning for each outcome when one reply holds both.
-TEST(ArcLateSamples, WarnsForEachOutcomeOfAReply) {
-    std::vector<std::string> messages;
-    const auto keep = [&messages](const auto &w) { messages.push_back(w.message); };
-    late::Counter left_out(LEFT_OUT, true, {{1, "valve"}}, keep);
-    late::Counter old(OLD, true, {{1, "valve"}}, keep);
-    for (const auto outcome: {LEFT_OUT, OLD})
-        for (auto *counter: {&left_out, &old})
-            counter->add({.clock = 9, .keys = {1}, .samples = 1, .outcome = outcome});
-    EXPECT_EQ(
-        messages,
-        (std::vector<std::string>{
-            "Core left out samples",
-            "Old commands stored, not sent on"
-        })
-    );
+/// @brief it should hold both outcomes in one warning, the old commands first,
+/// whichever outcome came first.
+TEST(ArcLateSamples, HoldsBothOutcomesInOneWarning) {
+    using synnax::framer::LateOutcome;
+    for (const auto first: {LateOutcome::LeftOut, OLD}) {
+        common::Warning warning;
+        late::Counter counter(true, {{1, "valve"}, {2, "pump"}}, [&](const auto &w) {
+            warning = w;
+        });
+        const auto second = first == OLD ? LateOutcome::LeftOut : OLD;
+        for (const auto outcome: {first, second}) {
+            const synnax::channel::Key key = outcome == OLD ? 1 : 2;
+            EXPECT_TRUE(counter.add(
+                {.clock = 9, .keys = {key}, .samples = 3, .outcome = outcome}
+            ));
+        }
+        EXPECT_EQ(warning.message, "Old commands stored, not sent on");
+        EXPECT_TRUE(warning.description.starts_with(
+            "The Core stored old commands to "
+            "these channels since the start, "
+            "but did not send them on: valve "
+            "(3). "
+        )) << warning.description;
+        EXPECT_TRUE(warning.description.contains(
+            "can have acted on them already. The Core left out samples of these "
+            "channels since the start: pump (3). "
+        )) << warning.description;
+        EXPECT_TRUE(warning.description.ends_with(" The automation still runs."));
+    }
 }
 }

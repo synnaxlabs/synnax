@@ -464,7 +464,7 @@ class Forwarder {
     static constexpr int64_t SLOW_RUN = 3;
     /// @brief a live refusal within this time of the last one stops the forwarder, as
     /// the Core then refuses each frame that it sends. A live overlap within this time
-    /// of the last one backs off.
+    /// of the last one waits before the next open.
     static constexpr std::chrono::nanoseconds REFUSAL_WINDOW = std::chrono::minutes(1);
     /// @brief the description of a lag from a write that waits for the queue to drain.
     static constexpr auto PACED_DESCRIPTION =
@@ -3417,8 +3417,8 @@ class Forwarder {
     }
 
     /// @brief backs off after a transient Core error, or a refusal for the control
-    /// subject within subject_wait. After a live overlap it always reopens, and backs
-    /// off when overlaps repeat within REFUSAL_WINDOW. It also reopens after the first
+    /// subject within subject_wait. After a live overlap it always reopens, after a
+    /// wait when overlaps repeat within REFUSAL_WINDOW. It also reopens after the first
     /// live refusal within REFUSAL_WINDOW. With a spool, it spools the queue first. Any
     /// other Core error stops the forwarder. After each live error, it keeps the frames
     /// sent since the last commit in the spool, or drops and counts them. Returns false
@@ -3434,8 +3434,9 @@ class Forwarder {
         // writer claims no time before its first frame, so the Core reports this at
         // a write and not at the open. The backlog writer skips the frames that the
         // Core holds. Overlaps that go on, as while the clock of the host is behind the
-        // stamps of another writer, back off and show on the task status. They never
-        // stop the forwarder, as that would stop the control of the task.
+        // stamps of another writer, show on the task status. Each one waits the base
+        // interval, because the open before it succeeded. They never stop the
+        // forwarder, as that would stop the control of the task.
         if (live && err.matches(x::errors::OVERLAP) && !this->expired()) {
             const auto now = this->clock();
             const bool repeated = this->overlapped_at.has_value() &&

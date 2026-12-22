@@ -283,13 +283,10 @@ class Task final : public task::Task {
     bool closed = false;
     // Declared after state, so the status module stops its reports before state ends.
     std::shared_ptr<::arc::runtime::Runtime> runtime;
-    /// @brief counts the samples that the Core leaves out for their time. Null when
-    /// the program writes no channel. Declared before acquisition, whose thread uses
-    /// it.
-    std::unique_ptr<late::Counter> left_out;
-    /// @brief counts the old commands that the Core did not send on. Null when the
-    /// program writes no channel. Declared before acquisition, as left_out is.
-    std::unique_ptr<late::Counter> old;
+    /// @brief counts the samples that the Core does not stream for their time. Null
+    /// when the program writes no channel. Declared before acquisition, whose thread
+    /// uses it.
+    std::unique_ptr<late::Counter> late;
     std::unique_ptr<pipeline::Acquisition> acquisition;
     /// @brief the write channels that other writers control, or null when the Driver
     /// has no control state.
@@ -916,8 +913,7 @@ class Task final : public task::Task {
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
-        if (this->left_out != nullptr) this->left_out->reset();
-        if (this->old != nullptr) this->old->reset();
+        if (this->late != nullptr) this->late->reset();
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
@@ -1133,26 +1129,15 @@ public:
             std::unordered_map<synnax::channel::Key, std::string> names;
             for (const auto &ch: channels)
                 names[ch.key] = ch.name;
-            const auto counter = [&names, &cfg, task_ptr = task.get()](
-                                     const synnax::framer::LateOutcome outcome,
-                                     const common::Background source
-                                 ) {
-                return std::make_unique<late::Counter>(
-                    outcome,
-                    !cfg.data_saving_disabled,
-                    names,
-                    [task_ptr, source](const common::Warning &warning) {
-                        task_ptr->state.set_background_warning(source, warning);
-                    }
-                );
-            };
-            task->left_out = counter(
-                synnax::framer::LateOutcome::LeftOut,
-                common::Background::LateSamples
-            );
-            task->old = counter(
-                synnax::framer::LateOutcome::Old,
-                common::Background::OldCommands
+            task->late = std::make_unique<late::Counter>(
+                !cfg.data_saving_disabled,
+                names,
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::LateSamples,
+                        warning
+                    );
+                }
             );
             if (const auto states = ctx->control_states(); states != nullptr) {
                 std::unordered_set<synnax::channel::Key> shared;
@@ -1185,8 +1170,7 @@ public:
                     .on_late =
                         [task_ptr = task.get(),
                          name = task_meta.name](const synnax::framer::LateSamples &l) {
-                            if (task_ptr->left_out->add(l) || task_ptr->old->add(l))
-                                return;
+                            if (task_ptr->late->add(l)) return;
                             LOG_EVERY_N_SEC(WARNING, 60)
                                 << "[arc] " << name
                                 << " has late samples with the unknown outcome "
