@@ -10,6 +10,7 @@
 package telem
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -516,6 +517,116 @@ func (f Frame[K]) Time(i int) (Series, bool) {
 	}
 	c := f.series[held]
 	return timesOf(c, int64(b.Lower-c.Alignment), s.Len())
+}
+
+// placed is a series of a frame at raw position raw.
+type placed struct {
+	key    uint32
+	bounds AlignmentBounds
+	raw    int
+}
+
+func (p placed) sameBounds(
+	o placed,
+) bool {
+	return p.key == o.key && p.bounds == o.bounds
+}
+
+func comparePlaced(a, b placed) int {
+	return cmp.Or(
+		cmp.Compare(a.key, b.key),
+		cmp.Compare(a.bounds.Lower, b.bounds.Lower),
+		cmp.Compare(a.bounds.Upper, b.bounds.Upper),
+		cmp.Compare(a.raw, b.raw),
+	)
+}
+
+// scanned is the most series of a frame for which Times calls Time for each.
+const scanned = 16
+
+// Times returns what Time returns for each raw position, with a zero series where Time
+// returns false and for a series that the filter of the frame leaves out. Time looks
+// through the whole frame, so use Times for the series of a frame that can hold many.
+func (f Frame[K]) Times() []Series {
+	times := make([]Series, len(f.keys))
+	if len(f.keys) <= scanned {
+		for i := range f.keys {
+			if !f.ShouldExcludeRaw(i) {
+				times[i], _ = f.Time(i)
+			}
+		}
+		return times
+	}
+	order := make([]placed, 0, len(f.keys))
+	for i, key := range f.keys {
+		if s := f.series[i]; !f.ShouldExcludeRaw(i) && s.Multiple() <= 1 {
+			order = append(order, placed{
+				key:    uint32(key),
+				bounds: s.AlignmentBounds(),
+				raw:    i,
+			})
+		}
+	}
+	slices.SortFunc(order, comparePlaced)
+	// reach holds the highest end of the series of the same key up to each one.
+	reach := make([]Alignment, len(order))
+	for i, p := range order {
+		if reach[i] = p.bounds.Upper; i > 0 && order[i-1].key == p.key {
+			reach[i] = max(reach[i], reach[i-1])
+		}
+	}
+	nth := 0
+	for i, p := range order {
+		if nth++; i == 0 || !order[i-1].sameBounds(p) {
+			nth = 0
+		}
+		s := f.series[p.raw]
+		if s.Clock == 0 {
+			continue
+		}
+		if p.key == s.Clock {
+			times[p.raw], _ = timesOf(s, 0, s.Len())
+			continue
+		}
+		p.key = s.Clock
+		same, _ := slices.BinarySearchFunc(
+			order,
+			placed{key: p.key, bounds: p.bounds, raw: -1},
+			comparePlaced,
+		)
+		if same += nth; same < len(order) && order[same].sameBounds(p) {
+			times[p.raw], _ = timesOf(f.series[order[same].raw], 0, s.Len())
+			continue
+		}
+		if held := holder(order, reach, p); held >= 0 {
+			c := f.series[held]
+			offset := int64(p.bounds.Lower - c.Alignment)
+			times[p.raw], _ = timesOf(c, offset, s.Len())
+		}
+	}
+	return times
+}
+
+// holder returns the lowest raw position in order of a series of the key of p that
+// holds the first sample of p, or -1 when none does.
+func holder(order []placed, reach []Alignment, p placed) int {
+	lower := p.bounds.Lower
+	end, _ := slices.BinarySearchFunc(order, p, func(o, p placed) int {
+		if c := cmp.Compare(o.key, p.key); c != 0 {
+			return c
+		}
+		if o.bounds.Lower <= lower {
+			return -1
+		}
+		return 1
+	})
+	held := -1
+	for i := end - 1; i >= 0 && order[i].key == p.key && reach[i] > lower; i-- {
+		if o := order[i]; o.bounds.Upper > lower && (held < 0 || o.raw < held) {
+			held = o.raw
+		}
+	}
+	return held
 }
 
 // timesOf returns at most n samples of clock from offset as a timestamp series, or

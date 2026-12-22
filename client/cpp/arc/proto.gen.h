@@ -352,12 +352,12 @@ Calculation::to_proto() const {
     ::service::arc::pb::Calculation pb;
     pb.set_channel(this->channel);
     pb.set_primary(this->primary);
-    pb.set_cumulative(this->cumulative);
     {
         auto [v, err] = this->program.to_proto();
         if (err) return {{}, err};
         *pb.mutable_program() = v;
     }
+    pb.set_cumulative(this->cumulative);
     return {pb, x::errors::NIL};
 }
 
@@ -366,12 +366,12 @@ Calculation::from_proto(const ::service::arc::pb::Calculation &pb) {
     Calculation cpp;
     cpp.channel = pb.channel();
     cpp.primary = pb.primary();
-    cpp.cumulative = pb.cumulative();
     {
         auto [v, err] = ::arc::program::Program::from_proto(pb.program());
         if (err) return {{}, err};
         cpp.program = v;
     }
+    cpp.cumulative = pb.cumulative();
     return {cpp, x::errors::NIL};
 }
 

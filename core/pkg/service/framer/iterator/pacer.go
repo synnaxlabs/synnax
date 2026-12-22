@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -805,7 +806,7 @@ func (p *pacer) next(
 		lead int
 	)
 	for {
-		now, later := split(frame.Merge([]framer.Frame{p.pending, out}), end)
+		now, later := split.At(frame.Merge([]framer.Frame{p.pending, out}), end)
 		p.pending = later
 		if err = p.emit(now, &sent, send); err != nil {
 			return false, err
@@ -1241,7 +1242,7 @@ func (p *pacer) reached(stamp telem.TimeStamp) bool {
 // before its start, except the modules that it holds.
 func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, error) {
 	p.take()
-	var out framer.Frame
+	var out calculator.Output
 	for i, c := range p.calcs {
 		var (
 			in   = fr
@@ -1250,13 +1251,15 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		)
 		if m.from > p.pass.from {
 			held := m.heldIn(fr)
-			_, in = split(fr.ExcludeKeys(held.Slice()), m.from)
+			_, in = split.At(fr.ExcludeKeys(held.Slice()), m.from)
 			if len(held) > 0 {
 				in = in.Extend(fr.KeepKeys(held))
 			}
 		}
-		for {
-			now, later, next := layer(in)
+		// A calculated input can have a series for each sample, so nothing here may
+		// look through all of them for each layer.
+		layers := split.NewLayers(in, m.Dependencies.Reads)
+		for now, next, ok := layers.Next(); ok; now, next, ok = layers.Next() {
 			if p.held = telem.TimeStampMax; next != telem.TimeStampMax {
 				p.held = next - 1
 			}
@@ -1268,43 +1271,18 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 				return framer.Frame{}, err
 			}
 			if kept {
-				out = c.AppendWritten(out, fr, from)
+				out.Append(c, fr, from)
 			}
-			if later.Count() == 0 {
-				break
-			}
-			in = later
 		}
 		p.held = telem.TimeStampMax
 	}
+	given := out.Frame()
 	if p.pass.from < p.pass.start {
-		_, out = split(out, p.pass.start)
+		_, given = split.At(given, p.pass.start)
 	}
 	// A clock that a calculation reads past the end can also time another one.
-	out, _ = split(out, p.pass.end)
-	return out, nil
-}
-
-// layer splits fr at next, the start of the second series of any channel, or returns
-// all of fr and telem.TimeStampMax when no channel has two. A calculation takes one
-// series of each input per cycle, so its join must not pass the stamps of a second
-// series before that series arrives.
-func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
-	next = telem.TimeStampMax
-	seen := make(set.Set[channel.Key], fr.Count())
-	for key, s := range fr.Entries() {
-		if seen.Contains(key) {
-			next = min(next, s.TimeRange.Start)
-		}
-		seen.Add(key)
-	}
-	if next == telem.TimeStampMax {
-		return fr, framer.Frame{}, next
-	}
-	if now, later = split(fr, next); now.Count() == 0 {
-		return fr, framer.Frame{}, telem.TimeStampMax
-	}
-	return now, later, next
+	given, _ = split.At(given, p.pass.end)
+	return given, nil
 }
 
 func (p *pacer) closeCalculators(ctx context.Context) error {

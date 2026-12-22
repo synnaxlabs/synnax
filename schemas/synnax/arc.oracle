@@ -340,14 +340,14 @@ Calculation struct {
             outputs have no clock.
         """
     }
+    program    program.Program {
+        @doc value "is the compiled module that computes the channel."
+    }
     cumulative bool = false {
         @doc value """
             is true when a value of the channel depends on every sample since the
             calculation started, so a read of stored samples cannot give a live value.
         """
-    }
-    program    program.Program {
-        @doc value "is the compiled module that computes the channel."
     }
 
     @doc value "is a calculated channel that an automation reads, compiled to a module."

@@ -445,8 +445,7 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 // BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
 // over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone and
 // one of two 10 Hz inputs on one index. A full read steps every chunk, and a latest
-// read
-// takes the last chunk, as the latest value of a readout does.
+// read takes the last chunk, as the latest value of a readout does.
 func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	const (
 		chunk     = 1000

@@ -78,16 +78,16 @@ class Calculation(BaseModel):
             takes the clock of the series of primary that it came from. It is zero when
             the channel has a clock of its own, and when the inputs pair by arrival, so
             the outputs have no clock.
+        program: Is the compiled module that computes the channel.
         cumulative: Is true when a value of the channel depends on every sample since
             the calculation started, so a read of stored samples cannot give a live
             value.
-        program: Is the compiled module that computes the channel.
     """
 
     channel: channel_.Key = Field(ge=0, le=4294967295)
     primary: channel_.Key = Field(ge=0, le=4294967295)
-    cumulative: bool = False
     program: program_.Program
+    cumulative: bool = False
 
 
 class Order(BaseModel):

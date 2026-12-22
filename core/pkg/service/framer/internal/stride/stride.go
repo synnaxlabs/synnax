@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -94,7 +95,8 @@ func (s *Sampler) count(key uint32, series telem.Series) telem.Series {
 type run struct {
 	bounds telem.AlignmentBounds
 	// count is the count of the first sample.
-	count int64
+	count     int64
+	forgotten bool
 }
 
 // end returns the count of the sample after the last one.
@@ -156,15 +158,19 @@ func (c *clock) forget() {
 	if n <= 0 {
 		return
 	}
+	touched := make(set.Set[uint32])
 	for _, r := range c.order[:n] {
-		domain := r.bounds.Lower.DomainIndex()
-		runs := c.domains[domain]
-		if len(runs) == 1 {
+		r.forgotten = true
+		touched.Add(r.bounds.Lower.DomainIndex())
+	}
+	for domain := range touched {
+		runs := slices.DeleteFunc(
+			c.domains[domain],
+			func(r *run) bool { return r.forgotten },
+		)
+		if c.domains[domain] = runs; len(runs) == 0 {
 			delete(c.domains, domain)
-			continue
 		}
-		i := slices.Index(runs, r)
-		c.domains[domain] = slices.Delete(runs, i, i+1)
 	}
 	c.order = slices.Delete(c.order, 0, n)
 }

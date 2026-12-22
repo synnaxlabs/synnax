@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package iterator
+// Package split cuts frames by the time of their samples.
+package split
 
 import (
 	"sort"
@@ -16,39 +17,48 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// split returns the samples of fr whose stamps are before at, and the samples at or
-// after it. A series takes its stamps from fr.Time. A series without a stamp for each
+// At returns the samples of fr whose stamps are before at, and the samples at or after
+// it. A series takes its stamps from the time of fr. A series without a stamp for each
 // sample goes whole to before.
-func split(fr framer.Frame, at telem.TimeStamp) (before, after framer.Frame) {
+func At(fr framer.Frame, at telem.TimeStamp) (before, after framer.Frame) {
+	times := fr.Times()
 	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		n := int(s.Len())
-		stamps, ok := fr.Time(i)
-		if !ok || int(stamps.Len()) < n {
+		if !timed(s, times[i]) {
 			before = before.Append(key, s)
 			continue
 		}
-		pos := sort.Search(n, func(j int) bool {
-			return stamps.ValueAt[telem.TimeStamp](j) >= at
-		})
-		switch pos {
+		switch pos := firstAt(times[i], 0, at); pos {
 		case 0:
 			after = after.Append(key, s)
-		case n:
+		case int(s.Len()):
 			before = before.Append(key, s)
 		default:
-			head, tail := cut(s, pos, at)
+			head, tail := Cut(s, pos, at)
 			before, after = before.Append(key, head), after.Append(key, tail)
 		}
 	}
 	return before, after
 }
 
-// cut returns the first pos samples of s, which end before at, and the rest.
-func cut(s telem.Series, pos int, at telem.TimeStamp) (head, tail telem.Series) {
+// timed reports whether times holds a stamp for each sample of s.
+func timed(s, times telem.Series) bool {
+	return times.DataType != "" && times.Len() >= s.Len()
+}
+
+// firstAt returns the position of the first of times, from position from on, that is
+// not before at.
+func firstAt(times telem.Series, from int, at telem.TimeStamp) int {
+	return from + sort.Search(int(times.Len())-from, func(i int) bool {
+		return times.ValueAt[telem.TimeStamp](from+i) >= at
+	})
+}
+
+// Cut returns the first pos samples of s, which end before at, and the rest.
+func Cut(s telem.Series, pos int, at telem.TimeStamp) (head, tail telem.Series) {
 	offset := pos * int(s.DataType.Density())
 	if s.DataType.IsVariable() {
 		offset = 0

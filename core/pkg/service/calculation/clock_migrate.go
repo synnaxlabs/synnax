@@ -45,12 +45,12 @@ var textReferences = set.New(
 // movable accepts, moves onto the clock of the input that timed the calculation: the
 // index of the stored channel at the end of its chain, where pick chooses among
 // several inputs. A calculation with no such clock moves no record. Every other record
-// keeps the removed channel or loses it by the
-// delete rule of its reference. An index that a record refuses to lose stays, and times
-// no output. One warning status lists each record that keeps, loses, or is deleted with
-// a removed channel, each record whose text can name one, and each index that stays
-// with every record that holds it. ClockMigration reads the tables of every record that
-// holds a channel, so it runs after they open.
+// keeps the removed channel or loses it by the delete rule of its reference. An index
+// that a record refuses to lose stays, and times no output. One warning status lists
+// each record that keeps, loses, or is deleted with a removed channel, each record
+// whose text can name one, and each index that stays with every record that holds it.
+// ClockMigration reads the tables of every record that holds a channel, so it runs
+// after they open.
 func (s *Service) ClockMigration(
 	statuses *status.Service,
 	movable func(gorp.ReferenceID) bool,
@@ -188,8 +188,7 @@ func (s *Service) retiredIndexes(
 
 // primaryClock returns the index of the stored channel at the end of the chain of c, or
 // zero when the chain ends at no stored channel. Each step of the chain is the one
-// input
-// that times a calculation, or of several the one that pick returns.
+// input that times a calculation, or of several the one that pick returns.
 func (s *Service) primaryClock(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -392,9 +391,8 @@ func (rep *retireReport) status() (Status, bool) {
 	sentence("These records lost the deleted channel: ", rep.lost)
 	sentence("These records were deleted with the channel: ", rep.deleted)
 	sentence(
-		"These records now use the timestamps of an input of the calculation. If "+
-			"their text names the deleted channel, change the text. If they also read "+
-			"the calculated channel, use its own timestamps: ",
+		"These records now use the channel that times their calculation. If their "+
+			"text names the deleted channel, change the text: ",
 		rep.text,
 	)
 	for _, r := range rep.refused {
@@ -562,8 +560,8 @@ func (s *Service) pick(
 			if !errors.Is(err, query.ErrNotFound) {
 				s.handleError(errors.Wrapf(
 					err,
-					"failed to read the timestamps of channel %s to pick the primary "+
-						"input of a calculation",
+					"failed to read the timestamps of channel %s to pick the clock that "+
+						"replaces the index of a calculation",
 					in.Name,
 				))
 			}

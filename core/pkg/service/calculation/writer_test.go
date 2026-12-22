@@ -782,8 +782,7 @@ var _ = Describe("Writer", func() {
 				Exec(ctx, node.DB)).To(Succeed())
 		}
 		// every returns 17 stamps, span apart, from start. Their 16 gaps are all that
-		// the
-		// rate of an input counts.
+		// the rate of an input counts.
 		every := func(start telem.TimeStamp, span telem.TimeSpan) []telem.TimeStamp {
 			stamps := make([]telem.TimeStamp, 17)
 			for i := range stamps {

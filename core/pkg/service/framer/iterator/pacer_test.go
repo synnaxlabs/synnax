@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -1725,6 +1726,36 @@ var _ = Describe("Pacer", Ordered, func() {
 				}
 			},
 		)
+
+		It("Should read a chain of slow calculations at a cost in proportion to its "+
+			"samples", func(ctx SpecContext) {
+			// chain returns the bytes that a full read of a calculation of a
+			// calculation of n stamps allocates.
+			chain := func(prefix string, n int) uint64 {
+				inner := sum(
+					ctx,
+					prefix,
+					[][]float64{every(1, 1, n)},
+					[][]float64{every(1, 1, n)},
+				)
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_outer",
+					Expression: "return " + inner.Name + " - " + prefix + "_a",
+				}))
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				got := outputs(ctx, outer, telem.TimeRangeMax, 0)
+				runtime.ReadMemStats(&after)
+				Expect(got).To(HaveLen(n))
+				for i, o := range got {
+					Expect(o.stamp).To(Equal(secs(float64(i + 1))))
+					Expect(o.value).To(Equal(tens(float64(i + 1))))
+				}
+				return after.TotalAlloc - before.TotalAlloc
+			}
+			small := chain("slow_chain_small", 1024)
+			Expect(chain("slow_chain_large", 4096)).To(BeNumerically("<", 6*small))
+		})
 	})
 
 	Describe("Operations", func() {

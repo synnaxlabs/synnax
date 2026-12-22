@@ -545,8 +545,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 		})
 		// openSum opens a live calculator of the sum of two channels, on one clock or
-		// on
-		// a clock each.
+		// on a clock each.
 		openSum := func(ctx context.Context, clocks int) (
 			*calculator.Calculator,
 			channel.Channel,
@@ -2252,8 +2251,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(channel.Key(own).Lease()).To(BeZero())
 				Expect(both.Get(c2.Key()).Series[0].Clock).ToNot(Equal(own))
 
-				out := calc1.AppendWritten(frame.Frame{}, first, len(input.RawKeys()))
-				out = calc2.AppendWritten(out, both, len(first.RawKeys()))
+				var output calculator.Output
+				output.Append(calc1, first, len(input.RawKeys()))
+				output.Append(calc2, both, len(first.RawKeys()))
+				out := output.Frame()
 				Expect(out.Get(clock).Series).To(ConsistOf(MatchSeriesData(stamps)))
 				Expect(out.Get(c1.Key()).Series).
 					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
@@ -2263,6 +2264,22 @@ var _ = Describe("Calculator", Ordered, func() {
 				for _, s := range out.Entries() {
 					Expect(s.Clock).To(Equal(uint32(clock)))
 				}
+
+				By("Holding each time once among many series")
+				for i := range 40 {
+					later := first.ShallowCopy()
+					for j := range later.RawKeys() {
+						s := later.RawSeriesAt(j)
+						s.Alignment += telem.Alignment(10 * (i + 1))
+						later.SetRawSeriesAt(j, s)
+					}
+					for range 2 {
+						output.Append(calc1, later, len(input.RawKeys()))
+					}
+				}
+				out = output.Frame()
+				Expect(out.Get(clock).Series).To(HaveLen(41))
+				Expect(out.Get(c1.Key()).Series).To(HaveLen(81))
 			},
 		)
 
@@ -2383,7 +2400,9 @@ var _ = Describe("Calculator", Ordered, func() {
 					).To(Equal(outputs[i].Clock))
 					from := len(shared.RawKeys())
 					shared, _ = MustSucceed2(reader.Next(ctx, in, shared))
-					output := reader.AppendWritten(frame.Frame{}, shared, from)
+					var written calculator.Output
+					written.Append(reader, shared, from)
+					output := written.Frame()
 					Expect(output.Count()).To(Equal(2))
 					Expect(output.Get(want.clock).Series).
 						To(ConsistOf(MatchSeriesData(want.stamps)))
