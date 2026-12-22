@@ -414,24 +414,23 @@ var _ = Describe("Calculator", Ordered, func() {
 			})
 
 			// The Driver reads the same cases, in driver/arc/calculator_test.cpp.
-			It("Should load the stamp of each shared case", func(ctx SpecContext) {
-				var doc struct {
-					Cases []struct {
-						Name   string `json:"name"`
-						Stored struct {
-							Values []float32       `json:"values"`
-							Start  telem.TimeStamp `json:"start"`
-						} `json:"stored"`
-						Out telem.TimeStamp `json:"out"`
-					} `json:"cases"`
-				}
-				Expect(json.Unmarshal(
-					MustSucceed(os.ReadFile(loadedStampsPath)),
-					&doc,
-				)).To(Succeed())
-				Expect(doc.Cases).ToNot(BeEmpty())
-				for _, shared := range doc.Cases {
-					By(shared.Name)
+			var doc struct {
+				Cases []struct {
+					Name   string `json:"name"`
+					Stored struct {
+						Values []float32       `json:"values"`
+						Start  telem.TimeStamp `json:"start"`
+					} `json:"stored"`
+					Out telem.TimeStamp `json:"out"`
+				} `json:"cases"`
+			}
+			Expect(json.Unmarshal(
+				MustSucceed(os.ReadFile(loadedStampsPath)),
+				&doc,
+			)).To(Succeed())
+			Expect(doc.Cases).ToNot(BeEmpty())
+			for _, shared := range doc.Cases {
+				It("Should "+shared.Name, func(ctx SpecContext) {
 					stored := make([]telem.TimeStamp, len(shared.Stored.Values))
 					for i := range stored {
 						stored[i] = (shared.Stored.Start + telem.TimeStamp(i)) *
@@ -458,8 +457,8 @@ var _ = Describe("Calculator", Ordered, func() {
 					))
 					Expect(values(of, calc)).To(Equal([]telem.TimeStamp{shared.Out}))
 					Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{18}))
-				}
-			})
+				})
+			}
 
 			It(
 				"Should keep each stamp with its sample in a join",

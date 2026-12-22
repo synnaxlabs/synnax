@@ -101,9 +101,14 @@ var _ = Describe("Of", func() {
 			Expect(call()).To(Equal(5 * telem.SecondTS))
 		})
 
-		It("Should create a node that emits the stamps of a channel", func(
-			ctx SpecContext,
+		// openNode returns the channels, the program state, and a node that emits the
+		// stamps of channel 10.
+		openNode := func(ctx SpecContext) (
+			*channels.ProgramState,
+			*node.ProgramState,
+			node.Node,
 		) {
+			GinkgoHelper()
 			cs := newChannels()
 			factory := MustSucceed(time.NewHost(ctx, nil, nil, cs, nil))
 			g := graph.Graph{
@@ -132,21 +137,35 @@ var _ = Describe("Of", func() {
 				},
 				State: s.Node("of_1"),
 			}))
+			return cs, s, n
+		}
+
+		It("Should create a node that emits the stamps of a channel", func(
+			ctx SpecContext,
+		) {
+			cs, s, n := openNode(ctx)
 			write(cs, 1, 5*telem.SecondTS)
 			var changed []int
 			next(ctx, n, 0, node.ReasonChannelInput, &changed)
 			Expect(changed).To(Equal([]int{0}))
 			Expect(s.Node("of_1").Output(0).ValueAt[telem.TimeStamp](-1)).
 				To(Equal(5 * telem.SecondTS))
+		})
 
-			// An on node skips a series that does not convert, so its stamps go too.
+		// An on node skips a series that does not convert, so its stamps go too.
+		It("Should skip the stamps of a series that does not convert", func(
+			ctx SpecContext,
+		) {
+			cs, _, n := openNode(ctx)
 			text, stamps := telem.NewSeriesV("x"), telem.NewSeriesV(6*telem.SecondTS)
 			text.Clock, stamps.Clock = 99, 99
 			text.Alignment, stamps.Alignment = 1, 1
 			fr := telem.Frame[uint32]{}
 			cs.Ingest(fr.Append(99, stamps).Append(10, text))
-			var errs []error
-			changed = nil
+			var (
+				changed []int
+				errs    []error
+			)
 			n.Next(node.Context{
 				Context:     ctx,
 				Reason:      node.ReasonChannelInput,

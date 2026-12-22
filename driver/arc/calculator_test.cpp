@@ -1277,6 +1277,36 @@ TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
     EXPECT_TRUE(heard->warnings.empty());
 }
 
+/// @brief it should load no stamp when the newest stored sample does not convert to the
+/// data type of its channel, and take the stamp of its first live sample.
+TEST(CalculatorJoinTest, LoadsNoStampOfASampleThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<double>(2, 10)),
+            x::telem::Series(std::vector<std::string>(8, "text"))
+        )
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {19 + i * 0.001}, i);
+        calculator.compute(frame);
+        for (const auto &[key, _]: frame)
+            EXPECT_NE(key, JOINED_STAMPS);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    auto frame = a_frame({1}, {30}, 100);
+    add(frame, B, B_INDEX, {7}, {30}, 0);
+    calculator.compute(frame);
+    std::vector<std::int64_t> stamps;
+    for (const auto &[key, series]: frame)
+        if (key == JOINED_STAMPS) stamps = series.values<std::int64_t>();
+    EXPECT_EQ(stamps, std::vector<std::int64_t>{secs(30)});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
 /// @brief it should give each stored sample of an input with no index the stamp of its
 /// own clock, when the input moved between clocks.
 TEST(CalculatorJoinTest, LoadsStoredSamplesOnTwoClocks) {
@@ -1538,6 +1568,35 @@ TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
     EXPECT_EQ(step(calculator, 6, true), std::vector<double>{6});
     ASSERT_EQ(heard->missing.size(), 2U);
     EXPECT_TRUE(heard->missing[1].empty());
+}
+
+/// @brief it should name once an input that a join reads for its samples and stamps.
+TEST(CalculatorJoinTest, NamesOnceAMissingInputReadForItsSamplesAndStamps) {
+    auto c = join_calculation(B);
+    auto of = on_node("of_b", B);
+    of.type = "time.of";
+    of.outputs = {timestamp_param(::arc::ir::default_output_param)};
+    c.program.nodes.push_back(of);
+    for (auto &n: c.program.nodes)
+        if (n.key == "join") {
+            n.inputs.push_back(timestamp_param("in_2"));
+            n.outputs.push_back(timestamp_param("out_2"));
+        }
+    c.program.edges.emplace_back(
+        ::arc::ir::Handle{"of_b", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"join", "in_2"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    c.program.root.strata[0].push_back(::arc::ir::node_member("of_b"));
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({c}, heard, nullptr);
+    for (int s = 0; s < 4; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(
+        heard->missing[0].description,
+        "b has no value yet, so joined has no output."
+    );
 }
 
 /// @brief it should clear the missing warning at the first compute of a reloaded
