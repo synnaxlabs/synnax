@@ -140,6 +140,16 @@ func Convert(s Series, dt DataType) (Series, error) {
 	return s, nil
 }
 
+// Truncates reports whether Convert drops the fraction of a sample of from in to: from
+// is a float type and to is an integer type or a timestamp.
+func Truncates(from, to DataType) bool {
+	if from != Float32T && from != Float64T {
+		return false
+	}
+	t, ok := targetOf(to)
+	return ok && (t.kind == 'u' || t.kind == 'i')
+}
+
 // ValueAs returns sample i of s as T, converted as Convert converts it, with no
 // allocation. A negative i counts from the end. It returns the errors that Convert
 // returns.

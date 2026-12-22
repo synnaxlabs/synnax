@@ -177,7 +177,20 @@ void State::ingest(const x::telem::Frame &frame) {
             clock_times.push_back(clock_time(frame, i));
     }
     for (size_t i = 0; i < frame.size(); i++) {
-        auto &[series, ingested] = this->reads[frame.channels->at(i)];
+        const auto key = frame.channels->at(i);
+        auto &[series, ingested, truncated] = this->reads[key];
+        if (!truncated) {
+            const auto &from = frame.series->at(i).data_type();
+            if (const auto it = this->data_types.find(key);
+                it != this->data_types.end() && x::telem::truncates(from, it->second)) {
+                truncated = true;
+                this->truncations.push_back({
+                    .name = this->channel_text(key),
+                    .from = from,
+                    .to = it->second,
+                });
+            }
+        }
         Buffered buffered;
         const auto *time = clock_times.empty() ? nullptr : clock_times[i];
         if (time == nullptr) {
@@ -194,6 +207,10 @@ void State::ingest(const x::telem::Frame &frame) {
         series.push_back(std::move(buffered));
         ingested++;
     }
+}
+
+std::vector<Truncation> State::take_truncations() {
+    return std::exchange(this->truncations, {});
 }
 
 std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey key) {
@@ -715,8 +732,11 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 }
 
 void State::reset() {
-    for (auto &[series, _]: this->reads | std::views::values)
-        series.clear();
+    for (auto &buffer: this->reads | std::views::values) {
+        buffer.series.clear();
+        buffer.truncated = false;
+    }
+    this->truncations.clear();
     this->writes.clear();
     this->unstamped.clear();
     this->positions.clear();

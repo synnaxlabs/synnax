@@ -108,6 +108,21 @@ type buffer struct {
 	telem.MultiSeries
 	// ingested counts every series ingested for the channel.
 	ingested uint64
+	// truncated is true once Ingest recorded a Truncation of the channel.
+	truncated bool
+}
+
+// Truncation is a channel whose samples lose their fraction when the program reads
+// them, because its data type changed after the compile.
+type Truncation struct {
+	// Name is the name of the channel at the compile.
+	Name string
+	// From is the data type of the samples that arrived.
+	From telem.DataType
+	// To is the integer type that the program reads them as.
+	To telem.DataType
+	// Key is the key of the channel.
+	Key uint32
 }
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
@@ -167,6 +182,8 @@ type ProgramState struct {
 	reserved telem.TimeStamp
 	// writeErr is the first body write error since the last TakeWriteError.
 	writeErr error
+	// truncations holds the truncations since the last TakeTruncations.
+	truncations []Truncation
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -202,7 +219,8 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	return ps
 }
 
-// Ingest adds external channel data to the read buffer.
+// Ingest adds external channel data to the read buffer. It records a Truncation for the
+// first float series of each channel that the program reads as an integer.
 func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	for rawI, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(rawI) {
@@ -213,9 +231,25 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b = &buffer{}
 			ps.reads[key] = b
 		}
-		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
+		s := fr.RawSeriesAt(rawI)
+		b.MultiSeries = b.Append(s)
 		b.ingested++
+		if dt := ps.dataTypes[key]; !b.truncated && telem.Truncates(s.DataType, dt) {
+			b.truncated = true
+			ps.truncations = append(
+				ps.truncations,
+				Truncation{Key: key, Name: ps.names[key], From: s.DataType, To: dt},
+			)
+		}
 	}
+}
+
+// TakeTruncations returns and clears the truncations that Ingest recorded. It returns
+// at most one for each channel in the life of the state.
+func (ps *ProgramState) TakeTruncations() []Truncation {
+	truncations := ps.truncations
+	ps.truncations = nil
+	return truncations
 }
 
 // SetReserved sets the last timestamp that the clock of this cycle gave to a node, or

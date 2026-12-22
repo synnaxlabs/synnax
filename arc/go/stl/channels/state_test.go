@@ -289,6 +289,31 @@ var _ = Describe("ProgramState", func() {
 			Expect(ser).To(MatchSeries(telem.NewSeriesV(1.0)))
 		})
 
+		Describe("TakeTruncations", func() {
+			It("Should return a channel once when its samples lose their fraction",
+				func() {
+					fr := telem.UnaryFrame[uint32](3, telem.NewSeriesV[float32](2.5))
+					s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
+					Expect(s.TakeTruncations()).To(BeEmpty())
+					s.Ingest(fr)
+					s.Ingest(fr)
+					Expect(s.TakeTruncations()).To(ConsistOf(And(
+						HaveField("Key", uint32(3)),
+						HaveField("From", telem.Float32T),
+						HaveField("To", telem.Int32T),
+					)))
+					s.Ingest(fr)
+					Expect(s.TakeTruncations()).To(BeEmpty())
+				},
+			)
+
+			It("Should skip a float channel and a channel in no digest", func() {
+				s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV(1.5)))
+				s.Ingest(telem.UnaryFrame[uint32](999, telem.NewSeriesV(1.5)))
+				Expect(s.TakeTruncations()).To(BeEmpty())
+			})
+		})
+
 		It("Should handle an empty frame without panicking", func() {
 			Expect(func() { s.Ingest(telem.Frame[uint32]{}) }).ToNot(Panic())
 		})

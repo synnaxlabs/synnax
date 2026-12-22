@@ -929,6 +929,57 @@ struct ComputeFixture {
     }
 };
 
+/// @brief it should report a channel once when its samples lose their fraction.
+TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+                    {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    ASSERT_TRUE(rt.start());
+    for (const auto key: {1U, 1U, 2U})
+        ASSERT_NIL(rt.write(x::telem::Frame(key, x::telem::Series(2.5F))));
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    EXPECT_EQ(reports[0].first, "Channel data type changed");
+    EXPECT_EQ(
+        reports[0].second,
+        "The channel valve (1) now holds float32 samples, but the automation reads "
+        "them as int64 and drops their fractions. Deploy the automation to read the "
+        "new type."
+    );
+    EXPECT_NE(reports[1].second.find("channel pump (2)"), std::string::npos);
+}
+
 /// @brief it should run cycles until one writes nothing, and return every write.
 TEST(RuntimeComputeTest, RunsUntilACycleWritesNothing) {
     auto [runtime, node] = ComputeFixture::create(3);

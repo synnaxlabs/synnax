@@ -377,7 +377,7 @@ describe("useEditModal", () => {
       fireEvent.click(await screen.findByText("float32"));
       expect(
         await screen.findByText(
-          "Stored samples keep their data type. A running task writes the new type after its next deploy.",
+          "Stored samples keep their data type. A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.",
         ),
       ).toBeTruthy();
     });
@@ -389,7 +389,7 @@ describe("useEditModal", () => {
       fireEvent.click(await screen.findByText("float64"));
       // A virtual channel stores no samples, so the note names none.
       await screen.findByText(
-        "A running task writes the new type after its next deploy.",
+        "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.",
       );
       await act(async () => {
         fireEvent.click(findButton("Save"));

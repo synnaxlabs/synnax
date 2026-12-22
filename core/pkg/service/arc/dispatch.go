@@ -161,8 +161,9 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			if err != nil {
 				return err
 			}
-			// A write committed after the compile. A channel change schedules no resync
-			// of its own, so skip the write and resync again.
+			// A write committed after the compile. A write of a channel that the stored
+			// lists do not hold schedules no resync of its own, so skip the write and
+			// resync again.
 			if !same {
 				trigger(s.cfg.L, s.taskSync, k)
 				return nil

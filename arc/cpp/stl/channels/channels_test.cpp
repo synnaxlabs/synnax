@@ -2276,6 +2276,43 @@ TEST(ChannelReadTest, TrapsBoolReadOfText) {
     ) << message;
 }
 
+/// @brief it should return a channel once when its samples lose their fraction, and
+/// again after a reset.
+TEST(ChannelTruncationTest, ReturnsAChannelOnce) {
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{7, ::x::telem::INT64_T, 0, false, "valve"}}
+    );
+    const auto ingest = [&](::x::telem::Series s) {
+        f.state->ingest(frame_of(7, std::move(s)));
+    };
+    ingest(::x::telem::Series(std::vector<std::int64_t>{1}));
+    EXPECT_TRUE(f.state->take_truncations().empty());
+    ingest(::x::telem::Series(std::vector<float>{2.5F}));
+    ingest(::x::telem::Series(std::vector<float>{2.5F}));
+    const auto truncations = f.state->take_truncations();
+    ASSERT_EQ(truncations.size(), 1);
+    EXPECT_EQ(truncations[0].name, "channel valve (7)");
+    EXPECT_EQ(truncations[0].from, ::x::telem::FLOAT32_T);
+    EXPECT_EQ(truncations[0].to, ::x::telem::INT64_T);
+    ingest(::x::telem::Series(std::vector<float>{2.5F}));
+    EXPECT_TRUE(f.state->take_truncations().empty());
+    f.state->reset();
+    ingest(::x::telem::Series(std::vector<float>{2.5F}));
+    EXPECT_EQ(f.state->take_truncations().size(), 1);
+}
+
+/// @brief it should skip a float channel and a channel in no digest.
+TEST(ChannelTruncationTest, SkipsAFloatAndAnUnknownChannel) {
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{7, ::x::telem::FLOAT32_T, 0, false, "valve"}}
+    );
+    f.state->ingest(frame_of(7, ::x::telem::Series(std::vector<double>{2.5})));
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{2.5})));
+    EXPECT_TRUE(f.state->take_truncations().empty());
+}
+
 /// @brief it should convert a write to the data type of its channel.
 TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
     WasmFixture f(

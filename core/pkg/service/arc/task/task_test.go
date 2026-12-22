@@ -5551,6 +5551,76 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should warn once and go on when a channel becomes a float", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "retype_input", telem.Int64T)
+			output := createVirtualCh(ctx, "retype_output", telem.Int64T)
+			prog := arc.Text{
+				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+					Replace(`
+					func count{} () i64 {
+						n i64 $= 0
+						if IN > 1 {
+							n = n + 1
+						}
+						return n
+					}
+					IN -> count{}() -> OUT
+				`),
+			}
+			svcTask := startText(ctx, prog, "test-retype")
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			// count writes one sample to input and returns the count that comes back.
+			count := func(series telem.Series) int64 {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				Expect(w.Write(frame.NewUnary(input.Key(), series))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				return got.Series[0].ValueAt[int64](0)
+			}
+			current := func(g Gomega) task.Status {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			Expect(count(telem.NewSeriesV[int64](2))).To(BeEquivalentTo(1))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, input.Key(), telem.Float32T)
+			})).To(Succeed())
+			// A restart would set the count back to zero.
+			Expect(count(telem.NewSeriesV[float32](2.5))).To(BeEquivalentTo(2))
+			var warned task.Status
+			Eventually(func(g Gomega) {
+				warned = current(g)
+				g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+				g.Expect(warned.Message).To(Equal("Channel data type changed"))
+				g.Expect(warned.Description).To(Equal(fmt.Sprintf(
+					"The channel %s (%d) now holds float32 samples, but the "+
+						"automation reads them as int64 and drops their fractions. "+
+						"Deploy the automation to read the new type.",
+					input.Name,
+					input.Key(),
+				)))
+				g.Expect(warned.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+			Expect(count(telem.NewSeriesV[float32](3.5))).To(BeEquivalentTo(3))
+			Consistently(func(g Gomega) telem.TimeStamp { return current(g).Time },
+				"100ms").Should(Equal(warned.Time))
+		})
+
 		It("Should read config param channel value correctly", func(ctx SpecContext) {
 			inputCh := createVirtualCh(ctx, "cfg_read_input", telem.Uint8T)
 			maxCh := createVirtualCh(ctx, "cfg_read_max", telem.Float32T)

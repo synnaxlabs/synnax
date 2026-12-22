@@ -77,7 +77,9 @@ struct Config {
     /// @brief the wall clock the runtime stamps its cycles from. Defaults to
     /// Timestamp::now when null.
     x::telem::NowFunc now;
-    /// @brief receives the warnings the time module's `format` raises. Required.
+    /// @brief receives the warnings that the time module's `format` raises, and one for
+    /// each channel whose samples lose their fraction because its data type changed
+    /// after the compile. Required.
     stl::time::Reporter report;
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. A cycle that runs more stops the runtime with errors::LOOP_BUDGET.
@@ -122,7 +124,20 @@ class Runtime {
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
+    stl::time::Reporter report;
     std::function<bool()> exited;
+
+    /// @brief warns of each channel whose samples now lose their fraction.
+    void report_truncations() {
+        for (const auto &t: this->state->take_truncations())
+            this->report(
+                "Channel data type changed",
+                "The " + t.name + " now holds " + t.from.name() +
+                    " samples, but the automation reads them as " + t.to.name() +
+                    " and drops their fractions. Deploy the automation to read the "
+                    "new type."
+            );
+    }
 
 public:
     std::vector<types::ChannelKey> read_channels;
@@ -154,6 +169,7 @@ public:
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
+        report(cfg.report),
         exited(cfg.exited),
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
@@ -200,6 +216,7 @@ public:
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
                 this->state->ingest(frame);
+                this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,

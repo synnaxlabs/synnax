@@ -128,6 +128,17 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			t.resyncs.Add(tx, key)
 			return nil
 		},
+		// The program of an Arc holds the data type of each channel that it uses.
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *Arc) error{
+			string(resource.TypeChannel): func(
+				_ context.Context,
+				tx gorp.Tx,
+				a *Arc,
+			) error {
+				t.resyncs.Add(tx, a.Base().Key)
+				return nil
+			},
+		},
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}

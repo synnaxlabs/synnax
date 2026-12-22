@@ -91,6 +91,17 @@ struct Read {
     std::vector<std::uint64_t> writers;
 };
 
+/// @brief a channel whose samples lose their fraction when the program reads them,
+/// because its data type changed after the compile.
+struct Truncation {
+    /// @brief the channel as errors name it.
+    std::string name;
+    /// @brief the data type of the samples that arrived.
+    x::telem::DataType from;
+    /// @brief the integer type that the program reads them as.
+    x::telem::DataType to;
+};
+
 class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
@@ -108,6 +119,9 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
+        /// @brief is true once ingest recorded a truncation of the channel. A reset
+        /// clears it.
+        bool truncated = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -160,6 +174,8 @@ class State {
     std::vector<size_t> writers;
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
+    /// @brief the truncations since the last take_truncations.
+    std::vector<Truncation> truncations;
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -290,8 +306,13 @@ public:
 
     /// @brief buffers each series of frame for reading, and moves it out of frame. A
     /// series with clock zero and a time group keeps the time that the writer of frame
-    /// gave the group in frame.
+    /// gave the group in frame. It records a truncation for the first float series of
+    /// each channel that the program reads as an integer.
     void ingest(const x::telem::Frame &frame);
+
+    /// @brief returns and clears the truncations that ingest recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<Truncation> take_truncations();
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
 

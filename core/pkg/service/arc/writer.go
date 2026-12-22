@@ -369,8 +369,8 @@ func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	if err != nil {
 		return Build{}, err
 	}
-	// A compile here would hold the write lock. A channel change schedules no resync
-	// of its own.
+	// A compile here would hold the write lock. A write of a channel that the stored
+	// lists do not hold schedules no resync of its own.
 	if !same {
 		w.resyncs.Add(w.tx, key)
 	}

@@ -165,6 +165,10 @@ bool with_number(const DataType &dt, const F &f) {
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
 
+/// @brief reports whether convert drops the fraction of a sample of from in to: from is
+/// a float type and to is an integer type or a timestamp.
+[[nodiscard]] bool truncates(const DataType &from, const DataType &to);
+
 /// @brief returns sample i of s as T, converted as convert converts it, with no
 /// allocation. A negative i counts from the end. T is a number type or bool.
 /// @returns the errors that convert returns.

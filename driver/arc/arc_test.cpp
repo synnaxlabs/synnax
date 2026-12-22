@@ -1590,6 +1590,88 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
     );
 }
 
+/// @brief it should warn, and go on with the old type, when a channel that it reads
+/// changes from an integer to a float.
+TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto io = create_io_channels(
+        client,
+        "type_level",
+        "type_level_out",
+        x::telem::INT64_T
+    );
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("type_compare_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func level() i64 {\n\tif " + io.input_ch.name +
+                   " > 2 {\n\t\treturn 30\n\t}\n\treturn 10\n}\n" + io.input_ch.name +
+                   " -> level() -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_type_compare_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_type_compare_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    const auto now = x::telem::Timestamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<std::int64_t>(1))
+    );
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now + x::telem::MILLISECOND,
+        2.5f,
+        x::telem::Alignment(1, 1)
+    ));
+    auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            task_meta,
+            ctx,
+            task_cfg,
+            test_keys(),
+            mock_writer,
+            driver::pipeline::testutil::simple_streamer_factory(
+                {io.input_idx.key, io.input_ch.key},
+                input_frames
+            )
+        )
+    );
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto written = [&] {
+        std::vector<std::int64_t> out;
+        for (const auto &fr: mock_writer->writes->snapshot())
+            for (const auto &[key, s]: fr)
+                if (key == io.output_ch.key)
+                    for (std::size_t i = 0; i < s.size(); i++)
+                        out.push_back(s.at<std::int64_t>(static_cast<int>(i)));
+        return out;
+    };
+    ASSERT_EVENTUALLY_EQ(written().size(), 2);
+    EXPECT_EQ(written(), (std::vector<std::int64_t>{10, 10}));
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Channel data type changed");
+    EXPECT_EQ(
+        warning->description,
+        "The channel " + io.input_ch.name + " (" + std::to_string(io.input_ch.key) +
+            ") now holds float32 samples, but the automation reads them as int64 and "
+            "drops their fractions. Deploy the automation to read the new type."
+    );
+}
+
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 

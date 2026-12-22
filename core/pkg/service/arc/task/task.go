@@ -311,6 +311,7 @@ func (t *impl) newDataRuntime(
 		errorLogs: &errorLogs{
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
+		warnTruncated: t.warnTruncated,
 	}
 	var err error
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
@@ -987,6 +988,17 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
 }
 
+func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
+	t.warn(ctx, "Channel data type changed", fmt.Sprintf(
+		"The channel %s (%d) now holds %s samples, but the automation reads them as "+
+			"%s and drops their fractions. Deploy the automation to read the new type.",
+		tr.Name,
+		tr.Key,
+		tr.From,
+		tr.To,
+	))
+}
+
 type state struct {
 	nodes     *node.ProgramState
 	channel   *channels.ProgramState
@@ -1017,6 +1029,8 @@ type dataRuntime struct {
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
 	errorLogs *errorLogs
+	// warnTruncated warns that the program drops the fractions of a channel's samples.
+	warnTruncated func(context.Context, channels.Truncation)
 }
 
 func (d *dataRuntime) next(
@@ -1025,6 +1039,9 @@ func (d *dataRuntime) next(
 	reason node.RunReason,
 ) error {
 	d.state.channel.Ingest(res.Frame.ToStorage())
+	for _, tr := range d.state.channel.TakeTruncations() {
+		d.warnTruncated(ctx, tr)
+	}
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
 		Elapsed: d.elapsed(),
