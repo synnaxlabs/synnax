@@ -119,7 +119,7 @@ message LateSamples {
   int64 stamp = 4;
   int64 last = 5;
   // outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
-  // that are stored and not streamed.
+  // that are not streamed since they are old, and are stored when the writer persists.
   int32 outcome = 6;
 }
 

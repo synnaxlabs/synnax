@@ -65,9 +65,9 @@ const (
 	// ModePersistOnly persists written frames and does not stream them. Re-exported
 	// from [writer.ModePersistOnly].
 	ModePersistOnly = writer.ModePersistOnly
-	// LateOutcomeStored is for late samples that are stored and not streamed.
-	// Re-exported from [writer.LateOutcomeStored].
-	LateOutcomeStored = writer.LateOutcomeStored
+	// LateOutcomeOld is for samples that are not streamed, since they are older than a
+	// command of another subject. Re-exported from [writer.LateOutcomeOld].
+	LateOutcomeOld = writer.LateOutcomeOld
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly

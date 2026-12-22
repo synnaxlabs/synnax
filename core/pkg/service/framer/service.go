@@ -78,7 +78,7 @@ const (
 	WriterCommandEndDomain         = writer.CommandEndDomain
 	WriterModePersistStream        = writer.ModePersistStream
 	WriterModePersistOnly          = writer.ModePersistOnly
-	WriterLateOutcomeStored        = writer.LateOutcomeStored
+	WriterLateOutcomeOld           = writer.LateOutcomeOld
 	WriterModeStreamOnly           = writer.ModeStreamOnly
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )

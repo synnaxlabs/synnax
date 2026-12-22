@@ -587,7 +587,7 @@ type LateSamples struct {
 	Stamp int64 `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	Last  int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
 	// outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
-	// that are stored and not streamed.
+	// that are not streamed since they are old, and are stored when the writer persists.
 	Outcome       int32 `protobuf:"varint,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

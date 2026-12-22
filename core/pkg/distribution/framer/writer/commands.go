@@ -137,7 +137,7 @@ func (s *session) removeOld(written cesium.Frame) cesium.Frame {
 				Samples: n,
 				Stamp:   stampAt(stamps, n-1),
 				Last:    last,
-				Outcome: LateOutcomeStored,
+				Outcome: LateOutcomeOld,
 			})
 		}
 		if sent && first > 0 {
