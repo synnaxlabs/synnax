@@ -21,7 +21,7 @@ builds it.
   is past a high limit at or above it, and past a low limit at or below it.
 - **Severity**: The rank of a limit, which is `info`, `warning`, or `critical`.
 - **Active**: The value is past one or more limits, and the alarm is on.
-- **Raise**: The alarm goes into the list, or a new problem replaces the last one (§2).
+- **Raise**: The alarm goes into the list, or goes to a higher severity.
 - **Clear**: The value goes back inside all limits. A user cannot clear an alarm.
 - **In the list**: The alarm raised, and no user reset it since.
 - **Acknowledge**: A user records that they saw the alarm.
@@ -41,9 +41,9 @@ builds it.
    never the record.
 4. **Nothing leaves the list by itself**: Only a reset or a delete takes an alarm off
    the list.
-5. **Only a new problem raises again**: A new problem is a higher severity, or the same
-   severity on the other side. It ends the acknowledgment and the snooze, because both
-   were for the last problem.
+5. **Only a higher severity raises again**: It ends the acknowledgment and the snooze. A
+   value that swings between high and low cannot spam the list. If each side needs its
+   own attention, use two alarms.
 
 ## 3 Anatomy
 
