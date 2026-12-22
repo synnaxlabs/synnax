@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -106,7 +107,6 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
-	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
@@ -127,7 +127,6 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 		historyChanges: changes,
 		engine:         e,
 	}
-	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	db.mu.removeFailed = make(map[channel.Key]error)
 	db.mu.removed = make(chan struct{})
@@ -278,7 +277,7 @@ func (db *DB) finishDrops(dirs set.Set[ChannelKey]) {
 
 func (db *DB) openUnary(
 	ctx context.Context,
-	ch Channel,
+	ch channel.Channel,
 	fs fs.FS,
 ) (err error) {
 	u, err := unary.Open(ctx, unary.Config{
@@ -399,7 +398,7 @@ func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) err
 // asIndex must be an index.
 func (db *DB) openChannel(
 	ctx context.Context,
-	ch Channel,
+	ch channel.Channel,
 	fs fs.FS,
 	asIndex bool,
 ) error {
@@ -422,4 +421,17 @@ func openFS(opts *options) error {
 	subFS, err := opts.fs.Sub(opts.dirname)
 	opts.fs = subFS
 	return err
+}
+
+func indexChannelNotFoundError(key ChannelKey) error {
+	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
+}
+
+// notAnIndexError returns the error for an index that names the channel with key, which
+// is not an index.
+func notAnIndexError(key ChannelKey) error {
+	return validate.PathedError(
+		channel.Wrap(key, errors.Wrap(validate.ErrValidation, "not an index")),
+		"index",
+	)
 }

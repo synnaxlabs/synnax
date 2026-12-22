@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -434,9 +435,11 @@ type clockWriter struct {
 	lacked []cesium.ChannelKey
 	// skipLacked reports from lacked. It is nil unless the handle follows an entry.
 	skipLacked func(cesium.ChannelKey) bool
+	// types holds the data type of the clock and of each key of member.
+	types map[cesium.ChannelKey]telem.DataType
 	// deferred is the index of the clock while the session writes data against the
 	// clock's stamps on the pointer log, and nil once the session writes the clock too.
-	deferred *cesium.Channel
+	deferred *channel.Channel
 	// took is true once the session took the clock at its first frame that held it.
 	took bool
 }

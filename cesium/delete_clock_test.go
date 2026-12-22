@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -45,6 +46,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 		}, append(opts, extra...)...)...))
+		db.SetRecordedClocks([]cesium.ChannelKey{idx})
 		stop = StartRun(db.Run)
 	}
 	shut := func(ctx SpecContext) {
@@ -55,19 +57,9 @@ var _ = Describe("The end of a clock with no channel", func() {
 	BeforeEach(func() {
 		fs, lease, opts = xfs.NewMem(), &clockLease{}, nil
 	})
-	create := func(ctx SpecContext) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
-	}
 	JustBeforeEach(func(ctx SpecContext) {
-		start(ctx)
 		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		create(ctx)
+		start(ctx)
 	})
 	// open opens a writer of one group of keys with no index, from the second at.
 	open := func(
@@ -78,7 +70,12 @@ var _ = Describe("The end of a clock with no channel", func() {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Keys: keys}},
-			Start:  at * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
+			),
+			Start: at * telem.SecondTS,
 		}))
 	}
 	// frame holds the stamps of seconds under clock, and the seconds as the samples of
@@ -124,11 +121,11 @@ var _ = Describe("The end of a clock with no channel", func() {
 		return out
 	}
 	// clockSize returns the size of the stamps of clock, or false when the DB does not
-	// list clock as a clock.
+	// list clock, or lists it in a delete.
 	clockSize := func(clock cesium.ChannelKey) (telem.Size, bool) {
 		GinkgoHelper()
 		for _, k := range MustSucceed(db.Keys()) {
-			if k.Key == clock && k.Clock {
+			if k.Key == clock && !k.Deleted {
 				return k.Size, true
 			}
 		}
@@ -238,7 +235,6 @@ var _ = Describe("The end of a clock with no channel", func() {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			fs = disk
 			start(ctx)
-			create(ctx)
 			clock := wrote(ctx, seconds(10, 11), d1, d2)
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
@@ -279,43 +275,6 @@ var _ = Describe("The end of a clock with no channel", func() {
 			BeforeEach(func() {
 				hold = &holdFS{FS: xfs.NewMem()}
 				fs = hold
-			})
-
-			It("Should let a create of another channel go on, and end the clock "+
-				"once both deletes end", func(ctx SpecContext) {
-				clock := wrote(ctx, seconds(10, 11), d1, d2)
-				tr := telem.NewRangeSeconds(10, 12)
-				hold.hold(binary.LittleEndian.AppendUint64(
-					binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
-					uint64(tr.End),
-				))
-				DeferCleanup(hold.unhold)
-				ranged := make(chan error, 1)
-				go func() {
-					ranged <- db.DeleteTimeRange(
-						ctx,
-						[]cesium.ChannelKey{d2},
-						[]cesium.ChannelKey{clock},
-						tr,
-					)
-				}()
-				Eventually(hold.waiting).Should(Receive())
-				deleted := make(chan error, 1)
-				go func() { deleted <- db.Delete([]cesium.ChannelKey{d1, clock}) }()
-				Consistently(deleted, 100*time.Millisecond).ShouldNot(Receive())
-				created := make(chan error, 1)
-				go func() {
-					created <- db.CreateChannel(ctx, cesium.Channel{
-						Key:      GenerateChannelKey(),
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					})
-				}()
-				Eventually(created).Should(Receive(BeNil()))
-				hold.unhold()
-				Eventually(ranged).Should(Receive(BeNil()))
-				Eventually(deleted).Should(Receive(BeNil()))
-				gone(clock)
 			})
 
 			It("Should begin again when another delete gives one of its keys an "+
@@ -456,8 +415,9 @@ var _ = Describe("The end of a clock with no channel", func() {
 					disk.SetOptions(WithFailReadAt(parts...))
 				}
 
-				It("Should report it, and leave out the clock that only the part "+
-					"shows unused, so the delete of the keys goes on",
+				It("Should report it, leave out the clock that only the part shows "+
+					"unused, and refuse a delete of a key whose kind only the part "+
+					"shows until the part reads again",
 					func(ctx SpecContext) {
 						stamps := wrote(ctx, seconds(10, 11), d1, d2)
 						// The open segment of w keeps the clock in memory, while the
@@ -474,10 +434,22 @@ var _ = Describe("The end of a clock with no channel", func() {
 							MatchError(ErrFault),
 							MatchError(ContainSubstring("users of clock")),
 						)))
+						// A clock that only the part names keys of could lose their
+						// stamps in a delete as a data key.
+						Expect(db.Delete(keys)).To(MatchError(ErrFault))
+						for _, key := range keys {
+							Expect(db.Keys()).To(ContainElement(SatisfyAll(
+								HaveField("Key", key),
+								HaveField("Deleted", false),
+							)))
+						}
+						disk.SetOptions()
 						Expect(db.Delete(keys)).To(Succeed())
 						for _, key := range keys {
-							Expect(db.RetrieveChannel(ctx, key)).Error().
-								To(MatchError(cesium.ErrChannelNotFound))
+							Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+								HaveField("Key", key),
+								HaveField("Deleted", false),
+							)))
 						}
 						Expect(isClock(stamps)).To(BeTrue())
 					})
@@ -591,14 +563,14 @@ var _ = Describe("The end of a clock with no channel", func() {
 			Expect(values(ctx, d2)).To(Equal([]int64{10, 11}))
 			Expect(sizeOf(clock)).To(Equal(before))
 			index, data := GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, index, data, telem.Int64T)
+			db.SetRecordedClocks([]cesium.ChannelKey{idx, index})
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{index, data},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11),
 					telem.NewSeriesV[int64](1, 2),
 				},
-			))).To(Succeed())
+			), withIndex(index, data, telem.Int64T)...)).To(Succeed())
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{index}, nil, tr)).
 				To(MatchError(ContainSubstring("cannot delete the index")))
 		})
@@ -761,14 +733,13 @@ var _ = Describe("Clocks", func() {
 			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11, 12),
 					telem.NewSeriesV[int64](1, 2, 3),
 				},
-			))).To(Succeed())
+			), withIndex(idx, data, telem.Int64T)...)).To(Succeed())
 			keys := []cesium.ChannelKey{data}
 			Expect(db.Clocks(ctx, keys, telem.TimeRange{})).To(BeEmpty())
 			Expect(db.Clocks(ctx, keys, telem.NewRangeSeconds(10, 12))).To(BeEmpty())
@@ -811,14 +782,13 @@ var _ = Describe("Clocks on the old layout", func() {
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11, 12),
 					telem.NewSeriesV[int64](1, 2, 3),
 				},
-			))).To(Succeed())
+			), withIndex(idx, data, telem.Int64T)...)).To(Succeed())
 			keys := []cesium.ChannelKey{idx, data}
 			Expect(db.Clocks(ctx, keys, telem.TimeRange{})).To(BeEmpty())
 			Expect(db.Clocks(ctx, keys, telem.NewRangeSeconds(10, 12))).To(BeEmpty())
@@ -827,7 +797,9 @@ var _ = Describe("Clocks on the old layout", func() {
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(BeEquivalentTo(2))
 			Expect(db.Delete(keys)).To(Succeed())
-			Expect(db.RetrieveChannel(ctx, data)).
-				Error().To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Deleted", false),
+			)))
 		})
 })

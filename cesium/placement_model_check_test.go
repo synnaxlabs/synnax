@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -54,8 +55,8 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			// fault in how the writer places the keys after the first.
 			idx := GenerateChannelKey()
 			keys := make([]cesium.ChannelKey, 2+rng.IntN(2))
-			channels := make([]cesium.Channel, 1, 1+len(keys))
-			channels[0] = cesium.Channel{
+			channels := make([]testutil.Channel, 1, 1+len(keys))
+			channels[0] = testutil.Channel{
 				Key:      idx,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
@@ -64,10 +65,10 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 				keys[k] = GenerateChannelKey()
 				channels = append(
 					channels,
-					cesium.Channel{Key: keys[k], Index: idx, DataType: telem.Int64T},
+					testutil.Channel{Key: keys[k], Index: idx, DataType: telem.Int64T},
 				)
 			}
-			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			types := testutil.Types(channels...)
 			// Sample i of key k holds stamp i plus k, so a read shows where it landed.
 			n := 10 + rng.IntN(50)
 			stamps := make([]telem.TimeStamp, n)
@@ -89,6 +90,7 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 					},
 				}},
 				Start: stamps[0],
+				Types: types,
 			}))
 			dropped := map[cesium.ChannelKey]int{}
 			count := func(what string, err error) {
@@ -127,6 +129,7 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 							Start:    stamps[0],
 							Channels: []cesium.ChannelKey{idx},
 							Clock:    idx,
+							Types:    types,
 						}))
 					}
 					to := batch(stampNext)

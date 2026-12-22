@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,16 +59,19 @@ var _ = Describe("Purge of data that the pointer log wrote", func() {
 			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 		))
 		stop := StartRun(l.Run)
-		Expect(l.TS.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
-		)).To(Succeed())
 		keys := []cesium.ChannelKey{12, 13}
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    12,
 			Start:    telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      12,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+			),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),

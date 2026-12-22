@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -47,7 +48,7 @@ func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 	ctx := b.Context()
 	db := openBenchDB(b, mem)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	frame := func(i int) (telem.TimeStamp, cesium.Frame) {
 		start := telem.TimeStamp(i+1) * telem.SecondTS
 		return start, telem.MultiFrame(keys, []telem.Series{
@@ -57,7 +58,7 @@ func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 	}
 	for i := range count {
 		start, fr := frame(i)
-		if err := write(ctx, db, start, fr); err != nil {
+		if err := write(ctx, db, start, fr, chs...); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -66,6 +67,7 @@ func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 		count++
 		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    testutil.Types(chs...),
 			Clock:    keys[0],
 			Start:    start,
 		})
@@ -113,10 +115,10 @@ func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
 	ctx := b.Context()
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	for d := range count {
 		start, fr := acrossDeleteFrame(keys, d)
-		if err := write(ctx, db, start, fr); err != nil {
+		if err := write(ctx, db, start, fr, chs...); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -130,7 +132,7 @@ func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
 		); err != nil {
 			b.Fatal(err)
 		}
-		if err := write(ctx, db, start, fr); err != nil {
+		if err := write(ctx, db, start, fr, chs...); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -218,18 +220,19 @@ func layout(pointerLog bool, opts ...cesium.Option) []cesium.Option {
 
 // writeBenchData writes n timestamps one millisecond apart to the index keys[0], and
 // n-late zeros to each data key of keys from the stamp at late, and returns the stamps.
-// On the pointer log, where a frame holds every key of its writer, a writer of the
-// index alone writes the stamps before late.
+// chs give the data type of each key. On the pointer log, where a frame holds every key
+// of its writer, a writer of the index alone writes the stamps before late.
 func writeBenchData(
 	b *testing.B,
 	db *cesium.DB,
 	keys []cesium.ChannelKey,
 	n, late int,
 	pointerLog bool,
+	chs ...testutil.Channel,
 ) []telem.TimeStamp {
 	b.Helper()
 	if !pointerLog {
-		stamps := writeBenchStamps(b, db, keys[0], n)
+		stamps := writeBenchStamps(b, db, keys[0], n, chs...)
 		data := telem.NewSeriesV(make([]float32, n-late)...)
 		for _, key := range keys[1:] {
 			if err := writeSeries(
@@ -238,6 +241,7 @@ func writeBenchData(
 				key,
 				stamps[late],
 				data,
+				chs...,
 			); err != nil {
 				b.Fatal(err)
 			}
@@ -249,10 +253,11 @@ func writeBenchData(
 		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
 	}
 	if late > 0 {
-		writeBenchStamps(b, db, keys[0], late)
+		writeBenchStamps(b, db, keys[0], late, chs...)
 	}
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    testutil.Types(chs...),
 		Clock:    keys[0],
 		Start:    stamps[late],
 	})
@@ -282,12 +287,13 @@ func writeBenchData(
 }
 
 // writeBenchStamps writes n timestamps one millisecond apart to the index channel key
-// and returns them.
+// and returns them. chs give the data type of key.
 func writeBenchStamps(
 	b *testing.B,
 	db *cesium.DB,
 	key cesium.ChannelKey,
 	n int,
+	chs ...testutil.Channel,
 ) []telem.TimeStamp {
 	b.Helper()
 	stamps := make([]telem.TimeStamp, n)
@@ -299,6 +305,7 @@ func writeBenchStamps(
 		key,
 		stamps[0],
 		telem.NewSeriesV(stamps...),
+		chs...,
 	); err != nil {
 		b.Fatal(err)
 	}
@@ -327,8 +334,8 @@ func readSamples(b *testing.B, pointerLog bool, opts ...cesium.Option) {
 		b.Run(fmt.Sprintf("late=%d", late), func(b *testing.B) {
 			db := openBenchDB(b, true, layout(pointerLog, opts...)...)
 			keys := []cesium.ChannelKey{1, 2}
-			createBenchChannels(b, db, keys)
-			writeBenchData(b, db, keys, n, late, pointerLog)
+			chs := withIndex(keys[0], keys[1], telem.Float32T)
+			writeBenchData(b, db, keys, n, late, pointerLog, chs...)
 			b.ReportAllocs()
 			for b.Loop() {
 				if read := readAll(b, db, keys); read != 2*n-late {
@@ -356,7 +363,7 @@ func BenchmarkReadOneClock(b *testing.B) {
 			name := fmt.Sprintf("layout=%s/keys=%d", layout.name, count)
 			b.Run(name, func(b *testing.B) {
 				db := openBenchDB(b, true, layout.opts...)
-				keys := createIndexedChannels(b, db, 1, count)
+				keys, chs := createIndexedChannels(1, count)
 				stamps := make([]telem.TimeStamp, n)
 				for i := range stamps {
 					stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
@@ -370,6 +377,7 @@ func BenchmarkReadOneClock(b *testing.B) {
 					db,
 					stamps[0],
 					telem.MultiFrame(keys, series),
+					chs...,
 				); err != nil {
 					b.Fatal(err)
 				}
@@ -389,39 +397,33 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
-// createIndexedChannels creates the given number of index channels, each with perIndex
-// float32 data channels that it indexes. It returns their keys, each index followed by
-// its data channels.
+// createIndexedChannels returns the given number of index channels, each with perIndex
+// float32 data channels that it indexes, and their keys, each index followed by its
+// data channels.
 func createIndexedChannels(
-	b *testing.B,
-	db *cesium.DB,
 	indexes, perIndex int,
-) []cesium.ChannelKey {
-	b.Helper()
-	channels := make([]cesium.Channel, 0, indexes*(1+perIndex))
+) ([]cesium.ChannelKey, []testutil.Channel) {
+	channels := make([]testutil.Channel, 0, indexes*(1+perIndex))
 	for range indexes {
 		index := cesium.ChannelKey(len(channels) + 1)
-		channels = append(channels, cesium.Channel{
+		channels = append(channels, testutil.Channel{
 			Key:      index,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})
 		for range perIndex {
-			channels = append(channels, cesium.Channel{
+			channels = append(channels, testutil.Channel{
 				Key:      cesium.ChannelKey(len(channels) + 1),
 				Index:    index,
 				DataType: telem.Float32T,
 			})
 		}
 	}
-	if err := db.CreateChannel(b.Context(), channels...); err != nil {
-		b.Fatal(err)
-	}
 	keys := make([]cesium.ChannelKey, len(channels))
 	for i, ch := range channels {
 		keys[i] = ch.Key
 	}
-	return keys
+	return keys, channels
 }
 
 // BenchmarkPointReadsPointerLog reads one sample of a data channel at a random stamp,
@@ -451,8 +453,8 @@ func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
 	b.Helper()
 	db := openBenchDB(b, true, layout(true, opts...)...)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
-	stamps := writeBenchData(b, db, keys, n, 0, true)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
+	stamps := writeBenchData(b, db, keys, n, 0, true, chs...)
 	read := func(r *rand.Rand) {
 		s := stamps[r.IntN(n)]
 		fr, err := db.Read(b.Context(), telem.TimeRange{Start: s, End: s + 1}, keys[1])
@@ -499,13 +501,7 @@ func benchmarkReadStrings(b *testing.B, count int) {
 	ctx := b.Context()
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	if err := db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.StringT},
-	); err != nil {
-		b.Fatal(err)
-	}
+	chs := withIndex(keys[0], keys[1], telem.StringT)
 	stamps := make([]telem.TimeStamp, benchFrameSamples)
 	values := make([]string, benchFrameSamples)
 	for d := range count {
@@ -517,7 +513,7 @@ func benchmarkReadStrings(b *testing.B, count int) {
 		if err := write(ctx, db, start, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
-		})); err != nil {
+		}), chs...); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -553,8 +549,8 @@ func seekAndRead(b *testing.B, pointerLog bool, op string, n, total int) {
 	b.Helper()
 	db := openBenchDB(b, true, layout(pointerLog)...)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
-	stamps := writeBenchData(b, db, keys, total, 0, pointerLog)
+	chs := withIndex(keys[0], keys[1], telem.Float32T)
+	stamps := writeBenchData(b, db, keys, total, 0, pointerLog, chs...)
 	iter, err := db.OpenIterator(cesium.IteratorConfig{
 		Bounds:   telem.TimeRangeMax,
 		Channels: keys[1:],

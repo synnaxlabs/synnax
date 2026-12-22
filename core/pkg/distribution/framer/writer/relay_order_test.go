@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -221,11 +222,11 @@ var _ = Describe("The relay of an auto commit session", func() {
 	It("Should relay the stamps of the holder of a clock before a session that takes "+
 		"the whole clock relays its own", func(ctx SpecContext) {
 		shared := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:         shared,
 			IsIndex:     true,
 			DataType:    telem.TimestampT,
-			Concurrency: cesium.Concurrency(control.ConcurrencyShared),
+			Concurrency: cesiumtestutil.Concurrency(control.ConcurrencyShared),
 		})).To(Succeed())
 		at := func(seconds ...telem.TimeStamp) frame.Frame {
 			return frame.NewUnary(
@@ -444,11 +445,15 @@ var _ = Describe("The relay of an auto commit session", func() {
 			GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idxY, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: ax, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bx, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: ay, Index: idxY, DataType: telem.Int64T},
-			cesium.Channel{Key: by, Index: idxY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{
+				Key:      idxY,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesiumtestutil.Channel{Key: ax, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: bx, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: ay, Index: idxY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: by, Index: idxY, DataType: telem.Int64T},
 		)).To(Succeed())
 		Expect(idx).To(BeNumerically("<", idxY))
 		for _, clock := range []cesium.ChannelKey{idx, idxY} {

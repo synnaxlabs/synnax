@@ -23,6 +23,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -115,6 +116,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		stop      func()
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		dataTypes map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db, stop, failing = nil, nil, nil }) })
@@ -140,11 +142,14 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(closed) })
 		db, stop = d, StartRun(d.Run, stopped...)
 	}
-	create := func(ctx context.Context, dt telem.DataType) {
+	create := func(dt telem.DataType) {
 		GinkgoHelper()
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, dt)
+		dataTypes = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: dt},
+		)
 	}
 	BeforeEach(func() { failing = &atomic.Bool{} })
 
@@ -175,7 +180,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			func(ctx SpecContext, suffix string, stopped ...types.GomegaMatcher) {
 				fs := takeBackFS{FS: xfs.NewMem(), suffix: suffix, failing: failing}
 				open(ctx, fs, nil, stopped...)
-				create(ctx, telem.Int64T)
+				create(telem.Int64T)
 				var (
 					mu      sync.Mutex
 					changes []cesium.HistoryChange
@@ -197,6 +202,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    dataTypes,
 				}))
 				MustSucceed2(w.Write(ctx, frame(10), nil))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -244,7 +250,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 					taken <- err
 				}
 			})})
-			create(ctx, telem.Int64T)
+			create(telem.Int64T)
 			var (
 				mu      sync.Mutex
 				changes []cesium.HistoryChange
@@ -260,6 +266,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
+				Types:    dataTypes,
 			}))
 			MustSucceed2(w.Write(ctx, frame(10), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -414,11 +421,12 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			"segment after the next Open", func(ctx SpecContext) {
 			fs := takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing}
 			open(ctx, fs, capped)
-			create(ctx, telem.StringT)
+			create(telem.StringT)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    telem.SecondTS,
+				Types:    dataTypes,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
