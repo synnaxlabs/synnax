@@ -145,7 +145,7 @@ type Config struct {
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it. AppendWritten puts the clock back.
 	//
-	// [OPTIONAL] - Defaults to nil, for the clock of the calculated channel itself.
+	// [OPTIONAL] - Defaults to nil, for the clock of the primary input itself.
 	TimeKeys *TimeKeys
 	// Now returns the wall clock the calculator stamps its cycles from.
 	//
@@ -546,12 +546,15 @@ func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 	if c.cfg.Module.Primary == 0 {
 		return
 	}
-	series := fr.Get(c.cfg.Module.Primary).Series
-	for _, s := range slices.Backward(series) {
-		if s.Clock == 0 {
+	for i, key := range slices.Backward(fr.RawKeys()) {
+		if key != c.cfg.Module.Primary || fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		if clock := c.cfg.TimeKeys.clockOf(s.Clock); clock != c.timeClock {
+		on := fr.RawSeriesAt(i).Clock
+		if on == 0 {
+			continue
+		}
+		if clock := c.cfg.TimeKeys.clockOf(on); clock != c.timeClock {
 			c.timeClock = clock
 			c.moveTimeKey(graph)
 			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), c.timeKey)

@@ -317,8 +317,7 @@ var _ = Describe("A channel with no index", func() {
 			ctx SpecContext,
 		) {
 			// beside goes on with the first clock past the start of the second session
-			// of
-			// moved, so that session cannot continue it.
+			// of moved, so that session cannot continue it.
 			moved := channel.Channel{
 				Name:     "no_index_nested_moved",
 				DataType: telem.Float32T,

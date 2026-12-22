@@ -1114,6 +1114,29 @@ TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
     EXPECT_TRUE(channel_state.read_value(9).second);
 }
 
+/// @brief it should keep a clock that a digest or a group names while no channel is on
+/// it.
+TEST(ChannelStateTest, FlushInto_KeepsAClockThatTheProgramNames) {
+    const auto expect_kept = [](State channel_state) {
+        channel_state.ingest(
+            ::x::telem::Frame(
+                2,
+                clocked(::x::telem::Series(static_cast<int64_t>(100)), 2)
+            )
+        );
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+        EXPECT_TRUE(channel_state.read_value(2).second);
+    };
+    expect_kept(state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
+    ));
+    expect_kept(State(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}},
+        std::vector<Group>{{.channels = {1}, .clock = 2}}
+    ));
+}
+
 /// @brief it should number the buffered series of a channel in the order the program
 /// ingested them, through a flush and a reset.
 TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {

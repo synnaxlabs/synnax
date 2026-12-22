@@ -396,6 +396,25 @@ var _ = Describe("ProgramState", func() {
 			Expect(ok).To(BeFalse())
 			MustBeOk(s.ReadValue(9))
 		})
+
+		DescribeTable("Should keep a clock that the program names and no channel is on",
+			func(digest channels.Digest, groups ...channels.Group) {
+				s := channels.NewProgramState([]channels.Digest{digest}, groups)
+				time := telem.NewSeriesSecondsTSV(1)
+				time.Clock = 2
+				s.Ingest(telem.UnaryFrame[uint32](2, time))
+				s.ClearReads()
+				MustBeOk(s.ReadValue(2))
+			},
+			Entry("in a digest", channels.Digest{
+				Key: 1, DataType: telem.Float32T, Index: 2,
+			}),
+			Entry(
+				"in a group",
+				channels.Digest{Key: 1, DataType: telem.Float32T},
+				channels.Group{Channels: []uint32{1}, Clock: 2},
+			),
+		)
 	})
 
 	Describe("Writes from a function body", func() {
