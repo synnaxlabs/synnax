@@ -17,7 +17,6 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -31,8 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
@@ -56,11 +53,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
-	layer := storagetestutil.OpenLayer(
-		ctx,
-		storage.LayerConfig{ClockKeys: newClockKeys()},
-	)
-	node := testutil.OpenNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	node := testutil.OpenNode(ctx)
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
 		NameRules: channeltestutil.NameRules(),
@@ -104,7 +97,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 		close: func(b *testing.B) {
 			b.Helper()
 			if err := errors.Join(stop(), io.MultiCloser{
-				layer, node, groups, labels, statuses, channels, calcs, graph, framers,
+				node, groups, labels, statuses, channels, calcs, graph, framers,
 			}.Close()); err != nil {
 				b.Error(err)
 			}
@@ -176,7 +169,7 @@ func (e benchEnv) writeFree(
 		ControlSubject: testSubject,
 	}))
 	for i, key := range keys {
-		clock := w.Clocks()[key]
+		clock := w.Clocks[key]
 		first := start + telem.TimeStamp(i)*telem.NanosecondTS
 		fr := benchFrame(channel.Keys{clock, key}, first, count)
 		for j, s := range fr.RawSeries() {

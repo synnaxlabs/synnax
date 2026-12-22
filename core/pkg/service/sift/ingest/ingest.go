@@ -13,6 +13,7 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -60,7 +61,7 @@ type Checkpoint struct {
 	Positions Positions
 	// Through is the earliest of Positions. Once Stream sends live samples, it is the
 	// latest of Positions and the last time Stream had sent every sample it received,
-	// so an idle index or an idle stream does not hold it back.
+	// so an idle index, channel, or stream does not hold it back.
 	Through telem.TimeStamp
 	// Samples is the number of values Sift confirmed since the previous checkpoint.
 	Samples uint64
@@ -502,55 +503,85 @@ func (e *Engine) read(
 	return nil
 }
 
+// timedRead reads the stored samples of one channel with no index.
+type timedRead struct {
+	it *framer.Iterator
+	// through is the time before which it has read every sample of the channel.
+	through telem.TimeStamp
+}
+
 // readTimed calls fn with the stored samples of channels, which have no index, in tr,
 // one chunk at a time. Each frame holds every sample of channels before through that no
 // earlier frame held, with the stamps of its clock. A frame can also hold samples that
 // an earlier frame held, and samples from through on, which a later frame holds again.
+// It holds at most about one chunk of each channel, whatever their rates.
 func (e *Engine) readTimed(
 	ctx context.Context,
 	channels []channel.Channel,
 	tr telem.TimeRange,
 	fn func(fr keyed, through telem.TimeStamp) error,
 ) (err error) {
-	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      channel.KeysFromChannels(channels),
-		Bounds:    tr,
-		ChunkSize: e.cfg.ChunkSize,
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, it.Close()) }()
-	if !it.SeekFirst() {
-		return it.Error()
-	}
-	var (
-		keys = channel.KeysFromChannels(channels)
-		data = set.New(keys...)
-		rest = make(keyed)
-	)
-	for it.Next(framer.IteratorAutoSpan) {
-		fr := newKeyed(it.Value())
-		// The iterator ends the chunk of each channel at the stamp of its next sample,
-		// so it has read every sample before the earliest end.
-		through := tr.End
-		for _, key := range keys {
-			if series := fr[key]; len(series) > 0 {
-				through = min(through, series[len(series)-1].TimeRange.End)
-			}
+	reads := make([]*timedRead, 0, len(channels))
+	defer func() {
+		for _, r := range reads {
+			err = errors.Combine(err, r.it.Close())
 		}
-		for key, series := range fr {
-			rest[key] = append(rest[key], series...)
-		}
-		if err := fn(rest, through); err != nil {
+	}()
+	for _, ch := range channels {
+		it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:      channel.Keys{ch.Key()},
+			Bounds:    tr,
+			ChunkSize: e.cfg.ChunkSize,
+		})
+		if err != nil {
 			return err
 		}
-		rest = rest.from(through, data)
+		r := &timedRead{it: it, through: tr.Start}
+		reads = append(reads, r)
+		if !it.SeekFirst() {
+			if err := it.Error(); err != nil {
+				return err
+			}
+			r.through = tr.End
+		}
 	}
-	if err := it.Error(); err != nil || len(rest) == 0 {
-		return err
+	var (
+		data = set.New(channel.KeysFromChannels(channels)...)
+		rest = make(keyed)
+		sent = tr.Start
+	)
+	for {
+		// The channel that has read the least time holds the others back.
+		r := slices.MinFunc(reads, func(a, b *timedRead) int {
+			return cmp.Compare(a.through, b.through)
+		})
+		if r.through > sent {
+			if len(rest) > 0 {
+				if err := fn(rest, r.through); err != nil {
+					return err
+				}
+				rest = rest.from(r.through, data)
+			}
+			sent = r.through
+		}
+		if r.through >= tr.End {
+			return nil
+		}
+		if !r.it.Next(framer.IteratorAutoSpan) {
+			if err := r.it.Error(); err != nil {
+				return err
+			}
+			r.through = tr.End
+			continue
+		}
+		for key, series := range newKeyed(r.it.Value()) {
+			rest[key] = append(rest[key], series...)
+			// The iterator ends a chunk at the stamp of the next sample of the channel.
+			if n := len(series); n > 0 && data.Contains(key) {
+				r.through = min(tr.End, max(r.through, series[n-1].TimeRange.End))
+			}
+		}
 	}
-	return fn(rest, tr.End)
 }
 
 // timeRange returns the time range from the first to just after the last timestamp in
