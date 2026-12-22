@@ -31,7 +31,8 @@ import (
 )
 
 var _ = Describe("Late samples", func() {
-	const s = telem.SecondTS
+	// The samples lie close together, so that no writer holds one back as old.
+	const s = telem.MillisecondTS
 	var (
 		db *testDB
 		// clocks and valves hold three indexes and one data channel of each.
@@ -39,7 +40,8 @@ var _ = Describe("Late samples", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		clocks, valves, keys = nil, nil, nil
+		clocks, valves = make(channel.Keys, 0, 3), make(channel.Keys, 0, 3)
+		keys = make(channel.Keys, 0, 6)
 		for range 3 {
 			clock, valve := db.createIndexed(ctx, telem.Uint8T)
 			clocks = append(clocks, channel.Key(clock))
@@ -48,7 +50,7 @@ var _ = Describe("Late samples", func() {
 		}
 	})
 	// at returns a frame with a sample of the first valves at each of stamps, whose
-	// value is the stamp in seconds.
+	// value is the stamp in milliseconds.
 	at := func(stamps ...telem.TimeStamp) frame.Frame {
 		series := make([]telem.Series, 0, 2*len(stamps))
 		for _, stamp := range stamps {
@@ -116,7 +118,7 @@ var _ = Describe("Late samples", func() {
 				}
 				var res writer.Response
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				Expect(res.Err).To(Succeed())
+				Expect(res.Err).ToNot(HaveOccurred())
 				Expect(res.SeqNum).To(Equal(seq))
 				Expect(res.Authorized).To(BeTrue())
 				if seq != 2 {
@@ -214,7 +216,7 @@ var _ = Describe("Late samples", func() {
 				l.Clock, l.Keys = clocks[0], channel.Keys{valves[0]}
 				var res writer.Response
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				Expect(res.Err).To(Succeed())
+				Expect(res.Err).ToNot(HaveOccurred())
 				Expect(res.Late).To(Equal([]writer.Late{l}))
 			}
 			in.Close()
@@ -283,7 +285,7 @@ var _ = Describe("Late samples", func() {
 		}
 		var res writer.Response
 		Eventually(ctx, out.Outlet()).Should(Receive(&res))
-		Expect(res.Err).To(Succeed())
+		Expect(res.Err).ToNot(HaveOccurred())
 		Expect(res.Late).To(ConsistOf(
 			writer.Late{
 				Clock: clocks[0], Keys: valves[:1],
@@ -323,7 +325,7 @@ var _ = Describe("Late samples", func() {
 				Frame:   at(stamp),
 			}
 			Eventually(ctx, out.Outlet()).Should(Receive(&res))
-			Expect(res.Err).To(Succeed())
+			Expect(res.Err).ToNot(HaveOccurred())
 			return res
 		}
 		Expect(write(10 * s).Authorized).To(BeTrue())

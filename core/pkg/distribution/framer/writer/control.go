@@ -47,6 +47,7 @@ type controls struct {
 	// unindexed holds, for each data channel with no index, its group in each session
 	// that writes it.
 	unindexed map[cesium.ChannelKey][]*unindexedGroup
+	commands  commands
 	// left counts the closes and the failed opens of shared writers. Each count comes
 	// after the claims of the writer are free, and before the session gives up the
 	// entries.
@@ -105,6 +106,7 @@ func newControls(ins alamos.Instrumentation) *controls {
 		updates:   observe.New[ControlUpdate](),
 		byKey:     make(map[channel.Key]*controlled),
 		unindexed: make(map[cesium.ChannelKey][]*unindexedGroup),
+		commands:  commands{byKey: make(map[channel.Key]*commandTimes)},
 	}
 }
 

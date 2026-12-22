@@ -36,7 +36,7 @@ type (
 	// Response represents a response to a streaming call to a Writer. Re-exported from
 	// [writer.Response].
 	Response = writer.Response
-	// Late describes the samples of one clock that a write left out for their time.
+	// Late describes samples of one clock that a write did not stream for their time.
 	// Re-exported from [writer.Late].
 	Late = writer.Late
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
@@ -65,6 +65,9 @@ const (
 	// ModePersistOnly persists written frames and does not stream them. Re-exported
 	// from [writer.ModePersistOnly].
 	ModePersistOnly = writer.ModePersistOnly
+	// LateOutcomeOld is for samples that are not streamed, since they are older than a
+	// command of another subject. Re-exported from [writer.LateOutcomeOld].
+	LateOutcomeOld = writer.LateOutcomeOld
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly

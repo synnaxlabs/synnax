@@ -20,7 +20,7 @@ import (
 // branch serves the requests of one branch of a writer: its session or its free writer.
 // The first error of a request sticks: every later request gets it as authorized
 // without running, and run returns it when the requests end. A write gets a response
-// only when the writer is sync, when it left out late samples, or with the first error.
+// only when the writer is sync, when it has late samples, or with the first error.
 type branch struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
@@ -29,7 +29,7 @@ type branch struct {
 	errSent bool
 	// sync is true when every write gets a response.
 	sync bool
-	// late holds the samples that the running write left out. Its response takes them.
+	// late holds the late samples of the running write. Its response takes them.
 	late []Late
 }
 

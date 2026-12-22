@@ -1079,9 +1079,10 @@ type WriterConfig struct {
 	// key. A channel with no entry takes its data type at the open.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
-	// then leaves out the samples that do not fit, stores and streams the rest, and
-	// gets a response that names them in Late. A writer that only persists cannot set
-	// it.
+	// then leaves out the samples that do not fit, and stores and streams the rest. It
+	// also stores and does not stream each sample that is more than 1 s older than the
+	// last one of another control subject on its channel. The response names both in
+	// Late. A writer that only persists cannot set it.
 	SkipsLate bool `json:"skips_late"`
 }
 
@@ -1104,8 +1105,8 @@ type WriterResponse struct {
 	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
 	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
-	// Late names the samples that a write left out because their time does not fit,
-	// with one entry for each clock. Only a writer with SkipsLate gets it.
+	// Late names the samples that a write did not stream for their time. A clock can
+	// have more than one entry. Only a writer with SkipsLate gets it.
 	Late []framer.WriterLate `json:"late,omitempty"`
 }
 

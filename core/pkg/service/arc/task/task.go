@@ -639,8 +639,8 @@ func (in input) flow(
 
 // connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It declares
 // each of groups that has no clock as a time group of the writer, and names in state
-// the clock that the writer picked for it. The samples that the writer leaves out for
-// their time go to late. It adds nothing when writeKeys is empty.
+// the clock that the writer picked for it. The samples that the writer does not stream
+// for their time go to late. It adds nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
@@ -1020,8 +1020,8 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 	}
 }
 
-// writeLate shows a warning after the writer leaves samples out for their time, at most
-// once in each StatusWindow, until ctx ends.
+// writeLate shows a warning after the writer does not stream samples for their time, at
+// most once in each StatusWindow, until ctx ends.
 func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 	for {
 		select {
@@ -1033,12 +1033,9 @@ func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 		if ctx.Err() != nil {
 			return
 		}
+		message, description := l.warning()
 		// A stop waits for the write in progress instead of canceling it.
-		t.warn(
-			context.WithoutCancel(ctx),
-			"Core left out samples",
-			l.description(),
-		)
+		t.warn(context.WithoutCancel(ctx), message, description)
 		select {
 		case <-ctx.Done():
 			return

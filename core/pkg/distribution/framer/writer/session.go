@@ -98,6 +98,16 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
+	// subject is the key of the control subject of the session.
+	subject string
+	// commands holds the times of the last commands on each indexed data channel of the
+	// session. It is nil when the session does not stream.
+	commands map[cesium.ChannelKey]*commandTimes
+	// pieces holds what the running write stored, one per Cesium call. It is empty when
+	// the session does not stream.
+	pieces []piece
+	// skipsLate is Config.SkipsLate.
+	skipsLate bool
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
@@ -147,7 +157,12 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
+		subject:         cfg.ControlSubject.Key,
+		skipsLate:       *cfg.SkipsLate,
 		sync:            *cfg.Sync,
+	}
+	if cfg.Mode.stream() {
+		ses.commands = s.controls.openCommands(ws)
 	}
 	ses.skipLacked = ses.lackedAtRead
 	return ses
@@ -338,6 +353,8 @@ func (s *session) writeClocks(
 	if s.w != nil {
 		write = s.writeShared
 	}
+	clear(s.pieces)
+	s.pieces = s.pieces[:0]
 	var refused bool
 	if s.clocks == nil {
 		for _, w := range s.ws {
@@ -401,6 +418,9 @@ func (s *session) writeFitting(
 ) (cesium.Frame, bool, error) {
 	out, refused, err := write(ctx, w, in)
 	if err == nil {
+		if s.mode.stream() {
+			s.pieces = append(s.pieces, piece{c: w, fr: out})
+		}
 		return out, refused, s.waitStamps(ctx, w, in, out)
 	}
 	late, ok := errors.AsType[cesium.LateError](err)
@@ -685,7 +705,8 @@ func (s *session) maybeSync(ctx context.Context) error {
 }
 
 // relay sends written, the frame that the Cesium writers returned for a write of the
-// keys in, and leased to the relay as one frame when the writer streams.
+// keys in, and leased to the relay as one frame when the writer streams. A session that
+// skips late samples leaves the old commands of written out.
 func (s *session) relay(
 	ctx context.Context,
 	in []cesium.ChannelKey,
@@ -695,6 +716,7 @@ func (s *session) relay(
 	if !s.mode.stream() {
 		return nil
 	}
+	written = s.sendCommands(written)
 	fr := frame.NewFromStorage(written)
 	if len(s.leased) > 0 {
 		for key, series := range s.aligner.align(leased).Entries() {
