@@ -268,8 +268,7 @@ var _ = Describe("Handoff", func() {
 			DescribeTable(
 				"Should store the free samples of a waiting writer "+name,
 				func(ctx SpecContext, before, held, stamps []telem.TimeStamp, want []int64) {
-					got, err := answer(ctx, restart, before, held, stamps)
-					Expect(err).To(Succeed())
+					got := MustSucceed(answer(ctx, restart, before, held, stamps))
 					Expect(got).To(Equal(want))
 				},
 				Entry("after the stored data, and a commit of 10 s",
