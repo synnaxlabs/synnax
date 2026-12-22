@@ -388,6 +388,12 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			c.expectPagesBack(ctx, output, 0, want)
 			inHistory := c.storedNumbers(ctx, output)
 			Expect(inHistory).To(HaveLen(len(want)))
+			if len(want) <= 20 {
+				AddReportEntry(
+					"the outputs and their numbers",
+					fmt.Sprint(want, inHistory),
+				)
+			}
 			for i, o := range got {
 				if n := live.at(o.stamp); n >= 0 && !u.behind {
 					Expect(numbers[i]).To(
@@ -577,6 +583,17 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				factor:     2,
 			},
 		),
+		// The numbers go back to the stretch of the first lead when it leads again.
+		Entry("two tasks at 50 Hz, of which the first stops for 2 s and comes back",
+			SpecTimeout(time.Minute), timingCase{
+				tasks: []timedTask{
+					typed("a", 1, slices.Concat(
+						everyMillis(20, 0, 75), everyMillis(20, 3500, 75),
+					)...),
+					typed("b", 1000, everyMillis(20, 7, 250)...),
+				},
+				expression: "a + b", inputs: []int{0, 1}, value: timedSum, count: 253,
+			}),
 		Entry("two valves, of which each moves alone", SpecTimeout(time.Minute),
 			timingCase{
 				tasks: []timedTask{

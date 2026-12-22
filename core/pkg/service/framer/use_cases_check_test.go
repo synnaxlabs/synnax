@@ -12,8 +12,10 @@ package framer_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -137,6 +139,36 @@ func (c *useCore) openWriter(
 	}))
 }
 
+// seriesOf describes each series of ch and of clock in fr, in their order.
+func seriesOf(fr framer.Frame, ch, clock channel.Key) string {
+	var b strings.Builder
+	for _, key := range channel.Keys{ch, clock} {
+		for i, s := range fr.Get(key).Series {
+			_, _ = fmt.Fprintf(&b, "\n%v %d: multiple %d, clock %d, %v",
+				key, i, s.Multiple(), s.Clock, s)
+		}
+	}
+	return b.String()
+}
+
+// expectApart asserts that no two of series hold one number, as a reader can pair the
+// samples of a channel and of its clock by their numbers.
+func expectApart(series []telem.Series, describe func() string) {
+	GinkgoHelper()
+	bounds := make([]telem.AlignmentBounds, len(series))
+	for i, s := range series {
+		bounds[i] = s.AlignmentBounds()
+	}
+	slices.SortFunc(bounds, func(a, b telem.AlignmentBounds) int {
+		return cmp.Compare(a.Lower, b.Lower)
+	})
+	for i := range bounds[min(1, len(bounds)):] {
+		Expect(bounds[i].Upper).To(
+			BeNumerically("<=", bounds[i+1].Lower), "one number twice:%s", describe(),
+		)
+	}
+}
+
 // outputsOf appends the samples of ch in fr to outputs.
 func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
 	GinkgoHelper()
@@ -145,6 +177,9 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 		if clock == 0 {
 			clock = channel.Key(d.Clock)
 		}
+		describe := func() string { return seriesOf(fr, ch.Key(), clock) }
+		expectApart(fr.Get(ch.Key()).Series, describe)
+		expectApart(fr.Get(clock).Series, describe)
 		// A reader can pair the series of a channel and of its clock by position.
 		Expect(slices.IsSortedFunc(
 			fr.Get(clock).Series,
@@ -153,7 +188,7 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 					a.ValueAt[telem.TimeStamp](0), b.ValueAt[telem.TimeStamp](0),
 				)
 			},
-		)).To(BeTrue(), "the stamps in the order of time: %v", fr.Get(clock).Series)
+		)).To(BeTrue(), "the stamps in the order of time:%s", describe())
 		var (
 			bounds = d.AlignmentBounds()
 			stamps []telem.TimeStamp
@@ -162,16 +197,16 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 			held := t.AlignmentBounds()
 			if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
 				from := int(bounds.Lower-held.Lower) / int(d.Multiple())
-				Expect(t.Multiple()).To(Equal(d.Multiple()), "%v and its time %v", d, t)
+				Expect(t.Multiple()).To(Equal(d.Multiple()), "the multiples:%s", describe())
 				Expect(from+int(d.Len())).To(
-					BeNumerically("<=", int(t.Len())), "%v and its time %v", d, t,
+					BeNumerically("<=", int(t.Len())), "the stamps:%s", describe(),
 				)
 				stamps = t.Unmarshal[telem.TimeStamp]()[from : from+int(d.Len())]
 				break
 			}
 		}
 		Expect(stamps).To(
-			HaveLen(int(d.Len())), "%v and its times %v", d, fr.Get(clock).Series,
+			HaveLen(int(d.Len())), "the stamps of series %v:%s", d, describe(),
 		)
 		for k, v := range d.Unmarshal[float64]() {
 			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
