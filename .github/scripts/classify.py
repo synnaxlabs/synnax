@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from gh import api
+
 HUMAN = "review/human"
 BOT = "review/bot"
 # Tier labels from before the two-tier scheme. Both ask for a human.
@@ -242,8 +244,12 @@ def render(
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
+    """Runs gh with args and returns its output. A read retries GitHub faults. A write
+    is sent one time, since a write that failed can still have landed."""
+    if args[0] == "api" and "-X" not in args:
+        return api(*args[1:])
     return subprocess.run(
-        ["gh", *args], input=stdin, capture_output=True, text=True, check=True
+        ["gh", *args], input=stdin, stdout=subprocess.PIPE, text=True, check=True
     ).stdout
 
 

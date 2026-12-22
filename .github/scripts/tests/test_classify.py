@@ -327,6 +327,30 @@ class FakeGH:
         return ""
 
 
+class TestGH:
+    """Tests which calls retry GitHub faults."""
+
+    @pytest.fixture
+    def programs(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Returns the name of each program that ran, without its folder."""
+        programs: list[str] = []
+
+        def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            programs.append(Path(args[0]).name)
+            return subprocess.CompletedProcess(args, 0, stdout="{}")
+
+        monkeypatch.setattr(subprocess, "run", run)
+        return programs
+
+    def test_should_retry_a_read(self, programs: list[str]) -> None:
+        assert classify.gh("api", "repos/o/r/pulls/1") == "{}"
+        assert programs == ["gh_api.sh"]
+
+    def test_should_send_a_write_one_time(self, programs: list[str]) -> None:
+        classify.gh("api", "-X", "POST", "repos/o/r/issues/1/labels")
+        assert programs == ["gh"]
+
+
 class TestGHLines:
     """Tests reading one JSON value per line of `gh --jq` output."""
 
