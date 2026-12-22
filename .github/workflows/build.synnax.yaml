@@ -926,6 +926,12 @@ jobs:
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
 
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
+
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
