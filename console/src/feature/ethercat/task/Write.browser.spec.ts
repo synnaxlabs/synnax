@@ -148,11 +148,16 @@ const deployDraft = async (container: HTMLElement, draft: { key: string }) =>
 // Fails each delete until the returned function runs, as a lost connection does, so the
 // channels that a failed deploy made stay in the Core.
 const failDeletes = (): (() => void) => {
-  const spy = vi
-    .spyOn(client.channels, "delete")
-    .mockRejectedValue(new Error("the connection is lost"));
-  onTestFinished(() => spy.mockRestore());
-  return () => spy.mockRestore();
+  const spies = [
+    vi
+      .spyOn(client.channels, "delete")
+      .mockRejectedValue(new Error("the connection is lost")),
+    // The failed cleanup logs its error.
+    vi.spyOn(console, "error").mockImplementation(() => {}),
+  ];
+  const restore = () => spies.forEach((spy) => spy.mockRestore());
+  onTestFinished(restore);
+  return restore;
 };
 
 describe("Write", () => {

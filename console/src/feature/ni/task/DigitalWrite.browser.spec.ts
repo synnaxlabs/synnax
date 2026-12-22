@@ -162,10 +162,14 @@ describe("DigitalWrite", () => {
     const { container, draft } = await renderDigitalWrite(
       createConfig([createChannel(0, 0, { cmdChannelName })], dev.key),
     );
-    const lost = vi
-      .spyOn(client.channels, "delete")
-      .mockRejectedValueOnce(new Error("the connection is lost"));
-    onTestFinished(() => lost.mockRestore());
+    const lost = [
+      vi
+        .spyOn(client.channels, "delete")
+        .mockRejectedValueOnce(new Error("the connection is lost")),
+      // The failed cleanup logs its error.
+      vi.spyOn(console, "error").mockImplementation(() => {}),
+    ];
+    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
     await clickFailedDeploy(container);
     const left = await client.channels.retrieve(`${cmdChannelName}_time`);
     await client.channels.delete(taken.key);

@@ -151,6 +151,8 @@ describe("Write", () => {
     vi.spyOn(client.channels, "delete").mockRejectedValueOnce(
       new Error("the connection is lost"),
     );
+    // The failed cleanup logs its error.
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await clickFailedDeploy(container);
     const left = await client.channels.retrieve(`${ch.nodeName}_cmd_time`);
     await client.channels.delete(taken.key);
@@ -173,6 +175,8 @@ describe("Write", () => {
     const lost = new Error("the connection is lost");
     vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(lost);
     vi.spyOn(client.channels, "delete").mockRejectedValueOnce(lost);
+    // The failed cleanup logs its error.
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await clickFailedDeploy(container);
     const left = await client.channels.retrieve(`${ch.nodeName}_cmd`);
     const { config } = await deployAndAwaitTask(

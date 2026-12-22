@@ -161,6 +161,8 @@ describe("Write with typed devices", () => {
     const lost = [
       vi.spyOn(client.labjack.devices, "dispatch").mockRejectedValueOnce(error),
       vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+      // The failed cleanup logs its error.
+      vi.spyOn(console, "error").mockImplementation(() => {}),
     ];
     onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
     await failDeploy(LabJack.Task.WRITE_TYPE, draft.key);

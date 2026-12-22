@@ -1643,6 +1643,8 @@ describe("Read", () => {
     const lost = [
       vi.spyOn(client.ethercat.slaves, "dispatch").mockRejectedValueOnce(error),
       vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+      // The failed cleanup logs its error.
+      vi.spyOn(console, "error").mockImplementation(() => {}),
     ];
     onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
     await clickFailedDeploy(container);

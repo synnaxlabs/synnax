@@ -824,7 +824,10 @@ describe("channels", () => {
     });
 
     it("should not take an index in a folder", async () => {
-      const folder = await client.groups.create({ name: uniqueName("folder") });
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
       const foldered = await client.channels.create({
         name: uniqueName("index"),
         dataType: "timestamp",
@@ -1004,6 +1007,19 @@ describe("channels", () => {
         expect((await client.channels.retrieve(write[key])).name).toBe(
           Task.newCommandChannelName(plan),
         );
+    });
+
+    it("should put a new command channel on the index that a failed deploy left", async () => {
+      const name = uniqueName("cmd");
+      const left = await createIndex(`${name}_time`);
+      const key = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/a", channel: 0, name, dataType: "float64" },
+      );
+      const cmd = await client.channels.retrieve(key);
+      expect(cmd.name).toBe(name);
+      expect(cmd.index).toBe(left.key);
     });
 
     it("should plan to keep the stored channel of a target with no channel", async () => {

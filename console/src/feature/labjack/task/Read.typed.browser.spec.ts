@@ -155,6 +155,8 @@ describe("Read with typed devices", () => {
     const lost = [
       vi.spyOn(client.labjack.devices, "dispatch").mockRejectedValueOnce(error),
       vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+      // The failed cleanup logs its error.
+      vi.spyOn(console, "error").mockImplementation(() => {}),
     ];
     onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
     const unmount = await failDeploy(key, [createAnalogReadChannel("AIN0")]);

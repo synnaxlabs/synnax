@@ -606,6 +606,8 @@ describe("Read", () => {
     const error = new Error("the connection is lost");
     vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(error);
     vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error);
+    // The failed cleanup logs its error.
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await clickFailedDeploy(container);
     const left = await client.channels.retrieve(ch.name);
     const { config } = await deployAndAwaitTask(

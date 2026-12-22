@@ -497,10 +497,14 @@ describe("Write", () => {
         virtual: true,
       });
       const draft = await coilDraft(dev.key, name);
-      const lost = vi
-        .spyOn(client.channels, "delete")
-        .mockRejectedValueOnce(new Error("the connection is lost"));
-      onTestFinished(() => lost.mockRestore());
+      const lost = [
+        vi
+          .spyOn(client.channels, "delete")
+          .mockRejectedValueOnce(new Error("the connection is lost")),
+        // The failed cleanup logs its error.
+        vi.spyOn(console, "error").mockImplementation(() => {}),
+      ];
+      onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
       const failed = await renderWrite({ client, taskKey: draft.key });
       await clickFailedDeploy(failed.container);
       failed.unmount();
