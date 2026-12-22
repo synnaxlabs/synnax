@@ -114,6 +114,93 @@ func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
 	}
 }
 
+// BenchmarkIteratorCalc_SlowPieces reads a calculation of two channels with equal
+// stamps
+// in the pieces that a Console reads with exact alignments: three raw blocks of a line
+// plot, the newest sample of a value, and the first page of a log.
+func BenchmarkIteratorCalc_SlowPieces(b *testing.B) {
+	for _, rate := range []struct {
+		name  string
+		step  telem.TimeSpan
+		count int
+	}{
+		{name: "1Hz", step: telem.Second, count: 86400},
+		{name: "1kHz", step: telem.Millisecond, count: 600_000},
+	} {
+		b.Run(rate.name, func(b *testing.B) {
+			env := newBenchIterEnv(b)
+			defer env.close(b)
+			pIndex, p := env.createChannels(b, "piece_p", 1)
+			qIndex, q := env.createChannels(b, "piece_q", 1)
+			env.writeSlow(b, pIndex, p, rate.count, rate.step, 0)
+			env.writeSlow(b, qIndex, q, rate.count, rate.step, 0)
+			key := env.createCalculation(
+				b, "piece_sum", "return "+p[0].Name+" + "+q[0].Name,
+			).Key()
+			end := telem.SecondTS.Add(telem.TimeSpan(rate.count) * rate.step)
+			blocks := telem.TimeRange{
+				Start: end.Add(-3 * 65536 * telem.Millisecond),
+				End:   end,
+			}
+			b.Run("blocks", func(b *testing.B) {
+				readPiece(b, env, key, blocks, 0)
+			})
+			b.Run("latest=1", func(b *testing.B) {
+				readPiece(b, env, key, telem.TimeRangeMax, 1)
+			})
+			b.Run("latest=10000", func(b *testing.B) {
+				readPiece(b, env, key, telem.TimeRangeMax, 10_000)
+			})
+		})
+	}
+}
+
+// readPiece reads the samples of key in bounds, or only the newest of them when latest
+// is above 0.
+func readPiece(
+	b *testing.B,
+	env *benchIterEnv,
+	key channel.Key,
+	bounds telem.TimeRange,
+	latest int64,
+) {
+	b.Helper()
+	b.ReportAllocs()
+	outputs, series := 0, 0
+	for b.Loop() {
+		iter, err := env.iteratorSvc.Open(b.Context(), iterator.Config{
+			Keys:      channel.Keys{key},
+			Bounds:    bounds,
+			ChunkSize: latest,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		seek, move := iter.SeekFirst, iter.Next
+		if latest > 0 {
+			seek, move = iter.SeekLast, iter.Prev
+		}
+		seek()
+		for move(iterator.AutoSpan) {
+			for _, s := range iter.Value().Get(key).Series {
+				outputs += int(s.Len())
+				series++
+			}
+			if latest > 0 {
+				break
+			}
+		}
+		if err := iter.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if outputs == 0 {
+		b.Fatal("the read gave no output")
+	}
+	b.ReportMetric(float64(outputs)/float64(b.N), "outputs/op")
+	b.ReportMetric(float64(series)/float64(b.N), "series/op")
+}
+
 func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
