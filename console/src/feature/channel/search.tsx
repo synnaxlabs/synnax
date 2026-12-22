@@ -30,9 +30,16 @@ const ICON = <Icon.Channel />;
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
+const VIEW_LABELS: Record<Open.View, string> = {
+  plot: "Plot",
+  log: "Log",
+  video: "Video",
+};
+
 /**
  * Enter adds the channel to a focused log the user can edit, or to a focused plot that
- * fits it. Otherwise Enter plots or logs it, as Cmd+Enter always does.
+ * fits it. Otherwise Enter opens it in a new view, as Cmd+Enter always does, and as
+ * both do for a video channel.
  */
 const useActions = (item: resource.Resource): Palette.Action[] => {
   const ch = useChannel(item);
@@ -47,19 +54,18 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
-  const log = ch != null && Open.opensInLog(ch.payload);
-  const noun = log ? "log" : "plot";
-  let target: string | undefined;
-  if (focused?.type === "log" && focusedEditable) target = "log";
-  else if (focused?.type === "lineplot" && !log) target = "plot";
+  const view = ch == null ? "plot" : Open.viewOf(ch.payload);
+  let target: Open.View | undefined;
+  if (view !== "video" && focused?.type === "log" && focusedEditable) target = "log";
+  else if (view === "plot" && focused?.type === "lineplot") target = "plot";
   const enter: Palette.Action = {
     slot: "enter",
-    label: target != null ? `Add to ${target}` : log ? "Log" : "Plot",
+    label: target != null ? `Add to ${target}` : VIEW_LABELS[view],
     onClick: () => open(item),
   };
   const beside: Palette.Action = {
     slot: "beside",
-    label: `New ${noun}`,
+    label: `New ${view}`,
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];

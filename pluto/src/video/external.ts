@@ -9,7 +9,9 @@
 
 export { streamVideo } from "@/video/aether";
 export * from "@/video/Base";
+export * from "@/video/Icons";
 export * from "@/video/queries";
 export { Scope } from "@/video/scope";
+export { Sign, type SignProps } from "@/video/Sign";
 export * from "@/video/Suspended";
 export * from "@/video/Video";
