@@ -78,9 +78,9 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // ignored. A directory with no segment that the conversion skipped, one with old data
 // files and no meta.json or with the meta.json of the old layout, is skipped: its files
 // stay, and an error that wraps ErrMetaInvalid goes to the error handler. A directory
-// that holds nothing but segment, check, undone, and channel files is cut short and
-// removed. Any other directory, such as that of a virtual channel or of a channel that
-// the old layout ignores, loads as torn, with no error.
+// that holds nothing but segment, check, undone, and channel files, or that holds
+// droppedFile, is cut short and removed. Any other directory, such as that of a virtual
+// channel or of a channel that the old layout ignores, loads as torn, with no error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -95,9 +95,15 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			db.engine.stored.Contains(key) {
 			continue
 		}
-		skips, err := db.oldDirSkips(key)
+		dropped, err := db.fs.Exists(path.Join(info.Name(), droppedFile))
 		if err != nil {
 			return err
+		}
+		skips := false
+		if !dropped {
+			if skips, err = db.oldDirSkips(key); err != nil {
+				return err
+			}
 		}
 		if skips {
 			db.mu.skippedDirs.Add(key)
@@ -107,7 +113,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			)))
 			continue
 		}
-		cut, err := db.removeCutShort(key)
+		cut, err := db.removeCutShort(key, dropped)
 		if err != nil {
 			return err
 		}
@@ -156,27 +162,35 @@ func (db *DB) holdsOldFile(dir string) (bool, error) {
 	}), nil
 }
 
+// cutShortFile reports whether info is a segment, check, undone, or channel file.
+func cutShortFile(info xfs.FileInfo) bool {
+	name := info.Name()
+	return !info.IsDir() &&
+		(segmentFile(name) || undoneFile(name) || name == channelFile)
+}
+
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
 // segment or intent in the state, and the directory holds nothing but segment, check,
-// undone, and leftover channel files. Such a directory holds no data: it is that of a
+// undone, and leftover channel files, or dropped is true for its droppedFile. Such a
+// directory holds no data: it is that of a
 // delete that a crash cut short, or of a channel whose every sample a failed sync took
 // back. It reports whether it did. A failed removal goes to the error handler as
 // ErrCleanFailed, and so does a failed sync after the files went, which counts as
 // done.
-func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
+func (db *DB) removeCutShort(key ChannelKey, dropped bool) (bool, error) {
 	dir := keyToDirName(key)
-	infos, err := db.fs.List(dir)
-	if err != nil {
-		return false, err
-	}
-	for _, info := range infos {
-		name := info.Name()
-		if info.IsDir() ||
-			!segmentFile(name) && !undoneFile(name) && name != channelFile {
-			return false, nil
+	if !dropped {
+		infos, err := db.fs.List(dir)
+		if err != nil {
+			return false, err
+		}
+		for _, info := range infos {
+			if !cutShortFile(info) {
+				return false, nil
+			}
 		}
 	}
-	if _, err = removeLogDir(db.fs, dir); err != nil {
+	if _, err := removeLogDir(db.fs, dir); err != nil {
 		db.errorHandler(channel.Wrap(key, errors.Mark(errors.Wrap(
 			err,
 			"failed to remove a cut-short channel directory, which holds no data",
