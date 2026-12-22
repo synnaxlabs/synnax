@@ -1643,6 +1643,86 @@ var _ = Describe("Engine", func() {
 					Expect(server.Invalid()).To(BeEmpty())
 				})
 
+			It("Should send the earlier values of a channel before a later one that "+
+				"fills a gap", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				// No checkpoint comes in this spec, so only live frames send samples.
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: telem.Hour,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				// Storage never holds these samples, so one that arrives shows that the
+				// engine sends live samples.
+				keys := channel.Keys{idx.Key(), other.Key()}
+				probe := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          at(1),
+					Mode:           framer.WriterModeStreamOnly,
+					ControlSubject: testSubject,
+				}))
+				ts := at(1)
+				Eventually(func(g Gomega) {
+					ts += telem.TimeStamp(telem.Millisecond)
+					g.Expect(probe.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(ts), telem.NewSeriesV(0.0),
+					}))).To(BeTrue())
+					g.Expect(server.Points("stand", other.Name)).ToNot(BeEmpty())
+				}).Should(Succeed())
+				Expect(probe.Close()).To(Succeed())
+				live := func(s int) {
+					GinkgoHelper()
+					write(
+						ctx,
+						idx,
+						[]telem.TimeStamp{at(s)},
+						map[channel.Key]telem.Series{
+							other.Key(): telem.NewSeriesV(float64(s)),
+						},
+					)
+				}
+				sent := func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}
+				// A frame can stream before storage holds it. The next one sends it.
+				live(100)
+				live(101)
+				Eventually(sent).Should(ContainElement(point(at(101), 101.0)))
+				persist := func(
+					start telem.TimeStamp,
+					keys channel.Keys,
+					series ...telem.Series,
+				) {
+					GinkgoHelper()
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           keys,
+						Start:          start,
+						Mode:           framer.WriterModePersistOnly,
+						ControlSubject: testSubject,
+					}))
+					Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).
+						To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				persist(at(100), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				persist(
+					at(102),
+					channel.Keys{idx.Key(), ch.Key()},
+					telem.NewSeriesV(at(102)),
+					telem.NewSeriesV(2.0),
+				)
+				live(103)
+				live(104)
+				Eventually(sent).Should(ContainElement(point(at(104), 104.0)))
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(100), 1.0),
+					point(at(102), 2.0),
+				}))
+				Expect(stop()).To(Succeed())
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
 			It("Should send the values of a channel that go past the stamps of an "+
 				"open writer of its index", func(ctx SpecContext) {
 				idx := createIndex(ctx)
