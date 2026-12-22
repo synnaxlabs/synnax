@@ -398,7 +398,14 @@ func (s *Service) planSource(
 	if !parsed {
 		notes.Add(impact.NoteUnparsed)
 	}
-	rebinds, err := s.rebinds(ctx, snap, id, scopeAt, c.gone.bare(src, cfg), c.gone)
+	rebinds, err := s.rebinds(
+		ctx,
+		snap,
+		id,
+		scopeAt,
+		c.gone.references(src, cfg),
+		c.gone,
+	)
 	if err != nil {
 		return holderText{}, false, err
 	}
@@ -781,14 +788,15 @@ func (n names) add(ch channel.Channel) {
 	n[ch.Name].Add(ch.Key())
 }
 
-// bare returns the references of src that hold a name of n bare.
-func (n names) bare(src string, cfg parser.Config) []text.Reference {
+// references returns the references of src that hold a name of n without a folder, bare
+// or in quotes.
+func (n names) references(src string, cfg parser.Config) []text.Reference {
 	if len(n) == 0 {
 		return nil
 	}
 	return slices.DeleteFunc(text.References(src, cfg), func(r text.Reference) bool {
-		_, ok := n[r.Name.Head]
-		return !ok || !r.Name.Bare()
+		_, ok := n[r.Name.String()]
+		return !ok
 	})
 }
 
@@ -822,7 +830,7 @@ func (s *Service) deleteRebinds(
 		if err != nil {
 			return nil, err
 		}
-		refs := gone.bare(src, s.textConfig())
+		refs := gone.references(src, s.textConfig())
 		if !ok || len(refs) == 0 {
 			continue
 		}
@@ -839,11 +847,11 @@ func (s *Service) deleteRebinds(
 	return out, nil
 }
 
-// rebinds reports whether a name of refs, bare references in the text of the record id,
-// can bind another channel once the channels of gone lose their names. Until then
-// resolver.BareGuard refuses the name, since the record keeps a channel in a folder
-// that held it. A name that a local takes, or that reads a channel that the record
-// keeps, cannot.
+// rebinds reports whether a name of refs, which the text of the record id holds without
+// a folder, can bind another channel once the channels of gone lose their names. Until
+// then resolver.BareGuard refuses the name, since the record keeps a channel in a
+// folder that held it. A name that a local takes, or that reads a channel that the
+// record keeps, cannot.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -861,7 +869,7 @@ func (s *Service) rebinds(
 	}
 	kept := set.New(keys...)
 	for _, r := range refs {
-		if !slices.ContainsFunc(keys, gone[r.Name.Head].Contains) {
+		if !slices.ContainsFunc(keys, gone[r.Name.String()].Contains) {
 			continue
 		}
 		ch, open, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)

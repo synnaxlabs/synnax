@@ -36,8 +36,9 @@ Effect enum {
 Note enum {
     bare_rebind  = "bare_rebind" {
         @doc value """
-            is a bare name of a channel in a folder that the change deletes or renames,
-            which can bind another channel at the next compile.
+            is a name without its folder, bare or in quotes, of a channel in a folder
+            that the change deletes or renames, which can bind another channel at the
+            next compile.
         """
     }
     format_split = "format_split" {
