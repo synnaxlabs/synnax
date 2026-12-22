@@ -43,8 +43,6 @@ var _ = Describe("Unique names", Ordered, func() {
 		db = node.DB
 		var cfg channel.ServiceConfig
 		cfg, groups = serviceConfig(ctx, node, node.DB)
-		// The index applies whatever the old name validation flag says.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
 			groups.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
@@ -350,6 +348,38 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(svc.CheckRename(ctx, db, builtin.Key(), UniqueChannelName(), nil)).
 				To(MatchError(ContainSubstring("can't rename built-in channel")))
 		})
+
+		DescribeTable("Should accept a name that Arc writes in quotes", func(
+			ctx SpecContext,
+			suffix string,
+		) {
+			live := virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			next := UniqueChannelName() + suffix
+			Expect(svc.CheckRename(ctx, db, live.Key(), next, nil)).To(Succeed())
+			Expect(rename(ctx, live.Key(), next)).To(Succeed())
+		},
+			Entry("a space", " pressure"),
+			Entry("a dash", "-01"),
+			Entry("a quote", "'s"),
+		)
+
+		DescribeTable("Should return the error of the rename for a refused name", func(
+			ctx SpecContext,
+			next string,
+		) {
+			live := virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			refused := MatchError(
+				ContainSubstring("0.name: '" + next + "' " + nameRule),
+			)
+			Expect(svc.CheckRename(ctx, db, live.Key(), next, nil)).To(refused)
+			Expect(rename(ctx, live.Key(), next)).To(refused)
+		},
+			Entry("a dot", "tank.pressure"),
+			Entry("only a space", " "),
+			Entry("an invisible character", "tank\u200Bpressure"),
+		)
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
 			gone := virtual(UniqueChannelName())

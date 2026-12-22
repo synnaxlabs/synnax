@@ -229,7 +229,7 @@ var _ = Describe("Old API breaker a4", func() {
 			input := createChannel(ctx, telem.Float32T)
 			taken := createChannel(ctx, telem.Float32T)
 			for at := range 4 {
-				for _, name := range []string{"", "bad name", taken.Name} {
+				for _, name := range []string{"", "bad\x00name", taken.Name} {
 					inputs := batch(input)
 					inputs[at].Name = name
 					Expect(pathOf(ctx, inputs)).To(

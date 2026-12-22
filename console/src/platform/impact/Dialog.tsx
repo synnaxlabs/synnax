@@ -962,31 +962,20 @@ const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
 
 /** The short label of each note, which its record shows. */
 const NOTE_LABELS: Record<impact.Note, string> = {
-  unreadable_path: "Unreadable name",
   bare_rebind: "Bare name",
-  format_split: "In a format string",
+  format_split: "In a raw format string",
   unparsed: "Text has errors",
 };
 
-const NOTE_ORDER: impact.Note[] = [
-  "unreadable_path",
-  "format_split",
-  "bare_rebind",
-  "unparsed",
-];
+const NOTE_ORDER: impact.Note[] = ["format_split", "bare_rebind", "unparsed"];
 
 /** Returns what note means for its record, under a change named by noun. */
 const noteTextOf = (note: impact.Note, noun: string): string => {
   switch (note) {
-    case "unreadable_path":
-      return (
-        "Arc cannot read the new name where the text names the channel, so the text " +
-        "keeps the old name there and fails at its next compile."
-      );
     case "format_split":
       return (
-        `The ${noun} would split the format string that holds the name, so the text ` +
-        "keeps the old name and fails at its next compile."
+        "A raw format string cannot hold the new name, so the text keeps the old name " +
+        "there and fails at its next compile."
       );
     case "bare_rebind":
       return (

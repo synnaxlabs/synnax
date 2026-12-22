@@ -111,18 +111,18 @@ func (g Group) Next(
 }
 
 // AppendWritten appends to out the series of fr from raw position from on, which the
-// last Next of c wrote, with their time under the clock of the calculated channel. It
-// leaves out a time series whose clock out holds with the same alignment bounds:
-// calculations on one clock write the same time for one alignment.
+// last Next of c wrote, with their time under the clock of the primary input. It leaves
+// out a time series whose clock out holds with the same alignment bounds: calculations
+// on one clock write the same time for one alignment.
 func (c *Calculator) AppendWritten(out, fr framer.Frame, from int) framer.Frame {
 	for i := from; i < len(fr.RawKeys()); i++ {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
-		s.Clock = uint32(c.cfg.Module.Clock)
+		s.Clock = c.timeClock
 		if uint32(key) == c.timeKey {
-			key = c.cfg.Module.Clock
+			key = channel.Key(c.timeClock)
 			if slices.ContainsFunc(out.Get(key).Series, func(held telem.Series) bool {
 				return held.AlignmentBounds() == s.AlignmentBounds()
 			}) {

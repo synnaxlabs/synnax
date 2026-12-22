@@ -1072,24 +1072,15 @@ protected:
     /// @brief returns an analog channel on the port whose channel is stored on index.
     x::json::json
     stored_analog(const std::string &port, const synnax::channel::Key index) {
-        const auto ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ai"),
+        const auto ch = create_indexed_channel(
+            *this->client,
+            "ai",
             x::telem::FLOAT64_T,
             index
-        ));
+        );
         auto j = this->analog(port);
         j["channel"] = ch.key;
         return j;
-    }
-
-    /// @brief creates an index channel.
-    synnax::channel::Channel index() {
-        return ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
     }
 
     /// @brief returns a parser of a task on a new device of the model.
@@ -1285,17 +1276,9 @@ TEST_F(ReadTaskTest, testT8OldLJM) {
 }
 
 /// @brief it should keep the timestamps of the scans after a skipped scan in place, so
-/// the gap of the skipped scan stays in the index.
+/// the gap of the skipped scan stays in the time of the group.
 TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
-    const auto index = ASSERT_NIL_P(
-        this->client->channels
-            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto data = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("ai"),
-        x::telem::FLOAT64_T,
-        index.key
-    ));
+    const auto data = create_stored_channel(*this->client, x::telem::FLOAT64_T);
     auto channel = analog("AIN0");
     channel["channel"] = data.key;
     auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({channel}), 20, 5));
@@ -1321,8 +1304,8 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
 /// @brief it should put the channels of two indexes in one time group, open on the
 /// indexes in no group, and give each read one time.
 TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
-    const auto a = this->index();
-    const auto b = this->index();
+    const auto a = create_index_channel(*this->client);
+    const auto b = create_index_channel(*this->client);
     const auto chs = x::json::json::array(
         {this->stored_analog("AIN0", a.key), this->stored_analog("AIN1", b.key)}
     );
@@ -1355,12 +1338,7 @@ TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
 
 /// @brief it should time a polled read of a stored channel with one group time.
 TEST_F(ReadTaskTest, testUnarySourceWritesOneTime) {
-    const auto idx = this->index();
-    const auto ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("tc"),
-        x::telem::FLOAT64_T,
-        idx.key
-    ));
+    const auto ch = create_stored_channel(*this->client, x::telem::FLOAT64_T);
     auto tc = this->thermocouple("AIN0");
     tc["channel"] = ch.key;
     auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({tc})));
@@ -1381,7 +1359,7 @@ TEST_F(ReadTaskTest, testUnarySourceWritesOneTime) {
 /// @brief it should leave a virtual channel out of the group, and declare no group
 /// for a task with only virtual channels.
 TEST_F(ReadTaskTest, testVirtualChannelHasNoGroup) {
-    const auto idx = this->index();
+    const auto idx = create_index_channel(*this->client);
     const auto chs = x::json::json::array(
         {this->stored_analog("AIN0", idx.key), this->analog("AIN1")}
     );

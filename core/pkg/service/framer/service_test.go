@@ -251,6 +251,40 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("NewTimedStreamWriter", func() {
+		It("Should pick no clock for channels that have an index channel", func(
+			ctx SpecContext,
+		) {
+			idxCh, dataCh := createIndexed(ctx)
+			s, picked := MustSucceed2(framerSvc.NewTimedStreamWriter(
+				ctx,
+				framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+					ControlSubject: testSubject,
+				},
+			))
+			Expect(picked).To(BeEmpty())
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			inlet, outlet := confluencetestutil.Attach(s)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			Eventually(outlet.Outlet()).Should(BeClosed())
+		})
+		It("Should return no clocks when a key has no corresponding channel", func(
+			ctx SpecContext,
+		) {
+			Expect(framerSvc.NewTimedStreamWriter(ctx, framer.WriterConfig{
+				Start: telem.SecondTS,
+				Keys: []channel.Key{
+					distchannel.NewKey(node.Identity.HostKey, 9999),
+				},
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("OpenIterator", func() {
 		It("Should iterate over previously written data", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)

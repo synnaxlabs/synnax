@@ -15,12 +15,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,13 +49,30 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	mockNode, channelSvc, writerSvc = openServices(ctx)
 })
 
+// freeClock is the first clock key that storage picks on a node of openServices, which
+// names no channel.
+const freeClock = cesium.ChannelKey(1<<20 | 1<<19)
+
 // openServices opens a node with the channel and writer services on it. Their teardown
 // runs at the end of the calling Ginkgo node.
 func openServices(
 	ctx context.Context,
 ) (testutil.Node, *channel.Service, *writer.Service) {
 	GinkgoHelper()
-	n := testutil.NewNode(ctx)
+	next := freeClock
+	layer := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{
+			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i], next = next, next+1
+				}
+				return keys, nil
+			},
+		},
+	))
+	n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: n.DB}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
 	groupSvc := channeltestutil.OpenGroups(ctx, n.DB)

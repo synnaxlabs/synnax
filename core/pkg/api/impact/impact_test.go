@@ -129,7 +129,7 @@ var _ = Describe("Routes", Ordered, func() {
 	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
 		"plan's token", func(ctx SpecContext) {
 		g := group.Group{
-			Name:  "rig " + UniqueChannelName(),
+			Name:  `rig "` + UniqueChannelName() + `"`,
 			Scope: resource.TypeChannel,
 		}
 		ch := channel.Channel{
@@ -140,7 +140,7 @@ var _ = Describe("Routes", Ordered, func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
+				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

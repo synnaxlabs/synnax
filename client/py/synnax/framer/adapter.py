@@ -128,11 +128,7 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
-        # The text of a channel's key names the channel as its key does.
-        self._columns = {
-            ch.key: ch.key if ref == str(ch.key) else ref
-            for ch, ref in zip(found, lookups, strict=True)
-        }
+        self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
         self._calculated = {ch.key for ch in fetched if ch.calculated}
@@ -180,7 +176,6 @@ class ReadFrameAdapter:
         When any channel was requested by path, the frame is keyed by the lookup that
         names each requested channel, and by name for each index that the adapter adds,
         or by key when another column has that name.
-        A channel named by the text of its key is keyed by its key.
 
         :param streamed: Whether a stream sent the frame. The time series beside the
             samples of calculations alone then repeats stamps that the index streams in
@@ -237,6 +232,22 @@ def _no_clock_error() -> ValidationError:
     )
 
 
+def _is_record(data: object) -> bool:
+    """Returns whether data labels its columns with record labels."""
+    return isinstance(data, Mapping) or is_dataframe(data)
+
+
+def _label_lookup(label: str) -> channel.Lookup:
+    """Returns the lookup of a string label of a one-shot write. No channel has a key
+    below MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is
+    the key of a channel that was never created.
+    """
+    lookup = channel.record_lookup(label)
+    if isinstance(lookup, str) or lookup == 0 or lookup >= channel.MIN_KEY:
+        return lookup
+    return label
+
+
 def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     """Returns the channels that a writer opens on for one write of data.
 
@@ -245,10 +256,42 @@ def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     columns = columns_of(data)
     if isinstance(columns, (str, channel.Key, channel.Payload)):
         columns = [columns]
+    if _is_record(data):
+        columns = [_label_lookup(c) if isinstance(c, str) else c for c in columns]
     channels = [c for c in columns if c != TIME]
     if len(channels) == 0 and len(columns) > 0:
         raise _no_clock_error()
     return channels
+
+
+def check_labels_of_write(
+    retriever: Retriever, data: channel.Params | CrudeFrame[K]
+) -> None:
+    """Checks the labels that a one-shot write of data can read as keys.
+
+    :raises ValidationError: If a label is the name of a top-level channel with another
+        key, since the data could go to the wrong channel.
+    """
+    columns = columns_of(data)
+    if isinstance(columns, (str, channel.Key, channel.Payload)):
+        return
+    if not (_is_record(data) or isinstance(data, Frame)):
+        return
+    keys: dict[str, channel.Key] = {}
+    for label in columns:
+        if isinstance(label, str):
+            key = _label_lookup(label)
+            if isinstance(key, channel.Key) and key != 0:
+                keys[label] = key
+    if len(keys) == 0:
+        return
+    for ch in retriever.top_level(list(keys)):
+        if ch.key != keys[ch.name]:
+            raise ValidationError(
+                f"{ch.name} is the name of channel {ch.key}, and also reads as the key "
+                f"{keys[ch.name]}. Give the key as a number, or give the name in a "
+                "list, with the data in series."
+            )
 
 
 def _is_frame(data: object) -> bool:
@@ -262,8 +305,11 @@ class WriteFrameAdapter:
     _adapter: dict[str, channel.Key]
     # _extra holds the frame columns that name no channel of the writer, until the next
     # update.
-    _extra: set[str]
+    _extra: set[channel.Lookup]
     _channels: dict[channel.Key, channel.Payload]
+    # _named_as_key holds each name of a top-level channel of the writer that is also
+    # the key of another one, with that key.
+    _named_as_key: dict[str, channel.Key]
     _keys: list[channel.Key]
     # _clocks holds the clock of each stored channel: the key that its time is under.
     _clocks: dict[channel.Key, channel.Key]
@@ -292,6 +338,7 @@ class WriteFrameAdapter:
         self._adapter = {}
         self._extra = set()
         self._channels = {}
+        self._named_as_key = {}
         self._keys = []
         self._clocks = {}
         self._time_reserved = True
@@ -331,6 +378,15 @@ class WriteFrameAdapter:
             if isinstance(ref, str)
         }
         self._channels = {ch.key: ch for ch in results}
+        self._named_as_key = {}
+        # So a label of a record that names a top-level channel of the writer by digits
+        # finds it, and not the channel with that key.
+        for ch in results:
+            key = channel.record_lookup(ch.name)
+            if ch.group is None and isinstance(key, int):
+                self._adapter[ch.name] = ch.key
+                if key != ch.key and key in self._channels:
+                    self._named_as_key[ch.name] = key
         self._clocks = {}
         self._time_reserved = TIME not in lookups
         self._extra = set()
@@ -345,7 +401,7 @@ class WriteFrameAdapter:
     ) -> dict[channel.Key, Any]:
         out = {}
         for k in data:
-            out[self._adapt_to_key(k)] = data[k]
+            out[self.adapt_to_key(self._record_label(k))] = data[k]
         return out
 
     @property
@@ -356,24 +412,33 @@ class WriteFrameAdapter:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
         no index channel takes the clock that is the index of no channel. When the open
-        declared groups, clocks holds the clock of each group, in their order, and an
-        index channel in no group is its own clock.
+        declared groups, clocks holds the clock of each group, in their order. A channel
+        in no group whose index channel also times a group takes the clock of that
+        group.
         """
-        if self.time_groups is not None:
-            by_group = {key: key for key, ch in self._channels.items() if ch.is_index}
-            for group, clock in zip(self.time_groups, clocks, strict=False):
-                by_group.update(dict.fromkeys(group, clock))
-            self._clocks = {
-                key: clock
-                for key, clock in by_group.items()
-                if key in self._channels and not self._channels[key].virtual
-            }
-            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
             if not ch.virtual
         }
+        if self.time_groups is not None:
+            group_clocks = {
+                key: clock
+                for group, clock in zip(self.time_groups, clocks, strict=False)
+                for key in group
+                if key in indexes
+            }
+            # The Core copies the time of a group under each index channel of the group,
+            # and refuses a write that holds one of them too.
+            by_index = {indexes[key]: clock for key, clock in group_clocks.items()}
+            by_channel = {
+                key: key
+                if self._channels[key].is_index
+                else group_clocks.get(key, by_index.get(index, index))
+                for key, index in indexes.items()
+            }
+            self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
+            return
         named = set(indexes.values())
         unnamed = next((c for c in clocks if c not in named), 0)
         by_channel = {key: index or unnamed for key, index in indexes.items()}
@@ -405,7 +470,7 @@ class WriteFrameAdapter:
             if _is_frame(channels_or_data):
                 self._writer_key(name)
             else:
-                self._adapt_to_key(name)
+                self.adapt_to_key(name)
         # Only the channels of the writer are cached, so the adapt of another one fails.
         if not self.is_cached(channels_or_data, is_write=True):
             self.adapt(channels_or_data, series)
@@ -416,6 +481,8 @@ class WriteFrameAdapter:
         columns = columns_of(channels_or_data)
         if isinstance(columns, (str, channel.Key, channel.Payload)):
             columns = [columns]
+        if _is_record(channels_or_data):
+            columns = [self._record_label(c) for c in columns]
         names = [
             c
             for c in columns
@@ -434,9 +501,43 @@ class WriteFrameAdapter:
         """Returns the key of the channel that ch names, or TIME for the time of the
         write.
         """
-        return TIME if self._is_time(ch) else self._adapt_to_key(ch)
+        return TIME if self._is_time(ch) else self.adapt_to_key(ch)
 
-    def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
+    def _record_label[T](self, label: T) -> T | channel.Lookup:
+        """Returns the lookup that a label of a record names. A string that holds only
+        digits names a channel of the writer by its name first, and is a key otherwise.
+
+        :raises ValidationError: if label is the name of one channel of the writer and
+            the key of another.
+        """
+        if not isinstance(label, str):
+            return label
+        lookup = channel.record_lookup(label)
+        if isinstance(lookup, str):
+            return lookup
+        named = self._adapter.get(label)
+        if named is None:
+            return lookup
+        self._check_label(label)
+        return label
+
+    def _check_label(self, label: str) -> None:
+        """Checks a string label of a record, or of a frame, which can come from one.
+
+        :raises ValidationError: if label is the name of one channel of the writer and
+            the key of another.
+        """
+        key = self._named_as_key.get(label)
+        if key is None:
+            return
+        raise ValidationError(
+            f"{label} is the name of channel {self._adapter[label]} and the key of "
+            f"channel {self._channels[key].name}, and the writer holds both. Give the "
+            "key as a number."
+        )
+
+    def adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
+        """Returns the key of the channel that ch names. A string is always a path."""
         if isinstance(ch, channel.Key):
             return ch
         if isinstance(ch, channel.Payload):
@@ -450,14 +551,14 @@ class WriteFrameAdapter:
                 self._adapter[ch] = key
         return key
 
-    def _writer_key(self, col: str) -> channel.Key | None:
+    def _writer_key(self, col: channel.Lookup) -> channel.Key | None:
         """Returns the key of the channel of the writer that col names, or None when col
         names no channel of the writer.
         """
         if col in self._extra:
             return None
         try:
-            key = self._adapt_to_key(col)
+            key = self.adapt_to_key(col)
         except NotFoundError:
             key = None
         if key not in self._channels:
@@ -650,22 +751,28 @@ class WriteFrameAdapter:
 
         if isinstance(channels_or_data, Frame) or is_dataframe(channels_or_data):
             columns: list[CrudeSeries]
+            labels: list[channel.Key | str]
             if isinstance(channels_or_data, Frame):
-                cols: list[channel.Key | str] = channels_or_data.channels
+                labels = cols = channels_or_data.channels
                 columns = list(channels_or_data.series)
+                if len(self._named_as_key) > 0:
+                    for label in labels:
+                        if isinstance(label, str):
+                            self._check_label(label)
             else:
-                cols = list(channels_or_data.columns)
-                columns = [channels_or_data[col] for col in cols]
+                labels = list(channels_or_data.columns)
+                cols = [self._record_label(label) for label in labels]
+                columns = [channels_or_data[label] for label in labels]
             adapted_channels: list[channel.Key | str] = []
             adapted_series: list[Series] = []
-            for col, column in zip(cols, columns, strict=True):
+            for label, col, column in zip(labels, cols, columns, strict=True):
                 col_key: channel.Key | str | None = col
-                if isinstance(col, str) and not self._is_time(col):
+                if isinstance(label, str) and not self._is_time(label):
                     col_key = self._writer_key(col)
                 if col_key is None:
                     if self._err_on_extra_chans:
                         raise ValidationError(
-                            f"Channel '{col}' was not provided in the list of "
+                            f"Channel '{label}' was not provided in the list of "
                             f"channels when the writer was opened."
                         )
                     continue
@@ -680,7 +787,7 @@ class WriteFrameAdapter:
             dict_channels: list[channel.Key | str] = []
             dict_series: list[Series] = []
             for k, v in channels_or_data.items():
-                key = self._column(k)
+                key = self._column(self._record_label(k))
                 dict_channels.append(key)
                 dict_series.append(self._series(key, v))
 

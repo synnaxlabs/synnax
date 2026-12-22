@@ -25,6 +25,10 @@ x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
     x::telem::Frame frame(num_channels);
     for (uint32_t ch = 1; ch <= num_channels; ch++)
         frame.emplace(ch, x::telem::Series(data));
+    frame.emplace_time(
+        0,
+        x::telem::Series(std::vector(samples, x::telem::Timestamp(1)))
+    );
     return frame;
 }
 
@@ -73,7 +77,7 @@ public:
 
 /// @brief a bypass writer that forwards to a CopyWriter, with a bus subscription to
 /// its channels. It registers the channels and their authority as
-/// WriterFactory::open_writer does, with the first channel as the index of the rest.
+/// WriterFactory::open_writer does, and puts the channels in one time group.
 struct EndToEnd {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
     std::shared_ptr<driver::control::States>
@@ -87,8 +91,6 @@ struct EndToEnd {
         for (uint32_t i = 0; i < w.channels; i++) {
             this->keys[i] = i + 1;
             channels[i].key = i + 1;
-            channels[i].is_index = i == 0;
-            channels[i].index = 1;
         }
         const x::control::Subject subject{.key = "bench-key", .name = "bench"};
         this->bus->register_channels(channels);
@@ -105,11 +107,18 @@ struct EndToEnd {
         this->writer = std::make_unique<driver::bypass::pipeline::Writer>(
             std::make_unique<driver::bypass::pipeline::Forwarder>(
                 std::make_shared<CopyFactory>(),
-                synnax::framer::WriterConfig{.channels = this->keys}
+                synnax::framer::WriterConfig{
+                    .channels = this->keys,
+                    .time_groups = {this->keys},
+                }
             ),
             this->bus,
             this->states,
-            synnax::framer::WriterConfig{.channels = this->keys, .subject = subject},
+            synnax::framer::WriterConfig{
+                .channels = this->keys,
+                .subject = subject,
+                .time_groups = {this->keys},
+            },
             this->states->writer_id(),
             nullptr
         );
@@ -145,6 +154,7 @@ static void BM_EndToEnd(benchmark::State &state) {
         frame.clear();
         for (size_t i = 0; i < source.size(); i++)
             frame.emplace(source.channels->at(i), source.series->at(i).shallow_copy());
+        frame.emplace_time(0, source.times->front().series.shallow_copy());
         static_cast<void>(e2e.writer->write(frame));
         e2e.pop();
         latency.record(std::chrono::steady_clock::now() - start);

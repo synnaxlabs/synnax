@@ -169,6 +169,42 @@ var _ = Describe("Stream task", func() {
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
 	})
 
+	It("Should send a channel with no index on a flow with the name of the task, and "+
+		"each value once across a restart", func(ctx SpecContext) {
+		ch = createData(ctx, channel.Channel{})
+		// sendTimed writes one sample of ch, which the writer stamps on arrival.
+		sendTimed := func(v float64) {
+			GinkgoHelper()
+			keys := channel.Keys{ch.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+				ArrivalTimed:   new(true),
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(v)},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		start(ctx, streamConfig())
+		sendTimed(1)
+		Eventually(values).Should(HaveExactElements(1.0))
+		Expect(server.FlowNames("stand")).To(HaveExactElements(t.Name))
+		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+			"Details.Positions",
+			HaveExactElements(HaveField("Index", ch.Key())),
+		))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		sendTimed(2)
+		start(ctx, streamConfig())
+		Eventually(values).Should(HaveExactElements(1.0, 2.0))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		// The server keeps one value per time, so only the count shows a repeat.
+		Expect(server.Received()).To(Equal(2))
+	})
+
 	It("Should save what Sift confirms while the Driver stops", func(ctx SpecContext) {
 		cfg := factoryConfig()
 		// Only the stop makes Sift confirm.

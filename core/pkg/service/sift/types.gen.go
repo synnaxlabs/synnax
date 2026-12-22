@@ -35,12 +35,14 @@ type Properties struct {
 	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
 }
 
-// Position is how far a transfer to Sift has reached on one index.
+// Position is how far a transfer to Sift has reached on one index, or on one channel
+// with no index.
 type Position struct {
-	// Index is the index channel the position belongs to.
+	// Index is the channel the position belongs to: an index, or a data channel with no
+	// index.
 	Index channel.Key `json:"index" msgpack:"index"`
 	// Time is the time before which Sift confirmed every sample of the channels on the
-	// index.
+	// index, or of the channel with no index.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 }
 
@@ -65,7 +67,8 @@ type UploadDetails struct {
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 	// Asset is the name of the Sift asset that receives the data.
 	Asset string `json:"asset" msgpack:"asset"`
-	// Positions holds, for each index, how far Sift has confirmed the upload.
+	// Positions holds, for each index and each channel with no index, how far Sift has
+	// confirmed the upload.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
 	Samples uint64 `json:"samples" msgpack:"samples"`
@@ -76,7 +79,8 @@ type StreamDetails struct {
 	// Start is the time the task started to send from, so a range that ends at or
 	// before it gets no run.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
-	// Positions holds, for each index, how far Sift has confirmed the stream.
+	// Positions holds, for each index and each channel with no index, how far Sift has
+	// confirmed the stream.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// RunsThrough is the time before which every labeled range that ended has a run.
 	RunsThrough telem.TimeStamp `json:"runs_through" msgpack:"runs_through"`

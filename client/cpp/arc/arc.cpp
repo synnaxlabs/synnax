@@ -50,14 +50,14 @@ x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
     auto [pb, pb_err] = create_proto(arc);
     if (pb_err) return pb_err;
-    *req.add_arcs() = pb;
+    *req.add_arcs() = std::move(pb);
     auto [res, err] = create_client->send(CREATE_ENDPOINT, req);
     if (err) return err;
     if (res.arcs_size() == 0) return errors::unexpected_missing_error("arc");
 
     auto [updated_arc, from_err] = arc_from_proto(res.arcs(0));
     if (from_err) return from_err;
-    arc = updated_arc;
+    arc = std::move(updated_arc);
 
     return x::errors::NIL;
 }
@@ -68,7 +68,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
     for (const auto &arc: arcs) {
         auto [pb, pb_err] = create_proto(arc);
         if (pb_err) return pb_err;
-        *req.add_arcs() = pb;
+        *req.add_arcs() = std::move(pb);
     }
 
     auto [res, err] = create_client->send(CREATE_ENDPOINT, req);
@@ -77,7 +77,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
     for (int i = 0; i < res.arcs_size(); i++) {
         auto [updated_arc, from_err] = arc_from_proto(res.arcs(i));
         if (from_err) return from_err;
-        arcs[i] = updated_arc;
+        arcs[i] = std::move(updated_arc);
     }
 
     return x::errors::NIL;
@@ -86,7 +86,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
 std::pair<Arc, x::errors::Error> Client::create(const std::string &name) const {
     Arc arc = AutomationArc{{.name = name}};
     auto err = create(arc);
-    return {arc, err};
+    return {std::move(arc), err};
 }
 
 std::pair<Arc, x::errors::Error> Client::retrieve(
@@ -122,7 +122,7 @@ std::pair<std::vector<Arc>, x::errors::Error> Client::retrieve(
     auto [pb_req, pb_err] = RetrieveRequest::from(where, options).to_proto();
     if (pb_err) return {std::vector<Arc>(), pb_err};
     grpc::arc::RetrieveRequest grpc_req;
-    *grpc_req.mutable_request() = pb_req;
+    *grpc_req.mutable_request() = std::move(pb_req);
     auto [res, err] = retrieve_client
                           ->send_cancellable(RETRIEVE_ENDPOINT, grpc_req, canceler);
     if (err) return {std::vector<Arc>(), err};

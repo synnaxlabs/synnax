@@ -50,6 +50,9 @@ type fakeCamera struct {
 	port   uint16
 	// path and query are those of the last request to describe a stream.
 	path, query atomic.Value
+	// locations holds the URL that each path redirects to. A spec sets it before a task
+	// connects.
+	locations map[string]string
 	// status is the answer to a request to describe a stream.
 	status atomic.Int64
 	// logins counts the requests that came with a login.
@@ -154,6 +157,12 @@ func (c *fakeCamera) OnDescribe(
 ) (*base.Response, *gortsplib.ServerStream, error) {
 	c.path.Store(ctx.Path)
 	c.query.Store(ctx.Query)
+	if l, ok := c.locations[ctx.Path]; ok {
+		return &base.Response{
+			StatusCode: base.StatusMovedPermanently,
+			Header:     base.Header{"Location": base.HeaderValue{l}},
+		}, nil, nil
+	}
 	return c.answer(ctx.Conn, ctx.Request)
 }
 

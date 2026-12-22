@@ -61,8 +61,31 @@ synnax::channel::Channel create_virtual_channel(
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
 
+/// @brief creates a channel that the Core stores, with no index channel. A writer gives
+/// its time by group.
+synnax::channel::Channel create_stored_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T
+);
+
+/// @brief creates an index channel, for a spec of a path that serves the index channels
+/// that a Core still holds.
+/// @param name the start of the unique name of the channel.
+synnax::channel::Channel
+create_index_channel(const synnax::Synnax &client, const std::string &name = "index");
+
+/// @brief creates a channel on the index channel with key index.
+/// @param name the start of the unique name of the channel.
+synnax::channel::Channel create_indexed_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const x::telem::DataType &data_type,
+    synnax::channel::Key index
+);
+
+/// @returns a new index channel, and a new float32 channel on it.
 std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client);
+create_indexed_pair(const synnax::Synnax &client);
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that
 /// the C++ client does not have.
@@ -82,6 +105,13 @@ std::pair<synnax::channel::Channel, x::errors::Error> create_calculated_channel(
 /// @brief returns the config of a writer on keys that starts at start and holds
 /// absolute authority on each key, under a subject with the given name.
 synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::Timestamp start,
+    const std::string &subject = "test_writer"
+);
+
+/// @brief returns the config of absolute_writer_config with keys in one time group.
+synnax::framer::WriterConfig timed_writer_config(
     const std::vector<synnax::channel::Key> &keys,
     x::telem::Timestamp start,
     const std::string &subject = "test_writer"
