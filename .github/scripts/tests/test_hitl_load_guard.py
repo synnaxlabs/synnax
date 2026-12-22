@@ -24,14 +24,25 @@ exit 0
 PGREP = """#!/usr/bin/env bash
 printf '%s' "$PGREP_OUT"
 """
+FUSER = """#!/usr/bin/env bash
+echo "$1:" >&2
+printf ' %s' $FUSER_OUT
+"""
+# Lists the IDs in $PS_OUT, or describes the process of -p.
+PS = """#!/usr/bin/env bash
+if [ "$1" = -eo ]; then printf '%s\\n' $PS_OUT; else echo "$4 97.0 process-$4"; fi
+"""
 
 
 class Harness:
-    """A factory-bench directory with three free slots, a load file, and stub flock and
-    pgrep first on PATH."""
+    """A factory-bench directory with three free slots, a load file, and stub flock,
+    pgrep, fuser, and ps first on PATH."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = write_stubs(path / "bin", {"flock": FLOCK, "pgrep": PGREP})
+        bin_dir = write_stubs(
+            path / "bin",
+            {"flock": FLOCK, "pgrep": PGREP, "fuser": FUSER, "ps": PS},
+        )
         self.dir = path / "factory-bench"
         (self.dir / "slots").mkdir(parents=True)
         for slot in ("1", "2", "3"):
@@ -45,6 +56,8 @@ class Harness:
             bin_dir,
             HELD=str(self.held),
             PGREP_OUT="",
+            FUSER_OUT="",
+            PS_OUT="",
             HITL_GUARD_DIR=str(self.dir),
             HITL_GUARD_LOADAVG=str(self.loadavg),
             HITL_GUARD_TIMEOUT="1",
@@ -128,7 +141,23 @@ class TestWait:
         assert result.returncode == 1
         assert "load of server-2 is 2.00" in result.stdout
         assert "slots held are: none." in result.stdout
-        assert result.stdout.rstrip().endswith("%0Anone")
+        assert "The factory-bench jobs:%0Anone%0A" in result.stdout
+
+    def test_names_the_processes_that_hold_a_slot(self, harness: Harness) -> None:
+        harness.hold("1")
+        harness.env["FUSER_OUT"] = "201 202"
+        error = harness.run("wait").stdout.splitlines()[-1]
+        holding = error.split("hold the slots")[1].split("The busiest")[0]
+        assert "%0A201 97.0 process-201 in " in holding
+        assert "%0A202 97.0 process-202 in " in holding
+
+    def test_names_the_busiest_processes(self, harness: Harness) -> None:
+        harness.set_load("16.46")
+        harness.env["PS_OUT"] = "301 302"
+        error = harness.run("wait").stdout.splitlines()[-1]
+        busiest = error.split("The busiest")[1]
+        assert "%0A301 97.0 process-301 in " in busiest
+        assert "%0A302 97.0 process-302 in " in busiest
 
     def test_passes_once_the_slot_frees(self, harness: Harness) -> None:
         harness.hold("1")
