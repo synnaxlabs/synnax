@@ -3727,6 +3727,76 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
         << "Writer should not open when there are no write channels";
 }
 
+/// @brief it should open the writer of a program that writes a stored output with no
+/// index and reads it back.
+TEST(ArcTimeGroups, OpensTheWriterOfAProgramThatReadsItsOutputWithNoIndex) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto create =
+        [&client](const std::string &name, const synnax::channel::Key index) {
+            synnax::channel::Channel ch{
+                .name = make_unique_channel_name(name),
+                .data_type = x::telem::FLOAT32_T,
+                .index = index,
+            };
+            EXPECT_NIL(client->channels.create(ch));
+            return ch;
+        };
+    auto feed_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_loop_in_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(feed_idx));
+    const auto feed = create("tg_loop_in", feed_idx.key);
+    const auto cmd = create("tg_loop_cmd", 0);
+    const auto echo = create("tg_loop_echo", 0);
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("time_groups_loop_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + feed.name +
+                   " -> pass() -> " + cmd.name + "\n" + cmd.name + " -> pass() -> " +
+                   echo.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_time_groups_loop_test",
+        arc_prog
+    );
+
+    const auto now = x::telem::Timestamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        clocked_input(feed_idx, feed, now - x::telem::MINUTE, 7.0f)
+    );
+    auto streamer = pipeline::testutil::simple_streamer_factory(
+        {feed_idx.key, feed.key, cmd.key},
+        input_frames
+    );
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(task_meta, ctx, task_cfg, writers, streamer);
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    EXPECT_EQ(
+        writers->config().time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{cmd.key}, {echo.key}})
+    );
+    const x::telem::TimeRange bounds(now - x::telem::HOUR, now + x::telem::HOUR);
+    ASSERT_EVENTUALLY_EQ(stored_samples<float>(client, cmd, bounds).size(), 1);
+    EXPECT_EQ(stored_samples<float>(client, cmd, bounds), std::vector{7.0f});
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
 TEST(ArcTests, testWriteOnlyNoReadChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
