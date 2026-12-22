@@ -329,9 +329,15 @@ var _ = Describe("Stream", Ordered, func() {
 					serveRouter(router),
 					&ws.Dialer{WriteBufferSize: 32},
 				)
+				// The dialer sends a 32 byte frame each time its buffer fills. With 88
+				// bytes, the first two frames reach the limit and only the final frame,
+				// sent by Close, goes past it. The server then closes the connection
+				// after the last write, so no write races the close.
+				msg := []byte(`{"type":"data","payload":{"message":"` +
+					strings.Repeat("a", 48) + `"}}`)
+				Expect(msg).To(HaveLen(88))
 				w := MustSucceed(conn.NextWriter(ws.BinaryMessage))
-				MustSucceed(w.Write([]byte(`{"type":"data","payload":{"message":"` +
-					strings.Repeat("a", 128) + `"}}`)))
+				MustSucceed(w.Write(msg))
 				Expect(w.Close()).To(Succeed())
 				Eventually(
 					received,
