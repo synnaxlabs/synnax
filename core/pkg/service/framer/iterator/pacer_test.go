@@ -840,6 +840,49 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Close()).To(Succeed())
 			})
 
+		It("Should give a latest read its stamps in the order of its values after a "+
+			"write of older samples", func(ctx SpecContext) {
+			data, index := create(ctx, "latest_older", span(11, 20), seconds)
+			write(ctx, index, data, span(1, 10), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "latest_older_double", Expression: "return latest_older * 2",
+			})).Key()
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: []channel.Key{calc}, Bounds: telem.TimeRangeMax, ChunkSize: 20,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			// Both keep the order of the series, so a stamp and its value share a
+			// position.
+			Expect(timesOf(iter.Value(), calc)).
+				To(Equal(stampsAt(span(1, 20)...)))
+			Expect(values(iter.Value().Get(calc).Series)).To(Equal([]float32{
+				2, 4, 6, 8, 10, 12, 14, 16, 18, 20,
+				22, 24, 26, 28, 30, 32, 34, 36, 38, 40,
+			}))
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should give a latest read more values than one step of a clock reads",
+			func(ctx SpecContext) {
+				create(ctx, "latest_many", span(1, 50_000), seconds)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "latest_many_double", Expression: "return latest_many * 2",
+				})).Key()
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 40_000,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				latest := values(iter.Value().Get(calc).Series)
+				Expect(latest).To(HaveLen(40_000))
+				Expect(latest[0]).To(BeEquivalentTo(2 * 10_001))
+				Expect(latest[39_999]).To(BeEquivalentTo(2 * 50_000))
+				Expect(iter.Close()).To(Succeed())
+			})
+
 		Describe("Latest", func() {
 			// calculate creates the calculation name of expression.
 			calculate := func(
@@ -971,7 +1014,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				},
 			)
 
-			It("Should give all the values of one stamp together, past the chunk size",
+			It("Should give each value of a stamp that repeats once, page by page",
 				func(ctx SpecContext) {
 					// A store of an older release can hold a stamp more than once.
 					_, index := create(ctx, "equal_in", span(1, 7), seconds)
@@ -983,12 +1026,14 @@ var _ = Describe("Pacer", Ordered, func() {
 					)
 					calc := calculate(ctx, "equal", "equal_in * 2")
 					iter := open(ctx, 2, calc)
-					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{10, 12, 14}))
-					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{6, 8}))
+					var pages [][]float32
+					for iter.Prev(iterator.AutoSpan) {
+						pages = append(pages, values(iter.Value().Get(calc).Series))
+					}
+					Expect(iter.Error()).To(Succeed())
+					Expect(pages).To(Equal([][]float32{
+						{12, 14}, {8, 10}, {4, 6}, {2},
+					}))
 					Expect(iter.Close()).To(Succeed())
 				},
 			)

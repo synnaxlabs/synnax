@@ -367,6 +367,60 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).
 				Should(Receive(MatchError(ContainSubstring(ErrFault.Error()))))
 		})
+
+		It("Should end with the error of a calculation when the client never asks for "+
+			"it", func(ctx SpecContext) {
+			index := createIndex(ctx)
+			data := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int32T,
+				LocalIndex: index.LocalKey,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &data)
+			})).To(Succeed())
+			keys := channel.Keys{index.Key(), data.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				telem.NewSeriesV[int32](1, 0, 2),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return 10 / " + data.Name,
+			}))
+			client, server := freightertestutil.NewStreams[
+				apiframer.IteratorRequest,
+				apiframer.IteratorResponse,
+			](ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Iterate(rootCtx(ctx), server) }()
+			Expect(client.Send(apiframer.IteratorRequest{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRangeMax,
+			})).To(Succeed())
+			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(apiframer.IteratorRequest{
+				Command: apiframer.IteratorCommandSeekFirst,
+			})).To(Succeed())
+			Expect(client.Receive()).To(HaveField("Ack", BeTrue()))
+			Expect(client.Send(apiframer.IteratorRequest{
+				Command: apiframer.IteratorCommandNext,
+				Span:    apiframer.IteratorAutoSpan,
+			})).To(Succeed())
+			Eventually(client.Receive).WithTimeout(5 * time.Second).Should(And(
+				HaveField("Variant", apiframer.IteratorResponseVariantAck),
+				HaveField("Ack", BeFalse()),
+			))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).
+				Should(Receive(MatchError(ContainSubstring("integer divide by zero"))))
+		})
 	})
 
 	Describe("Read", func() {

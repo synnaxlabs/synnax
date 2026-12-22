@@ -3645,6 +3645,31 @@ var _ = Describe("Read failure", func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should give the newest values when storage fails to read the first stamp "+
+			"of an input", func(ctx SpecContext) {
+			create(ctx, "mertz", 40)
+			calc := calculate(ctx, "mertz_double", "mertz * 2")
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      []channel.Key{calc},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 5,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			// A read back starts with the first stamp of each input.
+			reads := 0
+			faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+				reads++
+				return reads == 1
+			}))
+			ok := iter.Prev(iterator.AutoSpan)
+			faulty.SetOptions()
+			Expect(reads).To(BeNumerically(">", 1))
+			Expect(ok).To(BeTrue())
+			Expect(iter.Value().Get(calc).Series[0]).
+				To(MatchSeriesDataV[float32](72, 74, 76, 78, 80))
+			Expect(iter.Close()).To(Succeed())
+		})
+
 		It("Should clear the read error of two calculations on a seek", func(
 			ctx SpecContext,
 		) {

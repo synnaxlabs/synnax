@@ -53,7 +53,7 @@ func (p *pacer) part(ctx context.Context) error {
 	}
 	for _, o := range p.own {
 		o.bounds, o.positioned, o.onSample = p.bounds, true, p.onSample
-		o.cursor, o.prevStart = p.cursor, p.prevStart
+		o.cursor, o.prevStart, o.cutAt = p.cursor, p.prevStart, telem.TimeStampMin
 		o.pass, o.pending, o.apart, o.floor = pass{}, framer.Frame{}, true, nil
 		o.late = nil
 	}
@@ -162,6 +162,8 @@ type latest struct {
 	// limit is the most samples that latest gives of one calculation, except that
 	// samples with one stamp stay together. It is 0 for no limit.
 	limit int64
+	// end is the stamp from which on the Prev before gave each sample.
+	end telem.TimeStamp
 	// start is the stamp of the first sample that latest gives once it has cut older
 	// ones, or TimeStampMin.
 	start telem.TimeStamp
@@ -188,7 +190,7 @@ func (l *latest) add(fr framer.Frame) error {
 	l.pass, l.added = append(l.pass, fr), l.added+l.most(fr)
 	// A cut comes only after 2 * limit new samples, so the cuts cost no more than the
 	// output.
-	if l.limit > 0 && l.added >= 2*l.limit {
+	if l.limit > 0 && l.added/2 >= l.limit {
 		l.pass, l.added = append(l.pass[:0], l.cut(frame.Merge(l.pass))), 0
 	}
 	return nil
@@ -203,6 +205,9 @@ func (l *latest) endPass() {
 // cut returns the samples of fr that latest gives, and counts them. A join can give a
 // sample that is older than start after a cut.
 func (l *latest) cut(fr framer.Frame) framer.Frame {
+	if l.end < telem.TimeStampMax {
+		fr, _ = split.At(fr, l.end)
+	}
 	if l.start > telem.TimeStampMin {
 		_, fr = split.At(fr, l.start)
 	}
@@ -233,9 +238,10 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 // with a chunk size, until the calculation has given that many samples. An operation
 // that runs from the start of a pass gives one value for each series that it takes, so
 // it gets the first chunk with output. The read stops at the floor. Each pass takes
-// twice the chunks of the one before it, so a long stretch with no output costs no more
-// for each sample than a read of all of it. An error after the first pass ends the read
-// back, and is late when the read has output.
+// twice the chunks of the one before it, so a long stretch with no output opens few
+// passes. The read back reads each chunk of the primary inputs twice: to find where the
+// pass starts, and in the pass. An error after the first pass ends the read back. It is
+// late when the read has output.
 func (p *pacer) prevAuto(
 	ctx context.Context,
 	send func(framer.Frame) error,
@@ -244,7 +250,12 @@ func (p *pacer) prevAuto(
 		return false, err
 	}
 	var (
-		l      = &latest{keep: p.keep, limit: p.fill, start: telem.TimeStampMin}
+		l = &latest{
+			keep:  p.keep,
+			limit: p.fill,
+			end:   p.given(),
+			start: telem.TimeStampMin,
+		}
 		fill   = max(1, p.fill)
 		cursor = p.prevStart
 		low    = p.prevStart
@@ -278,11 +289,20 @@ func (p *pacer) prevAuto(
 	if low <= *p.floor {
 		low = p.bounds.Start
 	}
-	p.cursor, p.prevStart = cursor, max(low, l.start)
+	p.cursor, p.prevStart, p.cutAt = cursor, max(low, l.start), l.start
 	if err := p.emit(l.out, &sent, send); err != nil || sent {
 		return sent, err
 	}
 	return false, p.late
+}
+
+// given returns the stamp from which on the last Prev gave each output, when it left
+// out older ones and the read has not moved since, or TimeStampMax.
+func (p *pacer) given() telem.TimeStamp {
+	if p.cutAt > telem.TimeStampMin && p.cutAt == p.prevStart {
+		return p.cutAt
+	}
+	return telem.TimeStampMax
 }
 
 // passBack runs a pass over the last n chunks of the primary inputs before end, and
@@ -410,7 +430,8 @@ func joined(series []telem.Series) []telem.Series {
 			last.TimeRange.End = tail.TimeRange.End
 		}
 	}
-	// The domains of the clock of a calculation are hashes, so they do not follow time.
+	// The domains of the clock of a calculation are hashes, and a write of older
+	// samples makes a domain with a higher alignment, so domains do not follow time.
 	slices.SortStableFunc(out, func(a, b telem.Series) int {
 		return cmp.Compare(a.TimeRange.Start, b.TimeRange.Start)
 	})
