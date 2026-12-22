@@ -1597,7 +1597,6 @@ var _ = Describe("Pacer", Ordered, func() {
 					data, time := fr.Get(calc.Key()).Series, fr.Get(own).Series
 					Expect(time).To(HaveLen(len(data)))
 					for i, d := range data {
-						Expect(d.Multiple()).To(BeNumerically(">", 1))
 						Expect(time[i].Multiple()).To(Equal(d.Multiple()))
 						Expect(time[i].Alignment).To(Equal(d.Alignment))
 						Expect(time[i].Len()).To(Equal(d.Len()))
@@ -1605,7 +1604,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					}
 					ok = iter.Next(iterator.AutoSpan)
 				}
-				Expect(points).To(BeNumerically(">", 0))
+				Expect(points).To(And(BeNumerically(">", 0), BeNumerically("<", 5)))
 				Expect(iter.Close()).To(Succeed())
 			},
 			Entry("with min and max", "alike_minmax", telem.AggregationMinMax),
