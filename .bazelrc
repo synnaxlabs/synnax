@@ -59,6 +59,11 @@ common --@curl//:ssl_lib=openssl
 # thread that is still running, and that state leaks when the thread stops.
 build --per_file_copt=external/openssl.*@-DOPENSSL_NO_ATEXIT
 
+# On Windows, OpenSSL takes its config, certificate, and module folders from the registry
+# key HKLM\SOFTWARE\WOW6432Node\OpenSSL-<version>-Synnax, which only an administrator can
+# write. Without the key, it has no default folders and loads no config file.
+build:windows --per_file_copt=external/openssl.*,-.*\\.[sS]$,-.*\\.asm$@/DOSSL_WINCTX=Synnax
+
 # Static linking keeps hidden symbol visibility from breaking shared library links.
 build --dynamic_mode=off
 
