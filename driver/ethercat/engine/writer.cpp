@@ -8,10 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <format>
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "driver/common/common.h"
@@ -58,6 +61,8 @@ x::errors::Error Engine::Writer::Transaction::write(
     auto &command = out.commands[pdo_index];
     command.at = this->at;
     command.version = this->engine.write_version;
+    command.untaken_drop = false;
+    this->engine.entry_versions[offset.byte * 8 + offset.bit] = command.version;
     if (out.slaves[command.slave].out.load(std::memory_order_relaxed)) {
         const auto drop_at = this->at + common::MAX_COMMAND_AGE.chrono();
         auto &next = this->engine.next_drop;
@@ -79,6 +84,24 @@ std::vector<size_t> Engine::Writer::dropped() const {
     for (size_t i = 0; i < commands.size(); ++i)
         if (commands[i].dropped) entries.push_back(i);
     return entries;
+}
+
+std::vector<Engine::Writer::Drop> Engine::Writer::take_drops() const {
+    std::lock_guard lock(this->engine.write_mu);
+    std::vector<Drop> drops;
+    auto &out = *this->output;
+    for (size_t i = 0; i < out.commands.size(); ++i) {
+        if (!std::exchange(out.commands[i].untaken_drop, false)) continue;
+        const auto &entry = out.entries[i];
+        const auto &offset = out.offsets[i];
+        const telem::Decoder decoder(offset.bit, entry.bit_length, entry.data_type);
+        std::array<uint8_t, sizeof(uint64_t)> value{};
+        decoder.decode(this->engine.write_taken.data() + offset.byte, value.data());
+        x::telem::Series taken(entry.data_type, 1);
+        taken.write_casted(value.data(), 1, decoder.type());
+        drops.push_back({.entry = i, .taken = taken.at(0)});
+    }
+    return drops;
 }
 
 std::string Engine::Writer::warning() const {

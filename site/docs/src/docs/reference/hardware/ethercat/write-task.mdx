@@ -18,7 +18,10 @@ or more modules on one network. For example, a valve on a schematic can switch a
 of an EL2004 module.
 
 Each output also has a state channel. The state channel shows the last command that the
-task wrote. The Driver does not read the state back from the module.
+task wrote. When the Driver drops a command because the module is
+[out of operation](/reference/hardware/tasks#commands-during-an-outage), the state
+channel goes back to the value from before that command. The Driver does not read the
+state back from the module.
 
 Before you start, you need
 [configured modules](/reference/hardware/ethercat/configure-device).

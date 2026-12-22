@@ -78,6 +78,32 @@ protected:
         return WriteTaskSink(this->engine, std::move(task_cfg));
     }
 
+    /// @brief gives the fixture an engine on the host clock with a jump, which a spec
+    /// moves so that a command gets old at once.
+    /// @returns the jump in nanoseconds.
+    std::shared_ptr<std::atomic<int64_t>> use_jumping_clock() {
+        const auto jumped = std::make_shared<std::atomic<int64_t>>(0);
+        engine::Config engine_cfg;
+        engine_cfg.host_clock = x::loop::HostClock(
+            x::loop::Clock{
+                .now =
+                    [jumped] {
+                        return std::chrono::steady_clock::now() +
+                               std::chrono::nanoseconds(jumped->load());
+                    },
+                .sleep = [](
+                             const x::telem::TimeSpan span
+                         ) { std::this_thread::sleep_for(span.chrono()); },
+            }
+        );
+        this->engine = std::make_shared<engine::Engine>(
+            NETWORK_INTERFACE,
+            this->mock_master,
+            engine_cfg
+        );
+        return jumped;
+    }
+
     x::json::json create_base_config() {
         return {
             {"data_saving_disabled", true},
@@ -677,25 +703,7 @@ TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt)
 /// @brief it should name the channel of a command that its lost slave did not take
 /// within 5 s in the status of the task.
 TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
-    const auto jumped = std::make_shared<std::atomic<int64_t>>(0);
-    engine::Config engine_cfg;
-    engine_cfg.host_clock = x::loop::HostClock(
-        x::loop::Clock{
-            .now =
-                [jumped] {
-                    return std::chrono::steady_clock::now() +
-                           std::chrono::nanoseconds(jumped->load());
-                },
-            .sleep = [](
-                         const x::telem::TimeSpan span
-                     ) { std::this_thread::sleep_for(span.chrono()); },
-        }
-    );
-    this->engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        this->mock_master,
-        engine_cfg
-    );
+    const auto jumped = this->use_jumping_clock();
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
     auto parser = x::json::Parser(this->create_control_word_config(cmd_ch.key));
     WriteTaskConfig task_cfg(this->client, parser);
@@ -738,5 +746,48 @@ TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)
     );
+}
+
+/// @brief it should set the state of an output back to the value that its slave took
+/// when the engine drops a later command, and then take the next command.
+TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    const auto state_ch = this->create_cmd_channel("state", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16", state_ch.key)
+    );
+    auto sink = this->create_sink(cfg);
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    const auto command = [&](const int16_t value) {
+        x::telem::Frame frame(cmd_ch.key, x::telem::Series(value));
+        ASSERT_NIL(sink.write(frame));
+    };
+    const auto state = [&] {
+        x::breaker::Breaker breaker;
+        x::telem::Frame frame;
+        pipeline::Authorities authorities;
+        EXPECT_NIL(sink.read(breaker, frame, authorities));
+        return frame.at<int16_t>(state_ch.key, 0);
+    };
+    const auto wait_for_checks = [&] {
+        const auto checks = this->mock_master->call_count("check");
+        ASSERT_EVENTUALLY_GE(this->mock_master->call_count("check"), checks + 4);
+    };
+    command(5);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    this->mock_master->set_slave_lost(1, true);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    command(9);
+    EXPECT_EQ(state(), 9);
+    jumped->fetch_add((x::telem::SECOND * 10).nanoseconds());
+    ASSERT_EVENTUALLY_EQ_F(state, 5);
+    this->mock_master->set_slave_lost(1, false);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    EXPECT_EQ(state(), 5);
+    command(7);
+    EXPECT_EQ(state(), 7);
+    ASSERT_NIL(sink.stop());
 }
 }

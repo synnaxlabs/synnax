@@ -761,6 +761,7 @@ x::errors::Error Engine::start_locked(
             this->write_active.assign(image.outputs.size(), 0);
             this->write_taken.assign(image.outputs.size(), 0);
             this->write_unconfirmed.assign(image.outputs.size(), 0);
+            this->entry_versions.assign(image.outputs.size() * 8, 0);
             this->unconfirmed_version = this->write_version;
             this->unconfirmed_at = this->config.host_clock.steady();
             this->next_drop.reset();
@@ -959,6 +960,7 @@ x::errors::Error Engine::start_locked(
     this->track_restarts_locked({});
     this->starting.store(false, std::memory_order_release);
     this->supervisor_thread = std::thread(&Engine::supervise, this);
+    this->reporter_thread = std::thread(&Engine::report_drops, this);
     return x::errors::NIL;
 }
 
@@ -967,6 +969,10 @@ void Engine::stop_locked() {
     this->stops++;
     this->cycle_thread.join();
     if (this->supervisor_thread.joinable()) this->supervisor_thread.join();
+    if (this->reporter_thread.joinable()) {
+        this->wake_reporter();
+        this->reporter_thread.join();
+    }
     // The supervisor counts the restarts of the slaves it checks, where changed() also
     // reports a slave stuck in INIT.
     if (auto [change, err] = this->changed_locked(); err)
@@ -1174,6 +1180,7 @@ void Engine::write_outputs(const bool wait, const bool full) {
 
 void Engine::drop_commands_locked(const hs_clock::time_point now) {
     this->next_drop.reset();
+    bool any = false;
     for (const auto &output: this->outputs)
         for (size_t i = 0; i < output->commands.size(); ++i) {
             auto &command = output->commands[i];
@@ -1188,59 +1195,82 @@ void Engine::drop_commands_locked(const hs_clock::time_point now) {
             const auto &offset = output->offsets[i];
             const auto bits = output->entries[i].bit_length;
             const auto *taken = this->write_taken.data() + offset.byte;
-            for (auto *image: {&this->write_staging, &this->write_unconfirmed})
-                telem::copy_pdo(image->data() + offset.byte, taken, offset.bit, bits);
+            if (this->entry_versions[offset.byte * 8 + offset.bit] == command.version)
+                for (auto *image: {&this->write_staging, &this->write_unconfirmed})
+                    telem::copy_pdo(
+                        image->data() + offset.byte,
+                        taken,
+                        offset.bit,
+                        bits
+                    );
             command.at.reset();
             command.dropped = true;
+            command.untaken_drop = true;
             output->drops_changed = true;
+            any = true;
         }
+    if (any) this->wake_reporter();
+}
+
+void Engine::wake_reporter() {
+    this->drops_changed.store(1, std::memory_order_release);
+    this->drops_changed.notify_one();
+}
+
+void Engine::report_drops() {
+    while (true) {
+        this->drops_changed.wait(0, std::memory_order_acquire);
+        this->drops_changed.store(0, std::memory_order_seq_cst);
+        if (!this->bus.running()) return;
+        std::vector<std::shared_ptr<Output>> changed;
+        {
+            std::lock_guard lock(this->write_mu);
+            for (const auto &output: this->outputs)
+                if (std::exchange(output->drops_changed, false))
+                    changed.push_back(output);
+        }
+        // A writer that closed since then must not get the call.
+        std::lock_guard lock(this->outputs_mu);
+        for (const auto &output: changed)
+            if (output->changed && std::ranges::contains(this->outputs, output))
+                output->changed();
+    }
 }
 
 void Engine::settle_commands(const uint64_t passed) {
-    std::vector<std::shared_ptr<Output>> changed;
-    {
-        std::lock_guard lock(this->write_mu);
-        const auto now = this->config.host_clock.steady();
-        // A slave that stays in OP has its outputs, even when another fault keeps each
-        // cycle from proving it.
-        const bool confirmed = passed >= this->unconfirmed_version ||
-                               now - this->unconfirmed_at >=
-                                   common::MAX_COMMAND_AGE.chrono();
-        if (confirmed) {
-            for (const auto &output: this->outputs)
-                for (size_t i = 0; i < output->commands.size(); ++i) {
-                    auto &command = output->commands[i];
-                    if (output->slaves[command.slave].out.load(
-                            std::memory_order_relaxed
-                        ))
-                        continue;
-                    const auto &offset = output->offsets[i];
-                    telem::copy_pdo(
-                        this->write_taken.data() + offset.byte,
-                        this->write_unconfirmed.data() + offset.byte,
-                        offset.bit,
-                        output->entries[i].bit_length
-                    );
-                    if (!command.at || command.version > this->unconfirmed_version)
-                        continue;
-                    command.at.reset();
-                    if (std::exchange(command.dropped, false))
-                        output->drops_changed = true;
-                }
-            this->write_unconfirmed = this->write_staging;
-            this->unconfirmed_version = this->write_version;
-            this->unconfirmed_at = now;
-        }
-        this->drop_commands_locked(now);
+    std::lock_guard lock(this->write_mu);
+    const auto now = this->config.host_clock.steady();
+    bool any = false;
+    // A slave that stays in OP has its outputs, even when another fault keeps each
+    // cycle from proving it.
+    const bool confirmed = passed >= this->unconfirmed_version ||
+                           now - this->unconfirmed_at >=
+                               common::MAX_COMMAND_AGE.chrono();
+    if (confirmed) {
         for (const auto &output: this->outputs)
-            if (std::exchange(output->drops_changed, false)) changed.push_back(output);
+            for (size_t i = 0; i < output->commands.size(); ++i) {
+                auto &command = output->commands[i];
+                if (output->slaves[command.slave].out.load(std::memory_order_relaxed))
+                    continue;
+                const auto &offset = output->offsets[i];
+                telem::copy_pdo(
+                    this->write_taken.data() + offset.byte,
+                    this->write_unconfirmed.data() + offset.byte,
+                    offset.bit,
+                    output->entries[i].bit_length
+                );
+                if (!command.at || command.version > this->unconfirmed_version)
+                    continue;
+                command.at.reset();
+                if (std::exchange(command.dropped, false))
+                    output->drops_changed = any = true;
+            }
+        this->write_unconfirmed = this->write_staging;
+        this->unconfirmed_version = this->write_version;
+        this->unconfirmed_at = now;
     }
-    if (changed.empty()) return;
-    // A writer that closed since then must not get the call.
-    std::lock_guard lock(this->outputs_mu);
-    for (const auto &output: changed)
-        if (output->changed && std::ranges::contains(this->outputs, output))
-            output->changed();
+    if (any) this->wake_reporter();
+    this->drop_commands_locked(now);
 }
 
 x::errors::Error Engine::cycle_error() const {
@@ -1281,9 +1311,11 @@ void Engine::close_output(const std::shared_ptr<Output> &output) {
             std::lock_guard outputs_lock(this->outputs_mu);
             std::erase(this->outputs, output);
         }
+        const auto version = ++this->write_version;
         for (size_t i = 0; i < output->entries.size(); ++i) {
             const auto &entry = output->entries[i];
             const auto &offset = output->offsets[i];
+            this->entry_versions[offset.byte * 8 + offset.bit] = version;
             for (auto *image:
                  {&this->write_staging, &this->write_taken, &this->write_unconfirmed})
                 telem::write_pdo_from_value(

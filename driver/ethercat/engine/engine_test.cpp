@@ -3108,8 +3108,11 @@ TEST_F(EngineCommandAgeTest, OldCommandIsDroppedWhileTheSupervisorRecovers) {
     const auto receives = this->master->call_count("receive");
     ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 5);
     EXPECT_EQ(this->sent(1), 9);
+    const auto before = this->changes.load();
     this->jump(x::telem::SECOND * 2);
     ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), before + 1);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
 }
 
 /// @brief it should keep a command that a slave took, however old it is when the slave
@@ -3193,6 +3196,53 @@ TEST_F(EngineCommandAgeTest, WriterNamesADroppedCommandUntilTheSlaveTakesALaterO
     ASSERT_EVENTUALLY_TRUE(writer->dropped().empty());
     ASSERT_EVENTUALLY_EQ(this->changes.load(), before + 1);
     EXPECT_EQ(this->sent(1), 12);
+}
+
+/// @brief it should keep a newer command of another writer on the same output when it
+/// drops an old one, and send it when the slave returns.
+TEST_F(EngineCommandAgeTest, DropKeepsANewerCommandOfAnotherWriter) {
+    const auto first = this->open_writer();
+    const auto second = this->open_writer();
+    command(*first, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*first, 1, 9);
+    this->jump(x::telem::SECOND * 3);
+    command(*second, 1, 11);
+    this->jump(x::telem::SECOND * 3);
+    ASSERT_EVENTUALLY_EQ(first->dropped().size(), 1);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    EXPECT_TRUE(second->dropped().empty());
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    EXPECT_TRUE(second->dropped().empty());
+}
+
+/// @brief it should give each dropped command once, with the value that the slave took
+/// last, unless a later command replaced it.
+TEST_F(EngineCommandAgeTest, TakeDropsGivesTheValueThatTheSlaveTook) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, -5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    EXPECT_TRUE(writer->take_drops().empty());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -5);
+    const auto drops = writer->take_drops();
+    ASSERT_EQ(drops.size(), 1);
+    EXPECT_EQ(drops[0].entry, 1);
+    EXPECT_EQ(drops[0].taken, x::telem::SampleValue(int16_t{-5}));
+    EXPECT_TRUE(writer->take_drops().empty());
+    command(*writer, 1, 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 10);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -5);
+    command(*writer, 1, 12);
+    EXPECT_TRUE(writer->take_drops().empty());
 }
 
 /// @brief it should go back to the stop value of the closed writer when a new writer
