@@ -877,3 +877,18 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 		SpecTimeout(10*time.Minute),
 	)
 })
+
+var _ = Describe("Check: a delete of an index and its data with a part fault", func() {
+	It("Should fail with the fault of the part", func(ctx SpecContext) {
+		p := newPartLoadPair(ctx, 1)
+		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
+		landed := map[string]int{}
+		for start := 100; start < 900; start += 37 {
+			landed[p.fault(ctx, partLoadDelete(
+				start, 47, partDelIndex, partDelData, partLoadOther,
+			))]++
+		}
+		p.finish(ctx)
+		Expect(landed["fault"]).To(BeNumerically(">", 0), "%v", landed)
+	})
+})

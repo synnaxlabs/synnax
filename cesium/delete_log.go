@@ -790,9 +790,10 @@ func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
 
 // readRangeDelete returns the keys of keys, the data keys first and the clocks last. It
 // also returns the hidden clocks among clocks, and the count of Drops that the state
-// applied when it read the keys. A key with a part that it cannot read counts as a
-// clock (see isClock). It returns the error of a key whose delete has not finished or
-// whose directory Open skipped, and ErrDBClosed after Close.
+// applied when it read the keys. A hidden clock with a part that it cannot read counts
+// as a clock (see isClock). It returns the error of a part of keys that it cannot read,
+// the error of a key whose delete has not finished or whose directory Open skipped,
+// and ErrDBClosed after Close.
 func (db *DB) readRangeDelete(
 	keys, clocks []ChannelKey,
 ) (stored, hidden []ChannelKey, drops uint64, err error) {
@@ -807,7 +808,13 @@ func (db *DB) readRangeDelete(
 	})
 	var indexes []ChannelKey
 	for _, k := range keys {
-		if db.engine.isClock(k) {
+		// A guess would put a data key after its clock, and the state then refuses
+		// the Tombstones of the clock.
+		clock, err := db.engine.storesOwnStamps(k)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		if clock {
 			indexes = append(indexes, k)
 		} else {
 			stored = append(stored, k)
