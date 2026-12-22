@@ -131,7 +131,11 @@ func (t *streamTask) open(
 		rejected: make(map[ranger.Key]string),
 	}
 	saved, behind := p.from()
-	e, err := t.newEngine(ctx, conn, runs, start, since(saved, behind, p.fills.All()))
+	// Positions and Behind of one checkpoint share no key.
+	since := make(map[channel.Key]telem.TimeStamp, len(saved)+len(behind))
+	maps.Copy(since, saved)
+	maps.Copy(since, behind)
+	e, err := t.newEngine(ctx, conn, runs, start, since)
 	if err != nil {
 		closeConn()
 		return nil, err
@@ -152,31 +156,6 @@ func (t *streamTask) open(
 		}
 		return t.stream(ctx, runs, from, behind)
 	}, nil
-}
-
-// since returns the earliest time that each key has in saved, behind, and fills.
-func since(
-	saved ingest.Positions,
-	behind ingest.ChannelPositions,
-	fills []ingest.Fill,
-) map[channel.Key]telem.TimeStamp {
-	starts := make(map[channel.Key]telem.TimeStamp, len(saved)+len(behind))
-	add := func(key channel.Key, t telem.TimeStamp) {
-		if s, ok := starts[key]; ok {
-			t = min(t, s)
-		}
-		starts[key] = t
-	}
-	for key, pos := range saved {
-		add(key, pos)
-	}
-	for key, pos := range behind {
-		add(key, pos)
-	}
-	for _, f := range fills {
-		add(f.Channel, f.TimeRange.Start)
-	}
-	return starts
 }
 
 // leftOut returns the description of a status that names each channel an engine left

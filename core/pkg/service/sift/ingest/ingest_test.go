@@ -585,6 +585,31 @@ var _ = Describe("Engine", func() {
 				func(_, _, idle channel.Channel) channel.Key { return idle.Index() }, 0),
 		)
 
+		It("Should take the stored types of a channel from the start of its fill",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				mixed := createData(ctx, idx, telem.Float32T)
+				kept := createData(ctx, idx, telem.Float32T)
+				writeAs(ctx, idx, mixed, 1, telem.NewSeriesV("open"))
+				fills := ingest.NewFills()
+				fills.Track(map[channel.Key]channel.Key{
+					mixed.Key(): idx.Key(),
+					kept.Key():  idx.Key(),
+				})
+				fills.Start(at(0), ingest.Fill{
+					Channel:   idx.Key(),
+					TimeRange: telem.TimeRange{Start: at(1), End: at(2)},
+				})
+				e := open(ctx, channel.Keys{mixed.Key(), kept.Key()}, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Fills:     fills,
+				})
+				Expect(e.Dropped()).To(HaveExactElements(
+					MatchError(ContainSubstring(mixed.Name)),
+				))
+			},
+		)
+
 		It("Should leave out a channel with text and numbers, and send the others",
 			func(ctx SpecContext) {
 				idx := createIndex(ctx)

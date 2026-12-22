@@ -984,6 +984,47 @@ var _ = Describe("Stream task", func() {
 			Expect(values()).To(HaveExactElements(10.0, 20.0))
 		})
 
+	It("Should leave out a channel at its next start when its values behind its index "+
+		"have a type that Sift cannot take", func(ctx SpecContext) {
+		other := createData(ctx, idx)
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
+		start(ctx, cfg)
+		stamp := telem.Now()
+		write(ctx, idx, other, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
+		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+			"Details.Positions",
+			HaveExactElements(HaveField("Time", BeNumerically(">", stamp))),
+		))
+		keys := channel.Keys{ch.Key()}
+		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           keys,
+			Start:          stamp,
+			ControlSubject: testSubject,
+			DataTypes:      map[channel.Key]telem.DataType{ch.Key(): telem.StringT},
+		}))
+		Expect(MustSucceed(w.Write(frame.NewMulti(
+			keys,
+			[]telem.Series{telem.NewSeriesV("open")},
+		)))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		Eventually(taskStatus).WithArguments(ctx, t).
+			Should(HaveField("Message", "Failed to run task"))
+		Expect(progressOf(ctx)).To(SatisfyAll(
+			HaveField("Details.Behind", HaveExactElements(
+				HaveField("Channel", ch.Key()),
+			)),
+			HaveField("Details.Fills", BeEmpty()),
+		))
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+			HaveField("Message", "Left channels out of the Sift stream"),
+			HaveField("Description", ContainSubstring(ch.Name)),
+		))
+	})
+
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
