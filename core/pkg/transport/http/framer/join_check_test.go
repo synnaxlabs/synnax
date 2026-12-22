@@ -215,7 +215,7 @@ var _ = Describe("Check: stored joins of two indexes", func() {
 					svcframer.IteratorConfig{},
 				)
 				res.Bounds = bounds
-				body, err := encode(ctx, framer.NewCSVEncoder(ctx), res)
+				body, err := framer.NewCSVEncoder(ctx).Encode(res)
 				if err != nil {
 					fmt.Fprintln(GinkgoWriter, "DUMP csv error", err)
 					continue
@@ -279,4 +279,77 @@ var _ = Describe("Check: stored joins of two indexes", func() {
 			input{{telem.Second, telem.Second, 60}},
 			input{{telem.Second, telem.Second, 40}}),
 	)
+
+	It("CONTROLS: one channel, and two channels of one index", func(ctx SpecContext) {
+		index, channels := createIndexed(ctx, telem.Float64T, telem.Float64T)
+		keys := svcchannel.Keys{index.Key(), channels[0].Key(), channels[1].Key()}
+		stamps := input{{telem.Second, 100 * telem.Millisecond, 591}}.stamps()
+		for _, half := range [][]telem.TimeStamp{stamps[:300], stamps[300:]} {
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start: half[0], Keys: keys,
+			}))
+			for c := range slices.Chunk(half, 7) {
+				one, two := make([]float64, len(c)), make([]float64, len(c))
+				for i, ts := range c {
+					one[i], two[i] = toSeconds(ts), 1000*toSeconds(ts)
+				}
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(slices.Clone(c)),
+					telem.NewSeries(one), telem.NewSeries(two),
+				}))).To(BeTrue())
+			}
+			Expect(w.Close()).To(Succeed())
+		}
+		for name, form := range map[string]struct {
+			expression string
+			factor     float64
+		}{
+			"one channel":       {"return " + channels[0].Name + " * 2", 2},
+			"two, of one index": {"return " + channels[0].Name + " + " + channels[1].Name, 1001},
+		} {
+			calc := svcchannel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float64T,
+				Expression: form.expression,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &calc)
+			})).To(Succeed())
+			for _, chunk := range []int64{0, 50} {
+				iter := MustSucceed(
+					framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+						Keys:   svcchannel.Keys{calc.Key(), calc.Index()},
+						Bounds: readBounds, ChunkSize: chunk,
+					}),
+				)
+				var got []telem.TimeStamp
+				var values []float64
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(svcframer.IteratorAutoSpan) {
+					for _, s := range iter.Value().Get(calc.Index()).Series {
+						got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+					}
+					for _, s := range iter.Value().Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[float64]()...)
+					}
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(got).To(Equal(stamps))
+				wrong := 0
+				for i, v := range values {
+					if math.Abs(v-form.factor*toSeconds(stamps[i])) > 1e-6 {
+						wrong++
+					}
+				}
+				fmt.Fprintf(
+					GinkgoWriter,
+					"DUMP control, %s, chunk %d: %d values, %d WRONG, stamps right\n",
+					name,
+					chunk,
+					len(values),
+					wrong,
+				)
+				Expect(wrong).To(BeZero())
+			}
+		}
+	})
 })
