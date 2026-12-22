@@ -2670,7 +2670,7 @@ var _ = Describe("Writer", func() {
 			Expect(second.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
 			Expect(first.Gained(5)).To(BeZero())
 			Expect(second.HandTo(ctx, first, []uint32{5})).To(BeTrue())
-			Expect(first.Gained(5).Session).To(BeEquivalentTo(2))
+			Expect(first.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
 			Expect(second.Gained(5)).To(BeZero())
 		})
 
@@ -2702,6 +2702,22 @@ var _ = Describe("Writer", func() {
 			Expect(silent.Close()).To(Succeed())
 			Expect(third.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 			Expect(third.Gained(5).End).To(BeEquivalentTo(111))
+		})
+
+		It("Should return an end with no session when the writer before closed before "+
+			"the open, also through a writer that committed nothing", func(
+			ctx SpecContext,
+		) {
+			first, waiting := session(1, 5), session(2, 5)
+			store(first)
+			Expect(first.Close()).To(Succeed())
+			silent, late := session(3, 5), session(4, 5)
+			Expect(silent.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			Expect(silent.Gained(5)).To(Equal(state.Gain{End: 111}))
+			Expect(silent.HandTo(ctx, late, []uint32{5})).To(BeTrue())
+			Expect(late.Gained(5)).To(Equal(state.Gain{End: 111}))
+			Expect(late.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
+			Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
 		})
 	})
 

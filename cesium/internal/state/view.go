@@ -121,10 +121,9 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	// left is what the last writer that released its claim on the key left, of those
-	// that
-	// left samples. A bounded writer leaves nothing.
-	left Gain
+	// left is what the last writer that closed with a claim on the key left, of those
+	// that left samples. A bounded writer leaves nothing.
+	left gain
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
 	pub   atomic.Pointer[Channel]

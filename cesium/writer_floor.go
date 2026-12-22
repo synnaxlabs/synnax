@@ -39,7 +39,8 @@ func (m *MovedSamples) add(n uint64, largest telem.TimeSpan) {
 // TakeMoved stored later than their stamps, or nil with none, and whether the next
 // sample of the writer can move. A sample moves only after the writer took each data
 // channel of its group from one other writer, by DB.Handoff of the whole clock, by
-// DB.Takeover, or by a Write after that writer closed. Until the stamps of the writer
+// DB.Takeover, or by a Write after that writer closed. That writer was open at the same
+// time, and its last commit stored stamps of its own. Until the stamps of the writer
 // pass the last stamp of that writer, each sample takes the next free nanosecond after
 // it. Write returns the frame with the stamps that it stores.
 func (w *Writer) TakeMoved() (moved []MovedSamples, moving bool) {

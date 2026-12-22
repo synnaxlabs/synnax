@@ -206,9 +206,14 @@ type Writer struct {
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
-	// gained holds the Gain of each key that w claims since a move or a ClaimFree. The
+	// gained holds the gain of each key that w claims since a move or a ClaimFree. The
 	// caller reads it between the calls of w.
-	gained map[uint32]Gain
+	gained map[uint32]gain
+	// opened is the count of the opens of the State at the open of w.
+	opened uint64
+	// own is the first stamp that w can store on its clock, or the largest stamp while
+	// w only writes data at stamps that others stored.
+	own telem.TimeStamp
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
 	// stamps of its earlier commits until Unpin or Close.
 	pin *claim
@@ -298,6 +303,9 @@ func (s *State) requestOpen(
 		w.types[k.Key] = k.DataType
 		w.listed.Add(k.Key)
 	}
+	if !w.lists(cfg.Clock) {
+		w.own = telem.TimeStampMax
+	}
 	for {
 		r := &openRequest{w: w, checkOnly: checkOnly}
 		if err := s.preloaded(&w.pre, func() error {
@@ -350,6 +358,8 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 		ch := s.core.channel(key)
 		ch.claims = append(ch.claims, c)
 	}
+	s.opens++
+	w.opened = s.opens
 	s.takeOver(w)
 	s.storeKeysIfChanged()
 	s.reserveForOpen(len(w.types))
@@ -1674,7 +1684,9 @@ func (r *closeRequest) run(s *State) {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 		if !c.pinned && !c.bounded {
-			if g := r.w.leaves(key); g.End != 0 {
+			// A delete can have removed the samples that ch.left ends.
+			g := r.w.leaves(key)
+			if g.End != 0 && g.End >= min(ch.left.End, ch.last()+1) {
 				ch.left = g
 			}
 		}
@@ -2061,6 +2073,7 @@ func passClaim(w, to *Writer, key uint32) {
 			DataType: to.types[key],
 		})
 		to.listed.Add(key)
+		to.own = start
 	}
 	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
 	to.claims[key] = c
@@ -2076,19 +2089,31 @@ func passClaim(w, to *Writer, key uint32) {
 type Gain struct {
 	// End is the end of that commit, or zero with none.
 	End telem.TimeStamp
-	// Session is the Session of the writer of that commit, or zero when it held the key
-	// only after a move of its whole clock, and did not list it.
+	// Session is the Session of the writer of that commit. It is zero when that writer
+	// gave the key away before the writer that claims it now opened, when the commit
+	// put data at stamps that others stored, and when that writer held the key only
+	// after a move of its whole clock, and did not list it.
 	Session uint64
 }
 
+// gain is a Gain with the count of the opens of the State when the writer of its commit
+// gave the key away.
+type gain struct {
+	Gain
+	opens uint64
+}
+
 // leaves returns what w leaves to the next writer of key: the end of its own last
-// commit, or what w gained when that is later, as for a w that committed nothing.
-func (w *Writer) leaves(key uint32) Gain {
-	g := Gain{End: w.lastEnd(key)}
-	if gained := w.gained[key]; gained.End > g.End {
+// commit, or what w gained when w committed nothing after it. A commit at stamps that
+// others stored names no session.
+func (w *Writer) leaves(key uint32) gain {
+	// w can hold the last pointer of the writer before.
+	end, gained := w.lastEnd(key), w.gained[key]
+	if gained.End != 0 && gained.End >= end {
 		return gained
 	}
-	if w.lists(key) {
+	g := gain{Gain: Gain{End: end}, opens: w.s.opens}
+	if w.lists(key) && (end == 0 || end > w.own) {
 		g.Session = w.cfg.Session
 	}
 	return g
@@ -2109,13 +2134,13 @@ func (w *Writer) lastEnd(key uint32) telem.TimeStamp {
 	return end
 }
 
-func (w *Writer) gain(key uint32, g Gain) {
+func (w *Writer) gain(key uint32, g gain) {
 	// A delete can have removed the samples since then.
 	if end := w.s.core.channel(key).last() + 1; end < g.End {
 		g.End = max(end, 0)
 	}
 	if w.gained == nil {
-		w.gained = make(map[uint32]Gain)
+		w.gained = make(map[uint32]gain)
 	}
 	w.gained[key] = g
 }
@@ -2123,7 +2148,13 @@ func (w *Writer) gain(key uint32, g Gain) {
 // Gained returns the Gain of key, which a HandTo, a MoveTo, or a ClaimFree gave to w,
 // or zero for a key that w claims since its open or does not claim. It must not run
 // during a call of w, or a move to or from w.
-func (w *Writer) Gained(key uint32) Gain { return w.gained[key] }
+func (w *Writer) Gained(key uint32) Gain {
+	g := w.gained[key]
+	if w.opened > g.opens {
+		g.Session = 0
+	}
+	return g.Gain
+}
 
 // lists returns true when the config of w holds key. A writer also claims a key that it
 // does not list after a move of a whole clock.
@@ -2440,6 +2471,7 @@ func (s *State) takeClock(
 	w.types[w.cfg.Clock] = dataType
 	w.cfg.Keys = append(w.cfg.Keys, WriterKey{Key: w.cfg.Clock, DataType: dataType})
 	w.listed.Add(w.cfg.Clock)
+	w.own = first
 	s.takeOverKey(w, w.cfg.Clock, dataType, first)
 	s.storeKeysIfChanged()
 	return nil, nil

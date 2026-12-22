@@ -223,7 +223,9 @@ type State struct {
 	// spare is the queue that the next step gives to enqueue.
 	spare             []request
 	nextID, nextAlign uint64
-	blocks            blocks
+	// opens counts the opens of writers.
+	opens  uint64
+	blocks blocks
 	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
 	// it restores.
 	refusedBlocks blocks
