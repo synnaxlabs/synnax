@@ -246,15 +246,24 @@ export const moveChannels = (
   group: to,
 });
 
+/** The edits that a rename of a channel can make to it in the same write. */
+export interface RenameChannelEdits {
+  /** description is the new description of the channel. An empty one removes it. */
+  description?: RenameChannelChange["description"];
+  /** dataType is the new data type of the channel. */
+  dataType?: RenameChannelChange["dataType"];
+}
+
 /**
  * Returns the change that renames the channel with key to name, and heals the tombstone
- * at its new path.
+ * at its new path. It also makes edits to the channel. When the Core refuses the name
+ * or an edit, the channel keeps all its values.
  */
-export const renameChannel = (key: channel.Key, name: string): RenameChannelChange => ({
-  type: "rename_channel",
-  channel: key,
-  name,
-});
+export const renameChannel = (
+  key: channel.Key,
+  name: string,
+  edits: RenameChannelEdits = {},
+): RenameChannelChange => ({ type: "rename_channel", channel: key, name, ...edits });
 
 /** Returns the change that renames the channel folder with key to name. */
 export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
