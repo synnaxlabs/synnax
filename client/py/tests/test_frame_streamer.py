@@ -132,6 +132,24 @@ class TestStreamer:
             received.append(sy.VideoFrame.decode(sample))
         assert received == sent
 
+    @pytest.mark.parametrize("data_type", [sy.DataType.BYTES, sy.DataType.VIDEO])
+    def test_stream_one_bytes_value(
+        self, data_type: sy.DataType, client: sy.Synnax
+    ) -> None:
+        """Should write one bytes value as one sample"""
+        channel = client.channels.create(
+            name=f"test_{random_name()}", data_type=data_type, virtual=True
+        )
+        sample = sy.VideoFrame(
+            data=b"\x00\x00\x00\x01\x67", codec=sy.VideoCodec.h264, keyframe=True
+        ).encode()
+        with client.open_streamer(channel.key) as s:
+            with client.open_writer(sy.Timestamp.now(), channel.key) as w:
+                w.write(channel.key, sample)
+                frame = s.read(timeout=READ_TIMEOUT)
+        assert frame is not None
+        assert list(frame[channel.key]) == [sample]
+
     def test_basic_stream_indexed_pair(
         self,
         indexed_pair: tuple[sy.Channel, sy.Channel],

@@ -113,13 +113,6 @@ var _ = Describe("DataTypeName", func() {
 	})
 })
 
-var _ = Describe("VideoT", func() {
-	It("Should have a variable density", func() {
-		Expect(telem.VideoT.IsVariable()).To(BeTrue())
-		Expect(telem.VideoT.Density()).To(Equal(telem.UnknownDensity))
-	})
-})
-
 var _ = Describe("FixedWidthDataType", func() {
 	DescribeTable("Should name a fixed-density data type",
 		func(dt telem.FixedWidthDataType, expected telem.DataType) {

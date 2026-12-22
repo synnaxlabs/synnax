@@ -855,8 +855,8 @@ func (w Writer) linkStoredIndexes(
 	return linked, nil
 }
 
-// validateVideo refuses a video channel that stores its samples, because Cesium cannot
-// yet read video from its last keyframe.
+// validateVideo refuses a video channel that stores its samples, because Cesium has no
+// segment format for video yet.
 func validateVideo(ch Channel) error {
 	if ch.Virtual || ch.DataType != telem.VideoT {
 		return nil

@@ -52,7 +52,7 @@ const (
 	// canonical values 0x00 (false) and 0x01 (true).
 	BooleanT DataType = versions.BooleanT
 	// VideoT is a variable density data type for encoded video. Each sample is one
-	// frame, which NewVideoSeriesV writes and DecodeVideoFrame reads.
+	// frame.
 	VideoT DataType = versions.VideoT
 )
 
