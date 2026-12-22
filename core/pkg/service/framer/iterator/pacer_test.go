@@ -2893,6 +2893,12 @@ var _ = Describe("Pacer", Ordered, func() {
 					}
 					return out
 				}
+				boundsOf := func(s telem.MultiSeries) (out []telem.AlignmentBounds) {
+					for _, s := range s.Series {
+						out = append(out, s.AlignmentBounds())
+					}
+					return out
+				}
 				// The inner calculation gives an output for each repeat of the stamp.
 				// The outer one reads each beside the last repeat, whose number counts
 				// for the first of them.
@@ -2917,8 +2923,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(
 						valuesOf(fr),
 					).To(ContainElements(float32(-906.25), float32(893.75)))
-					Expect(fr.TimeOf(outer.Key()).Series).
-						To(HaveLen(len(fr.Get(outer.Key()).Series)))
+					// Two series can stand for one group, whose stamps they share.
+					Expect(boundsOf(fr.TimeOf(outer.Key()))).
+						To(ContainElements(boundsOf(fr.Get(outer.Key()))))
 				}
 			},
 		)
