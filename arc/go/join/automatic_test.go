@@ -705,6 +705,115 @@ var _ = Describe("Join with no primary", func() {
 		}))
 	})
 
+	DescribeTable(
+		"Should give an output to each sample that a push repeats after its load",
+		func(stored []telem.TimeStamp, loaded int, passed bool, expected []leadOutput) {
+			const s = telem.SecondTS
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  floatInputs(2),
+				Primary: join.Automatic,
+				Live:    true,
+				Now:     func() telem.TimeStamp { return 10 * s },
+			}))
+			first := numbered(1, 0, []telem.TimeStamp{6 * s, 8 * s, 12 * s})
+			second := numbered(2, 0, stored)
+			var (
+				out  join.Output
+				got  []leadOutput
+				next = func() {
+					out.Reset()
+					j.Next(telem.TimeStampMax, &out)
+					for _, o := range leadOutputs(out) {
+						got = append(
+							got,
+							leadOutput{Stamp: o.Stamp, Samples: o.Samples},
+						)
+					}
+				}
+			)
+			first.push(j, 0, 0, 1)
+			Expect(j.Load(
+				1,
+				values([]float64{0, 1, 2}[:loaded]...),
+				telem.NewSeries(stored[:loaded]),
+			)).To(Succeed())
+			next()
+			if passed {
+				first.push(j, 0, 1, 2)
+				next()
+			}
+			second.push(j, 1, 1, 2)
+			second.push(j, 1, 2, 4)
+			next()
+			first.push(j, 0, 2, 3)
+			next()
+			Expect(got).To(Equal(expected))
+		},
+		Entry(
+			"when the join did not pass it",
+			[]telem.TimeStamp{
+				5 * telem.SecondTS, 7 * telem.SecondTS,
+				9 * telem.SecondTS, 11 * telem.SecondTS,
+			},
+			3,
+			false,
+			[]leadOutput{
+				{Stamp: 6 * telem.SecondTS, Samples: []int{0, 0}},
+				{Stamp: 7 * telem.SecondTS, Samples: []int{0, 1}},
+				{Stamp: 9 * telem.SecondTS, Samples: []int{0, 2}},
+				{Stamp: 11 * telem.SecondTS, Samples: []int{0, 3}},
+				{Stamp: 12 * telem.SecondTS, Samples: []int{2, 3}},
+			},
+		),
+		Entry(
+			"but not to one that an output already held",
+			[]telem.TimeStamp{
+				5 * telem.SecondTS, 7 * telem.SecondTS,
+				9 * telem.SecondTS, 11 * telem.SecondTS,
+			},
+			3,
+			true,
+			[]leadOutput{
+				{Stamp: 6 * telem.SecondTS, Samples: []int{0, 0}},
+				{Stamp: 8 * telem.SecondTS, Samples: []int{1, 1}},
+				{Stamp: 9 * telem.SecondTS, Samples: []int{1, 2}},
+				{Stamp: 11 * telem.SecondTS, Samples: []int{1, 3}},
+				{Stamp: 12 * telem.SecondTS, Samples: []int{2, 3}},
+			},
+		),
+		Entry(
+			"once for two samples at one stamp",
+			[]telem.TimeStamp{
+				5 * telem.SecondTS, 7 * telem.SecondTS,
+				7 * telem.SecondTS, 11 * telem.SecondTS,
+			},
+			3,
+			false,
+			[]leadOutput{
+				{Stamp: 6 * telem.SecondTS, Samples: []int{0, 0}},
+				{Stamp: 7 * telem.SecondTS, Samples: []int{0, 2}},
+				{Stamp: 11 * telem.SecondTS, Samples: []int{0, 3}},
+				{Stamp: 12 * telem.SecondTS, Samples: []int{2, 3}},
+			},
+		),
+		Entry(
+			"and one output to a late sample that the load did not have",
+			[]telem.TimeStamp{
+				5 * telem.SecondTS, 7 * telem.SecondTS,
+				15 * telem.SecondTS / 2, 11 * telem.SecondTS,
+			},
+			2,
+			true,
+			[]leadOutput{
+				{Stamp: 6 * telem.SecondTS, Samples: []int{0, 0}},
+				{Stamp: 8 * telem.SecondTS, Samples: []int{1, 1}},
+				{Stamp: 8*telem.SecondTS + 1, Samples: []int{1, 2}},
+				{Stamp: 11 * telem.SecondTS, Samples: []int{1, 3}},
+				{Stamp: 12 * telem.SecondTS, Samples: []int{2, 3}},
+			},
+		),
+	)
+
 	It("Should give one output for each stamp of two live inputs of one task", func() {
 		var now telem.TimeStamp
 		j := MustSucceed(join.New(join.Config{

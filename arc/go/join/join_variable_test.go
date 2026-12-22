@@ -208,6 +208,42 @@ var _ = Describe("Variable-density inputs", func() {
 		Expect(samples).To(Equal([]string{"a", "bb", "ccc", "", "e"}))
 	})
 
+	It("Should take the pushed samples in place of the loaded ones with no primary",
+		func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  numberAndText(telem.StringT),
+				Primary: join.Automatic,
+				Live:    true,
+				Now: func() telem.TimeStamp {
+					return telem.TimeStamp(10 * telem.Second)
+				},
+			}))
+			on := func(clock uint32, time telem.Series) telem.Series {
+				time.Clock = clock
+				return time
+			}
+			Expect(j.Push(0, values(1), on(1, stamps(0, 6)))).To(Succeed())
+			Expect(j.Load(
+				1,
+				texts(telem.StringT, "a", "", "ccc"),
+				on(2, stamps(0, 5, 7, 9)),
+			)).To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			Expect(j.Push(1, texts(telem.StringT, "bb"), on(2, stamps(1, 7)))).
+				To(Succeed())
+			Expect(j.Push(
+				1,
+				texts(telem.StringT, "ccc", "d"),
+				on(2, stamps(2, 9, 11)),
+			)).To(Succeed())
+			j.Next(telem.TimeStampMax, &out)
+			seconds, samples := joinedTexts(out, 1)
+			Expect(seconds).To(Equal([]float64{6, 7, 9, 11}))
+			Expect(samples).To(Equal([]string{"a", "bb", "ccc", "d"}))
+		},
+	)
+
 	It("Should refuse a different count of samples and stamps", func() {
 		j := newTextJoin(false, numberAndText(telem.StringT)...)
 		Expect(j.Push(1, texts(telem.StringT, "a", "b"), stamps(0, 1))).

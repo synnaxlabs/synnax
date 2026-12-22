@@ -283,11 +283,9 @@ func (j *Join) loadBefore(i int, data, t telem.Series) error {
 	cut := in.size(at)
 	last := in.last
 	stamps, bytes := slices.Clone(in.stamps[at:]), slices.Clone(in.data[cut:])
-	in.stamps, in.data = in.stamps[:at], in.data[:cut]
 	var offsets []int
 	if in.density == 0 {
 		offsets = slices.Clone(in.offsets[at:])
-		in.offsets = in.offsets[:at]
 	}
 	var (
 		alignments []telem.Alignment
@@ -296,12 +294,8 @@ func (j *Join) loadBefore(i int, data, t telem.Series) error {
 	if j.auto != nil {
 		alignments = slices.Clone(in.alignments[at:])
 		clocks = slices.Clone(in.clocks[at:])
-		in.alignments, in.clocks = in.alignments[:at], in.clocks[:at]
 	}
-	in.last, in.added = in.heldStamp, in.full
-	if at > in.first {
-		in.last, in.added = in.stamps[at-1], true
-	}
+	in.truncate(at)
 	err := j.add(i, data, t, true)
 	n, _ := slices.BinarySearch(in.stamps, in.pushedFrom)
 	if n > in.first {
@@ -324,6 +318,27 @@ func (j *Join) loadBefore(i int, data, t telem.Series) error {
 	return err
 }
 
+// truncate drops the added samples of in from sample at on, none of which Next has
+// passed.
+func (in *input) truncate(at int) {
+	in.data = in.data[:in.size(at)]
+	in.stamps = in.stamps[:at]
+	in.offsets = in.offsets[:min(at, len(in.offsets))]
+	in.alignments = in.alignments[:min(at, len(in.alignments))]
+	in.clocks = in.clocks[:min(at, len(in.clocks))]
+	in.last, in.added = in.heldStamp, in.full
+	if at > in.first {
+		in.last, in.added = in.stamps[at-1], true
+	}
+}
+
+// unload drops the loaded samples of in from stamp on that Next has not passed.
+func (in *input) unload(stamp telem.TimeStamp) {
+	at, _ := slices.BinarySearch(in.stamps[in.first:], stamp)
+	in.truncate(in.first + at)
+	in.loadedTo, in.loaded = in.last, in.added
+}
+
 // Push adds the samples of input i, with their stamps in t. The samples take the
 // alignment and clock of t, not of data. A live join skips each sample whose stamp does
 // not follow the input's last, as a stream can repeat the samples that Load added. A
@@ -332,7 +347,9 @@ func (j *Join) loadBefore(i int, data, t telem.Series) error {
 // samples that Next has not passed, which a read paced as Next says never does. An
 // arrival-timed input keeps only its newest sample, and Push ignores t. With no
 // primary, a sample can also repeat the last stamp of a push, and the last of the
-// samples at a stamp counts.
+// samples at a stamp counts. The first push of a live input then takes the place of the
+// loaded samples from its first stamp on that Next has not passed, so each of its
+// samples can get an output.
 func (j *Join) Push(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
@@ -344,6 +361,9 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 			in.full = true
 		}
 		return nil
+	}
+	if j.auto != nil && j.live && in.loaded && !in.pushed && t.Len() > 0 {
+		in.unload(t.ValueAt[telem.TimeStamp](0))
 	}
 	from := len(in.stamps)
 	if err := j.add(i, data, t, false); err != nil {
