@@ -92,20 +92,19 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 
 	// arrange opens a read of data and of another channel on its second clock, and
 	// moves data to that clock with a commit at 30 and 31 seconds. It returns the read,
-	// the other
-	// channel, the clock, and a commit of both channels at 32 and 33 seconds.
+	// the other channel, and a commit of both channels at 32 and 33 seconds. The step
+	// reads the other channel first, so the commit comes between its two channels.
 	DescribeTable(
 		"Should give the channel and another on its new clock one state in a step",
 		func(ctx SpecContext, arrange func(ctx context.Context) (
 			iter *cesium.Iterator,
 			other cesium.ChannelKey,
-			clock cesium.ChannelKey,
 			more func(),
 		),
 		) {
-			iter, other, clock, more := arrange(ctx)
+			iter, other, more := arrange(ctx)
 			Expect(iter.SeekGE(ctx, 30*telem.SecondTS)).To(BeTrue())
-			gate.arm(strconv.FormatUint(uint64(clock), 10) + "/")
+			gate.arm(strconv.FormatUint(uint64(other), 10) + "/")
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -121,7 +120,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 		},
 		Entry("when a writer takes its times from a channel on another index", func(
 			ctx context.Context,
-		) (*cesium.Iterator, cesium.ChannelKey, cesium.ChannelKey, func()) {
+		) (*cesium.Iterator, cesium.ChannelKey, func()) {
 			first := open(ctx, 10, cesium.Group{Keys: []cesium.ChannelKey{data}})
 			commit(ctx, first, first.Clocks()[0], at(10, 11), data)
 			Expect(first.Close(ctx)).To(Succeed())
@@ -139,14 +138,14 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 				},
 			})
 			commit(ctx, w, 0, at(30, 31), data)
-			return iter, index, index, func() {
+			return iter, index, func() {
 				commit(ctx, source, index, at(32, 33), beside)
 				commit(ctx, w, 0, at(32, 33), data)
 			}
 		}),
 		Entry("when a writer on another picked clock takes it over", func(
 			ctx context.Context,
-		) (*cesium.Iterator, cesium.ChannelKey, cesium.ChannelKey, func()) {
+		) (*cesium.Iterator, cesium.ChannelKey, func()) {
 			from := open(ctx, 10, cesium.Group{Keys: []cesium.ChannelKey{data}})
 			commit(ctx, from, from.Clocks()[0], at(10, 11), data)
 			iter := readOf(db, beside, data)
@@ -156,13 +155,13 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			Expect(clock).To(Equal(newClock))
 			Expect(db.Takeover(ctx, from, to, data)).To(Succeed())
 			commit(ctx, to, clock, at(30, 31), keys...)
-			return iter, beside, clock, func() {
+			return iter, beside, func() {
 				commit(ctx, to, clock, at(32, 33), keys...)
 			}
 		}),
 		Entry("when a pause of an adaptive group moves it", func(
 			ctx context.Context,
-		) (*cesium.Iterator, cesium.ChannelKey, cesium.ChannelKey, func()) {
+		) (*cesium.Iterator, cesium.ChannelKey, func()) {
 			keys := []cesium.ChannelKey{data, beside}
 			w := open(ctx, 1, cesium.Group{Keys: keys, Adaptive: true})
 			clock := w.Clocks()[0]
@@ -196,7 +195,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			mustCommit(ctx, w)
 			Expect(next).To(BeNumerically("<", 30*telem.SecondTS))
 			commit(ctx, w, clock, at(30, 31), keys...)
-			return iter, newClock, newClock, func() {
+			return iter, newClock, func() {
 				commit(ctx, w, clock, at(32, 33), keys...)
 			}
 		}),
