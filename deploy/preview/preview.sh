@@ -38,7 +38,7 @@
 #   preview down <pr> [<time>]
 #                             Removes the Core for a pull request, closed at <time>
 #                             (Unix seconds, default now). It does nothing when an up
-#                             after <time> deployed it again.
+#                             after <time> was sent, even one that still waits.
 #   preview sweep             Removes every Core marked none and not deployed or
 #                             viewed for the TTL, and renews the certificate when due.
 #   preview notices           Prints the notices of removed previews, one per line:
@@ -313,6 +313,10 @@ $routes
 SITE
 }
 
+# A preview that runs for days can use all of its CPU limit. With the lowest priority,
+# the running previews and simulators leave most of the CPU to a deploy.
+PREVIEW_SHARES=2
+
 # Holds the simulator container that pull request $1 uses.
 sim_file() { echo "$PREVIEW_SITES/pr-$1.sim"; }
 
@@ -340,8 +344,9 @@ start_sim() {
     docker rm --force "$1" > /dev/null 2>&1 || true
     docker run --detach --name "$1" --network preview --restart unless-stopped \
         --memory "$PREVIEW_SIM_MEMORY" --memory-swap "$PREVIEW_SIM_MEMORY" \
-        --cpus "$PREVIEW_SIM_CPUS" --log-opt max-size=10m \
-        --label "$SIM_LABEL.limits=$limits" "$2" devices/simulate.py "$1" > /dev/null
+        --cpus "$PREVIEW_SIM_CPUS" --cpu-shares "$PREVIEW_SHARES" \
+        --log-opt max-size=10m --label "$SIM_LABEL.limits=$limits" "$2" \
+        devices/simulate.py "$1" > /dev/null
 }
 
 # Removes the simulator containers that no preview uses.
@@ -384,10 +389,6 @@ request() {
         fi
     ) 8> "$PREVIEW_SITES/.requests.lock"
 }
-
-# A preview that runs for days can use all of its CPU limit. With the lowest priority,
-# the running previews together leave most of the CPU to a deploy.
-PREVIEW_SHARES=2
 
 up() {
     local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
@@ -435,6 +436,9 @@ up() {
         --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
+    # A Core whose deploy fails keeps running, so it gets the low priority too.
+    # shellcheck disable=SC2064
+    trap "docker update --cpu-shares $PREVIEW_SHARES $name > /dev/null" EXIT
     prune_images
     # Pulled after the prune, which would delete it.
     if [[ -n $devices ]]; then
@@ -465,7 +469,6 @@ up() {
                     --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" "$devices" \
                     devices/seed.py "http://$name:9090" "$sim"
             fi
-            docker update --cpu-shares "$PREVIEW_SHARES" "$name" > /dev/null
             return
         fi
         sleep 2
@@ -510,7 +513,7 @@ configure_agent() {
 }
 
 upgrade() {
-    local mounts preview pr
+    local mounts preview pr sim
     renew_cert
     start_login
     # A running preview gets its site in the current form, so it needs no redeploy.
@@ -532,6 +535,9 @@ upgrade() {
     for preview in $(docker ps --all --quiet --filter label=synnax.preview); do
         docker update --cpus "$PREVIEW_CPUS" --cpu-shares "$PREVIEW_SHARES" \
             "$preview" > /dev/null
+    done
+    for sim in $(docker ps --all --quiet --filter "label=$SIM_LABEL.limits"); do
+        docker update --cpu-shares "$PREVIEW_SHARES" "$sim" > /dev/null
     done
     configure_agent
 }

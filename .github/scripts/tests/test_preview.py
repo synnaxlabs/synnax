@@ -344,6 +344,7 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.site(12).exists()
+        assert host.docker()[-1] == "docker update --cpu-shares 2 synnax-pr-12"
 
     def test_should_fail_when_the_core_never_starts(self, host: Host) -> None:
         result = host.run("up", "12", "image", "sample")
@@ -417,8 +418,8 @@ class TestDevices:
         assert self.sim_runs(host) == [
             f"docker run --detach --name {SIM} --network preview --restart "
             "unless-stopped --memory 512m --memory-swap 512m --cpus 0.5 "
-            "--log-opt max-size=10m --label synnax.preview.sim.limits=0.5 512m "
-            f"devices devices/simulate.py {SIM}"
+            "--cpu-shares 2 --log-opt max-size=10m --label "
+            f"synnax.preview.sim.limits=0.5 512m devices devices/simulate.py {SIM}"
         ]
         assert (host.path / "sites" / "pr-12.sim").read_text() == f"{SIM}\n"
 
@@ -1037,6 +1038,11 @@ class TestUpgrade:
             f"docker update --cpus 0.25 --cpu-shares 2 synnax-pr-{pr}"
             for pr in (12, 13)
         ]
+
+    def test_should_lower_the_priority_of_running_simulators(self, host: Host) -> None:
+        (host.path / "sims").write_text(f"{SIM}\n")
+        assert host.run("upgrade").returncode == 0
+        assert f"docker update --cpu-shares 2 {SIM}" in host.docker()
 
     def test_should_raise_the_agent_limits(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
