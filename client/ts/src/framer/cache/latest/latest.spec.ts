@@ -979,6 +979,29 @@ describe("Latest", () => {
       }
     });
 
+    // The Core numbers its writers from the start again after a restart.
+    it("should time a writer that takes the numbers of a dropped one again", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const [first, second] = [5n << 32n, 9n << 32n];
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first + 10n, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        writeAt(core, first, 2);
+        await expect.poll(() => latest.timeAt(first), POLL).toEqual(stampAt(2));
+        const { series, time } = latest.value();
+        expect(series.series.map((s) => s.alignment)).toEqual([second, first]);
+        expect(Array.from(time ?? [])).toEqual([1, 2].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
     it("should keep the time of a snapshot the same object", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);

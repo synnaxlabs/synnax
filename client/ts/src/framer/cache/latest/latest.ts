@@ -733,12 +733,12 @@ export class Latest {
   }
 
   private drop(): void {
-    const { length, alignmentBounds } = this.series.shift()!;
-    const oldest = this.held()[0]?.alignment ?? 0n;
-    const { upper } = alignmentBounds;
-    this.stamps?.forget(
-      block.domainOf(oldest) === block.domainOf(upper) ? oldest : upper,
-    );
+    const { length, alignment, alignmentBounds } = this.series.shift()!;
+    if (this.stamps != null) {
+      const domain = block.domainOf(alignment);
+      const next = this.held().find((s) => block.domainOf(s.alignment) === domain);
+      this.stamps.forget(next?.alignment ?? alignmentBounds.upper);
+    }
     if (this.running != null) this.running.mark = Math.max(0, this.running.mark - 1);
     this.closedTotal -= length;
     this.unserved = Math.min(this.unserved, this.total);
