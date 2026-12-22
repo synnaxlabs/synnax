@@ -160,6 +160,15 @@ var _ = Describe("Strict retrieve", func() {
 			To(Equal(channel.Keys{alone.Key(), top.Key(), top.Key(), alone.Key()}))
 	})
 
+	It("Should find a channel by key in a folder that the subject cannot see", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(retrieve(ctx, channel.Where{
+			Key: &filter.Set[channel.Key]{Eq: new(inHidden.Key())},
+		}, true))
+		Expect(keysOf(res)).To(Equal(channel.Keys{inHidden.Key()}))
+	})
+
 	It("Should refuse a key of zero as not found", func(ctx SpecContext) {
 		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
 			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},

@@ -109,9 +109,9 @@ export class ReadAdapter {
   /**
    * Keeps the series of the requested channels, and adds the time series of each clock
    * of a requested channel, so a frame that holds only time still times the samples of
-   * an earlier frame. The first lookup picks how every column is keyed. A key, or the
-   * text of a key, keys every column by key. Other text keys each column by the text
-   * that names it, and a key lookup by its channel's path.
+   * an earlier frame. The first lookup picks how every column is keyed. A key keys
+   * every column by key. A path keys each column by the text that names it, and a key
+   * lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);
@@ -326,10 +326,11 @@ export class WriteAdapter {
    */
   recordLookups(properties: string[]): channel.Lookup[] {
     return properties.map((p) => {
-      const named = this.byLookup.get(p);
       const lookup = channel.recordLookup(p);
+      if (typeof lookup === "string") return lookup;
+      const named = this.byLookup.get(p);
       if (named == null) return lookup;
-      const keyed = typeof lookup === "number" ? this.byKey.get(lookup) : undefined;
+      const keyed = this.byKey.get(lookup);
       if (keyed != null && keyed.key !== named.key)
         throw new ValidationError(
           `${p} is the name of channel ${named.key} and the key of channel ${keyed.name}, and the writer holds both. Write a frame or a map with the key as a number.`,
