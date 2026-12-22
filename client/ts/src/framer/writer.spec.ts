@@ -1094,7 +1094,7 @@ describe("Writer", () => {
           samples: 1,
           stamp: TimeStamp.seconds(1),
           last: TimeStamp.seconds(3),
-          outcome: framer.LateOutcome.Future,
+          outcome: framer.LateOutcome.FutureStored,
         };
         const lateReply = { command: framer.WriterCommand.Write, late: [late] };
 

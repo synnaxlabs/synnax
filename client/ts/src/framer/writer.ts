@@ -174,9 +174,9 @@ export enum LateOutcome {
   /** Stored but not streamed, since the command is older than one of another writer. */
   Old = 1,
   /** Streamed but not stored, since their index also times data. */
-  IndexTimesData = 2,
+  DataOnClock = 2,
   /** Streamed but not stored, since a sample from the future is stored. */
-  Future = 3,
+  FutureStored = 3,
   /** Streamed but not stored, since the Core knows no command on the channel. */
   NotCommand = 4,
 }

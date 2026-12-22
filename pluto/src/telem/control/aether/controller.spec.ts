@@ -867,12 +867,12 @@ describe("control/aether/Controller", SUITE, () => {
     it.each([
       [
         "their index also times data",
-        framer.LateOutcome.IndexTimesData,
+        framer.LateOutcome.DataOnClock,
         "Their index also times data",
       ],
       [
         "a sample from the future is stored",
-        framer.LateOutcome.Future,
+        framer.LateOutcome.FutureStored,
         "A sample from the future",
       ],
       [
@@ -913,17 +913,29 @@ describe("control/aether/Controller", SUITE, () => {
       ]);
     });
 
+    it("should warn that the Core stored an old command and did not send it", async () => {
+      const { handle, ch, report } = await acquire();
+      report(framer.LateOutcome.Old);
+      expect(statusesOf(handle)).toEqual([
+        {
+          name: CONTROLLER_NAME,
+          message: "Old commands stored, not sent on",
+          description: expect.stringContaining(`did not send them on: ${ch.name}.`),
+        },
+      ]);
+    });
+
     it("should keep one warning for each cause when it happens again", async () => {
       const { handle, report } = await acquire();
-      const { Future, NotCommand } = framer.LateOutcome;
-      report(Future, NotCommand);
-      report(Future);
+      const { FutureStored, NotCommand } = framer.LateOutcome;
+      report(FutureStored, NotCommand);
+      report(FutureStored);
       expect(statusesOf(handle)).toHaveLength(2);
     });
 
     it("should command with the same writer after late samples", async () => {
       const { controller, ch, configs, report } = await acquire();
-      report(framer.LateOutcome.Future);
+      report(framer.LateOutcome.FutureStored);
       await Promise.all([controller.set(ch.key, 1), controller.set(ch.key, 2)]);
       await expect
         .poll(async () => Array.from(await client.read(TimeRange.MAX, ch.key)), POLL)
