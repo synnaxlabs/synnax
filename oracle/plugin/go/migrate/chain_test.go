@@ -730,6 +730,136 @@ Board struct {
 			},
 			[]string{"Wrapped(old)", "Pane(old)", "return Tab{}"},
 		),
+		Entry("routes a map whose key or kind changes to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Named map<string, Item> {}
+Flat = map<string, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Entries = map<uint32, Item>
+Named map<uint32, Item> {}
+Flat = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Entries = map<uint32, Item>
+Named map<uint32, Item> {}
+Flat = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+}
+`,
+			true,
+			[]string{
+				"return migrateEntries(ctx, old)",
+				"return migrateNamed(ctx, old)",
+				"return migrateFlat(ctx, old)",
+			},
+			[]string{"make(map[string]Item", "Entries(old)", "Named(old)", "Flat(old)"},
+		),
+		Entry("converts an alias or distinct of a distinct struct field by field",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+}
+`,
+			true,
+			[]string{
+				"\treturn Alias{\n\t\tName: old.Name,\n\t}, nil",
+				"\treturn Outer{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{"Alias(old)", "Outer(old)"},
+		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
 			`Color struct {

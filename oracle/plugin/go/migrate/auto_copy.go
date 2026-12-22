@@ -547,7 +547,7 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 	}
 	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
 		return decorateWithTypeParams(
-			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
+			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
 	return c.targetFunc(typ, goName, oldName, newName, form.Target, form.TypeParams)
@@ -561,7 +561,7 @@ func (c *collector) targetFunc(
 	target resolution.TypeRef,
 	typeParams []resolution.TypeParam,
 ) funcData {
-	targetResolved, targetRef, ok := resolution.Dealias(target, c.oldTable)
+	targetResolved, targetRef, ok := underlyingTarget(target, c.oldTable)
 	if !ok {
 		targetRef = target
 		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, target.Name)
@@ -615,10 +615,33 @@ func (c *collector) newTargetForm(
 	default:
 		return newSF
 	}
-	if _, newTargetRef, ok := resolution.Dealias(target, c.newTable); ok {
+	if _, newTargetRef, ok := underlyingTarget(target, c.newTable); ok {
 		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
 	}
 	return newSF
+}
+
+// underlyingTarget resolves ref through any chain of aliases and distinct types to the
+// type whose fields or variants the Go type of ref has.
+func underlyingTarget(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) (resolution.Type, resolution.TypeRef, bool) {
+	visited := make(set.Set[string])
+	for {
+		resolved, resolvedRef, ok := resolution.Dealias(ref, table)
+		if !ok {
+			return resolution.Type{}, resolution.TypeRef{}, false
+		}
+		form, isDistinct := resolved.Form.(resolution.DistinctForm)
+		if !isDistinct || visited.Contains(resolved.QualifiedName) {
+			return resolved, resolvedRef, true
+		}
+		visited.Add(resolved.QualifiedName)
+		ref = resolution.SubstituteTypeRef(
+			form.Base, resolution.TypeArgMap(form.TypeParams, resolvedRef.TypeArgs),
+		)
+	}
 }
 
 func (c *collector) distinctFunc(
@@ -635,7 +658,7 @@ func (c *collector) distinctFunc(
 	}
 	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
 		return decorateWithTypeParams(
-			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
+			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
 	return c.targetFunc(typ, goName, oldName, newName, form.Base, form.TypeParams)
@@ -645,6 +668,7 @@ func (c *collector) distinctFunc(
 // whose values no conversion bridges needs a hand-written step that the build
 // requires.
 func (c *collector) mapFunc(
+	typ resolution.Type,
 	goName, oldTypeName, newTypeName string,
 	mapRef resolution.TypeRef,
 ) funcData {
@@ -656,7 +680,7 @@ func (c *collector) mapFunc(
 	}
 	cls := c.classifyMap(mapRef.TypeArgs[0], mapRef.TypeArgs[1], "old", "migrated")
 	switch {
-	case cls.omit:
+	case cls.omit || !c.sameMapKey(typ, mapRef.TypeArgs[0]):
 		call := "migrate" + goName
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 	case cls.needsPreamble:
@@ -664,6 +688,28 @@ func (c *collector) mapFunc(
 		fd.Preamble = []step{cls.step}
 	}
 	return fd
+}
+
+// sameMapKey reports whether the new version of typ is still a map whose key has the
+// Go type of oldKey. Go converts neither a map with another key type nor a map to
+// another kind of type.
+func (c *collector) sameMapKey(typ resolution.Type, oldKey resolution.TypeRef) bool {
+	newT, ok := c.newCounterpart(typ)
+	if !ok {
+		return true
+	}
+	newMap, isMap := mapBaseRef(newT, c.newTable)
+	if !isMap {
+		return false
+	}
+	newKey := newMap.TypeArgs[0]
+	oldGo, oldOk := typemap.PrimitiveGoType(oldKey.Name)
+	newGo, newOk := typemap.PrimitiveGoType(newKey.Name)
+	if oldOk || newOk {
+		return oldOk && newOk && oldGo == newGo
+	}
+	oldResolved, ok := c.resolveRef(oldKey)
+	return ok && oldKey.Name == newKey.Name && c.isSameType(oldResolved)
 }
 
 func (c *collector) castFunc(typ resolution.Type) funcData {
