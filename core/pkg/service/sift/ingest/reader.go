@@ -329,8 +329,7 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 		}
 	}
 	// Only now is every sample ahead of the positions sent. Until then, a failed
-	// attempt
-	// must find the fills again.
+	// attempt must find the fills again.
 	for _, t := range ahead {
 		r.filled[t.id] = t.TimeRange.End
 	}

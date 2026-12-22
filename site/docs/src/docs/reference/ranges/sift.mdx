@@ -263,11 +263,12 @@ How the stream task sends data:
   point. Sift can get a short span of data a second time. The task starts again with the
   Core only when **Auto start** is on.
 - **Late data** -> when Synnax stores data behind data that it already has, the task
-  sends it to Sift within about 10 seconds, or at its next start. For example, a Driver
-  that loses its connection to the Core stores the samples of the outage once it
-  connects again. The task sends no late data from before its first start. The task can
-  send some late samples twice. Sift keeps one of them, but the sample count of the task
-  can then be a little high.
+  starts to send it to Sift within about 10 seconds, or at its next start. A long span
+  goes out in parts, so that live data does not wait for it. For example, a Driver that
+  loses its connection to the Core stores the samples of the outage once it connects
+  again. The task sends no late data from before its first start. The task can send some
+  late samples twice. Sift keeps one of them, but the sample count of the task can then
+  be a little high.
 - **Runs** -> when a range with one of the task labels ends and Sift has its data, the
   task makes a Sift run for it. A change to the name, span, or labels of the range
   updates the run. When a range loses its last task label while the task is stopped, the

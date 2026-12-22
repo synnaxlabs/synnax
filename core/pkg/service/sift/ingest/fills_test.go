@@ -147,6 +147,8 @@ var _ = Describe("Fills", func() {
 			// owed holds the fills at each checkpoint, and kept the fills at each
 			// retry.
 			owed, kept [][]ingest.Fill
+			// onOwed receives the fills at each checkpoint, unless it is nil.
+			onOwed func([]ingest.Fill)
 		)
 
 		BeforeEach(func() {
@@ -155,7 +157,7 @@ var _ = Describe("Fills", func() {
 				server.Address(),
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
-			rec, owed, kept = &recorder{}, nil, nil
+			rec, owed, kept, onOwed = &recorder{}, nil, nil, nil
 			fills = ingest.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
@@ -192,9 +194,13 @@ var _ = Describe("Fills", func() {
 				Keys:    keys,
 				Fills:   fills,
 				OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
+					all := fills.All()
 					mu.Lock()
-					owed = append(owed, fills.All())
+					owed = append(owed, all)
 					mu.Unlock()
+					if onOwed != nil {
+						onOwed(all)
+					}
 					return rec.onCheckpoint(ctx, cp)
 				},
 				OnRetry: func(ctx context.Context, err error) {
@@ -224,9 +230,31 @@ var _ = Describe("Fills", func() {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
 		}
 
+		// writeLong writes count samples 1 ms apart from 1 s on, and returns their
+		// points.
+		writeLong := func(
+			ctx context.Context,
+			idx, ch channel.Channel,
+			count int,
+		) []fake.Point {
+			GinkgoHelper()
+			var (
+				stamps = make([]telem.TimeStamp, count)
+				values = make([]float64, count)
+				want   = make([]fake.Point, count)
+			)
+			for i := range count {
+				stamps[i] = at(1).Add(telem.TimeSpan(i) * telem.Millisecond)
+				values[i] = float64(i)
+				want[i] = point(stamps[i], values[i])
+			}
+			write(ctx, idx, stamps,
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
+			return want
+		}
+
 		// expectSamples asserts that Sift confirms n values and no more. The server
-		// keeps
-		// one value for each time, so its points do not show a value sent twice.
+		// keeps one value for each time, so its points do not show a value sent twice.
 		expectSamples := func(n uint64) {
 			GinkgoHelper()
 			Eventually(rec.samples).Should(Equal(n))
@@ -242,25 +270,8 @@ var _ = Describe("Fills", func() {
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
 			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
 			Eventually(points(ch)).Should(HaveLen(1))
-			var (
-				stamps = make([]telem.TimeStamp, count)
-				values = make([]float64, count)
-				want   = make([]fake.Point, count, count+1)
-			)
-			for i := range count {
-				stamps[i] = at(
-					1,
-				) + telem.TimeStamp(
-					i,
-				)*telem.TimeStamp(
-					telem.Millisecond,
-				)
-				values[i] = float64(i)
-				want[i] = point(stamps[i], values[i])
-			}
-			write(ctx, idx, stamps,
-				map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
-			end := stamps[count-1] + 1
+			want := writeLong(ctx, idx, ch, count)
+			end := at(1).Add((count-1)*telem.Millisecond) + 1
 			Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 			// ConsistOf compares each pair, which is slow for this many points.
 			Expect(points(ch)()).To(Equal(append(want, point(at(100), 100.0))))
@@ -269,13 +280,45 @@ var _ = Describe("Fills", func() {
 			defer mu.Unlock()
 			Expect(owed).To(ContainElement(HaveExactElements(SatisfyAll(
 				HaveField("Channel", idx.Key()),
-				HaveField("TimeRange.Start", BeNumerically(">", stamps[0])),
+				HaveField("TimeRange.Start", BeNumerically(">", at(1))),
 				HaveField("TimeRange.End", end),
 			))))
 			Expect(rec.last().Positions).To(Equal(
 				ingest.Positions{idx.Key(): at(100) + 1},
 			))
 		})
+
+		It("Should go on with a long fill from the last part that Sift confirmed",
+			func(ctx SpecContext) {
+				const count = 5000
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				write(ctx, idx, []telem.TimeStamp{at(100)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
+				failed := false
+				onOwed = func(owed []ingest.Fill) {
+					if failed || len(owed) == 0 || owed[0].TimeRange.Start <= at(1) {
+						return
+					}
+					failed = true
+					server.Fail(status.Error(codes.Unavailable, "down"))
+				}
+				stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
+				Eventually(points(ch)).Should(HaveLen(1))
+				writeLong(ctx, idx, ch, count)
+				Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
+				Expect(points(ch)()).To(HaveLen(count + 1))
+				// A fill that went out again from its start would add to the count.
+				expectSamples(count + 1)
+				Expect(rec.retryErrors()).To(HaveExactElements(
+					MatchError(ContainSubstring("down")),
+				))
+				mu.Lock()
+				defer mu.Unlock()
+				Expect(kept).To(HaveExactElements(HaveExactElements(
+					HaveField("TimeRange.Start", BeNumerically(">", at(1))),
+				)))
+			})
 
 		It("Should send every value while late data lands just behind the live samples",
 			func(ctx SpecContext) {
@@ -308,8 +351,8 @@ var _ = Describe("Fills", func() {
 				Eventually(points(ch)).WithTimeout(10 * time.Second).
 					Should(ConsistOf(want))
 				// Storage shows a commit before it reports it, so a read can send a
-				// late
-				// value that then goes out again as a fill. This counts no samples.
+				// late value that then goes out again as a fill. This counts no
+				// samples.
 				Eventually(fills.All).Should(BeEmpty())
 			})
 
@@ -416,11 +459,8 @@ var _ = Describe("Fills", func() {
 						Sync:           new(true),
 					}))
 					clock := w.Clocks()[ch.Key()]
-					stamps, value := telem.NewSeriesV(
-						at(s),
-					), telem.NewSeriesV(
-						float64(s),
-					)
+					stamps := telem.NewSeriesV(at(s))
+					value := telem.NewSeriesV(float64(s))
 					stamps.Clock, value.Clock = uint32(clock), uint32(clock)
 					Expect(MustSucceed(w.Write(frame.NewMulti(
 						channel.Keys{clock, ch.Key()},

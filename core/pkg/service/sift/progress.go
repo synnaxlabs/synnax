@@ -155,6 +155,9 @@ func (r *progressRegistry) watchLocked(key channel.Key, p *progress) {
 // unwatchLocked stops adding late data to p. r.mu must be held.
 func (r *progressRegistry) unwatchLocked(p *progress) {
 	for key, watchers := range r.watchers {
+		if !slices.Contains(watchers, p) {
+			continue
+		}
 		// A handler can still read the old slice, so this makes a new one.
 		rest := slices.DeleteFunc(slices.Clone(watchers), func(w *progress) bool {
 			return w == p

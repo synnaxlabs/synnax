@@ -350,6 +350,28 @@ var _ = Describe("Late data", func() {
 		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
 	})
 
+	It("Should leave out a channel whose late data has a type that Sift cannot take",
+		func(ctx SpecContext) {
+			mixed := createData(ctx, idx)
+			channels = append(channels, mixed.Key())
+			Expect(startLive(ctx).Close()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
+			write(ctx, idx, mixed, []telem.TimeStamp{at(5)}, telem.NewSeriesV("late"))
+			// The warning replaces the status that says the task started, so this
+			// waits for the warning instead.
+			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+			StartRun(dt.Run)
+			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Left channels out of the Sift stream"),
+				HaveField("Description", ContainSubstring(mixed.Name)),
+			))
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+			Expect(values()).To(ConsistOf(10.0, 11.0))
+		})
+
 	It("Should not send samples from before its first start", func(ctx SpecContext) {
 		startLive(ctx)
 		store(ctx, -60_000, -50_000)

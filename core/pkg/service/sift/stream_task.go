@@ -155,8 +155,7 @@ func (t *streamTask) open(
 }
 
 // earliest returns the time range from the earliest of start, each position in saved
-// and
-// behind, and each of fills, to the end of time.
+// and behind, and each of fills, to the end of time.
 func earliest(
 	start telem.TimeStamp,
 	saved ingest.Positions,
