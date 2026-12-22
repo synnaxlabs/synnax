@@ -498,6 +498,48 @@ describe("Schematic toolbar Properties", () => {
         .toEqual(["label bottom", "readout right"]);
     });
 
+    it("moves the other symbols to a place that the shown one already has", async () => {
+      const items = [{ item: "label", side: "bottom" }];
+      const key = await openPlaces({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (node) => ({
+          ...createLiveValve(),
+          places: schematic.placesZ.parse({ items: node === "n1" ? items : [] }),
+        }),
+      });
+      const drag = pressItem("Name");
+      drag.move({ x: 0, y: 30 });
+      await waitFor(() =>
+        expect(
+          document.querySelector(".console-schematic-places__hints"),
+        ).not.toBeNull(),
+      );
+      drag.drop({ x: 0, y: 1 });
+      await expect
+        .poll(async () => (await sidesOf(key, "n2")).toSorted())
+        .toEqual(["label bottom", "readout bottom"]);
+      expect(await sidesOf(key, "n1")).toEqual(["label bottom"]);
+    });
+
+    it("moves no symbol on a click", async () => {
+      const key = await openPlaces({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (node) => ({
+          ...createLiveValve(),
+          places: schematic.placesZ.parse({
+            items: node === "n1" ? [{ item: "label", side: "bottom" }] : [],
+          }),
+        }),
+      });
+      pressItem("Name").drop(xy.ZERO);
+      // A later edit reaches the Core, so an earlier one would have too.
+      fireEvent.click(screen.getByRole("button", { name: "Readout" }));
+      fireEvent.click(getIconButton(document.body, "align-right"));
+      await expect
+        .poll(async () => await sidesOf(key, "n2"))
+        .toEqual(["readout bottom"]);
+    });
+
     it("puts the item back on Escape and stores nothing", async () => {
       const key = await openPlaces();
       const drag = pressItem("Name");

@@ -360,27 +360,19 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     );
   const side = sideWith(sides);
 
-  // Only the dragged item moves, so every other item of a symbol keeps its side.
-  const dropOn = (symbol: (typeof symbols)[number], itemKey: string, to: Side) => ({
-    ...symbol.base,
-    places: Schematic.Node.Places.drop(
-      symbol.base.places,
-      Schematic.Node.Places.frameOf(symbol.base),
-      sidesOf(symbol),
-      itemKey,
-      to,
-    ),
-  });
-  const handleDrop = (itemKey: string, to: Side): void => {
-    const after = sidesOf({ ...shown, base: dropOn(shown, itemKey, to) });
-    const { layoutKey } = Schematic.Node.Places;
-    if (layoutKey(after) === layoutKey(sides)) return;
-    update((symbol) =>
-      to.side === "center" && !Schematic.Node.insideOf(symbol.base).holds
-        ? symbol.base
-        : dropOn(symbol, itemKey, to),
-    );
-  };
+  // Only the dragged item moves, so every other item of a symbol keeps its side. A
+  // symbol that already has the item there stores nothing.
+  const handleDrop = (itemKey: string, to: Side): void =>
+    update((symbol) => {
+      const { base } = symbol;
+      if (to.side === "center" && !Schematic.Node.insideOf(base).holds) return base;
+      const { drop, frameOf, layoutKey } = Schematic.Node.Places;
+      const before = sidesOf(symbol);
+      const places = drop(base.places, frameOf(base), before, itemKey, to);
+      const next = { ...base, places };
+      const after = sidesOf({ ...symbol, base: next });
+      return layoutKey(after) === layoutKey(before) ? base : next;
+    });
   // Each symbol keeps its items on their sides. Only the side of the picked item
   // changes.
   const handleSide = (patch: Partial<Pick<Side, "direction" | "align">>): void =>
