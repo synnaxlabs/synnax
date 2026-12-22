@@ -135,8 +135,8 @@ func setCheck(a *Avatar) func(allowed func(resource.ID) bool) bool {
 	return func(allowed func(resource.ID) bool) bool { return allowed(subject) }
 }
 
-// deleteChecks returns the check of each avatar that c deleted. Only the links that the
-// avatar held still name the record that it was a picture of.
+// deleteChecks returns the check of each avatar that c deleted. Only the place link
+// that the avatar held still names the record that it was a picture of.
 func deleteChecks(
 	c gorp.Commit,
 ) func(key Key) (func(allowed func(resource.ID) bool) bool, bool) {
@@ -146,6 +146,9 @@ func deleteChecks(
 			continue
 		}
 		for _, l := range ch.Removed {
+			if l.Kind != gorp.Place {
+				continue
+			}
 			subjects[ch.Record.Key] = resource.ID{
 				Type: resource.Type(l.Target.Table),
 				Key:  l.Target.Key,

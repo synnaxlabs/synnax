@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { binary, observe, uuid } from "@synnaxlabs/x";
+import { observe, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, ValidationError } from "@/index";
@@ -18,6 +18,7 @@ import {
   createTestClientAs,
   createTestUser,
   rejectRequests,
+  TEST_PICTURE,
   waitForStreamLive,
 } from "@/testutil";
 import { user } from "@/user";
@@ -27,18 +28,13 @@ const role = await createEmptyRole(client);
 
 const RETRIEVE = "/avatar/retrieve";
 
-// A PNG file of one pixel.
-const PICTURE = binary.bytesZ.parse(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-);
-
 const createSubject = async () =>
   user.resourceID((await createTestUser(client, { role: role.key })).user.key);
 
 describe("avatar", () => {
   it("should store the picture of a user as a JPEG", async () => {
     const subject = await createSubject();
-    await client.avatars.set(PICTURE, { subject });
+    await client.avatars.set(TEST_PICTURE, { subject });
     const [a] = await client.avatars.retrieve({ subjects: [subject] });
     if (a.source !== "uploaded") throw new Error("expected a picture");
     expect(a.subject).toEqual(subject);
@@ -47,7 +43,7 @@ describe("avatar", () => {
 
   it("should record that a user wants no picture", async () => {
     const subject = await createSubject();
-    await client.avatars.set(PICTURE, { subject });
+    await client.avatars.set(TEST_PICTURE, { subject });
     await client.avatars.remove({ subject });
     const [a] = await client.avatars.retrieve({ subjects: [subject] });
     expect(a.source).toEqual("removed");
@@ -57,7 +53,7 @@ describe("avatar", () => {
     const u = await createTestUser(client, { role: role.key });
     const caller = createTestClientAs(u.username, u.password);
     expect(await caller.avatars.retrieve()).toEqual([]);
-    await caller.avatars.set(PICTURE);
+    await caller.avatars.set(TEST_PICTURE);
     const [a] = await caller.avatars.retrieve();
     expect(a).toMatchObject({
       source: "uploaded",
@@ -70,7 +66,7 @@ describe("avatar", () => {
 
   it("should leave out a user with no avatar", async () => {
     const [none, some] = [await createSubject(), await createSubject()];
-    await client.avatars.set(PICTURE, { subject: some });
+    await client.avatars.set(TEST_PICTURE, { subject: some });
     const avatars = await client.avatars.retrieve({ subjects: [none, some] });
     expect(avatars.map(({ subject }) => subject)).toEqual([some]);
   });
@@ -86,7 +82,7 @@ describe("avatar", () => {
     const subject = await createSubject();
     const u = await createTestUser(client, { role: role.key });
     const caller = createTestClientAs(u.username, u.password);
-    await expect(caller.avatars.set(PICTURE, { subject })).rejects.toThrow(
+    await expect(caller.avatars.set(TEST_PICTURE, { subject })).rejects.toThrow(
       AccessDeniedError,
     );
     await expect(caller.avatars.remove({ subject })).rejects.toThrow(AccessDeniedError);
@@ -100,7 +96,7 @@ describe("avatar", () => {
       const subject = await createSubject();
       const params = { subjects: [subject] };
       expect(await client.avatars.retrieve(params)).toEqual([]);
-      await client.avatars.set(PICTURE, { subject });
+      await client.avatars.set(TEST_PICTURE, { subject });
       expect(await client.avatars.retrieve(params)).toHaveLength(1);
     });
 
@@ -114,7 +110,7 @@ describe("avatar", () => {
         (target) => target === RETRIEVE,
         new ValidationError("no"),
       );
-      await reader.avatars.set(PICTURE, { subject });
+      await reader.avatars.set(TEST_PICTURE, { subject });
       expect(await client.avatars.retrieve(params)).toHaveLength(1);
     });
 
@@ -153,7 +149,7 @@ describe("avatar", () => {
           () => live.getCached(),
           (v) => Array.isArray(v) && v[0]?.source === source,
         );
-      await client.avatars.set(PICTURE, { subject });
+      await client.avatars.set(TEST_PICTURE, { subject });
       await until("uploaded");
       await client.avatars.remove({ subject });
       await until("removed");
@@ -169,8 +165,8 @@ describe("avatar", () => {
       const stop = live.onChange(() => {});
       await live.retrieve();
       const requests = await countRequests(watcher);
-      await client.avatars.set(PICTURE, { subject: other });
-      await client.avatars.set(PICTURE, { subject: read });
+      await client.avatars.set(TEST_PICTURE, { subject: other });
+      await client.avatars.set(TEST_PICTURE, { subject: read });
       await expect
         .poll(() => requests.to(RETRIEVE))
         .toEqual([expect.objectContaining({ subjects: [read] })]);
@@ -180,7 +176,7 @@ describe("avatar", () => {
 
   it("should refuse a user that does not exist", async () => {
     const subject = user.resourceID(uuid.create());
-    await expect(client.avatars.set(PICTURE, { subject })).rejects.toThrow(
+    await expect(client.avatars.set(TEST_PICTURE, { subject })).rejects.toThrow(
       `user ${subject.key} does not exist`,
     );
   });

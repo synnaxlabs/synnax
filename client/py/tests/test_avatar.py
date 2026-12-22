@@ -62,6 +62,14 @@ class TestAvatar:
         """Should leave out a user with no avatar."""
         assert client.avatars.retrieve([sy.user.resource_id(user.key)]) == []
 
+    def test_no_subjects(self, client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should return no avatars, not the caller's, for an empty list."""
+        username = str(uuid())
+        create_user(client, username, "test", empty_role.key)
+        caller = log_in(username, "test")
+        caller.avatars.set(PICTURE)
+        assert caller.avatars.retrieve([]) == []
+
     def test_invalid_image(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should refuse a file that is not a picture."""
         with pytest.raises(sy.ValidationError, match="image"):

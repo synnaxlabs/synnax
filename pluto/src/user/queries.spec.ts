@@ -13,8 +13,9 @@ import {
   createTestClient,
   createTestUser,
   TEST_CREDENTIALS,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
-import { binary, id } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -27,11 +28,6 @@ import {
 import { User } from "@/user";
 
 const path = User.formPath;
-
-// A PNG file of one pixel.
-const PICTURE = binary.bytesZ.parse(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-);
 
 describe("User queries", () => {
   const client = createTestClient();
@@ -60,7 +56,7 @@ describe("User queries", () => {
       await waitFor(() => expect(result.current.image.variant).toEqual("success"));
       expect(result.current.image.data).toBeNull();
       await act(async () => {
-        await result.current.set.updateAsync({ key, image: PICTURE });
+        await result.current.set.updateAsync({ key, image: TEST_PICTURE });
       });
       await waitFor(() =>
         expect(result.current.image.data).toMatch(/^data:image\/jpeg;base64,\/9j\//),

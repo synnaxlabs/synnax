@@ -11,9 +11,9 @@ import { connection } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { binary } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -49,11 +49,6 @@ import {
 } from "@/testutil";
 
 const CORE_KEY = "core-key";
-
-// A PNG file of one pixel.
-const PICTURE = binary.bytesZ.parse(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-);
 
 const createStateWithUser = (username: string) =>
   createCoreState([createCore("Local", { key: CORE_KEY, username })], CORE_KEY);
@@ -174,7 +169,7 @@ describe("Core.Badge", () => {
 
   it("should show the user's picture on the badge and in the account menu", async () => {
     const viewer = await createTestClientWithRole(createTestClient(), "Viewer");
-    await viewer.avatars.set(PICTURE);
+    await viewer.avatars.set(TEST_PICTURE);
     const { wrapper } = await createConsoleWrapper({ client: viewer });
     const { container } = render(<Core.Badge />, { wrapper });
     await waitFor(() => expect(container.querySelector("img")).not.toBeNull());

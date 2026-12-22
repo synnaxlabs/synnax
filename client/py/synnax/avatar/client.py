@@ -72,6 +72,9 @@ class Client:
         :param subjects: The users whose avatars to read.
         :raises AccessDenied: if the caller may not retrieve one of the subjects.
         """
+        # The Core reads an empty list as the caller.
+        if subjects is not None and len(subjects) == 0:
+            return []
         return self._client.send(
             "/avatar/retrieve",
             _RetrieveRequest(subjects=subjects or []),

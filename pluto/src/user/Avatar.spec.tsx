@@ -8,18 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { type access, user } from "@synnaxlabs/client";
-import { createEmptyRole, createTestClient } from "@synnaxlabs/client/testutil";
-import { binary } from "@synnaxlabs/x";
+import {
+  createEmptyRole,
+  createTestClient,
+  TEST_PICTURE,
+} from "@synnaxlabs/client/testutil";
 import { render, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { User } from "@/user";
-
-// A PNG file of one pixel.
-const PICTURE = binary.bytesZ.parse(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-);
 
 describe("User.Avatar", () => {
   const client = createTestClient();
@@ -34,7 +32,7 @@ describe("User.Avatar", () => {
     const u = await client.users.create({ name: "Ada Lovelace", role: role.key });
     const { container } = render(<User.Avatar user={u} />, { wrapper });
     expect(container.textContent).toContain("AL");
-    await client.avatars.set(PICTURE, { subject: user.resourceID(u.key) });
+    await client.avatars.set(TEST_PICTURE, { subject: user.resourceID(u.key) });
     await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
     expect(container.textContent).not.toContain("AL");
   });

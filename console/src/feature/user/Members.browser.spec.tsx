@@ -13,8 +13,8 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
-import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -43,11 +43,6 @@ import {
 } from "@/testutil";
 
 const client = createTestClient();
-
-// A PNG file of one pixel.
-const PICTURE = binary.bytesZ.parse(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-);
 
 const roleKey = async (name: string): Promise<access.role.Key> => {
   const roles = await client.access.roles.retrieve({});
@@ -142,7 +137,7 @@ describe("User.Members", () => {
 
   it("should show the picture of a user beside their name", async () => {
     const u = await createUser("Operator");
-    await client.avatars.set(PICTURE, { subject: user.resourceID(u.key) });
+    await client.avatars.set(TEST_PICTURE, { subject: user.resourceID(u.key) });
     await renderMembers();
     await search(u.name);
     const member = await screen.findByRole("option", { name: u.name });
