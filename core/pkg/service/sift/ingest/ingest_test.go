@@ -1534,6 +1534,64 @@ var _ = Describe("Engine", func() {
 					Expect(stop()).To(Succeed())
 				})
 
+			It("Should hold a live sample until storage holds the one before it",
+				func(ctx SpecContext) {
+					const count = 10_000
+					other, ch := free(ctx), free(ctx)
+					w := openGroups(ctx, 1, channel.Keys{ch.Key(), other.Key()})
+					clock := w.Clocks[ch.Key()]
+					zeros := telem.NewSeries(make([]float64, count))
+					seconds := make([]int, count)
+					for i := range seconds {
+						seconds[i] = i + 1
+					}
+					put(w, seconds, map[channel.Key]telem.Series{
+						ch.Key():    zeros,
+						other.Key(): zeros,
+					})
+					Expect(w.Close()).To(Succeed())
+					// The stream still catches up while Sift does not read, so it drops
+					// the first sample on the new clock.
+					server.Pause()
+					DeferCleanup(server.Resume)
+					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						CheckpointInterval: 10 * telem.Millisecond,
+					})
+					stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
+					Eventually(server.Streams).Should(Equal(1))
+					w = MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:             channel.Keys{other.Key(), ch.Key()},
+						TimeGroups:       []channel.Keys{{other.Key()}, {ch.Key()}},
+						Start:            at(count + 1),
+						ControlSubject:   testSubject,
+						EnableAutoCommit: new(false),
+						Sync:             new(true),
+					}))
+					Expect(w.Clocks[ch.Key()]).ToNot(Equal(clock))
+					put(w, []int{count + 1}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(1.0),
+					})
+					server.Resume()
+					Eventually(points(ch)).WithTimeout(10 * time.Second).
+						Should(HaveLen(count))
+					Consistently(points(ch)).WithTimeout(250 * time.Millisecond).
+						Should(HaveLen(count))
+					put(w, []int{count + 2}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(2.0),
+					})
+					Consistently(points(ch)).WithTimeout(250 * time.Millisecond).
+						Should(HaveLen(count))
+					MustSucceed2(w.Commit())
+					Expect(w.Close()).To(Succeed())
+					Eventually(points(ch)).Should(HaveLen(count + 2))
+					Expect(points(ch)()[count:]).To(Equal([]fake.Point{
+						point(at(count+1), 1.0),
+						point(at(count+2), 2.0),
+					}))
+					Expect(stop()).To(Succeed())
+					Expect(server.Invalid()).To(BeEmpty())
+				})
+
 			It("Should send two samples with one stamp when a batch ends between them",
 				func(ctx SpecContext) {
 					ch := free(ctx)
