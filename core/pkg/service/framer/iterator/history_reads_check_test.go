@@ -393,8 +393,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								continue
 							}
 							// A key below 2^20 is of no stored channel. Only the clock
-							// of
-							// a calculation of the read can be one.
+							// of a calculation of the read can be one.
 							for key, s := range iter.Value().Entries() {
 								clock := channel.Key(s.Clock)
 								if own, ok := owns[key]; ok && s.Len() > 0 &&
