@@ -84,23 +84,27 @@ struct Stored {
     bool retry = false;
 };
 
+/// @brief an input to load, and the stamp that its read stops before: its first live
+/// one, or the maximum when it has none.
+struct Load {
+    size_t input = 0;
+    x::telem::Timestamp before = x::telem::TIMESTAMP_MAX;
+};
+
 /// @brief configures the joins that a Module creates.
 struct ModuleConfig {
-    /// @brief starts a read of the newest before stored samples at or before at and
-    /// each later one, for each of the given inputs, and returns the result. A join
-    /// calls it once, with the first stamp of its primary and a before of 1, for each
-    /// other input that has a clock and no live sample at or before that stamp. A join
-    /// with no primary calls it with the first stamp of any input, for each input that
-    /// has a clock, with a before of LOOK_BACK. It checks the result at each later pass
-    /// and never blocks. While an input of the read has no live sample, the stamps wait
-    /// for the result, up to MOST samples of each input. A retry_interval after a
-    /// failure with retry, it calls it again for the inputs that failed so and still
-    /// have no live sample. Optional.
-    std::function<std::future<std::vector<Stored>>(
-        const std::vector<size_t> &inputs,
-        x::telem::Timestamp at,
-        size_t before
-    )>
+    /// @brief starts a read of the newest count stored samples at or before at and each
+    /// later one, of those that the read of the input does not stop before, for each of
+    /// loads, and returns the result. A join calls it once, with the first stamp of its
+    /// primary and a count of 1, for each other input that has a clock and no live
+    /// sample at or before that stamp. A join with no primary calls it with the first
+    /// stamp of any input, for each input that has a clock, with a count of LOOK_BACK.
+    /// It checks the result at each later pass and never blocks. While an input of the
+    /// read has no live sample, the stamps wait for the result, up to MOST samples of
+    /// each input. A retry_interval after a failure with retry, it calls it again for
+    /// the inputs that failed so and still have no live sample. Optional.
+    std::function<std::future<std::vector<
+        Stored>>(const std::vector<Load> &loads, x::telem::Timestamp at, size_t count)>
         load;
     /// @brief the time from a read that failed with retry to the next one.
     x::telem::TimeSpan retry_interval{0};
@@ -189,8 +193,15 @@ class Node : public runtime::node::Node {
     /// @brief starts a read of the inputs in loads.
     void read() {
         if (!this->cfg.load || this->loads.empty()) return;
+        std::vector<Load> wanted;
+        wanted.reserve(this->loads.size());
+        for (const auto i: this->loads)
+            wanted.push_back(
+                {.input = i,
+                 .before = this->firsts[i].value_or(x::telem::TIMESTAMP_MAX)}
+            );
         this->pending = this->cfg.load(
-            this->loads,
+            wanted,
             this->opened_at,
             this->primary == AUTOMATIC ? LOOK_BACK : 1
         );

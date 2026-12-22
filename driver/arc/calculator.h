@@ -48,13 +48,15 @@ namespace driver::arc {
 /// so that the Arc does not need the Core to compute them.
 class Calculator {
 public:
-    /// @brief returns the newest before stored samples of a channel at or before at and
-    /// each later one, as common::samples_from does. It runs on a thread of its own
-    /// that can outlive the calculator, so it must own everything that it uses.
+    /// @brief returns the newest count stored samples of a channel at or before at and
+    /// each later one before the stamp before, as common::samples_from does. It runs on
+    /// a thread of its own that can outlive the calculator, so it must own everything
+    /// that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
         const ::arc::runtime::state::ChannelDigest &ch,
         x::telem::Timestamp at,
-        size_t before
+        x::telem::Timestamp before,
+        size_t count
     )>;
 
     /// @brief where a calculator sends what it cannot compute.
@@ -228,18 +230,18 @@ private:
     /// thrown ones included, becomes the error of the input.
     static std::vector<::arc::stl::join::Stored> read_all(
         const ReadStored &read,
-        const std::vector<std::pair<size_t, StoredInput>> &reads,
+        const std::vector<std::pair<::arc::stl::join::Load, StoredInput>> &reads,
         const x::telem::Timestamp at,
-        const size_t before
+        const size_t count
     ) {
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
-        for (const auto &[input, in]: reads) {
+        for (const auto &[load, in]: reads) {
             const auto &ch = in.channel;
             auto &s = out.emplace_back();
-            s.input = input;
+            s.input = load.input;
             try {
-                auto [frame, err] = read(ch, at, before);
+                auto [frame, err] = read(ch, at, load.before, count);
                 // A calculation of a channel that stores no samples has no history.
                 if (err.matches(x::errors::UNSUPPORTED)) continue;
                 if (err) {
@@ -339,17 +341,17 @@ private:
         };
         if (this->hooks.read)
             join_cfg.load = [read = this->hooks.read, stored, causes](
-                                const std::vector<size_t> &loads,
+                                const std::vector<::arc::stl::join::Load> &loads,
                                 const x::telem::Timestamp at,
-                                const size_t before
+                                const size_t count
                             ) {
                 causes->clear();
                 std::promise<std::vector<::arc::stl::join::Stored>> promise;
                 auto result = promise.get_future();
-                std::vector<std::pair<size_t, StoredInput>> reads;
-                for (const auto i: loads)
-                    if (i < stored.size() && stored[i].has_value())
-                        reads.emplace_back(i, *stored[i]);
+                std::vector<std::pair<::arc::stl::join::Load, StoredInput>> reads;
+                for (const auto &load: loads)
+                    if (load.input < stored.size() && stored[load.input].has_value())
+                        reads.emplace_back(load, *stored[load.input]);
                 if (reads.empty()) {
                     promise.set_value({});
                     return result;
@@ -357,9 +359,9 @@ private:
                 std::thread([read,
                              reads = std::move(reads),
                              at,
-                             before,
+                             count,
                              promise = std::move(promise)]() mutable {
-                    promise.set_value(read_all(read, reads, at, before));
+                    promise.set_value(read_all(read, reads, at, count));
                 }).detach();
                 return result;
             };

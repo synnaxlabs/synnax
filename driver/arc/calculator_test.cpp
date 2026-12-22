@@ -834,7 +834,7 @@ struct Heard {
     std::mutex mu;
     std::vector<::arc::runtime::state::ChannelDigest> reads;
     /// @brief the samples that each read asked for at or before its stamp.
-    std::vector<size_t> before;
+    std::vector<size_t> counts;
     std::vector<common::Warning> warnings;
     std::vector<common::Warning> missing;
 };
@@ -923,14 +923,15 @@ Calculator load_joined(
         hooks.read = [heard, read = std::move(read)](
                          const ::arc::runtime::state::ChannelDigest &ch,
                          const x::telem::Timestamp at,
-                         const size_t before
+                         const x::telem::Timestamp before,
+                         const size_t count
                      ) {
             {
                 std::lock_guard lock(heard->mu);
                 heard->reads.push_back(ch);
-                heard->before.push_back(before);
+                heard->counts.push_back(count);
             }
-            return read(ch, at, before);
+            return read(ch, at, before, count);
         };
     return ASSERT_NIL_P(Calculator::load(calculations, cfg, std::move(hooks)));
 }
@@ -999,6 +1000,7 @@ Calculator::ReadStored read_of(x::telem::Frame &&frame) {
     auto held = std::make_shared<x::telem::Frame>(std::move(frame));
     return [held](
                const ::arc::runtime::state::ChannelDigest &,
+               x::telem::Timestamp,
                x::telem::Timestamp,
                size_t
            ) { return std::pair{held->deep_copy(), x::errors::NIL}; };
@@ -1078,9 +1080,12 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [asked = std::make_shared<std::promise<void>>(
-             std::move(asked)
-         )](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [asked = std::make_shared<std::promise<void>>(std::move(asked))](
+            const ::arc::runtime::state::ChannelDigest &,
+            x::telem::Timestamp,
+            x::telem::Timestamp,
+            size_t
+        ) {
             asked->set_value();
             return std::pair{x::telem::Frame(), x::errors::NIL};
         }
@@ -1102,6 +1107,39 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
     EXPECT_EQ(heard->reads[0].index, B_INDEX);
 }
 
+/// @brief it should read stored samples from the first stamp of the primary up to the
+/// first live stamp of the input, or with no limit when the input has no live sample.
+/// An input that time.of feeds stops at the same stamp.
+TEST(CalculatorJoinTest, ReadsStoredSamplesUpToTheFirstLiveOne) {
+    using Bounds = std::pair<x::telem::Timestamp, x::telem::Timestamp>;
+    const auto asked_for = [](const bool live, const bool times) {
+        const auto asked = std::make_shared<std::promise<Bounds>>();
+        auto calculator = load_joined(
+            {join_calculation(B, false, false, times)},
+            std::make_shared<Heard>(),
+            [asked](
+                const ::arc::runtime::state::ChannelDigest &,
+                const x::telem::Timestamp at,
+                const x::telem::Timestamp before,
+                size_t
+            ) {
+                asked->set_value({at, before});
+                return std::pair{x::telem::Frame(), x::errors::NIL};
+            }
+        );
+        auto frame = a_frame({1}, {18}, 0);
+        if (live) add(frame, B, B_INDEX, {7, 8}, {19, 20}, 0);
+        calculator.compute(frame);
+        return asked->get_future().get();
+    };
+    const x::telem::Timestamp at(secs(18));
+    for (const bool times: {false, true}) {
+        SCOPED_TRACE(times);
+        EXPECT_EQ(asked_for(true, times), Bounds(at, x::telem::Timestamp(secs(19))));
+        EXPECT_EQ(asked_for(false, times), Bounds(at, x::telem::TIMESTAMP_MAX));
+    }
+}
+
 /// @brief it should hold the stored samples of a read that lands after the first
 /// compute, for an input with no live sample yet.
 TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
@@ -1112,6 +1150,7 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
         heard,
         [gate = release.get_future().share()](
             const ::arc::runtime::state::ChannelDigest &,
+            x::telem::Timestamp,
             x::telem::Timestamp,
             size_t
         ) {
@@ -1196,9 +1235,10 @@ TEST(CalculatorJoinTest, HoldsAStoredSampleOfTheFutureFromItsStampOn) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
-            return std::pair{b_stored({5, 6}, {10, 3600}), x::errors::NIL};
-        }
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) { return std::pair{b_stored({5, 6}, {10, 3600}), x::errors::NIL}; }
     );
     std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{5});
@@ -1226,6 +1266,7 @@ TEST(CalculatorJoinTest, JoinsFromTheOldestLoadedSampleWhenThePrimaryIsFarBehind
         [values, seconds](
             const ::arc::runtime::state::ChannelDigest &,
             x::telem::Timestamp,
+            x::telem::Timestamp,
             size_t
         ) { return std::pair{b_stored(values, seconds), x::errors::NIL}; }
     );
@@ -1248,7 +1289,10 @@ TEST(CalculatorJoinTest, WarnsOfAStoredSampleWithoutItsTime) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
             auto frame = b_stored({5}, {10});
             frame.times.reset();
             return std::pair{std::move(frame), x::errors::NIL};
@@ -1469,14 +1513,16 @@ TEST(CalculatorJoinTest, LoadsAnIndexChannelInputFromTheCore) {
             [client](
                 const ::arc::runtime::state::ChannelDigest &ch,
                 const x::telem::Timestamp at,
-                const size_t before
+                const x::telem::Timestamp before,
+                const size_t count
             ) {
                 return common::samples_from(
                     client->telem,
                     ch.key,
                     ch.data_type,
                     at,
-                    before
+                    before,
+                    count
                 );
             },
             {{.key = index.key,
@@ -1501,7 +1547,10 @@ TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
             return std::pair{
                 x::telem::Frame(),
                 x::errors::Error(x::errors::UNEXPECTED, "the Core is away.")
@@ -1537,7 +1586,10 @@ TEST(CalculatorJoinTest, ShowsWhyAMissingInputDidNotLoad) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
             return std::pair{
                 x::telem::Frame(),
                 x::errors::Error(freighter::ERR_TYPE_UNREACHABLE, "The Core is away.")
@@ -1573,9 +1625,10 @@ TEST(CalculatorJoinTest, ShowsNoFailedReadForAnInputWithNoHistory) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
-            return std::pair{x::telem::Frame(), x::errors::UNSUPPORTED};
-        }
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) { return std::pair{x::telem::Frame(), x::errors::UNSUPPORTED}; }
     );
     std::uint64_t align = 0;
     for (int i = 0; i < 1000 && heard->missing.empty(); i++) {
@@ -1599,9 +1652,12 @@ TEST(CalculatorJoinTest, ReadsAtOnceAfterAResetInTheWait) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [reads = std::make_shared<std::atomic<int>>(
-             0
-         )](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [reads = std::make_shared<std::atomic<int>>(0)](
+            const ::arc::runtime::state::ChannelDigest &,
+            x::telem::Timestamp,
+            x::telem::Timestamp,
+            size_t
+        ) {
             if ((*reads)++ > 0) return std::pair{b_history(), x::errors::NIL};
             return std::pair{
                 x::telem::Frame(),
@@ -1638,6 +1694,7 @@ TEST(CalculatorJoinTest, NeverWaitsForAReadThatDoesNotReturn) {
             heard,
             [gate = release.get_future().share()](
                 const ::arc::runtime::state::ChannelDigest &,
+                x::telem::Timestamp,
                 x::telem::Timestamp,
                 size_t
             ) {
@@ -1749,9 +1806,10 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     auto calculator = load_joined(
         {join_calculation(V, true)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
-            return std::pair{x::telem::Frame(), x::errors::NIL};
-        }
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) { return std::pair{x::telem::Frame(), x::errors::NIL}; }
     );
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     x::telem::Series v(std::vector{4.0});
@@ -1770,9 +1828,10 @@ TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
-            return std::pair{b_history(), x::errors::NIL};
-        }
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) { return std::pair{b_history(), x::errors::NIL}; }
     );
     std::vector<double> joined;
     for (std::uint64_t i = 0; i < 5000 && joined.empty(); i++) {
@@ -1799,7 +1858,10 @@ TEST(CalculatorJoinTest, SendsNoTimeForAPrimaryWithNoTime) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             return std::pair{b_stored({7}, {1}), x::errors::NIL};
         }
@@ -1833,7 +1895,10 @@ TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             return std::pair{b_stored({7}, {1}), x::errors::NIL};
         }
@@ -1865,9 +1930,10 @@ TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto calculator = load_joined(
         {calculation(A, JOINED, "neg")},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
-            return std::pair{x::telem::Frame(), x::errors::NIL};
-        }
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) { return std::pair{x::telem::Frame(), x::errors::NIL}; }
     );
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     calculator.compute(frame);
@@ -1924,6 +1990,7 @@ TEST(CalculatorAutomaticTest, LoadsEachInputWithItsLastSamples) {
         heard,
         [](const ::arc::runtime::state::ChannelDigest &ch,
            x::telem::Timestamp,
+           x::telem::Timestamp,
            size_t) {
             return std::pair{
                 ch.key == B ? b_history() : x::telem::Frame(),
@@ -1937,7 +2004,7 @@ TEST(CalculatorAutomaticTest, LoadsEachInputWithItsLastSamples) {
     ASSERT_EQ(heard->reads.size(), 2U);
     EXPECT_EQ(heard->reads[0].key, A);
     EXPECT_EQ(heard->reads[1].key, B);
-    EXPECT_EQ(heard->before, std::vector<size_t>(2, ::arc::stl::join::LOOK_BACK));
+    EXPECT_EQ(heard->counts, std::vector<size_t>(2, ::arc::stl::join::LOOK_BACK));
 }
 
 /// @brief it should give an output to a sample that came before the read of a quiet
@@ -1948,6 +2015,7 @@ TEST(CalculatorAutomaticTest, GivesAnOutputToASampleFromBeforeTheReadLanded) {
         {join_calculation(B, false, true)},
         heard,
         [](const ::arc::runtime::state::ChannelDigest &ch,
+           x::telem::Timestamp,
            x::telem::Timestamp,
            size_t) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1992,6 +2060,7 @@ TEST(CalculatorAutomaticTest, ShowsAFailedReadAfterOneSample) {
         {join_calculation(B, false, true)},
         heard,
         [](const ::arc::runtime::state::ChannelDigest &ch,
+           x::telem::Timestamp,
            x::telem::Timestamp,
            size_t) {
             return std::pair{
@@ -2070,6 +2139,7 @@ TEST(CalculatorAutomaticTest, SeesOneClockWhenTheTimeIsLongerThanTheData) {
 /// B, and each other channel none.
 Calculator::ReadStored read_negated() {
     return [](const ::arc::runtime::state::ChannelDigest &ch,
+              x::telem::Timestamp,
               x::telem::Timestamp,
               size_t) {
         x::telem::Frame frame(1);
