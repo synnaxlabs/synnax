@@ -274,7 +274,9 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				handled = &handledErrors{}
 				shared  = GenerateChannelKey()
 				clock   = GenerateChannelKey()
-				own     = []cesium.ChannelKey{shared + 1, shared + 2, shared + 3}
+				own     = []cesium.ChannelKey{
+					GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey(),
+				}
 				chTypes = map[cesium.ChannelKey]telem.DataType{
 					shared: telem.Int64T, clock: telem.TimestampT,
 				}
