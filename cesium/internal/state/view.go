@@ -36,6 +36,9 @@ type segEntry struct {
 	dur         durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
+	// own is the end of the latest samples that the holder stored at stamps of its own,
+	// or zero.
+	own telem.TimeStamp
 	// commits holds the alignment and first stamp of each commit of the segment that no
 	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart
@@ -121,11 +124,6 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	// left is what the writer of the latest samples left when it closed or gave the key
-	// away. leftLast is what the last writer to do so left, of those that stored
-	// samples
-	// of their own. A bounded writer leaves nothing.
-	left, leftLast gain
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
 	pub   atomic.Pointer[Channel]

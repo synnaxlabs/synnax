@@ -2765,6 +2765,41 @@ var _ = Describe("Writer", func() {
 				false, true, int64(0), state.Gain{End: 111}),
 		)
 
+		It("Should return the latest samples that one of three writers left meanwhile",
+			func(ctx SpecContext) {
+				early := session(1, 5)
+				store(early)
+				Expect(early.Close()).To(Succeed())
+				earlier := func(n uint64, start int64) *state.Writer {
+					cfg := clockWriter(start, false, 5)
+					cfg.Session = n
+					return open(cfg)
+				}
+				second := earlier(2, 70)
+				waiting := session(4, 5)
+				storeAt(second, 70)
+				Expect(second.Close()).To(Succeed())
+				third := earlier(3, 50)
+				storeAt(third, 50)
+				Expect(third.Close()).To(Succeed())
+				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 81, Session: 2}))
+			})
+
+		It("Should return what a writer stored before the samples that it found",
+			func(ctx SpecContext) {
+				first := session(1, 5)
+				store(first)
+				silent := session(2, 5)
+				Expect(first.Close()).To(Succeed())
+				Expect(silent.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				waiting := session(3, 5)
+				MustSucceed(silent.Seal(5))
+				storeAt(silent, 50)
+				Expect(silent.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
+				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 61, Session: 2}))
+			})
+
 		It("Should return an end with no session when the writer before closed before "+
 			"the open, also through writers that committed nothing", func(
 			ctx SpecContext,
