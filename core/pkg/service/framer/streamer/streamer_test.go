@@ -1765,11 +1765,12 @@ var _ = Describe("Streamer", Ordered, func() {
 
 		// stampsOf returns the stamps of clock in res.
 		stampsOf := func(res streamer.Response, clock channel.Key) []telem.TimeStamp {
-			var stamps []telem.TimeStamp
-			for _, s := range res.Frame.Get(clock).Series {
-				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-			}
-			return stamps
+			return lo.FlatMap(
+				res.Frame.Get(clock).Series,
+				func(s telem.Series, _ int) []telem.TimeStamp {
+					return s.Unmarshal[telem.TimeStamp]()
+				},
+			)
 		}
 
 		// shown returns the stamps that a client shows for the index of src in res. A
@@ -1826,7 +1827,6 @@ var _ = Describe("Streamer", Ordered, func() {
 		// receive takes responses until each of calcs has count samples and the stream
 		// is then quiet.
 		receive := func(
-			src source,
 			outlet confluence.Outlet[streamer.Response],
 			count int,
 			calcs ...channel.Key,
@@ -1901,9 +1901,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				}
 				_, outlet := open(ctx, cfg)
 				written := write(src, 0, 50, 4, factor)
-				var stamps []telem.TimeStamp
+				stamps := make([]telem.TimeStamp, 0, len(written))
 				for _, res := range receive(
-					src, outlet, len(written), calcsOf(src, cfg.Keys)...,
+					outlet, len(written), calcsOf(src, cfg.Keys)...,
 				) {
 					expectTimed(Default, src, res)
 					stamps = append(stamps, shown(src, res)...)
@@ -1941,7 +1941,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			})
 			written := write(src, 0, 50, 4, 1)
 			for _, res := range receive(
-				src, outlet, len(written), src.sum, src.double,
+				outlet, len(written), src.sum, src.double,
 			) {
 				expectTimed(Default, src, res)
 				Expect(shown(src, res)).To(BeEmpty())
@@ -1971,7 +1971,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				WithPolling(time.Millisecond).
 				Should(Succeed())
 			added := write(src, 200, 50, 4, 1)
-			for _, res := range receive(src, outlet, len(added), src.sum) {
+			for _, res := range receive(outlet, len(added), src.sum) {
 				expectTimed(Default, src, res)
 				stamps = append(stamps, shown(src, res)...)
 			}
@@ -1991,7 +1991,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// opened, so the probe gets each one last.
 			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
 			written := write(src, 0, 5, 4, 1)
-			receive(src, probe, len(written), src.sum)
+			receive(probe, len(written), src.sum)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.input},
 				AckRequested: true,
@@ -2018,8 +2018,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(responses).To(BeNumerically("<", 5))
 			Expect(stamps).To(Equal(written))
 			added := write(src, len(written), 5, 4, 1)
-			var after []telem.TimeStamp
-			for _, res := range receive(src, outlet, len(added), src.input) {
+			after := make([]telem.TimeStamp, 0, len(added))
+			for _, res := range receive(outlet, len(added), src.input) {
 				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())
 				after = append(after, shown(src, res)...)
 			}
