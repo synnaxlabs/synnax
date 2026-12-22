@@ -43,9 +43,6 @@ type options struct {
 	gcCfg     GCConfig
 	fileSize  telem.Size
 	chunkSize int64
-	// restartInterval is how long the garbage collector waits before it restarts after
-	// a panic.
-	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
 	// clearHandler receives the marker of each kind of fault that cleared.
@@ -77,9 +74,8 @@ func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dir
 
 func newOptions(dirname string, opts ...Option) (*options, error) {
 	o := &options{
-		dirname:         dirname,
-		chunkSize:       defaultChunkSize,
-		restartInterval: time.Second,
+		dirname:   dirname,
+		chunkSize: defaultChunkSize,
 	}
 	for _, opt := range opts {
 		opt(o)
