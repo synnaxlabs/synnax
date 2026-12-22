@@ -204,7 +204,7 @@ func boundKey(s *node.State, channelIdx int, configured uint32) uint32 {
 
 // maxStretches bounds the stretches of a bound clock that a source holds. Each break in
 // the stamps of an index starts a stretch.
-const maxStretches = 64
+const maxStretches = 65
 
 type source struct {
 	*node.State
