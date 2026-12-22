@@ -392,7 +392,7 @@ var _ = Describe("Framer", func() {
 			Expect(w.Close()).To(Succeed())
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				Expression: fmt.Sprintf("return 10 / %s", data.Name),
+				Expression: "return 10 / " + data.Name,
 			}))
 			client, server := freightertestutil.NewStreams[
 				apiframer.IteratorRequest,
