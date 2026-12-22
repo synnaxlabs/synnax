@@ -1,0 +1,426 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package sift_test
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
+)
+
+// The Driver opens a live writer after an outage, then stores the samples of the outage
+// behind it. These specs write samples at milliseconds after base, a time after the
+// first start of the task.
+var _ = Describe("Late data", func() {
+	var (
+		f        *sift.Factory
+		server   *fake.Server
+		dev      environment.Environment
+		idx      channel.Channel
+		ch       channel.Channel
+		t        task.Task
+		dt       driver.Task
+		base     telem.TimeStamp
+		channels channel.Keys
+	)
+
+	start := func(ctx context.Context) {
+		GinkgoHelper()
+		t.Config = toJSON(map[string]any{
+			"device":     dev.Key,
+			"asset":      "stand",
+			"channels":   channels,
+			"auto_start": true,
+		})
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
+			To(Succeed())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		started := dt
+		DeferCleanup(func(ctx SpecContext) { Expect(started.Stop(ctx)).To(Succeed()) })
+		StartRun(started.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).
+			Should(HaveField("Message", "Started task"))
+	}
+
+	at := func(ms int) telem.TimeStamp {
+		return base.Add(telem.TimeSpan(ms) * telem.Millisecond)
+	}
+
+	openWriter := func(
+		ctx context.Context,
+		ms int,
+		mode framer.WriterMode,
+		keys ...channel.Key,
+	) *framer.Writer {
+		GinkgoHelper()
+		return MustSucceed(framerSvc.OpenWriter(
+			context.WithoutCancel(ctx),
+			framer.WriterConfig{
+				Keys:             keys,
+				Start:            at(ms),
+				Mode:             mode,
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+			},
+		))
+	}
+
+	// put writes one sample of idx and of ch at each time. The value is the time.
+	put := func(w *framer.Writer, times ...int) {
+		GinkgoHelper()
+		var (
+			stamps = make([]telem.TimeStamp, len(times))
+			values = make([]float64, len(times))
+		)
+		for i, ms := range times {
+			stamps[i], values[i] = at(ms), float64(ms)
+		}
+		Expect(MustSucceed(w.Write(frame.NewMulti(
+			channel.Keys{idx.Key(), ch.Key()},
+			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+		)))).To(BeTrue())
+	}
+
+	// store stores samples of idx and ch with a writer that does not stream them.
+	store := func(ctx context.Context, times ...int) {
+		GinkgoHelper()
+		w := openWriter(
+			ctx, times[0], framer.WriterModePersistOnly, idx.Key(), ch.Key(),
+		)
+		put(w, times...)
+		Expect(w.Close()).To(Succeed())
+	}
+
+	values := func() []any {
+		points := server.Points("stand", ch.Name)
+		vs := make([]any, len(points))
+		for i, p := range points {
+			vs[i] = p.Value
+		}
+		return vs
+	}
+
+	// expectOnce asserts that Sift gets each value, and none of them twice. The server
+	// keeps one value for each time, so only the count of requests shows a repeat.
+	expectOnce := func(want ...any) {
+		GinkgoHelper()
+		Eventually(values).WithTimeout(5 * time.Second).Should(ConsistOf(want...))
+		Consistently(server.Received).WithTimeout(200 * time.Millisecond).
+			Should(Equal(len(want)))
+		Expect(values()).To(ConsistOf(want...))
+	}
+
+	progressOf := func(ctx context.Context) (sift.ProgressStatus, error) {
+		var s sift.ProgressStatus
+		err := statusSvc.NewRetrieve[sift.StreamDetails]().
+			Where(status.MatchKeys[sift.StreamDetails](sift.ProgressKey(t.Key))).
+			Entry(&s).
+			Exec(ctx, db)
+		return s, err
+	}
+
+	fillsOf := func(ctx context.Context) ([]sift.Fill, error) {
+		s, err := progressOf(ctx)
+		return s.Details.Fills, err
+	}
+
+	// expectSent asserts that Sift confirms n samples, and no more, of the last start.
+	expectSent := func(ctx context.Context, n int) {
+		GinkgoHelper()
+		description := func() (string, error) {
+			s, err := progressOf(ctx)
+			return s.Description, err
+		}
+		want := HavePrefix(fmt.Sprintf("Sent %d samples ", n))
+		Eventually(description).Should(want)
+		Consistently(description).WithTimeout(200 * time.Millisecond).Should(want)
+	}
+
+	fill := func(key channel.Key, first, last int) sift.Fill {
+		return sift.Fill{Channel: key, TimeRange: at(first).Range(at(last) + 1)}
+	}
+
+	BeforeEach(func(ctx SpecContext) {
+		f = openFactory(factoryConfig())
+		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
+		dev = createEnvironment(ctx, sift.Properties{
+			URI:    server.Address(),
+			APIKey: createAPIKey(ctx, fakeKey),
+		})
+		idx = createIndex(ctx)
+		ch = createData(ctx, idx)
+		channels = channel.Keys{ch.Key()}
+		t = newTask(ctx, sift.StreamTaskType, nil)
+	})
+
+	// startLive starts the task, then streams samples at 10 and 11 ms.
+	startLive := func(ctx context.Context) *framer.Writer {
+		GinkgoHelper()
+		start(ctx)
+		base = telem.Now()
+		live := openWriter(
+			ctx, 10, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+		)
+		DeferCleanup(func() { Expect(live.Close()).To(Succeed()) })
+		put(live, 10, 11)
+		Eventually(values).Should(ConsistOf(10.0, 11.0))
+		return live
+	}
+
+	It("Should send the samples of an outage that a writer stores behind the live one",
+		func(ctx SpecContext) {
+			live := startLive(ctx)
+			store(ctx, 5, 6)
+			store(ctx, 7)
+			put(live, 12)
+			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0, 12.0)
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			Expect(progressOf(ctx)).To(HaveField(
+				"Details.Positions",
+				HaveExactElements(sift.Position{Index: idx.Key(), Time: at(12) + 1}),
+			))
+		})
+
+	It("Should send the samples that a streaming writer stores at an earlier time",
+		func(ctx SpecContext) {
+			live := startLive(ctx)
+			Expect(live.Close()).To(Succeed())
+			w := openWriter(
+				ctx, 5, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+			)
+			put(w, 5, 6, 7)
+			Expect(w.Close()).To(Succeed())
+			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		})
+
+	It("Should not send them again after a restart", func(ctx SpecContext) {
+		live := startLive(ctx)
+		store(ctx, 5, 6, 7)
+		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		put(live, 12)
+		start(ctx)
+		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0, 12.0)
+	})
+
+	It("Should send the samples stored while the task is stopped",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			store(ctx, 5, 6, 7)
+			start(ctx)
+			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+		})
+
+	It("Should save within a second or so the late data of a stopped task",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			store(ctx, 5, 6, 7)
+			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
+				Should(HaveExactElements(fill(idx.Key(), 5, 7)))
+			Expect(progressOf(ctx)).To(HaveField("Message", "Sent to Sift"))
+		})
+
+	It("Should send after it opens the samples stored just before the Core closes",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			store(ctx, 5, 6, 7)
+			Expect(f.Close()).To(Succeed())
+			Expect(fillsOf(ctx)).To(HaveExactElements(fill(idx.Key(), 5, 7)))
+			f = openFactory(factoryConfig())
+			start(ctx)
+			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		})
+
+	It("Should send the samples stored between the saved position and the live one",
+		func(ctx SpecContext) {
+			// A second writer leaves a gap in storage for the late sample.
+			Expect(startLive(ctx).Close()).To(Succeed())
+			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+				"Details.Positions",
+				HaveExactElements(HaveField("Time", at(11)+1)),
+			))
+			// Sift confirms nothing now, so only the position of the reader moves.
+			server.Pause()
+			DeferCleanup(server.Resume)
+			live := DeferClose(openWriter(
+				ctx, 30, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+			))
+			put(live, 30)
+			Consistently(progressOf).WithArguments(ctx).
+				WithTimeout(200 * time.Millisecond).
+				Should(HaveField(
+					"Details.Positions",
+					HaveExactElements(HaveField("Time", at(11)+1)),
+				))
+			store(ctx, 20)
+			server.Resume()
+			expectOnce(10.0, 11.0, 20.0, 30.0)
+		})
+
+	It("Should keep late data that Sift does not confirm for the next start",
+		func(ctx SpecContext) {
+			f = openFactory(heldRetryConfig(timetestutil.NewClock(time.Now())))
+			startLive(ctx)
+			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
+			store(ctx, 5, 6, 7)
+			Eventually(taskStatus).WithArguments(ctx, t).
+				Should(HaveField("Message", "Failed to send data to Sift"))
+			Expect(dt.Stop(ctx)).To(Succeed())
+			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
+				Should(HaveExactElements(fill(idx.Key(), 5, 7)))
+			start(ctx)
+			Eventually(values).WithTimeout(5 * time.Second).
+				Should(ConsistOf(5.0, 6.0, 7.0, 10.0, 11.0))
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			// The server also counts the requests of the failed attempt, so this counts
+			// the confirmed samples of the second start.
+			expectSent(ctx, 3)
+		})
+
+	It("Should send only the channel that is written alone on old times",
+		func(ctx SpecContext) {
+			other := createData(ctx, idx)
+			channels = append(channels, other.Key())
+			startLive(ctx)
+			store(ctx, 5, 6)
+			expectOnce(5.0, 6.0, 10.0, 11.0)
+			alone := func(ms int, values ...float64) {
+				GinkgoHelper()
+				w := openWriter(
+					ctx, ms, framer.WriterModePersistOnly, other.Key(),
+				)
+				Expect(MustSucceed(w.Write(frame.NewUnary(
+					other.Key(), telem.NewSeries(values),
+				)))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			alone(10, 100, 110)
+			alone(5, 50, 60)
+			otherPoints := func() []fake.Point {
+				return server.Points("stand", other.Name)
+			}
+			Eventually(otherPoints).Should(ContainElements(
+				HaveField("Value", 50.0), HaveField("Value", 60.0),
+			))
+			Expect(values()).To(ConsistOf(5.0, 6.0, 10.0, 11.0))
+			// A value of ch that goes out again would add to the count.
+			expectSent(ctx, 4+len(otherPoints()))
+		})
+
+	It("Should send nothing for a delete behind its position", func(ctx SpecContext) {
+		startLive(ctx)
+		store(ctx, 5, 6, 7)
+		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		Expect(framerSvc.DeleteTimeRange(
+			ctx,
+			channel.Keys{idx.Key(), ch.Key()},
+			at(6).Range(at(7)),
+		)).To(Succeed())
+		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+	})
+
+	It("Should leave out a channel whose late data has a type that Sift cannot take",
+		func(ctx SpecContext) {
+			mixed := createData(ctx, idx)
+			channels = append(channels, mixed.Key())
+			Expect(startLive(ctx).Close()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
+			write(ctx, idx, mixed, []telem.TimeStamp{at(5)}, telem.NewSeriesV("late"))
+			// The warning replaces the status that says the task started, so this
+			// waits for the warning instead.
+			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+			StartRun(dt.Run)
+			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Left channels out of the Sift stream"),
+				HaveField("Description", ContainSubstring(mixed.Name)),
+			))
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+			Expect(values()).To(ConsistOf(10.0, 11.0))
+		})
+
+	It("Should not send samples from before its first start", func(ctx SpecContext) {
+		startLive(ctx)
+		store(ctx, -60_000, -50_000)
+		expectOnce(10.0, 11.0)
+		Expect(fillsOf(ctx)).To(BeEmpty())
+	})
+
+	It("Should not bring back a progress status that the user deleted",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Delete(ctx, sift.ProgressKey(t.Key))
+			})).To(Succeed())
+			store(ctx, 5, 6)
+			// The close saves what no save holds yet.
+			Expect(f.Close()).To(Succeed())
+			Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
+			f = openFactory(factoryConfig())
+			Eventually(telem.Now).Should(BeNumerically(">", at(12)))
+			start(ctx)
+			Consistently(values).WithTimeout(200 * time.Millisecond).
+				Should(ConsistOf(10.0, 11.0))
+		})
+
+	It("Should drop the late data of a channel that its config leaves out",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			store(ctx, 5, 6)
+			kept := createData(ctx, createIndex(ctx))
+			channels = channel.Keys{kept.Key()}
+			start(ctx)
+			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			Expect(values()).To(ConsistOf(10.0, 11.0))
+		})
+
+	It("Should save nothing for a task that was deleted", func(ctx SpecContext) {
+		startLive(ctx)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return taskSvc.NewWriter(tx).Delete(ctx, t.Key, false)
+		})).To(Succeed())
+		store(ctx, 5, 6)
+		Eventually(func() error {
+			_, err := progressOf(ctx)
+			return err
+		}).Should(MatchError(query.ErrNotFound))
+		Expect(f.Close()).To(Succeed())
+		Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
+	})
+})

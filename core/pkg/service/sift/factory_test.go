@@ -59,10 +59,14 @@ var _ = Describe("Factory", func() {
 	Describe("OpenFactory", func() {
 		DescribeTable(
 			"Should require each service",
-			func(field string, unset func(*sift.FactoryConfig)) {
+			func(
+				ctx SpecContext,
+				field string,
+				unset func(*sift.FactoryConfig),
+			) {
 				cfg := factoryConfig()
 				unset(&cfg)
-				Expect(sift.OpenFactory(cfg)).Error().To(And(
+				Expect(sift.OpenFactory(ctx, cfg)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(field+": must be non-nil"),
 				))
@@ -91,17 +95,21 @@ var _ = Describe("Factory", func() {
 			Entry("task", "task", func(c *sift.FactoryConfig) { c.Task = nil }),
 		)
 
-		It("Should reject a checkpoint interval that is not positive", func() {
+		It("Should reject a checkpoint interval that is not positive", func(
+			ctx SpecContext,
+		) {
 			cfg := factoryConfig()
 			cfg.CheckpointInterval = -telem.Second
-			Expect(sift.OpenFactory(cfg)).Error().
+			Expect(sift.OpenFactory(ctx, cfg)).Error().
 				To(MatchError("checkpoint_interval: must be positive"))
 		})
 
-		It("Should reject a retry that the default cap makes invalid", func() {
+		It("Should reject a retry that the default cap makes invalid", func(
+			ctx SpecContext,
+		) {
 			cfg := factoryConfig()
 			cfg.Retry = breaker.Config{BaseInterval: 45 * time.Second}
-			Expect(sift.OpenFactory(cfg)).Error().To(And(
+			Expect(sift.OpenFactory(ctx, cfg)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"retry.max_interval: must be zero or at least base_interval",

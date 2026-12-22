@@ -163,21 +163,30 @@ func sortChannels(channels []channel.Channel) {
 }
 
 // widen sets the data type of each channel of flows to the one type that holds its
-// declared type and the type of each of its stored samples in tr, by telem.Widen. It
-// leaves out each channel that has no such type, such as one with text and numbers,
-// and each flow that then has no channel, and returns a validation error that names
-// each channel left out. It returns that error as err when no flow is left.
+// declared type and the type of each of its stored samples in tr, by telem.Widen. A
+// channel with an entry in since, for its key or its index, starts there instead when
+// that is earlier. widen leaves out each channel that has no such type, such as one
+// with text and numbers, and each flow that then has no channel, and returns a
+// validation error that names each channel left out. It returns that error as err when
+// no flow is left.
 func widen(
 	ctx context.Context,
 	svc *channel.Service,
 	flows []flow,
 	tr telem.TimeRange,
+	since map[channel.Key]telem.TimeStamp,
 ) (widened []flow, dropped []error, err error) {
 	widened = make([]flow, 0, len(flows))
 	for _, f := range flows {
 		kept := make([]channel.Channel, 0, len(f.channels))
 		for _, ch := range f.channels {
-			stored, err := svc.DataTypes(ctx, ch.Key(), tr)
+			sent := tr
+			for _, key := range []channel.Key{ch.Key(), ch.Index()} {
+				if s, ok := since[key]; ok {
+					sent.Start = min(sent.Start, s)
+				}
+			}
+			stored, err := svc.DataTypes(ctx, ch.Key(), sent)
 			if err != nil {
 				return nil, nil, err
 			}

@@ -139,9 +139,10 @@ func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
 			s.unindexed[index].Remove(key)
 		}
 	}
+	s.engine.cfg.Fills.confirm(cp.filled)
 	through := s.through()
-	if !cp.always && s.pending == 0 && maps.Equal(s.sent, s.confirmed) &&
-		through == s.reported {
+	if !cp.always && len(cp.filled) == 0 && s.pending == 0 &&
+		maps.Equal(s.sent, s.confirmed) && through == s.reported {
 		return s.engine.report(ctx, s.progress)
 	}
 	maps.Copy(s.confirmed, s.sent)
