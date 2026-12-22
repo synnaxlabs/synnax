@@ -63,8 +63,8 @@ export class ClockTimes {
 
   /**
    * @returns the stamps at the alignments of series, or null when one is missing. They
-   * can come from several time series: a read that asks for an index gives its samples in
-   * the steps of the index, not in those of the channels on it.
+   * can come from several time series: a read that asks for an index gives its samples
+   * in the steps of the index, not in those of the channels on it.
    */
   at(series: Series): Series | null {
     const step = series.alignmentMultiple;
