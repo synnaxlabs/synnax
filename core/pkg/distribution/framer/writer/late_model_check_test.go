@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // lateModel holds what an Arc's writer and other writers of one clock sent, and what
@@ -185,6 +186,42 @@ func (m *lateModel) expectStored(ctx context.Context, db *testDB, when string) {
 	}
 }
 
+// otherWrites is the number of the first write of the other writers in a lateMoveCase.
+const otherWrites = 500
+
+// expectMoved checks that db holds each sample that the stream sent, and that each
+// other stored sample of a channel is more than a second older than a sample of
+// another writer that the stream sent.
+func (m *lateModel) expectMoved(ctx context.Context, db *testDB) {
+	GinkgoHelper()
+	for i, key := range m.data {
+		k := cesium.ChannelKey(key)
+		got := map[int64]bool{}
+		for _, series := range MustSucceed(
+			db.Read(ctx, telem.TimeRangeMax, k),
+		).Get(k).Series {
+			for _, value := range series.Unmarshal[int64]() {
+				got[value] = true
+			}
+		}
+		var newest int64
+		for value := range m.streams[key] {
+			Expect(got[value]).To(BeTrue(), "channel %d lost %d%s", i, value, m.story())
+			if value%1000 >= otherWrites {
+				newest = max(newest, value/1000)
+			}
+		}
+		for value := range got {
+			if m.streams[key][value] == 0 {
+				Expect(value/1000).To(
+					BeNumerically("<", newest-1),
+					"channel %d kept %d from the stream%s", i, value, m.story(),
+				)
+			}
+		}
+	}
+}
+
 var _ = Describe("Late samples against a model", func() {
 	DescribeTable("Should store what it streams, name the rest as late, and go on",
 		func(ctx SpecContext, from uint64, deletes bool) {
@@ -198,7 +235,7 @@ var _ = Describe("Late samples against a model", func() {
 		Entry("with deletes, more keys", uint64(3000), true),
 	)
 
-	DescribeTable("Should store exactly what it streams while control moves",
+	DescribeTable("Should store what it streams, and stream all but old samples, while control moves",
 		func(ctx SpecContext, from uint64) {
 			for key := from; key < from+15; key++ {
 				lateMoveCase(ctx, key)
@@ -248,13 +285,13 @@ func lateMoveCase(ctx SpecContext, runKey uint64) {
 			Expect(arc.Write(m.frame(keys, stamps))).Error().ToNot(HaveOccurred())
 		}
 	}()
-	other := &lateModel{clock: m.clock, write: 500}
+	other := &lateModel{clock: m.clock, write: otherWrites}
 	for i := 0; ; i++ {
 		select {
 		case <-done:
 			Expect(arc.Close()).To(Succeed())
 			m.drain()
-			m.expectStored(ctx, db, "after the close")
+			m.expectMoved(ctx, db)
 			return
 		default:
 		}
@@ -263,13 +300,18 @@ func lateMoveCase(ctx SpecContext, runKey uint64) {
 		}[rng.IntN(3)]
 		name := fmt.Sprintf("other %d", i)
 		start := front.Load() + 3
-		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+		w, err := db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 			ControlSubject: control.Subject{Key: name, Name: name},
 			Keys:           otherKeys,
 			Start:          telem.TimeStamp(start) * telem.SecondTS,
 			Authorities:    []control.Authority{200},
 			SkipsLate:      new(true),
-		}))
+		})
+		if err != nil {
+			// The Arc stored a sample at start in the meantime.
+			Expect(err).To(MatchError(validate.ErrValidation))
+			continue
+		}
 		if len(otherKeys) > 1 {
 			Expect(w.Write(other.frame(otherKeys, []int64{start, start + 1}))).
 				Error().ToNot(HaveOccurred())
