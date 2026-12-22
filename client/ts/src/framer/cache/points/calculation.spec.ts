@@ -837,3 +837,46 @@ describe("Points of a calculation on a clock of its own", () => {
     });
   });
 });
+
+describe("Late outputs around the edge of a raw block", () => {
+  const EDGE = 65_536;
+
+  it.each([
+    ["before the edge, after a read just past it", EDGE + 300, 200],
+    ["before the edge, after a read long past it", EDGE + 1400, 1400],
+    ["inside one block", EDGE - 1000, 1400],
+  ])("should draw an output that arrives %s", async (_, now, silent) => {
+    const all = led(A, 0, EDGE + 3000, 100);
+    const history = all.filter((o) => o.ms < now - silent);
+    const late = all.filter((o) => o.ms >= now - silent && o.ms < now);
+    const next = all.filter((o) => o.ms >= now);
+    const core = new CalcCore(history, now);
+    await using(core, async (feed) => {
+      const sub = await joined(core, feed, 120);
+      core.stream(late);
+      next.forEach((o) => core.stream([o]));
+      await expectDrawn(sub, all);
+    });
+  });
+
+  it("should draw an output that arrives while the read is under way", async () => {
+    const now = EDGE + 300;
+    const all = led(A, 0, EDGE + 3000, 100);
+    const core = new CalcCore([], now);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    core.gate = promise;
+    await using(core, async (feed) => {
+      const sub = live(feed, 120);
+      sub.onChange(() => sub.value(CALC));
+      await expect.poll(() => core.core.streams(CALC), POLL).toBe(true);
+      all
+        .filter((o) => o.ms >= now - 200 && o.ms < now)
+        .forEach((o) => core.stream([o]));
+      core.history = all.filter((o) => o.ms < now - 200);
+      resolve();
+      await expect.poll(() => sub.value(CALC).status.variant, POLL).toBe("success");
+      all.filter((o) => o.ms >= now).forEach((o) => core.stream([o]));
+      await expectDrawn(sub, all);
+    });
+  });
+});
