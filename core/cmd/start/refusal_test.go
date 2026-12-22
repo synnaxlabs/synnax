@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -39,7 +40,11 @@ func storeArgon2idUser(ctx context.Context, dir string, unreadable bool) {
 	GinkgoHelper()
 	layer := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version.Get()},
+		storage.LayerConfig{
+			Dirname:     dir,
+			Version:     version.Get(),
+			LogFileSize: LogFileSize,
+		},
 	))
 	secretsKey := MustSucceed(secret.LoadEncryptionKey(
 		alamos.Instrumentation{},

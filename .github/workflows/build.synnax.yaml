@@ -906,7 +906,7 @@ jobs:
         if:
           inputs.console && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
-        run: cp -r console/dist/* core/pkg/console/dist/
+        run: cp -R console/dist/* core/pkg/console/dist/
 
       - name: Copy Console to assets (Windows)
         if:
@@ -996,9 +996,9 @@ jobs:
         run: |
           info=$(go version -m "synnax-v$VERSION$EXE")
           echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
-          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
-          echo "$info" | grep -q -- "-tags=.*tlsoverlay"
-          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
+          grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
+          grep -q -- "-tags=.*tlsoverlay" <<< "$info"
+          grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'

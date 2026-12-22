@@ -47,6 +47,7 @@ cpp: &cpp
   - scripts/sanitizers/**
 
 go: &go
+  - .github/scripts/fetch_history.sh
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py

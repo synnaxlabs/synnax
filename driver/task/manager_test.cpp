@@ -40,6 +40,7 @@
 
 #include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
@@ -948,8 +949,7 @@ TEST_F(TaskManagerTest, DeployOnStart) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(task.key));
     ASSERT_FALSE(task.config_hash.empty());
@@ -1184,10 +1184,14 @@ TEST_F(TaskManagerTest, BootLeavesAnAutoStartTaskOnItsOwnStatus) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
     start_manager(std::make_unique<AutoStartTaskFactory>());
-    const auto got = statuses_until_command(task);
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
+    // Read before the command, whose answer can replace a status that still waits.
+    std::vector<synnax::task::Status> got;
+    WAIT_FOR_TASK_STATUS(streamer, task, [&](const synnax::task::Status &s) {
+        got.push_back(s);
         return s.message == "Started task" && s.description != "stored";
-    }));
+    });
+    const auto after = statuses_until_command(task);
+    got.insert(got.end(), after.begin(), after.end());
     for (const auto &s: got)
         EXPECT_NE(s.message, "Task stopped");
 }
@@ -2618,7 +2622,7 @@ TEST_F(TaskManagerTest, Command) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     send_cmd(
@@ -2728,7 +2732,7 @@ TEST_F(TaskManagerTest, StopOnShutdown) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     manager->stop();
     thread.join();
@@ -2754,7 +2758,7 @@ TEST_F(TaskManagerTest, ParallelConfig) {
     ASSERT_NO_FATAL_FAILURE(create_task(echo, rack, "e"));
     send_start(client, echo, unique_key("start-e"));
     auto s = WAIT_FOR_TASK_STATUS(streamer, echo, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(echo.key));
 
@@ -2776,7 +2780,7 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 }
 
@@ -2970,7 +2974,7 @@ TEST_F(TaskManagerTest, RapidReconfigure) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-0"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     for (int i = 0; i < 5; i++) {
@@ -3822,15 +3826,17 @@ TEST_F(TaskManagerTest, StopRunsAfterAQueuedBootDeploy) {
     );
     EXPECT_EQ(start.message, "Stopped task");
     f->released = true;
-    std::vector<synnax::task::Status> got;
-    WAIT_FOR_TASK_STATUS(streamer, queued, [&](const synnax::task::Status &s) {
-        got.push_back(s);
-        return s.details.cmd == unique_key("queued-stop");
-    });
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
-        return s.message == "Started task";
-    }));
-    EXPECT_NE(got.back().description, "The stop cancelled the start.");
+    const auto stop = WAIT_FOR_TASK_STATUS(
+        streamer,
+        queued,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == unique_key("queued-stop");
+        }
+    );
+    // The instance that the deploy built answers the stop.
+    EXPECT_EQ(f->configures.load(), 2);
+    EXPECT_EQ(stop.details.config_hash, queued.config_hash);
+    EXPECT_NE(stop.description, "The stop cancelled the start.");
 }
 
 /// @brief it should cancel the start that a worker runs and answer a second start of
@@ -4835,7 +4841,7 @@ protected:
         EXPECT_TRUE(this->canceler->is_cancelled());
         auto join = std::async(std::launch::async, [&] { this->thread.join(); });
         ASSERT_EQ(join.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-        this->manager->send_cut_statuses(this->client->statuses);
+        this->manager->finish_statuses(this->client->statuses);
         const auto tasks = ASSERT_NIL_P(this->rack.tasks.retrieve(
             synnax::task::Where{},
             synnax::task::RetrieveOptions{.include_status = true}
@@ -5185,8 +5191,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
@@ -5255,8 +5260,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
@@ -5664,6 +5668,114 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
         return s.message == "configured" && s.details.rack == rack.key &&
                s.time >= since;
     });
+}
+
+namespace {
+/// @brief a status set transport that holds the writes of one task until released,
+/// and echoes and records the others.
+class HoldTaskSetClient final : public synnax::status::SetClient {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+    std::vector<synnax::task::Status> statuses;
+
+public:
+    /// @brief the owner whose writes wait. Set it before the first status.
+    synnax::resource::ID held;
+    std::atomic<bool> holding = false;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        ::grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
+        std::unique_lock lock{this->mu};
+        for (const auto &pb: req.statuses()) {
+            auto [status, err] = synnax::task::Status::from_proto(pb);
+            if (err) return {{}, err};
+            if (status.owner == this->held) {
+                this->holding = true;
+                this->cv.wait(lock, [this] { return this->released; });
+            }
+            this->statuses.push_back(std::move(status));
+        }
+        ::grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+
+    /// @returns the statuses of owner that arrived, in order.
+    std::vector<synnax::task::Status> of(const synnax::resource::ID &owner) {
+        std::lock_guard lock{this->mu};
+        std::vector<synnax::task::Status> out;
+        std::ranges::copy_if(this->statuses, std::back_inserter(out), [&](auto &s) {
+            return s.owner == owner;
+        });
+        return out;
+    }
+
+    void release() {
+        {
+            std::lock_guard lock{this->mu};
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+}
+
+/// @brief it should write the answer to a start that still waits when the manager
+/// handles the delete of the task, and no status that answers nothing.
+TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
+    auto held = synnax::task::Task{
+        .rack = rack.key,
+        .name = "held",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    auto deleted = synnax::task::Task{
+        .rack = rack.key,
+        .name = "deleted",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    const auto transport = std::make_shared<HoldTaskSetClient>();
+    const auto held_client = std::make_shared<synnax::Synnax>(new_test_client());
+    held_client
+        ->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    auto factory = std::make_unique<ContextCaptureFactory>();
+    auto *f = factory.get();
+    manager = std::make_unique<Manager>(
+        rack,
+        held_client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+    x::defer::defer release([&] { transport->release(); });
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for(std::chrono::seconds(10)),
+        std::future_status::ready
+    );
+    ASSERT_NIL(rack.tasks.create(held));
+    ASSERT_NIL(rack.tasks.create(deleted));
+    transport->held = synnax::task::resource_id(held.key);
+    send_start(client, held);
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    const auto ctx = f->captured_ctx;
+    send_start(client, deleted, unique_key("s1"));
+    ASSERT_EVENTUALLY_TRUE(
+        ctx->latest_status(deleted.key).value_or(synnax::task::Status{}).details.running
+    );
+    const auto owner = synnax::task::resource_id(deleted.key);
+    ASSERT_TRUE(transport->of(owner).empty());
+    ASSERT_NIL(rack.tasks.del(deleted.key));
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(transport->of(owner), [](auto &s) {
+        return s.details.cmd == unique_key("s1") && s.details.running;
+    }));
+    for (const auto &s: transport->of(owner))
+        EXPECT_EQ(s.details.cmd, unique_key("s1"));
 }
 
 /// @brief it should not send the status of a deleted task again.

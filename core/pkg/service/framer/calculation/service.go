@@ -648,9 +648,9 @@ func (s *Service) openCalculator(
 			Load: func(
 				ctx context.Context,
 				ch channel.Channel,
-				at telem.TimeStamp,
+				at, before telem.TimeStamp,
 			) (telem.Series, telem.Series, error) {
-				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at)
+				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
 			},
 		},
 	)

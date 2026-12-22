@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -114,8 +115,9 @@ var _ = Describe("Undo of an update that converted", func() {
 	BeforeEach(func(ctx SpecContext) {
 		dir = newDataDir()
 		cfg = storage.LayerConfig{
-			Dirname: dir,
-			Version: "0.63.0",
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
 		}
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)

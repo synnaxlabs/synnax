@@ -48,6 +48,8 @@ func newIndexes() indexes {
 				switch v1 := e.Variant.(type) {
 				case UploadedAvatar:
 					targets = append(targets, gorp.Target{Table: string(v1.Subject.Type), Key: v1.Subject.Key})
+				case ProviderAvatar:
+					targets = append(targets, gorp.Target{Table: string(v1.Subject.Type), Key: v1.Subject.Key})
 				case RemovedAvatar:
 					targets = append(targets, gorp.Target{Table: string(v1.Subject.Type), Key: v1.Subject.Key})
 				}
@@ -61,6 +63,11 @@ func newIndexes() indexes {
 			) error {
 				switch v2 := e.Variant.(type) {
 				case UploadedAvatar:
+					if t, ok := to[gorp.Target{Table: string(v2.Subject.Type), Key: v2.Subject.Key}]; ok {
+						v2.Subject.Key = t.Key
+					}
+					e.Variant = v2
+				case ProviderAvatar:
 					if t, ok := to[gorp.Target{Table: string(v2.Subject.Type), Key: v2.Subject.Key}]; ok {
 						v2.Subject.Key = t.Key
 					}
