@@ -1435,7 +1435,7 @@ var _ = Describe("Service", func() {
 			grantTask(ctx)
 			res := MustSucceed(bind(ctx, a))
 			Expect(res.Task).ToNot(BeNil())
-			Expect(res.Task.Rack).To(Equal(testRack.Key))
+			Expect(res.Task.Rack).To(HaveValue(Equal(testRack.Key)))
 			Expect(
 				res.Task.Config,
 			).To(HaveKeyWithValue("arc_key", a.Base().Key.String()))
@@ -1561,7 +1561,7 @@ var _ = Describe("Service", func() {
 						Performance: new(arctask.PerformanceHigh),
 					}),
 				)
-				Expect(res.Task.Rack).To(Equal(testRack.Key))
+				Expect(res.Task.Rack).To(HaveValue(Equal(testRack.Key)))
 				Expect(res.Task.Config).To(HaveKeyWithValue("performance", "high"))
 			},
 		)

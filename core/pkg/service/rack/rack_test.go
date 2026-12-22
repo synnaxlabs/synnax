@@ -236,7 +236,7 @@ var _ = Describe("Dependents", func() {
 			if err := w.Create(ctx, empty); err != nil {
 				return err
 			}
-			t.Rack = used.Key
+			t.Rack = new(used.Key)
 			return gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, &t)
 		})).To(Succeed())
 		isStatus := HaveField("Type", resource.TypeStatus)
@@ -1628,7 +1628,7 @@ var _ = Describe("Rack", Ordered, func() {
 		Describe("Task status", func() {
 			createTask := func(ctx context.Context, r rack.Key) task.Task {
 				GinkgoHelper()
-				t := task.Task{Key: uuid.New(), Rack: r, Name: "reported task"}
+				t := task.Task{Key: uuid.New(), Rack: new(r), Name: "reported task"}
 				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 					To(Succeed())
 				return t
@@ -1860,7 +1860,11 @@ var _ = Describe("Rack", Ordered, func() {
 					Expect(restartDB.WithTx(ctx, func(tx gorp.Tx) error {
 						return before.rack.NewWriter(tx).Create(ctx, &r)
 					})).To(Succeed())
-					t := task.Task{Key: uuid.New(), Rack: r.Key, Name: "restarted task"}
+					t := task.Task{
+						Key:  uuid.New(),
+						Rack: new(r.Key),
+						Name: "restarted task",
+					}
 					Expect(gorp.NewCreate[task.Key, *task.Task]().
 						Entry(&t).
 						Exec(ctx, restartDB)).To(Succeed())

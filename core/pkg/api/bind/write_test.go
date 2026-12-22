@@ -278,7 +278,7 @@ func createTask(ctx context.Context) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
+		Rack: new(svc.Rack.EmbeddedKey),
 		Name: "task",
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1655,7 +1655,11 @@ var _ = Describe("Vouched records", func() {
 		// createAlertTask creates an alert task on rck, then applies acts to it.
 		createAlertTask := func(ctx SpecContext, acts ...task.Action) task.Task {
 			GinkgoHelper()
-			t := task.Task{Type: pagerduty.AlertTaskType, Rack: rck.Key, Name: "Alerts"}
+			t := task.Task{
+				Type: pagerduty.AlertTaskType,
+				Rack: new(rck.Key),
+				Name: "Alerts",
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.Task.NewWriter(tx)
 				if err := w.Create(ctx, &t); err != nil || len(acts) == 0 {

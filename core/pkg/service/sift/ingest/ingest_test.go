@@ -236,6 +236,68 @@ func (s sentStream) SendMsg(m any) error {
 	return s.ClientStream.SendMsg(m)
 }
 
+// openStallConn holds each open of a stream until its context ends, as a client does
+// that waits for a connection.
+type openStallConn struct {
+	grpc.ClientConnInterface
+	stalled chan<- struct{}
+}
+
+func (c openStallConn) NewStream(
+	ctx context.Context,
+	_ *grpc.StreamDesc,
+	_ string,
+	_ ...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	c.stalled <- struct{}{}
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+// confirmStallConn holds the confirm of each stream until the context of the stream
+// ends. The confirm then fails while the contexts next to that of the stream can still
+// be open.
+type confirmStallConn struct {
+	grpc.ClientConnInterface
+	stalled chan<- struct{}
+}
+
+func (c confirmStallConn) NewStream(
+	ctx context.Context,
+	desc *grpc.StreamDesc,
+	method string,
+	opts ...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	s, err := c.ClientConnInterface.NewStream(ctx, desc, method, opts...)
+	if err != nil {
+		return nil, err
+	}
+	// A context ends its children one at a time, so many children of ctx hold up the
+	// end of the contexts next to it.
+	cancels := make([]context.CancelFunc, 10_000)
+	for i := range cancels {
+		_, cancels[i] = context.WithCancel(ctx)
+	}
+	DeferCleanup(func() {
+		for _, cancel := range cancels {
+			cancel()
+		}
+	})
+	return confirmStallStream{ClientStream: s, ctx: ctx, stalled: c.stalled}, nil
+}
+
+type confirmStallStream struct {
+	grpc.ClientStream
+	ctx     context.Context
+	stalled chan<- struct{}
+}
+
+func (s confirmStallStream) RecvMsg(any) error {
+	s.stalled <- struct{}{}
+	<-s.ctx.Done()
+	return status.FromContextError(s.ctx.Err()).Err()
+}
+
 // stallConn holds each call that lists ingestion configs until release closes or the
 // context of the call ends.
 type stallConn struct {
@@ -2538,15 +2600,9 @@ var _ = Describe("Engine", func() {
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				e.Stop()
-				// The stop returns nil when a blocked send fails first, and the error
-				// of the final confirm otherwise.
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
-					BeNil(),
-					WithTransform(status.Code, BeElementOf(
-						codes.Canceled,
-						codes.DeadlineExceeded,
-					)),
-				)))
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
+					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+				))
 				Expect(rec.last().Positions[idx.Key()]).To(Equal(at(0)))
 			})
 
@@ -2572,16 +2628,53 @@ var _ = Describe("Engine", func() {
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				e.Stop()
-				// The stop returns nil when a blocked send fails first, and the error
-				// of the final confirm otherwise.
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
-					BeNil(),
-					WithTransform(status.Code, BeElementOf(
-						codes.Canceled,
-						codes.DeadlineExceeded,
-					)),
-				)))
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
+					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+				))
 			})
+
+		DescribeTable(
+			"Should say that Sift did not confirm when the stop timeout ends",
+			func(ctx SpecContext, stall func(chan<- struct{}) grpc.ClientConnInterface) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				write(ctx, idx, []telem.TimeStamp{at(1)}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(1.0),
+				})
+				stalled := make(chan struct{}, 1)
+				// Contexts end in a random order, so one stop can miss the error.
+				const stops = 10
+				for range stops {
+					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						Conn:        stall(stalled),
+						StopTimeout: telem.Millisecond,
+					})
+					done := make(chan error, 1)
+					go func() {
+						done <- e.Upload(
+							ctx,
+							telem.TimeRange{Start: at(0), End: at(2)},
+							nil,
+						)
+					}()
+					Eventually(stalled).Should(Receive())
+					e.Stop()
+					Eventually(done).Should(Receive(
+						WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+					))
+				}
+			},
+			Entry("while a stream opens",
+				func(stalled chan<- struct{}) grpc.ClientConnInterface {
+					return openStallConn{ClientConnInterface: conn, stalled: stalled}
+				},
+			),
+			Entry("while Sift confirms",
+				func(stalled chan<- struct{}) grpc.ClientConnInterface {
+					return confirmStallConn{ClientConnInterface: conn, stalled: stalled}
+				},
+			),
+		)
 
 		It("Should end at once when ctx ends, whatever the stop timeout",
 			func(ctx SpecContext) {

@@ -28,8 +28,8 @@ message StatusDetails {
   // config_hash is the hash of the config the running task instance was built from.
   // Empty when no instance exists.
   string config_hash = 3;
-  // rack is the key of the rack running the task instance.
-  uint32 rack = 4;
+  // rack is the key of the rack running the task instance. Absent when no rack runs it.
+  optional uint32 rack = 4;
   // data contains task-specific status data.
   optional google.protobuf.Struct data = 5;
 }
@@ -40,9 +40,9 @@ message StatusDetails {
 message Task {
   // key is the unique identifier for this task.
   string key = 1;
-  // rack is the key of the rack this task deploys to. Zero for a draft that has not
+  // rack is the key of the rack this task deploys to. Absent for a draft that has not
   // been assigned a rack; required to start.
-  uint32 rack = 2;
+  optional uint32 rack = 2;
   // name is a human-readable name for the task.
   string name = 3;
   // type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
@@ -104,12 +104,14 @@ message Where {
   optional .x.filter.pb.String type = 6;
   // rack selects by rack.
   optional RackKeySet rack = 7;
+  // on_rack matches the tasks on a rack, or the drafts on no rack when false.
+  optional bool on_rack = 8;
   // internal selects by internal.
-  optional .x.filter.pb.Bool internal = 8;
+  optional .x.filter.pb.Bool internal = 9;
   // arcs matches the tasks that run any of the Arcs with the given keys.
-  UuidList arcs = 9;
+  UuidList arcs = 10;
   // icds matches the tasks that use any of the ICDs with the given keys.
-  UuidList icds = 10;
+  UuidList icds = 11;
 }
 
 // Command is a command to execute on a task in the Driver system.
