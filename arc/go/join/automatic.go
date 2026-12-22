@@ -490,7 +490,8 @@ func (j *Join) unsent(stamp telem.TimeStamp) bool {
 	found := false
 	for i, in := range j.inputs {
 		if in.loaded && !in.pushed && j.auto.passed != math.MinInt64 &&
-			in.first < len(in.stamps) && in.stamps[in.first] < stamp && j.waits(i) {
+			in.first < len(in.stamps) && in.stamps[in.first] > j.auto.passed &&
+			in.stamps[in.first] < stamp && j.waits(i) {
 			j.auto.wakeFor(i)
 			found = true
 		}

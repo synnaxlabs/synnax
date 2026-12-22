@@ -3195,6 +3195,52 @@
           }
         }
       ]
+    },
+    {
+      "name": "does not wait for a loaded sample at or before the last passed stamp",
+      "starts": ["30064771072", "42949672971"],
+      "steps": [
+        {
+          "push": {
+            "input": 1,
+            "at": "10000000",
+            "stamps": ["18500000000", "20500000000"]
+          }
+        },
+        {
+          "next": {
+            "at": "10000000",
+            "outputs": [],
+            "missing": [0]
+          }
+        },
+        {
+          "load": {
+            "input": 0,
+            "stamps": ["14000000000", "16000000000"]
+          }
+        },
+        {
+          "push": {
+            "input": 1,
+            "at": "20000000",
+            "stamps": ["22500000000"]
+          }
+        },
+        {
+          "next": {
+            "at": "20000000",
+            "outputs": [
+              {
+                "stamp": "22500000000",
+                "samples": [1, 2],
+                "lead": -1,
+                "number": "1314177013817662286"
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }
