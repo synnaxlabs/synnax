@@ -246,7 +246,7 @@ export class BandColor extends MultiSourceTransformer<
   private notified: color.Color | null = null;
 
   private get bands(): color.Band[] {
-    this.sorted ??= [...this.props.bands].sort((a, b) => a.threshold - b.threshold);
+    this.sorted ??= color.sortBands(this.props.bands);
     return this.sorted;
   }
 
@@ -254,21 +254,14 @@ export class BandColor extends MultiSourceTransformer<
     source,
     phase = 0,
   }: Record<string, numeric.Value>): color.Color {
-    const value = Number(source);
     const background = this.props.background ?? color.TRANSPARENT;
-    const i = this.bands.findLastIndex(({ threshold }) => threshold <= value);
-    if (i === -1) return background;
-    const owner = this.bands[i];
-    if (owner.flashing && Number(phase) % 2 === 1) return background;
-    const next = this.bands.at(i + 1);
-    if (!this.props.smooth || next == null) return owner.color;
-    return color.fromGradient(
-      [
-        { position: owner.threshold, color: owner.color },
-        { position: next.threshold, color: next.color },
-      ],
-      value,
+    const match = color.matchScale(
+      { bands: this.bands, smooth: this.props.smooth },
+      Number(source),
     );
+    if (match == null || (match.band.flashing && Number(phase) % 2 === 1))
+      return background;
+    return match.color;
   }
 
   protected override shouldNotify(): boolean {
