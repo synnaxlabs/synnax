@@ -1,0 +1,136 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { Decoder } from "@/video/aether/decoder";
+import { videoTest } from "@/video/aether/testutil";
+
+const { H264, H265, SMALL } = videoTest;
+
+describe("Decoder", () => {
+  const pictures: VideoFrame[] = [];
+  const errors: Array<[string, VideoCodec | undefined]> = [];
+  let decoder: Decoder;
+
+  const open = (): Decoder => {
+    decoder = new Decoder({
+      onPicture: (p) => pictures.push(p),
+      onError: (e, unsupported) => errors.push([e.message, unsupported]),
+    });
+    return decoder;
+  };
+
+  const feed = (d: Decoder, samples: VideoSample[], start = 0): void =>
+    samples.forEach((s, i) => d.decode(s, start + i * 1000));
+
+  // The red, green, and blue at the center of a picture.
+  const colorOf = (picture: VideoFrame): number[] => {
+    const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
+    const { displayWidth: w, displayHeight: h } = picture;
+    ctx.drawImage(picture, w / 2, h / 2, 1, 1, 0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  };
+
+  const channelOf = (picture: VideoFrame): string => {
+    const rgb = colorOf(picture);
+    return ["red", "green", "blue"][rgb.indexOf(Math.max(...rgb))];
+  };
+
+  afterEach(() => {
+    decoder.close();
+    pictures.splice(0).forEach((p) => p.close());
+    errors.splice(0);
+  });
+
+  it("should decode every H.264 sample in order, each at its time", async () => {
+    feed(open(), H264, 5000);
+    await expect.poll(() => pictures.length).toEqual(8);
+    expect(pictures.map((p) => p.timestamp)).toEqual(
+      H264.map((_, i) => 5000 + i * 1000),
+    );
+    expect(pictures.map(channelOf)).toEqual([
+      ...Array.from({ length: 4 }, () => "red"),
+      ...Array.from({ length: 4 }, () => "blue"),
+    ]);
+    expect(pictures[0].displayWidth).toEqual(64);
+    expect(errors).toEqual([]);
+  });
+
+  it("should decode H.265, or name it as the codec that does not play", async () => {
+    feed(open(), H265);
+    await expect.poll(() => pictures.length === 8 || errors.length > 0).toBe(true);
+    if (errors.length > 0) expect(errors[0][1]).toEqual(VideoCodec.h265);
+    else expect(channelOf(pictures[7])).toEqual("blue");
+  });
+
+  it("should give ascending times to samples with equal ones", async () => {
+    const d = open();
+    H264.slice(0, 4).forEach((s) => d.decode(s, 7000));
+    await expect.poll(() => pictures.length).toEqual(4);
+    expect(pictures.map((p) => p.timestamp)).toEqual([7000, 7001, 7002, 7003]);
+  });
+
+  it("should skip the samples before the first keyframe", async () => {
+    feed(open(), H264.slice(1));
+    await expect.poll(() => pictures.length).toEqual(4);
+    expect(pictures.map(channelOf)).toEqual(["blue", "blue", "blue", "blue"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("should follow a stream whose size changes at a keyframe", async () => {
+    const d = open();
+    feed(d, H264.slice(0, 4));
+    await expect.poll(() => pictures.length).toEqual(4);
+    feed(d, SMALL, 10_000);
+    await expect.poll(() => pictures.length).toEqual(6);
+    expect(pictures[5].displayWidth).toEqual(32);
+    expect(channelOf(pictures[5])).toEqual("green");
+    expect(errors).toEqual([]);
+  });
+
+  it("should report a keyframe with no settings and go on from the next", async () => {
+    const d = open();
+    d.decode({ ...H264[0], data: new Uint8Array([0, 0, 1, 0x65, 1, 2]) }, 0);
+    expect(errors).toEqual([
+      ["a keyframe holds no H.264 sequence parameter set", undefined],
+    ]);
+    feed(d, H264.slice(1), 1000);
+    await expect.poll(() => pictures.length).toEqual(4);
+  });
+
+  // A browser can report a broken sample after it queued later ones, which it then
+  // drops, so the stream goes on from a later keyframe.
+  it("should go on from a later keyframe after a sample that does not decode", async () => {
+    const d = open();
+    d.decode(H264[0], 0);
+    await expect.poll(() => pictures.length).toEqual(1);
+    const data = H264[0].data.slice(0, -30).fill(0xff, -8);
+    d.decode({ ...H264[0], data }, 1000);
+    let time = 2000;
+    await expect
+      .poll(() => {
+        feed(d, H264.slice(4), (time += 10_000));
+        return pictures.some((p) => channelOf(p) === "blue");
+      })
+      .toBe(true);
+  });
+
+  it("should decode nothing after it closes", async () => {
+    const d = open();
+    d.decode(H264[0], 0);
+    await expect.poll(() => pictures.length).toEqual(1);
+    d.close();
+    expect(d.pending).toEqual(0);
+    feed(d, H264, 1000);
+    expect(d.pending).toEqual(0);
+    expect(errors).toEqual([]);
+  });
+});
