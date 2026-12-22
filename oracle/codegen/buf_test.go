@@ -160,6 +160,15 @@ var _ = Describe("RunBufGenerate", func() {
 			Expect(result.Cached).To(BeFalse())
 		},
 	)
+
+	It("Should return an error when a buf config does not read", func(ctx SpecContext) {
+		root := fixture()
+		Expect(os.Mkdir(filepath.Join(root, "buf.lock"), 0o755)).To(Succeed())
+		cache := format.LoadCache(root)
+		Expect(codegen.RunBufGenerate(
+			ctx, root, nil, goFormatters(), cache,
+		)).Error().To(MatchError(ContainSubstring("read buf.lock")))
+	})
 })
 
 // pluginFixture returns a fixture with the protos x/a.proto and x/b.proto, whose
@@ -347,5 +356,17 @@ var _ = Describe("RunBufGenerate formatting", func() {
 			ContainSubstring(filepath.Join(root, "x", "a.pb.go")),
 		)))
 		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar = \n")))
+	})
+
+	It("Should return an error when an output is read-only", func(ctx SpecContext) {
+		write("x/a.pb.go", "package x\n\nvar  A = 1\n")
+		Expect(dir.Chmod("x/a.pb.go", 0o444)).To(Succeed())
+		cache := format.LoadCache(root)
+		for range 2 {
+			Expect(codegen.RunBufGenerate(
+				ctx, root, nil, goFormatters(), cache,
+			)).Error().To(MatchError(fs.ErrPermission))
+		}
+		Expect(dir.ReadFile("x/a.pb.go")).To(Equal([]byte("package x\n\nvar  A = 1\n")))
 	})
 })
