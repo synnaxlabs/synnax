@@ -1059,9 +1059,12 @@ continuation. A partial group from a task fails loud, as a partial index group d
   takes the shared hold of the bus's `stamps_mu`, and an open, a close, and a new clock
   of a channel take the exclusive one. The bypass streamer leaves out an index channel
   of a Core frame whose stamps all lie between the first and the last that the bus gave
-  it, so a reader gets each stamp once. The forwarder maps positions to clock keys only
-  where it writes to the Core. A local reader, such as Arc from Phase 41, pairs a series
-  with its group's time in the same frame, never by bus alignment across groups.
+  it, since the reader has those from the bus. So a frame that is only partly between
+  them comes whole, and a stamp of another writer that lies between them is missing from
+  the index channel but stays the time of its data. The forwarder maps positions to
+  clock keys only where it writes to the Core. A local reader, such as Arc from Phase
+  41, pairs a series with its group's time in the same frame, never by bus alignment
+  across groups.
 - **Console forms**: From Phase 47, task forms make data channels only, with no `_time`
   channels (`console/src/feature/ni/task/configureRead.ts:58-67` and its siblings).
   Until then they make index channels as today, which form whole groups (§4.8), and the
