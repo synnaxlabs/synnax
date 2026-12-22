@@ -530,7 +530,7 @@ var _ = Describe("Sequence parameters", func() {
 		MustSucceed(main.Add(bCtx, symbol.Symbol{
 			Name: "t", Kind: symbol.KindVariable, Type: types.Stage(), Origin: target,
 		}))
-		Expect(main.BodyInput("t")).To(BeIdenticalTo(target))
+		Expect(main.BodyInput(parser.Name{Head: "t"})).To(BeIdenticalTo(target))
 		Expect(main.Resolve(bCtx, "t")).To(BeIdenticalTo(target))
 		Expect(main.Resolve(bCtx, "t", symbol.AsDeclared)).To(HaveField("Name", "t"))
 	})
