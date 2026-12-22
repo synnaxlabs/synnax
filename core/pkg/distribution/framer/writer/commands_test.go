@@ -70,6 +70,12 @@ var _ = Describe("Old commands", func() {
 		}
 		return stamps
 	}
+	valuesIn := func(fr frame.Frame) (values []uint8) {
+		for _, series := range fr.Get(valve).Series {
+			values = append(values, series.Unmarshal[uint8]()...)
+		}
+		return values
+	}
 	// streamed returns the next frame that a writer sent to the relay.
 	streamed := func(ctx SpecContext) frame.Frame {
 		GinkgoHelper()
@@ -186,11 +192,7 @@ var _ = Describe("Old commands", func() {
 		command(ctx, person, 13*s)
 		sent, late := write(commands(10*s, 11*s, 12500*ms, 14*s))
 		Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{12500 * ms, 14 * s}))
-		var values []uint8
-		for _, series := range sent.Get(valve).Series {
-			values = append(values, series.Unmarshal[uint8]()...)
-		}
-		Expect(values).To(Equal([]uint8{2, 3}))
+		Expect(valuesIn(sent)).To(Equal([]uint8{2, 3}))
 		Expect(late).To(Equal([]writer.Late{old(2, 11*s, 13*s)}))
 		Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
 			10 * s, 11 * s, 12500 * ms, 13 * s, 14 * s,
@@ -305,11 +307,7 @@ var _ = Describe("Old commands", func() {
 			Eventually(done).Should(BeClosed())
 			Eventually(lowered).Should(Receive(Succeed()))
 			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{11 * s, 12 * s, 13 * s}))
-			var values []uint8
-			for _, series := range sent.Get(valve).Series {
-				values = append(values, series.Unmarshal[uint8]()...)
-			}
-			Expect(values).To(Equal([]uint8{2, 3}))
+			Expect(valuesIn(sent)).To(Equal([]uint8{2, 3}))
 			Expect(late).To(HaveLen(1))
 			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeLeftOut))
 			Expect(holder.Close()).To(Succeed())

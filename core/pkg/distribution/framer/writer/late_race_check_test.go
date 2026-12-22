@@ -18,7 +18,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -66,12 +65,12 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 					Key: clock, IsIndex: true, DataType: telem.TimestampT,
 				})).To(Succeed())
-				keys := channel.Keys{channel.Key(clock)}
+				keys := append(make(channel.Keys, 0, 3), channel.Key(clock))
 				for range 2 {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 						Key:      key,
-						Index:    cesium.ChannelKey(clock),
+						Index:    clock,
 						DataType: telem.Int64T,
 					})).To(Succeed())
 					keys = append(keys, channel.Key(key))
