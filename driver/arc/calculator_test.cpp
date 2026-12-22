@@ -634,6 +634,7 @@ constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey U = 106;
+constexpr ::arc::types::ChannelKey NEGATED = 107;
 constexpr ::arc::types::ChannelKey JOINED = (1U << 20) + 110;
 
 /// @brief returns an on node keyed key over ch.
@@ -761,6 +762,11 @@ Calculator load_joined(
                       .is_virtual = true,
                       .name = "v"}},
                     {U, {.key = U, .data_type = x::telem::FLOAT64_T, .name = "u"}},
+                    {NEGATED,
+                     {.key = NEGATED,
+                      .data_type = x::telem::FLOAT64_T,
+                      .is_virtual = true,
+                      .name = "negated"}},
                     {JOINED,
                      {.key = JOINED,
                       .data_type = x::telem::FLOAT64_T,
@@ -1626,6 +1632,69 @@ TEST(CalculatorAutomaticTest, SeesOneClockWhenTheTimeIsLongerThanTheData) {
     const auto want = outputs(true);
     EXPECT_GE(want.size(), 39U);
     EXPECT_EQ(outputs(false), want);
+}
+
+/// @brief returns a read that gives NEGATED the stored sample -7 at 1 s on the clock of
+/// B, and each other channel none.
+Calculator::ReadStored read_negated() {
+    return [](const ::arc::runtime::state::ChannelDigest &ch,
+              x::telem::Timestamp,
+              size_t) {
+        x::telem::Frame frame(1);
+        if (ch.key == NEGATED)
+            add_stored(
+                frame,
+                x::telem::Series(std::vector<double>{-7}),
+                1,
+                0,
+                B_INDEX,
+                NEGATED
+            );
+        return std::pair{std::move(frame), x::errors::NIL};
+    };
+}
+
+/// @brief it should read the stored samples of an input that is a calculation, and hold
+/// the last one for its first output.
+TEST(CalculatorAutomaticTest, LoadsAnInputThatIsACalculation) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {calculation(B, NEGATED, "neg"), join_calculation(NEGATED, false, true)},
+        heard,
+        read_negated()
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 10, align), std::vector<double>{-7});
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->reads.size(), 2U);
+    EXPECT_EQ(heard->reads[0].key, A);
+    EXPECT_EQ(heard->reads[1].key, NEGATED);
+}
+
+/// @brief it should not read an input whose values depend on where they start, and give
+/// no output until its first live value.
+TEST(CalculatorAutomaticTest, DoesNotLoadACumulativeInput) {
+    auto heard = std::make_shared<Heard>();
+    auto negated = calculation(B, NEGATED, "neg");
+    negated.cumulative = true;
+    auto calculator = load_joined(
+        {negated, join_calculation(NEGATED, false, true)},
+        heard,
+        read_negated()
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {10 + i * 0.001}, i);
+        calculator.compute(frame);
+        EXPECT_TRUE(joined_of(frame).empty());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    auto frame = a_frame({1}, {20}, 100);
+    add(frame, B, B_INDEX, {3}, {20}, 0);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{-3});
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->reads.size(), 1U);
+    EXPECT_EQ(heard->reads[0].key, A);
 }
 
 /// @brief it should ask for a compute when an input that could lead goes quiet, and
