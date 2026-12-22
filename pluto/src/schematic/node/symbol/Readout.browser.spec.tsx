@@ -15,8 +15,8 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, id, location, scale, uuid } from "@synnaxlabs/x";
-import { fireEvent } from "@testing-library/react";
+import { box, id, location, scale, uuid, xy } from "@synnaxlabs/x";
+import { act, fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -173,17 +173,33 @@ type PlacesInput = z.input<typeof schematic.placesZ>;
 const placed = (side: location.Outer): schematic.Places =>
   schematic.placesZ.parse({ items: [{ item: "readout", side }] });
 
-// dragTo drags the readout of a selected symbol over a side of its body.
-const dragTo = async (s: Setup, to: location.Location): Promise<void> => {
+// dragTo drags the readout of a selected symbol to the middle of a side of its body.
+const dragTo = async (s: Setup, to: location.Outer): Promise<void> => {
   const item = await vi.waitFor(() => {
-    const el = s.readout()?.closest<HTMLElement>("[draggable=true]");
+    const el = s.find("[data-grid-item=readout]");
     if (el == null) throw new Error("the readout cannot be dragged yet");
     return el;
   });
-  fireEvent.dragStart(item, { dataTransfer: new DataTransfer() });
-  const side = s.find(`.pluto-grid__item.lyra--location-${to}`);
-  if (side == null) throw new Error(`no ${to} side`);
-  fireEvent.dragOver(side, { screenX: 1, screenY: 1 });
+  const body = box.construct(s.find(".pluto-drag-handle") ?? box.ZERO);
+  const from = box.center(box.construct(item));
+  const reach = { x: box.width(body) / 2 + 20, y: box.height(body) / 2 + 20 };
+  const way = {
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+    top: { x: 0, y: -1 },
+    bottom: { x: 0, y: 1 },
+  }[to];
+  const target = xy.translate(box.center(body), {
+    x: way.x * reach.x,
+    y: way.y * reach.y,
+  });
+  // Synthetic events have no pointer for the browser to capture.
+  item.setPointerCapture = vi.fn();
+  const at = ({ x, y }: xy.XY) => ({ pointerId: 1, clientX: x, clientY: y });
+  fireEvent.pointerDown(item, { button: 0, isPrimary: true, ...at(from) });
+  fireEvent.pointerMove(item, at(target));
+  await act(async () => await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  fireEvent.pointerUp(item, at(target));
 };
 
 // A name shows on the page, and the canvas draws nothing for it.
@@ -687,14 +703,14 @@ describe("Readout", () => {
       });
     });
 
-    it("should store nothing after a drag back to its start side", async () => {
+    it("should store its start side after a drag back to it", async () => {
       const s = await setup({
         ...valve("valve", { places: placed("right") }),
         selected: true,
       });
       await dragTo(s, "bottom");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        places: { items: [], sides: [] },
+        places: placed("bottom"),
       });
     });
 

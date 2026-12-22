@@ -137,7 +137,7 @@ const lastOf = (onChange: ReturnType<typeof vi.fn>): schematic.Places =>
 
 const LAYOUTS: Record<string, schematic.Places> = {
   untouched: EMPTY,
-  "a row on the right": placesOf({
+  "side by side on the right": placesOf({
     items: [
       { item: "readout", side: "right" },
       { item: "control", side: "right" },
@@ -246,7 +246,7 @@ describe("Grid place drag", () => {
     });
   });
 
-  it("should store a stack or a row by the side of the item that the drop is on", async () => {
+  it("should store a stack or side by side by the side of the item that the drop is on", async () => {
     const onChange = vi.fn();
     const initial = placesOf({ items: [{ item: "readout", side: "right" }] });
     const { unmount } = await renderThemed(

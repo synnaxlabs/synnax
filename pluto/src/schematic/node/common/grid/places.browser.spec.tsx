@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { box, type direction, type location } from "@synnaxlabs/x";
@@ -40,23 +39,21 @@ interface HostProps extends Partial<Grid.GridProps> {
 
 const Host = ({ sizes = SIZES, stale = false, ...rest }: HostProps): ReactElement => (
   <ReactFlowProvider>
-    <Haul.Provider>
-      <div data-id="n" style={{ position: "absolute", left: 200, top: 200 }}>
-        <Grid.Grid nodeKey="n" editable={false} {...rest}>
-          {KEYS.map((key) => (
-            <Grid.Item
-              key={key}
-              itemKey={key}
-              location={key === "label" ? "top" : "bottom"}
-            >
-              <div data-testid={key} style={sizes[key]} />
-            </Grid.Item>
-          ))}
-          <Indicator.Corner stale={stale} />
-          <div data-testid="body" style={BODY} />
-        </Grid.Grid>
-      </div>
-    </Haul.Provider>
+    <div data-id="n" style={{ position: "absolute", left: 200, top: 200 }}>
+      <Grid.Grid nodeKey="n" editable={false} {...rest}>
+        {KEYS.map((key) => (
+          <Grid.Item
+            key={key}
+            itemKey={key}
+            location={key === "label" ? "top" : "bottom"}
+          >
+            <div data-testid={key} style={sizes[key]} />
+          </Grid.Item>
+        ))}
+        <Indicator.Corner stale={stale} />
+        <div data-testid="body" style={BODY} />
+      </Grid.Grid>
+    </div>
   </ReactFlowProvider>
 );
 
@@ -192,14 +189,12 @@ describe("Grid places", () => {
     });
     const createGrid = (value: number): ReactElement => (
       <ReactFlowProvider>
-        <Haul.Provider>
-          <div data-id="n">
-            <Grid.Grid nodeKey="n" editable={false} places={places}>
-              {item}
-              <div data-testid="body">{value}</div>
-            </Grid.Grid>
-          </div>
-        </Haul.Provider>
+        <div data-id="n">
+          <Grid.Grid nodeKey="n" editable={false} places={places}>
+            {item}
+            <div data-testid="body">{value}</div>
+          </Grid.Grid>
+        </div>
       </ReactFlowProvider>
     );
     const { rerender } = await renderThemed(createGrid(1));
@@ -242,22 +237,20 @@ describe("Grid places", () => {
       const { config, ...rest } = props;
       return (
         <ReactFlowProvider>
-          <Haul.Provider>
-            <div data-id="n" style={{ position: "absolute", left: 200, top: 200 }}>
-              <Grid.Grid nodeKey="n" editable={false} {...rest}>
-                <Label.Label
-                  config={schematic.labelConfigZ.parse({
-                    text: "Main valve",
-                    ...config,
-                  })}
-                  name=""
-                  onChange={() => {}}
-                  onNameChange={() => {}}
-                />
-                <div data-testid="body" style={BODY} />
-              </Grid.Grid>
-            </div>
-          </Haul.Provider>
+          <div data-id="n" style={{ position: "absolute", left: 200, top: 200 }}>
+            <Grid.Grid nodeKey="n" editable={false} {...rest}>
+              <Label.Label
+                config={schematic.labelConfigZ.parse({
+                  text: "Main valve",
+                  ...config,
+                })}
+                name=""
+                onChange={() => {}}
+                onNameChange={() => {}}
+              />
+              <div data-testid="body" style={BODY} />
+            </Grid.Grid>
+          </div>
         </ReactFlowProvider>
       );
     };

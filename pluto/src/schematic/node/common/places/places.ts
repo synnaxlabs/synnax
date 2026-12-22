@@ -66,11 +66,12 @@ const invert = (frame: Frame): Frame =>
 const unturn = (side: location.Location, frame: Frame): location.Location =>
   turn(side, invert(frame));
 
+// A subtraction from zero keeps the turn of a zero from being -0.
 const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
-  const fx = mirrored ? -x : x;
-  if (orientation === "right") return { x: -fx, y: -y };
-  if (orientation === "top") return { x: y, y: -fx };
-  if (orientation === "bottom") return { x: -y, y: fx };
+  const fx = mirrored ? 0 - x : x;
+  if (orientation === "right") return { x: 0 - fx, y: 0 - y };
+  if (orientation === "top") return { x: y, y: 0 - fx };
+  if (orientation === "bottom") return { x: 0 - y, y: fx };
   return { x: fx, y };
 };
 

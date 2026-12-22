@@ -17,7 +17,6 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
-import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { dimensions, location, xy } from "@synnaxlabs/x";
 import {
   type ControlLinePosition,
@@ -237,10 +236,6 @@ const INSET_RIGHT = CSS.variable("grid-inset-right");
 const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
 const INSET_LEFT = CSS.variable("grid-inset-left");
 const FOOT = CSS.variable("grid-foot");
-
-// WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
-// static and editable forms. Only the node lays out again, not the whole diagram.
-const reflowNode = (nodeKey: string) => triggerReflow(Diagram.selectNode(nodeKey));
 
 /** SlotValue is where an item draws. */
 export interface SlotValue {
@@ -627,12 +622,6 @@ export const Grid: FC<GridProps> = ({
   // Lines keep their way around an item until it lands.
   const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
-  const prevEditable = useRef(editable);
-  useLayoutEffect(() => {
-    if (editable === prevEditable.current) return;
-    prevEditable.current = editable;
-    reflowNode(nodeKey);
-  }, [editable, nodeKey]);
   // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
