@@ -529,8 +529,9 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
             EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
             const auto times = times_of(frame, key);
             ASSERT_EQ(times.size(), 2);
-            if (clock != 0)
+            if (clock != 0) {
                 EXPECT_EQ(times, std::vector<std::int64_t>({clock, clock + 1}));
+            }
         }
     }
 }
