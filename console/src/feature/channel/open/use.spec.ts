@@ -108,6 +108,7 @@ describe("Open.use", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     const opened = await client.logs.retrieve({ key: tab.resource.key });
     expect(opened.channels.map((c) => c.channel)).toEqual([index.key]);
+    expect(opened.timestampPrecision).toBe(3);
   });
 
   it("should add to the focused plot, and create a new one with newView", async () => {

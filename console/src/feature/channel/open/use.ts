@@ -85,6 +85,7 @@ export const use = (): ((
         const { key } = await client.logs.create({
           project,
           name: "Log",
+          timestampPrecision: Log.DEFAULT_TIMESTAMP_PRECISION,
           channels: [{ channel: channelKey }],
         });
         store.dispatch(Session.Log.create({ key }));
