@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -146,42 +145,6 @@ describe("NI.Device read channels with typed devices", () => {
     expect(analogInput.channels).toEqual({ 0: ai0, 1: ai1 });
   });
 
-  it("should delete a created index when no counter holds a channel on it", async () => {
-    const dev = await createDevice();
-    const index = await createIndex();
-    await NI.Device.writeChannels(
-      client,
-      dev.key,
-      "counterInput",
-      EMPTY,
-      { channels: {} },
-      index,
-    );
-    await expect(client.channels.retrieve(index)).rejects.toThrow(NotFoundError);
-  });
-
-  it("should keep a created index that a channel of the kind sits on", async () => {
-    const dev = await createDevice();
-    const index = await createIndex();
-    const ai0 = await createData(index);
-    await NI.Device.writeChannels(
-      client,
-      dev.key,
-      "analogInput",
-      EMPTY,
-      { channels: { "0": ai0 } },
-      index,
-    );
-    expect((await client.channels.retrieve(index)).key).toBe(index);
-  });
-
-  it("should keep an index that the write did not create", async () => {
-    const dev = await createDevice();
-    const index = await createIndex();
-    await NI.Device.writeChannels(client, dev.key, "digitalInput", EMPTY, EMPTY);
-    expect((await client.channels.retrieve(index)).key).toBe(index);
-  });
-
   it("should store digital input lines by port", async () => {
     const dev = await createDevice();
     const index = await createIndex();
@@ -240,9 +203,8 @@ describe("NI.Device read channels with typed devices", () => {
     expect(analogOutput).toEqual({ 0: b, 1: c });
   });
 
-  it("should delete a created state index when no line holds a state on it", async () => {
+  it("should store a digital output line with a command and no state", async () => {
     const dev = await createDevice();
-    const stateIndex = await createIndex();
     const command = await createData(await createIndex());
     await NI.Device.writeChannels(
       client,
@@ -250,9 +212,7 @@ describe("NI.Device read channels with typed devices", () => {
       "digitalOutput",
       { channels: {} },
       { channels: { "0l3": { command, state: 0 } } },
-      stateIndex,
     );
-    await expect(client.channels.retrieve(stateIndex)).rejects.toThrow(NotFoundError);
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.digitalOutput).toEqual({ 0: { lines: { 3: { command } } } });
   });

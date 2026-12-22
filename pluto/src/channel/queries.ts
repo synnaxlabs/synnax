@@ -57,8 +57,6 @@ export const formSchema = channel.payloadZ
   .pick({
     key: true,
     leaseholder: true,
-    isIndex: true,
-    index: true,
     virtual: true,
     concurrency: true,
     group: true,
@@ -69,14 +67,7 @@ export const formSchema = channel.payloadZ
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
-  })
-  .refine(
-    (v) => !v.isIndex || DataType.z.parse(v.dataType).equals(DataType.TIMESTAMP),
-    {
-      message: "Index channel must have data type TIMESTAMP",
-      path: ["dataType"],
-    },
-  );
+  });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -118,8 +109,6 @@ const channelToFormValues = ({
   name,
   leaseholder,
   dataType,
-  isIndex,
-  index,
   virtual,
   concurrency,
   group,
@@ -129,8 +118,6 @@ const channelToFormValues = ({
   name,
   leaseholder,
   dataType: dataType.toString(),
-  isIndex,
-  index,
   virtual,
   concurrency,
   group,
@@ -142,9 +129,7 @@ export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/quer
 export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   key: 0,
   name: "",
-  index: 0,
   dataType: DataType.FLOAT32.toString(),
-  isIndex: false,
   leaseholder: 0,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
@@ -155,8 +140,6 @@ export const { use, useResult, useEnsure, createSelector, createResultSelector }
   Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
 
 export const useResultName = createResultSelector(({ name }) => name);
-
-export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
 
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve

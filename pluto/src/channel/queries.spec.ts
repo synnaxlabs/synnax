@@ -186,58 +186,24 @@ describe("queries", () => {
       });
     });
 
-    it("should create a new index channel", async () => {
+    it("should create a channel with no index", async () => {
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
 
-      const name = id.create();
       act(() => {
-        result.current.form.set(path.name, name);
+        result.current.form.set(path.name, id.create());
         result.current.form.set(path.dataType, DataType.TIMESTAMP.toString());
-        result.current.form.set(path.isIndex, true);
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(name);
-        expect(result.current.form.value().dataType).toEqual(
-          DataType.TIMESTAMP.toString(),
-        );
-        expect(result.current.form.value().isIndex).toBe(true);
-        expect(result.current.form.value().key).toBeDefined();
         expect(result.current.form.value().key).toBeGreaterThan(0);
       });
-    });
-
-    it("should create a new data channel with index", async () => {
-      const indexChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-
-      const { result } = renderHook(() => Channel.useForm({ query: null }), {
-        wrapper,
-      });
-
-      const name = id.create();
-      act(() => {
-        result.current.form.set(path.name, name);
-        result.current.form.set(path.dataType, DataType.FLOAT32.toString());
-        result.current.form.set(path.index, indexChannel.key);
-        result.current.save({ signal: controller.signal });
-      });
-
-      await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(name);
-        expect(result.current.form.value().dataType).toEqual(
-          DataType.FLOAT32.toString(),
-        );
-        expect(result.current.form.value().index).toEqual(indexChannel.key);
-        expect(result.current.form.value().key).toBeDefined();
-        expect(result.current.form.value().key).toBeGreaterThan(0);
-      });
+      const created = await client.channels.retrieve(result.current.form.value().key);
+      expect(created.isIndex).toBe(false);
+      expect(created.index).toBe(0);
+      expect(created.virtual).toBe(false);
     });
 
     it("should retrieve an existing channel and leave its name on save", async () => {
@@ -310,41 +276,6 @@ describe("queries", () => {
       expect(result.current.form.value().name).toEqual("");
       expect(result.current.form.value().dataType).toEqual(DataType.FLOAT32.toString());
       expect(result.current.form.value().virtual).toBe(false);
-      expect(result.current.form.value().isIndex).toBe(false);
-      expect(result.current.form.value().index).toEqual(0);
-    });
-
-    it("should validate that index channels have timestamp data type", async () => {
-      const { result } = renderHook(() => Channel.useForm({ query: null }), {
-        wrapper,
-      });
-
-      act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.dataType, DataType.FLOAT32.toString());
-        result.current.form.set(path.isIndex, true);
-      });
-
-      expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.dataType).status.message).toContain(
-        "Index channel must have data type TIMESTAMP",
-      );
-    });
-
-    it("should accept a data channel with no index", async () => {
-      const { result } = renderHook(() => Channel.useForm({ query: null }), {
-        wrapper,
-      });
-
-      act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.dataType, DataType.FLOAT32.toString());
-        result.current.form.set(path.isIndex, false);
-        result.current.form.set(path.index, 0);
-        result.current.form.set(path.virtual, false);
-      });
-
-      expect(result.current.form.validate()).toBe(true);
     });
 
     it("should validate that name cannot be empty", async () => {
@@ -364,12 +295,6 @@ describe("queries", () => {
     });
 
     it("should accept valid names with letters, digits, and underscores", async () => {
-      const indexChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
@@ -377,7 +302,6 @@ describe("queries", () => {
       act(() => {
         result.current.form.set(path.name, "sensor_temp_123");
         result.current.form.set(path.dataType, DataType.FLOAT32.toString());
-        result.current.form.set(path.index, indexChannel.key);
       });
 
       expect(result.current.form.validate()).toBe(true);

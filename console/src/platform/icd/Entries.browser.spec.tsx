@@ -545,7 +545,7 @@ describe("ICD.Entries", () => {
     );
   });
 
-  it("should mark only a field that moves to another multiplexor value as a new channel", async () => {
+  it("should keep the channel of a field that moves to another multiplexor value", async () => {
     const device = uniqueName("port");
     const gear = createModeField("gear", 2, [1]);
     const entry = await createModeEntry(
@@ -558,9 +558,10 @@ describe("ICD.Entries", () => {
     await ICD.configureEntries(client, [entry], { name: device }, stored);
     const { message } = entry.messages[0];
     await renderEntries({ device, entries: [entry], stored });
-    const moved = { ...gear, multiplexValues: [2] };
+    const moved = { ...gear, name: "gearbox", multiplexValues: [2] };
     await setField(client, { icd: entry.icd, message }, moved);
-    await waitFor(() => expect(newMark("gear")).not.toBeNull());
+    await screen.findByRole("treeitem", { name: /^gearbox/ });
+    expect(newMark("gearbox")).toBeNull();
     expect(newMark("speed")).toBeNull();
     expect(newMark("torque")).toBeNull();
   });
@@ -598,7 +599,7 @@ describe("ICD.Entries", () => {
     await screen.findByDisplayValue(renamed[1]);
   });
 
-  it("should preview the stored index of a message that is turned off and on again", async () => {
+  it("should preview the stored channel of a time field that is turned off and on again", async () => {
     const device = uniqueName("port");
     const time = icd.jsonFieldZ.parse({
       key: uuid.create(),
@@ -618,10 +619,10 @@ describe("ICD.Entries", () => {
     entry.messages[0].time = time.key;
     const stored: Task.StoredChannels["read"] = {};
     await ICD.configureEntries(client, [entry], { name: device }, stored);
-    const index = entry.messages[0].bindings.find(({ field }) => field === time.key);
+    const bound = entry.messages[0].bindings.find(({ field }) => field === time.key);
     // A name the planner cannot derive, so only the stored channels find it.
     const renamed = uniqueName("renamed");
-    await client.channels.rename(index?.channel ?? 0, renamed);
+    await client.channels.rename(bound?.channel ?? 0, renamed);
     await renderEntries({ device, entries: [clearBindings(entry)], stored });
     const { name } = await client.icds.retrieve(entry.icd);
     fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));

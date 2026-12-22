@@ -116,7 +116,6 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
   config,
   await configureRead(client, config.channels, {
     kind: "digitalInput",
-    prefix: "di",
     dataType: "uint8",
     keyOf: getDigitalChannelDeviceKey,
     name: digitalInputName,

@@ -44,9 +44,9 @@ channel.
   [default](/reference/hardware/icds/reference#defaults), or a value that the channel
   cannot hold.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. The Console gives the fields of each
-  set of values their own index channel. For a payload whose multiplexor does not select
-  a field, the task writes the default of the field, or nothing when it has none.
+  channel must have the same multiplexor values. For a payload whose multiplexor does
+  not select a field, the task writes the default of the field, or nothing when it has
+  none.
 - **Topics** -> a topic can be in a task once, and it cannot hold the wildcards `+` or
   `#`. Two topics cannot write to the same channel.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
@@ -87,15 +87,15 @@ message. To change the message, select one in the list under the topic. Each oth
 gets a new message, named after the topic. The first new message makes an ICD named
 after the broker. Click **Open in editor** to see the ICD in the ICD editor.
 
-The Console creates a channel for each field that the task reads, and an index channel
-for each message. It names them after the broker, the topic, and the field. To change
-the name of a new channel, rename its field. After the task creates the channel, select
-the field and type a new name in **Channel** to rename the channel.
+The Console creates a channel for each field that the task reads. It names them after
+the broker, the topic, and the field. To change the name of a new channel, rename its
+field. After the task creates the channel, select the field and type a new name in
+**Channel** to rename the channel.
 
-A message stores all of its fields on its index channel when it reads a number, boolean,
-timestamp, or UUID field, or when one of its fields reads into an existing channel that
-stores data. A field that reads into an existing virtual channel does not count. A
-message with none of these fields reads its fields into
+A message stores all of its fields when it reads a number, boolean, timestamp, or UUID
+field, or when one of its fields reads into an existing channel that stores data. A
+field that reads into an existing virtual channel does not count. A message with none of
+these fields reads its fields into
 [virtual channels](/reference/channels#virtual-channels), which store no data.
 
 <Video id="hardware/mqtt/read-task" label="Create and start an MQTT read task" />
@@ -348,8 +348,7 @@ when the message has none.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to
-**Payload value** and select the **Field**. The list does not show the field, and
-**Channel** under **Timestamp** names its index channel.
+**Payload value** and select the **Field**. The list does not show the field.
 
 Timestamps in an index channel must increase. When the timestamp field of a payload is
 not after the last timestamp that the task wrote to its index channel, or to a stored
@@ -443,8 +442,7 @@ in the ICD, with a match rule that tells the task which message a payload is.
 To stop reading a message, right-click it and select **Remove**. The message stays in
 the ICD. A topic always reads at least one message.
 
-The Console creates an index channel for each message. From the second message on, a
-channel name also holds the name of its message, such as
+From the second message on, a channel name also holds the name of its message, such as
 `broker_plant_line1_all_event_code`.
 
   </Fragment>

@@ -14,32 +14,21 @@ from x import random_name
 
 
 class SharedChannelsCase(ConsoleCase):
-    """A Console case that creates a shared index and data channel for its tests and
-    deletes them on teardown."""
+    """A Console case that creates a shared data channel for its tests and deletes it
+    on teardown."""
 
     suffix: str
-    shared_index: str
     shared_data: str
 
     def setup(self) -> None:
         super().setup()
         self.suffix = random_name()
-        self._create_shared_channels()
-
-    def _create_shared_channels(self) -> None:
-        self.shared_index = f"shared_idx_{self.suffix}"
         self.shared_data = f"shared_data_{self.suffix}"
-
-        # The Console flow under test picks an index channel for a new channel.
-        self.client.channels.create(name=self.shared_index, is_index=True)
-        self.console.channels.wait_for_channels(self.shared_index, timeout=5.0)
         self.console.channels.create(
-            name=self.shared_data,
-            data_type=sy.DataType.FLOAT32,
-            index=self.shared_index,
+            name=self.shared_data, data_type=sy.DataType.FLOAT32
         )
 
     def teardown(self) -> None:
-        with self._try_to("delete channels"):
-            self.console.channels.delete([self.shared_data, self.shared_index])
+        with self._try_to("delete channel"):
+            self.console.channels.delete([self.shared_data])
         super().teardown()

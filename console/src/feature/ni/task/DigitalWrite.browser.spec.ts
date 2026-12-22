@@ -124,12 +124,10 @@ describe("DigitalWrite", () => {
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(state.index);
-    expect(stateIndex.name).toBe(`${identifier}_do_state_time`);
-    expect(stateIndex.isIndex).toBe(true);
+    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
-  it("should deploy after a failed deploy that created command indexes", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createNIDevice(client);
     const cmdChannelName = uniqueName("do_cmd");
     const taken = await client.channels.create({
@@ -232,8 +230,7 @@ describe("DigitalWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${cmdName}_time`);
+    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps, so a rename reaches the Core", async () => {
@@ -296,9 +293,7 @@ describe("DigitalWrite", () => {
     });
   });
 
-  // The command channels hold indexes of their own, so a new state index must leave
-  // them bound. Recreating them fails on their names, which they still hold.
-  it("should keep the command channels when the state index is recreated", async () => {
+  it("should keep the command channel when its state channel is created again", async () => {
     const dev = await createNIDevice(client);
     const config = createConfig([createChannel(0, 0)], dev.key);
     const first = await renderDigitalWrite(config);
@@ -309,7 +304,6 @@ describe("DigitalWrite", () => {
     });
     first.unmount();
     const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
-    const { index: stateIndex } = await client.channels.retrieve(stateChannel);
     await client.tasks.delete(first.draft.key);
     // The Core refuses to delete a channel that the device holds, so clear it first.
     await client.ni.devices.dispatch(
@@ -320,7 +314,6 @@ describe("DigitalWrite", () => {
       }),
     );
     await client.channels.delete(stateChannel);
-    await client.channels.delete(stateIndex);
     const second = await renderDigitalWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
     await waitFor(async () => {
@@ -411,7 +404,7 @@ describe("DigitalWrite channel names", () => {
   });
 });
 
-describe("DigitalWrite state index", () => {
+describe("DigitalWrite stored channels", () => {
   const deploy = async (device: string, lines: number[]) => {
     const { container, draft, unmount } = await renderDigitalWrite(
       createConfig(
@@ -431,7 +424,7 @@ describe("DigitalWrite state index", () => {
     return { key: draft.key, channels: config.channels };
   };
 
-  const failDeploy = async (device: string, lines: number[], index: string) => {
+  const failDeploy = async (device: string, lines: number[], taken: string) => {
     const { container, unmount } = await renderDigitalWrite(
       createConfig(
         lines.map((line) =>
@@ -441,52 +434,47 @@ describe("DigitalWrite state index", () => {
       ),
     );
     await clickFailedDeploy(container);
-    await screen.findByText(
-      new RegExp(`A channel named ${index} already exists. Rename or delete it`),
-    );
+    await screen.findByText(new RegExp(`a channel named '${taken}' already exists`));
     unmount();
   };
 
-  it("should give a new line the state index after the index is renamed", async () => {
+  it("should keep channels on an index and give a new line ones with no index", async () => {
     const dev = await createNIDevice(client);
-    const first = await deploy(dev.key, [0]);
-    const state0 = await client.channels.retrieve(first.channels[0].stateChannel);
-    await client.channels.rename(state0.index, `${dev.identifier}_do_clock`);
-    const second = await deploy(dev.key, [0, 1]);
-    const state1 = await client.channels.retrieve(second.channels[1].stateChannel);
-    expect(state1.index).toBe(state0.index);
-    expect(
-      await client.channels.retrieve({ name: [`${dev.identifier}_do_state_time`] }),
-    ).toEqual([]);
-  });
-
-  it("should name the state index when every state channel on it is deleted", async () => {
-    const dev = await createNIDevice(client);
-    const name = `${dev.identifier}_do_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const [{ cmdChannel, stateChannel }] = first.channels;
-    const state = await client.channels.retrieve(stateChannel);
-    await client.tasks.delete(first.key);
+    const index = await client.channels.create({
+      name: uniqueName("old_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const command = await client.channels.create({
+      name: uniqueName("do_cmd"),
+      dataType: "uint8",
+      index: index.key,
+    });
+    const state = await client.channels.create({
+      name: uniqueName("do_state"),
+      dataType: "uint8",
+      index: index.key,
+    });
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({
         path: ["digital_output"],
-        value: { 0: { lines: { 0: { command: cmdChannel } } } },
+        value: { 0: { lines: { 0: { command: command.key, state: state.key } } } },
       }),
     );
-    await client.channels.delete(stateChannel);
-    await failDeploy(dev.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    const { channels } = await deploy(dev.key, [0, 1]);
+    const [kept, added] = channels;
+    expect(kept.cmdChannel).toBe(command.key);
+    expect(kept.stateChannel).toBe(state.key);
+    const made = await client.channels.retrieve([added.cmdChannel, added.stateChannel]);
+    expect(made.map((ch) => ch.index)).toEqual([0, 0]);
   });
 
   it("should refuse a second device with the same identifier", async () => {
     const dev = await createNIDevice(client);
     const other = await createNIDevice(client, { identifier: dev.identifier });
-    const name = `${dev.identifier}_do_state_time`;
-    const first = await deploy(dev.key, [0]);
-    const state = await client.channels.retrieve(first.channels[0].stateChannel);
-    await failDeploy(other.key, [0], name);
-    expect((await client.channels.retrieve(state.index)).name).toBe(name);
+    await deploy(dev.key, [0]);
+    await failDeploy(other.key, [0], `${dev.identifier}_do_0_0_state`);
     const stored = await client.ni.devices.retrieve({ key: other.key });
     expect(stored.digitalOutput[0]?.lines[0]?.state).toBeUndefined();
   });

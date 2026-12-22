@@ -209,14 +209,12 @@ describe("channel/tree", () => {
       return container.querySelector(".lyra-haul-preview__facts")?.textContent ?? null;
     };
 
-    it("previews a channel with its data type and index", async () => {
-      const index = await createChannel();
+    it("previews a channel with its data type", async () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT64,
         isIndex: false,
-        index: index.key,
       });
-      expect(factsOf(ch)).toBe(`float64·${index.name}`);
+      expect(factsOf(ch)).toBe("float64");
     });
 
     it("previews a channel missing from the cache by its type name", () => {

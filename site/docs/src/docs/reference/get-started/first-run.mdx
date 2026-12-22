@@ -1,7 +1,7 @@
 ---
 title: "Your first run"
 description:
-  "Create channels, write data to them with Arc, plot the data, and record a range."
+  "Create a channel, write data to it with Arc, plot the data, and record a range."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,9 +12,9 @@ import Step from "@/components/text/Step.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-This tutorial shows the main parts of Synnax without hardware. You create two channels,
-write a changing value to them with an Arc automation, plot the value, and record a
-range. It takes about ten minutes.
+This tutorial shows the main parts of Synnax without hardware. You create a channel,
+write a changing value to it with an Arc automation, plot the value, and record a range.
+It takes about ten minutes.
 
 You need Synnax Desktop, or the Synnax Console connected to a Synnax Core of the same
 minor version. To choose one, see [Synnax editions](/reference/get-started/editions).
@@ -27,23 +27,19 @@ open it, press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS).
 
 <Video
   id="get-started/first-run"
-  label="Create channels, write data, and plot it in Synnax Desktop"
+  label="Create a channel, write data, and plot it in Synnax Desktop"
 />
 
 <Divider.Divider x />
 
-## <Step step={1} level="h2">Create the channels</Step>
+## <Step step={1} level="h2">Create the channel</Step>
 
-A [channel](/reference/channels) stores one stream of time-ordered values. Each value
-has a timestamp, which Synnax keeps in an index channel. You create an index channel
-first, then a data channel that uses it.
+A [channel](/reference/channels) stores one stream of time-ordered values. Synnax keeps
+the time of each value with it.
 
 1. Run the "Create channel" command.
-2. Enter the name `ramp_time`, and select **Index**.
+2. Enter the name `ramp`, and set **Data type** to `float64`.
 3. Select **Create**.
-4. Run the "Create channel" command again.
-5. Enter the name `ramp`. Set **Data type** to `float64` and **Index** to `ramp_time`.
-6. Select **Create**.
 
 <Divider.Divider x />
 
@@ -77,8 +73,7 @@ gets to 100, it goes back to 0.
    - `value f64 $= 0` makes a
      [stateful variable](/reference/control/arc/reference/variables#stateful). It keeps
      its value from one run of `step` to the next.
-   - `ramp = value` writes the value to the `ramp` channel. Synnax writes the timestamp
-     to `ramp_time`.
+   - `ramp = value` writes the value to the `ramp` channel, with the time of the write.
 
 4. In the bar at the bottom of the editor, select **Node 1** from the **Driver** list.
    This entry runs the automation inside the Core.

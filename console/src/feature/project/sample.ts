@@ -34,7 +34,6 @@ export const KEYS = {
   sequence: "c5886fec-bd93-4e34-ab17-b53f342e9729",
 } as const;
 
-const INDEX = "sample_time";
 const TANK_PT = "sample_tank_pt";
 const PRESS_VLV_STATE = "sample_press_vlv_state";
 const VENT_VLV_STATE = "sample_vent_vlv_state";
@@ -44,7 +43,6 @@ const START_CMD = "sample_start_cmd";
 const ABORT_CMD = "sample_abort_cmd";
 
 type Channels = Record<
-  | typeof INDEX
   | typeof TANK_PT
   | typeof PRESS_VLV_STATE
   | typeof VENT_VLV_STATE
@@ -57,15 +55,11 @@ type Channels = Record<
 
 const createChannels = async (client: Synnax): Promise<Channels> => {
   const opts = { retrieveIfNameExists: true };
-  const index = await client.channels.create(
-    { name: INDEX, dataType: DataType.TIMESTAMP, isIndex: true },
-    opts,
-  );
   const created = await client.channels.create(
     [
-      { name: TANK_PT, dataType: DataType.FLOAT64, index: index.key },
-      { name: PRESS_VLV_STATE, dataType: DataType.UINT8, index: index.key },
-      { name: VENT_VLV_STATE, dataType: DataType.UINT8, index: index.key },
+      { name: TANK_PT, dataType: DataType.FLOAT64 },
+      { name: PRESS_VLV_STATE, dataType: DataType.UINT8 },
+      { name: VENT_VLV_STATE, dataType: DataType.UINT8 },
       { name: PRESS_VLV_CMD, dataType: DataType.UINT8, virtual: true },
       { name: VENT_VLV_CMD, dataType: DataType.UINT8, virtual: true },
       { name: START_CMD, dataType: DataType.UINT8, virtual: true },
@@ -73,8 +67,7 @@ const createChannels = async (client: Synnax): Promise<Channels> => {
     ],
     opts,
   );
-  const keys = Object.fromEntries(created.map((ch) => [ch.name, ch.key]));
-  return { ...keys, [INDEX]: index.key } as Channels;
+  return Object.fromEntries(created.map((ch) => [ch.name, ch.key])) as Channels;
 };
 
 // Handle offsets below the tops of the valve and vent symbols, measured in the Console.
@@ -204,7 +197,7 @@ const createLinePlot = (ch: Channels): lineplot.New => ({
   key: KEYS.linePlot,
   name: "Tank pressure",
   channels: {
-    x1: ch[INDEX],
+    x1: 0,
     y1: [ch[TANK_PT]],
     y2: [ch[PRESS_VLV_STATE], ch[VENT_VLV_STATE]],
   },

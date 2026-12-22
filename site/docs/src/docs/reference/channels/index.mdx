@@ -60,9 +60,8 @@ PI. A system can have thousands of channels, one for each data source.
 ### Record sensor data
 
 A [read task](/reference/hardware/tasks#read-tasks) samples the inputs of a device and
-writes each input to a data channel. The task also creates the index channel that holds
-the timestamps. You plot the channels live, and later you find the same data by
-[range](/reference/ranges).
+writes each input to a data channel, with the time of each sample. You plot the channels
+live, and later you find the same data by [range](/reference/ranges).
 
 ### Command an actuator
 
@@ -216,11 +215,11 @@ identifier cannot hold: `'Stand A.pt_01'`.
 When you start a task in the Console, the Console creates its channels. The names start
 with the device identifier, such as `dev1`:
 
-| Task       | Channels                                                                                            | Example names                           |
-| ---------- | --------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Read task  | One index for each device, and one data channel for each input.                                     | `dev1_ai_time`, `dev1_ai_0`             |
-| Write task | For each output, a command channel with its own index.                                              | `dev1_ao_0_cmd`, `dev1_ao_0_cmd_time`   |
-| Write task | For each output that reports back, a state channel. All state channels of a device share one index. | `dev1_ao_0_state`, `dev1_ao_state_time` |
+| Task       | Channels                                            | Example names     |
+| ---------- | --------------------------------------------------- | ----------------- |
+| Read task  | One data channel for each input.                    | `dev1_ai_0`       |
+| Write task | For each output, a command channel.                 | `dev1_ao_0_cmd`   |
+| Write task | For each output that reports back, a state channel. | `dev1_ao_0_state` |
 
 To use a different name, set the channel name in the task configuration. Modbus, OPC UA,
 and HTTP write tasks have no state channels. When you configure a task from Python or

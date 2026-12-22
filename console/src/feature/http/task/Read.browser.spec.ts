@@ -877,7 +877,7 @@ describe("Read", () => {
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should not give the index to the old time field when it reads again", async () => {
+  it("should give the old time field a data channel with no index when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
@@ -904,14 +904,11 @@ describe("Read", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBe(sent.key));
     await deploy(container, draft.key);
-    const index = await retrieveChannel(sent.key);
-    expect(index.isIndex).toBe(true);
     fireEvent.click(await findDialogTriggerByText("sent_at"));
     const dialogs = await screen.findAllByRole("dialog");
     fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("logged_at"));
     await waitFor(async () => expect((await retrieveMessage()).time).toBe(logged.key));
     await deploy(container, draft.key);
-    // The server still stores the index for /sent_at.
     fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
     await waitFor(async () =>
       expect((await retrieveMessage()).bindings).toContainEqual(
@@ -919,16 +916,15 @@ describe("Read", () => {
       ),
     );
     await deploy(container, draft.key);
-    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
-    expect((await retrieveChannel(logged.key)).index).toBe(index.key);
+    const read = await retrieveChannel(sent.key);
+    expect([read.isIndex, read.index]).toEqual([false, 0]);
     const reads = await retrieveReads(httpServer.key);
-    // The server stores no index: each read channel holds its own.
     const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => (c.isIndex ? c.key : c.index) === index.key)).toBe(true);
+    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);
-    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+    expect((await retrieveChannel(sent.key)).key).toBe(read.key);
   });
 
   it("should name the channels of a later message after the endpoint and store them on the server", async () => {
@@ -1300,14 +1296,14 @@ describe("Add data", () => {
     });
   });
 
-  it("should add the picked values to the message of the endpoint, indexed by the timestamp", async () => {
+  it("should add the picked values to the message of the endpoint, timed by the timestamp", async () => {
     const ep = await createEndpoint({ key: "ep1", path: "/status" });
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const { scan, draft } = await renderScanned([ep]);
     const { dialog } = await openAddData(scan, "/status");
     const time = await findValue(dialog, "/time");
-    time.getByText("Index");
+    time.getByText("Time");
     fireEvent.click(dialog.getByRole("checkbox", { name: "Record /temp" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
     const fields = await waitFor(async () => {
@@ -1321,9 +1317,7 @@ describe("Add data", () => {
     await waitFor(async () => {
       const [{ messages }] = await retrieveEndpoints(draft.key);
       expect(messages[0].time).toBe(fields[0].key);
-      expect(messages[0].bindings.map(({ field }) => field)).toEqual(
-        fields.map(({ key }) => key),
-      );
+      expect(messages[0].bindings.map(({ field }) => field)).toEqual([fields[1].key]);
     });
   });
 
@@ -1343,7 +1337,7 @@ describe("Add data", () => {
     );
   });
 
-  it("should lock a value that the endpoint reads and add no index to it", async () => {
+  it("should lock a value that the endpoint reads and add no time to it", async () => {
     const ep = await createEndpoint({
       key: "ep1",
       path: "/status",
@@ -1381,10 +1375,8 @@ describe("Add data", () => {
       const fields = await retrieveFields(icdKey);
       expect(fields.map(({ pointer }) => pointer)).toEqual(["/temp", "/time"]);
       const [{ messages }] = await retrieveEndpoints(draft.key);
-      expect(messages[0].bindings.map(({ field }) => field)).toEqual([
-        temp.key,
-        fields[1].key,
-      ]);
+      expect(messages[0].time).toBe(fields[1].key);
+      expect(messages[0].bindings.map(({ field }) => field)).toEqual([temp.key]);
     });
   });
 
@@ -1515,7 +1507,7 @@ describe("Add data", () => {
     await waitFor(async () => {
       const fields = await retrieveFields(icdKey);
       expect(fields.map(({ pointer }) => pointer)).toEqual(["/time", "/temp"]);
-      const keys = fields.map(({ key }) => key);
+      const keys = [fields[1].key];
       for (const { messages } of await retrieveEndpoints(draft.key))
         expect(messages[0].bindings.map(({ field }) => field)).toEqual(keys);
     });

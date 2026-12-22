@@ -323,20 +323,14 @@ describe("channel/search pane", () => {
     );
   });
 
-  it("should show the description before the index", async () => {
-    const index = await createChannel();
+  it("should show the description of the channel", async () => {
     const ch = await createChannel({
       isIndex: false,
       dataType: DataType.FLOAT32,
-      index: index.key,
       description: "Pressure at the inlet",
     });
     await renderChannelPane(ch);
-    const description = await screen.findByText("Pressure at the inlet");
-    const indexed = screen.getByText(`Indexed by ${index.name}`);
-    expect(
-      description.compareDocumentPosition(indexed) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    await screen.findByText("Pressure at the inlet");
   });
 
   it("should add a plottable channel to the focused log", async () => {

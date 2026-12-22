@@ -38,7 +38,7 @@ while the log is open.
 You can also run the "Create log" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette). In the
 channels toolbar, double-click a channel that a line plot cannot show to open it in a
-new log: an index channel, a virtual channel that is not
+new log: a `timestamp` channel, a virtual channel that is not
 [calculated](/reference/channels/calculated), or a `string`, `json`, `bytes`, or `uuid`
 channel. To create a log from a Python or TypeScript script, see
 [visualizations in code](/reference/visualize/code#create-a-log).
@@ -104,9 +104,9 @@ On the **Properties** tab of the component toolbar:
 When **Show timestamps** is off, **Timestamp precision** and **Time zone** cannot
 change, and the log shows no day rows.
 
-The timestamp is the time of the sample from the channel's index. Lines show in the
-order of these times, across all channels. A virtual channel has no index, so its lines
-show the time that the Console received the value.
+The timestamp is the time of the sample. Lines show in the order of these times, across
+all channels. The lines of a virtual channel show the time that the Console received the
+value.
 
 A row with the date, such as `Wed, Nov 4, 2026`, shows above the first line of each day,
 and the top of the log always shows the day of the lines below it. When timestamps show,

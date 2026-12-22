@@ -45,7 +45,7 @@ export interface Addition {
   /** The position of the read of the endpoint whose message takes the values. */
   read: number;
   fields: json.InferredField[];
-  /** The pointer of the timestamp that indexes the values. */
+  /** The pointer of the timestamp that times the values. */
   index?: string;
 }
 
@@ -173,7 +173,7 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
   const values = shape.fields.map((f): ICD.Picker.Value => {
     let lock: ICD.Picker.Lock | undefined;
     if (taken.block != null) lock = taken.block.lock;
-    else if (f.pointer === locked) lock = ICD.Picker.INDEX;
+    else if (f.pointer === locked) lock = ICD.Picker.TIME;
     else if (taken.pointers.has(f.pointer)) lock = ICD.Picker.TAKEN;
     return {
       key: f.pointer,

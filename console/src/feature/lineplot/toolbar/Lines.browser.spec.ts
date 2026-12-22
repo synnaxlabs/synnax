@@ -175,12 +175,19 @@ describe("lineplot/toolbar/Lines", () => {
     });
   });
 
-  it("hides the aggregation for a line whose x channel is not an index", async () => {
-    const index = await createChannel();
+  it("shows the aggregation for a line against a timestamp channel with no index", async () => {
+    const x = await client.channels.create({
+      name: uniqueName("plot_x"),
+      dataType: DataType.TIMESTAMP,
+    });
+    await renderLinesTab(x);
+    await screen.findByText("Min/max");
+  });
+
+  it("hides the aggregation for a line against the values of a channel", async () => {
     const x = await client.channels.create({
       name: uniqueName("plot_x"),
       dataType: DataType.FLOAT32,
-      index: index.key,
     });
     await renderLinesTab(x);
     await screen.findByText("Medium detail");

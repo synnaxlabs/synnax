@@ -217,14 +217,11 @@ const useMessageProps = (
   path: deep.Path<ReadRecord>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, topic, path);
   return {
     path,
     read,
     prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
   };
 };

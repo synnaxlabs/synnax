@@ -75,23 +75,19 @@ range and the filter. The Driver writes them as startup parameters when the task
 See [Dewesoft](/reference/hardware/ethercat/dewesoft).
 
 Under the channels, the task shows how many channels **Start** creates and how many are
-in use, such as "Start creates 4 channels and 1 time channel, 12 of 100 channels in
-use." When the new channels would pass the channel limit of your license, it asks you to
-delete channels first.
+in use, such as "Start creates 4 channels, 12 of 100 channels in use." When the new
+channels would pass the channel limit of your license, it asks you to delete channels
+first.
 
 The Console creates the channels and names them after the identifier of the module and
 the name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If
 the module has more than one entry with that name, the Console adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
-[scaled](#scales) channel ends in `_scaled`. The index channel is `ai1_time`.
+[scaled](#scales) channel ends in `_scaled`.
 
-When you start the task, the Console uses channels that already exist where it can. New
-channels use the index channel of the channels that the module records into. A module
-with no such channels uses the index of a channel with a default name that a deleted
-device left. When there is none, the Console creates an index channel named
-`<identifier>_time`. It also uses a channel with the default name that a deleted device
-left, when the channel has the same index and no other module records into it.
-Otherwise, a channel name that is in use stops the deploy with an
+When you start the task, the Console uses channels that already exist where it can. It
+uses a channel with the default name that a deleted device left, when no other module
+records into it. Otherwise, a channel name that is in use stops the deploy with an
 [error](#troubleshooting).
 
 Starting or stopping a task does not restart the network. The other tasks on the port
@@ -494,11 +490,11 @@ Select a different entry for one of them.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Two channels of the task use the name ...", "The task creates the time channel ..."]}>
+<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Two channels of the task use the name ..."]}>
 <Problem.Cause>
 
 The name of a new channel is in use, by a channel that the Console cannot use for this
-entry, by another channel of the task, or by the time channel that the task creates.
+entry or by another channel of the task.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -523,17 +519,16 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Module ... uses the time channel of the old channels of module ...", "A channel named ... already exists. Rename or delete it, or give the task a channel that it indexes, then deploy again."]}>
+<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
 <Problem.Cause>
 
-Another module records into a channel on the index of the old channels of this module,
-or a channel already has the index channel name `<identifier>_time`.
+Another module records into a channel on the index channel of the old channels of this
+module.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Change the [identifier](/reference/hardware/devices#identifiers) of the module, or
-rename or delete the channel.
+Change the [identifier](/reference/hardware/devices#identifiers) of the module.
 
 </Problem.Fix>
 </Problem.Item>

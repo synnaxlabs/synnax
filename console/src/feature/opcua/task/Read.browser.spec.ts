@@ -125,13 +125,6 @@ const retrieveConfig = async (key: string) =>
 
 const retrieveChannels = async (key: string) => (await retrieveConfig(key)).channels;
 
-// The name of the index that a deploy of a draft creates for the server.
-const createIndexName = (server: string): string =>
-  `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(ZERO_DRAFT.name)}`;
-
-const retrieveCreatedIndex = async (server: string) =>
-  await client.channels.retrieve({ name: [createIndexName(server)] });
-
 // The reads that the server binds, the unresolved ones included.
 const retrieveReads = async (server: string) =>
   (await OPCUA.Device.retrieveTarget(client, server)).bindings.reads;
@@ -302,7 +295,7 @@ describe("Read", () => {
     expect(args).toEqual({ keys: [float.key] });
   });
 
-  it("should create channels under an index named for the server and task", async () => {
+  it("should create channels with no index", async () => {
     const dev = await createOPCServer(client);
     const chA = createReadChannel();
     const chB = createReadChannel();
@@ -323,12 +316,9 @@ describe("Read", () => {
     config.channels.forEach(({ channel }) => expect(channel).not.toBe(0));
 
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const [index] = await retrieveCreatedIndex(dev.name);
-    expect(index.isIndex).toBe(true);
-
     for (const ch of config.channels) {
       const created = await client.channels.retrieve(ch.channel);
-      expect(created.index).toBe(index.key);
+      expect(created.index).toBe(0);
       expect(created.dataType.toString()).toBe("float32");
     }
     expect(
@@ -421,27 +411,6 @@ describe("Read", () => {
         "This node ID has already been used elsewhere in the configuration",
       ),
     ).toBeTruthy();
-  });
-
-  it("should not give a new task the index of another task on the same server", async () => {
-    const dev = await createOPCServer(client);
-    const deployNew = async (ch: OPCUA.Task.ReadChannel) => {
-      const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-      const view = await renderRead({ client, taskKey: draft.key });
-      await screen.findByText(new RegExp(ch.nodeName));
-      const deployed = await deployAndAwaitTask(
-        client,
-        view.container,
-        draft.key,
-        OPCUA.Task.READ_SCHEMAS,
-      );
-      await reportTaskStopped(client, deployed.payload);
-      view.unmount();
-      return await client.channels.retrieve(deployed.config.channels[0].channel);
-    };
-    const first = await deployNew(createReadChannel());
-    const second = await deployNew(createReadChannel());
-    expect(second.index).not.toBe(first.index);
   });
 
   it("should deploy when the server binds a node to a channel the caller cannot retrieve", async () => {
@@ -547,10 +516,9 @@ describe("Read", () => {
     expect(await retrieveReads(dev.key)).toEqual([
       expect.objectContaining({ node: ch.nodeId, channel: virtual.key }),
     ]);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
   });
 
-  it("should deploy after a failed deploy that created the index", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createOPCServer(client);
     const taken = await client.channels.create({
       name: uniqueName("taken"),
@@ -562,7 +530,6 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await screen.findByText(taken.name);
     await clickFailedDeploy(container);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
     await client.channels.delete(taken.key);
     const { config } = await deployAndAwaitTask(
       client,
@@ -570,9 +537,8 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
     const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
+    expect(created.name).toBe(taken.name);
   });
 
   it("should deploy after a failed bindings write", async () => {
@@ -585,43 +551,15 @@ describe("Read", () => {
       new Error("dispatch failed"),
     );
     await clickFailedDeploy(container);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
     const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
+    // The failed deploy deleted its channel, so the name is free again.
     const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
-  });
-
-  it("should number the index and leave alone the channel that holds its name", async () => {
-    const dev = await createOPCServer(client);
-    const name = createIndexName(dev.name);
-    const taken = await client.channels.create({
-      name,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    const [index] = await client.channels.retrieve({ name: [`${name}_2`] });
-    expect(index.isIndex).toBe(true);
-    const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
-    expect(await client.channels.retrieve({ name: [name] })).toEqual([
-      expect.objectContaining({ key: taken.key }),
-    ]);
+    expect(created.name).toBe(ch.nodeName);
   });
 
   it("should delete the channels it created and keep those it found when the bindings write fails", async () => {
@@ -654,7 +592,7 @@ describe("Read", () => {
     );
     await clickFailedDeploy(container);
     const created = await createdChannels(create);
-    expect(created.map(({ index }) => index)).toEqual([index.key]);
+    expect(created.map(({ index }) => index)).toEqual([0]);
     expect(
       await client.channels.retrieve({
         where: { key: { in: created.map((c) => c.key) } },
@@ -664,25 +602,6 @@ describe("Read", () => {
     expect(await retrieveReads(dev.key)).toEqual([
       expect.objectContaining({ node: mapped.nodeId, channel: found.key }),
     ]);
-  });
-
-  it("should delete the data channels before the index it created", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const create = vi.spyOn(client.channels, "create");
-    const del = vi.spyOn(client.channels, "delete");
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    await clickFailedDeploy(container);
-    const [index, data] = await createdChannels(create);
-    expect(index.isIndex).toBe(true);
-    expect(data.index).toBe(index.key);
-    expect(del.mock.calls).toEqual([[[data.key, index.key]]]);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
   });
 
   it("should show the deploy error when the cleanup fails", async () => {
@@ -702,6 +621,7 @@ describe("Read", () => {
     expect(await screen.findByText(/dispatch failed/)).toBeTruthy();
     expect(screen.queryByText(/delete failed/)).toBeNull();
     expect(logged).toHaveBeenCalledWith(
+      "failed to delete the new channels",
       expect.objectContaining({ message: "delete failed" }),
     );
   });
@@ -753,7 +673,7 @@ describe("Read", () => {
     });
   });
 
-  it("should time the task by the node used as time and keep its index on redeploy", async () => {
+  it("should time the task by the node used as time and keep its channels on redeploy", async () => {
     const dev = await createOPCServer(client);
     const ts = createReadChannel({ dataType: "timestamp" });
     const data = createReadChannel();
@@ -775,9 +695,8 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
     const created = await client.channels.retrieve(deployed.config.channels[0].channel);
-    expect(created.index).toBe(index.key);
+    expect(created.index).toBe(0);
     const afterFirst = await retrieveReads(dev.key);
     expect(afterFirst).toEqual([
       expect.objectContaining({ node: data.nodeId, channel: created.key }),
@@ -797,7 +716,6 @@ describe("Read", () => {
     expect(redeployed.config.channels).toEqual(deployed.config.channels);
     const afterSecond = await retrieveReads(dev.key);
     expect(afterSecond).toEqual(afterFirst);
-    expect(await retrieveCreatedIndex(dev.name)).toHaveLength(1);
   });
 
   it("should put the time node back in the list when it is replaced or moved", async () => {
@@ -880,28 +798,23 @@ describe("Read", () => {
       );
       expect(config.channels).toEqual([ts]);
       expect(await retrieveReads(dev.key)).toEqual([]);
-      expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
     });
 
-    it("should give a data channel added to the task a new index", async () => {
-      const { dev, index, ts } = await createMigrated();
+    it("should refuse a data channel added to the task at its node", async () => {
+      const { dev, ts } = await createMigrated();
       const data = createReadChannel();
       const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
+      const create = vi.spyOn(client.channels, "create");
       const { container } = await renderRead({ client, taskKey: draft.key });
       await screen.findByText(new RegExp(data.nodeName));
-      const { config } = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        OPCUA.Task.READ_SCHEMAS,
-      );
-      expect(config.channels[0].channel).toBe(index.key);
-      const created = await client.channels.retrieve(config.channels[1].channel);
-      const [newIndex] = await retrieveCreatedIndex(dev.name);
-      expect(created.index).toBe(newIndex.key);
-      expect(await retrieveReads(dev.key)).toEqual([
-        expect.objectContaining({ node: data.nodeId, channel: created.key }),
-      ]);
+      await clickFailedDeploy(container);
+      const refusal =
+        "A node of this task gives the time of its other channels, so the task takes " +
+        `no new channel. Read ${data.nodeName} (${data.nodeId}) in another task.`;
+      expect(await screen.findAllByText(refusal)).not.toHaveLength(0);
+      expect(create).not.toHaveBeenCalled();
+      expect(await retrieveReads(dev.key)).toEqual([]);
+      expect(await retrieveChannels(draft.key)).toEqual([ts, data]);
     });
   });
 

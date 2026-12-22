@@ -299,21 +299,19 @@ describe("Palette", () => {
         { length: 8 },
         (_, i) => `Line ${i} of the ${tok} notes`,
       );
-      const index = await client.channels.create({
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const ch = await client.channels.create({
-        name: uniqueName("pt"),
-        dataType: DataType.FLOAT32,
-        index: index.key,
+      const name = uniqueName("calc");
+      await client.calculations.create({
+        name,
+        expression: "return 1",
         description: lines.join("\n"),
       });
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      await findResult(ch.name);
-      const fact = await screen.findByText(`Indexed by ${index.name}`);
-      expect(showsAtCenter(fact)).toBe(true);
+      await findResult(name);
+      await waitFor(() => {
+        const fact = document.querySelector(".console-code-preview");
+        assert(fact != null);
+        expect(showsAtCenter(fact)).toBe(true);
+      });
     });
 
     it("should count back the words of the match when no space comes before it", async () => {

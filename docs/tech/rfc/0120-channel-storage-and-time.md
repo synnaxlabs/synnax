@@ -1061,6 +1061,13 @@ continuation. A partial group from a task fails loud, as a partial index group d
   (`client/ts/src/channel/client.ts:93`), which looks up that exact path from RFC 0119's
   flip, so an index in a device's folder is found. OPC UA's "Use as index" becomes "Use
   as time" at Phase 36.
+- **Index reads that Phase 50 removes from the UI**: Phase 47 makes no index channel but
+  still reads those of older releases. Phase 50 removes the reads of `isIndex` and
+  `index` in `console/src/feature/opcua/task/Read.tsx`,
+  `console/src/platform/icd/configure.ts`, `console/src/platform/icd/Details.tsx`,
+  `console/src/platform/icd/stored`, `pluto/src/schematic/drop/drop.ts`,
+  `pluto/src/schematic/tooltip/tooltip.tsx`, `pluto/src/telem/aether/remote.ts`, and
+  `pluto/src/telem/control/aether/controller.ts`.
 - **Writes out**: From Phases 39 and 40, the Kafka write task and the MQTT edge writer
   take each sample's stamp from `frame.time`, in place of the index series of the frame
   (`core/pkg/service/kafka/write_sink.go:98-113`,

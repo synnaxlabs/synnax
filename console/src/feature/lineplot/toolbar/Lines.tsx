@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/toolbar/Lines.css";
 
-import { type color, lineplot } from "@synnaxlabs/client";
+import { type color, DataType, lineplot } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -139,10 +139,11 @@ const SelectSampling = <K extends string>({
 const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
   const line = LinePlot.useLine({ lineKey: itemKey });
   const xChannel = LinePlot.useXAxisChannel({ axisKey: "x1" });
-  // A line whose x channel is not an index always reads decimated samples.
-  const { data: xIsIndex = true } = Channel.useResultIsIndex(
-    xChannel != null ? { key: xChannel } : null,
+  const { data: xDataType } = Channel.useResultDataType(
+    xChannel != null && xChannel !== 0 ? { key: xChannel } : null,
   );
+  // A line against the values of a channel always reads decimated samples.
+  const xIsTime = xDataType == null || xDataType.equals(DataType.TIMESTAMP);
   const dispatch = LinePlot.useSingleDispatch();
 
   const handleLabelChange: Input.Control<string>["onChange"] = (label) =>
@@ -199,7 +200,7 @@ const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
         shrink={false}
         tooltip="Stroke width"
       />
-      {xIsIndex && (
+      {xIsTime && (
         <SelectSampling<lineplot.Aggregation>
           value={line.aggregation}
           options={AGGREGATIONS}

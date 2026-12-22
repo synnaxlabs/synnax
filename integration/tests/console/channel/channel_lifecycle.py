@@ -54,25 +54,19 @@ class ChannelLifecycle(SharedChannelsCase):
             sy.DataType.UINT16,
             sy.DataType.UINT8,
             sy.DataType.UUID,
+            sy.DataType.TIMESTAMP,
         ]
 
         sample_size = max(1, len(all_data_types) // 4)
         data_types = random.sample(all_data_types, sample_size)
 
-        index_name = f"multi_idx_{suffix}"
-        channels: list[Spec] = [{"name": index_name, "is_index": True}]
-        channels.extend(
-            {
-                "name": f"{dt!s}_ch_{suffix}",
-                "data_type": dt,
-                "index": index_name,
-            }
-            for dt in data_types
-        )
+        channels: list[Spec] = [
+            {"name": f"{dt!s}_ch_{suffix}", "data_type": dt} for dt in data_types
+        ]
 
         created = console.channels.create_with_create_more(channels)
 
-        expected_count = 1 + len(data_types)
+        expected_count = len(data_types)
         assert len(created) == expected_count, (
             f"Expected {expected_count} channels created, got {len(created)}"
         )
@@ -83,15 +77,11 @@ class ChannelLifecycle(SharedChannelsCase):
             assert console.channels.exists(ch_name), f"Channel {ch_name} should exist"
 
             ch = client.channels.retrieve(ch_name)
-            if ch_config.get("is_index"):
-                assert ch.data_type == sy.DataType.TIMESTAMP, (
-                    f"Index channel should be TIMESTAMP, got {ch.data_type}"
-                )
-            else:
-                expected_type = ch_config["data_type"]
-                assert ch.data_type == expected_type, (
-                    f"Channel {ch_name} should be {expected_type}, got {ch.data_type}"
-                )
+            expected_type = ch_config["data_type"]
+            assert ch.data_type == expected_type, (
+                f"Channel {ch_name} should be {expected_type}, got {ch.data_type}"
+            )
+            assert not ch.virtual, f"Channel {ch_name} should store its data"
 
         channels_to_delete = [ch["name"] for ch in reversed(channels)]
         console.channels.delete(channels_to_delete)

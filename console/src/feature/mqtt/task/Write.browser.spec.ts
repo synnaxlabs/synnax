@@ -3012,8 +3012,7 @@ describe("MQTT Write form", () => {
       ]);
       const cmdName = `${dev.name}_plant_line1_ovenA_zone_1_setpoint_cmd`;
       expect(channels[0].name).toBe(cmdName);
-      const indexCh = await client.channels.retrieve(channels[0].index);
-      expect(indexCh.name).toBe(`${cmdName}_time`);
+      expect(channels.map(({ index }) => index)).toEqual([0, 0, 0, 0]);
       expect(channels[2].virtual).toBe(true);
       expect(channels[3].isIndex).toBe(false);
     });
@@ -3034,7 +3033,7 @@ describe("MQTT Write form", () => {
       if (target.command.type !== "channel") throw new Error("expected a channel");
       const cmdCh = await client.channels.retrieve(target.command.channel);
       expect(cmdCh.name).toBe(name);
-      expect((await client.channels.retrieve(cmdCh.index)).name).toBe(`${name}_time`);
+      expect(cmdCh.index).toBe(0);
     });
 
     it("should reuse the command channel of a tag that the device stores", async () => {

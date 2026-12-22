@@ -23,6 +23,7 @@ import {
   type Properties,
 } from "@/feature/labjack/device/types";
 import type { Device as PlatformDevice } from "@/platform/device";
+import type { Task } from "@/platform/task";
 
 /** A LabJack device that a task configures, with its channels as generic properties. */
 export interface Target {
@@ -264,18 +265,6 @@ export const useProperties = (key: labjack.device.Key): Properties | undefined =
   return dev == null ? undefined : toProperties(dev);
 };
 
-/**
- * @returns the channels of the ports of a map, in port order, such as AIN2 before
- * AIN10.
- */
-export const portChannels = <V>(
-  ports: Record<string, V>,
-  channelOf: (value: V) => channel.Key,
-): channel.Key[] =>
-  Object.entries(ports)
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([, value]) => channelOf(value));
-
 const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
   new Set([
     ...Object.values(AI.channels),
@@ -285,36 +274,77 @@ const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
     ),
   ]);
 
+/** A channel that a task needs for a port. */
+export interface NewPortChannel {
+  /** The name that the user gave the channel. Empty for defaultName. */
+  name: string;
+  /** The name that holds the identifier of the device and the port. */
+  defaultName: string;
+  dataType: string;
+}
+
 /**
- * Creates the port channels of a task in order. A channel whose name exists with the
- * same data type and index is taken back, unless a port of properties holds it. A port
- * that loses its pin or its command keeps its channels, so a later configure of the
- * port takes them back by name.
- * @throws {Error} if a name exists with another data type or index, or belongs to
- * another port.
+ * Creates the port channels of a task in order. A port that loses its pin or its
+ * command keeps its channels, so a later configure of the port takes back the one with
+ * its default name, unless a port of properties or of another device holds it: two
+ * devices can have one identifier. The Core refuses a name that the user gave when a
+ * channel has it.
+ * @param create - Creates the channels that do not exist, once every check passes.
+ * @throws {Error} if a default name exists with another data type, or belongs to
+ * another port or device.
  */
 export const createChannels = async (
   client: Synnax,
-  channels: channel.New[],
+  create: Task.CreateChannels,
+  channels: NewPortChannel[],
   properties: Properties,
 ): Promise<channel.Channel[]> => {
-  const created = await client.channels.create(channels, {
-    retrieveIfNameExists: true,
-  });
+  const isNamed = ({ name }: NewPortChannel): boolean => primitive.isNonZero(name);
+  const defaults = channels.filter((c) => !isNamed(c));
+  const names = defaults.map(({ defaultName }) => defaultName.normalize());
+  const found =
+    names.length === 0
+      ? []
+      : await client.channels.retrieve({ where: { path: { in: names } } });
+  const existing = new Map(found.map((c) => [c.name, c]));
   const taken = portKeys(properties);
-  created.forEach((c, i) => {
-    const { name, index = 0, dataType, isIndex = false } = channels[i];
-    // An index channel is its own index.
-    const fits =
-      c.isIndex === isIndex &&
-      (isIndex || c.index === index) &&
-      c.dataType.equals(dataType);
-    if (!fits)
+  const devices = found.length === 0 ? [] : await client.labjack.devices.retrieve({});
+  const holders = devices.map((dev) => ({
+    name: dev.name,
+    keys: portKeys(toProperties(dev)),
+  }));
+  defaults.forEach(({ defaultName: name, dataType }) => {
+    const c = existing.get(name.normalize());
+    if (c == null) return;
+    if (c.virtual || !c.dataType.equals(dataType))
       throw new Error(
-        `Channel ${name} already exists with another data type or index. Rename it.`,
+        `Channel ${name} already exists with another data type. Rename it.`,
       );
     if (taken.has(c.key))
-      throw new Error(`Channel ${name} already belongs to another port. Rename it.`);
+      throw new Error(
+        `Channel ${name} already belongs to another port. Give this port another ` +
+          "channel name.",
+      );
+    const holder = holders.find(({ keys }) => keys.has(c.key));
+    if (holder != null)
+      throw new Error(
+        `Channel ${name} already belongs to the device ${holder.name}. Give this ` +
+          "port another channel name, or change the identifier of one device.",
+      );
   });
-  return created;
+  const keptOf = (c: NewPortChannel): channel.Channel | undefined =>
+    isNamed(c) ? undefined : existing.get(c.defaultName.normalize());
+  const created = await create(
+    channels
+      .filter((c) => keptOf(c) == null)
+      .map((c) => ({
+        name: isNamed(c) ? c.name : c.defaultName,
+        dataType: c.dataType,
+      })),
+  );
+  return channels.map((c) => {
+    const ch = keptOf(c) ?? created.shift();
+    if (ch == null) throw new Error("the Core returned fewer channels than it created");
+    return ch;
+  });
 };

@@ -7,46 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  NotFoundError,
-  PathError,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { channel, type Synnax as Client } from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
-/** @returns the channel with the given key, or null when it does not exist or is 0. */
-const retrieveChannel = async (
-  client: Client,
-  key: channel.Key,
-): Promise<channel.Channel | null> => {
-  if (!primitive.isNonZero(key)) return null;
-  try {
-    return await client.channels.retrieve(key);
-  } catch (e) {
-    if (NotFoundError.matches(e)) return null;
-    throw errors.fromUnknown(e);
-  }
-};
-
-/**
- * Creates a Core channel for values of dataType. A fixed-density channel gets its own
- * index named `${name}_time`; a variable-density one is virtual.
- */
-const createChannelWithIndex = async (
-  client: Client,
-  name: string,
-  dataType: string,
-): Promise<channel.Channel> => {
-  if (new DataType(dataType).isVariable)
-    return await client.channels.create({ name, dataType, virtual: true });
-  const index = await client.channels.create({
-    name: `${name}_time`,
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  return await client.channels.create({ name, dataType, index: index.key });
-};
+const isVariable = (dataType: string): boolean => new DataType(dataType).isVariable;
 
 /** The channels of one read source, as the properties of a device store them. */
 export interface ReadChannelProps {
@@ -79,25 +43,15 @@ export interface PlanReadChannelsArgs<F extends ReadChannelField> {
   planner: Planner;
   /** What the device stores for the source. Absent when it stores nothing. */
   props?: ReadChannelProps;
-  /**
-   * The index that the source keeps, when the caller found it from channels that the
-   * source no longer binds. With none, planning finds the index from the channels.
-   */
-  index?: channel.Key;
   /** The fields of the source. */
   fields: F[];
-  /**
-   * Prefix of a generated channel name. A new index takes the name of the index field,
-   * or `${namePrefix}_time` when the source has none.
-   */
+  /** Prefix of the name of a new channel of a field that has no name. */
   namePrefix: string;
-  /** Key of the field whose channel is the index. */
-  indexKey: string;
   /**
-   * Whether a field stores its samples on the index of the source. Defaults to every
-   * fixed-density field.
+   * Whether a new channel of a field is virtual, so that it stores no samples. Defaults
+   * to every variable-density field.
    */
-  indexed?: (field: F) => boolean;
+  virtual?: (field: F) => boolean;
 }
 
 /** The channels that deploying gives a read source, found with reads alone. */
@@ -107,31 +61,13 @@ export interface ReadChannelPlan {
    * when the device stores nothing for it until then.
    */
   props: ReadChannelProps | null;
-  /**
-   * The existing index that the indexed channels of the source go on. 0 when deploying
-   * creates the index, or when the source needs none.
-   */
-  index: channel.Key;
-  /** The name of the index that deploying creates, if it creates one. */
-  newIndex?: string;
-  /** The key of the field whose channel is the index of the source. */
-  indexField?: string;
-  /** The existing channel of each other enabled field, by key. */
+  /** The existing channel of each enabled field that keeps one, by key. */
   channels: Record<string, channel.Key>;
-  /**
-   * The channels that deploying creates for fields, in order. An indexed one stores its
-   * samples on the index of the source.
-   */
-  creates: { key: string; name: string; indexed: boolean }[];
+  /** The channels that deploying creates for fields, in order. */
+  creates: { key: string; name: string; virtual: boolean }[];
   /** Replaced channels that deploying moves to a numbered name before it creates. */
   renames: { key: channel.Key; name: string }[];
 }
-
-const isFixed = (field: ReadChannelField): boolean =>
-  !new DataType(field.dataType).isVariable;
-
-/** The name of a new index of arrival times, after the prefix of its source. */
-export const ARRIVAL_NAME = "time";
 
 /** Holds a name for a channel that deploying creates, which has no key yet. */
 const NEW_HOLDER = 0;
@@ -250,7 +186,7 @@ const escapeRegex = (text: string): string =>
  * @returns the channels at keys that the caller can retrieve. A key that no channel
  * holds, or whose channel the caller cannot retrieve, returns no channel.
  */
-export const retrieveVisible = async (
+const retrieveVisible = async (
   client: Client,
   keys: channel.Key[],
 ): Promise<channel.Channel[]> =>
@@ -262,8 +198,7 @@ export const retrieveVisible = async (
 
 /**
  * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
- * one of names, and then one read of each kind for the indexes of the channels that it
- * loads.
+ * one of names.
  */
 const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
@@ -276,38 +211,9 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
     retrieveVisible(client, visible),
     names.length === 0 ? [] : client.channels.retrieve({ where: { name: { regex } } }),
   ]);
-  // A strict read loads again an index that loaded only through retrieveVisible.
-  const unloaded = (chs: channel.Channel[], strict: boolean): channel.Key[] => [
-    ...new Set(
-      chs
-        .map(({ index }) => index)
-        .filter(
-          (key) =>
-            primitive.isNonZero(key) &&
-            (!loaded.channels.has(key) || (strict && loaded.visibleOnly.has(key))),
-        ),
-    ),
-  ];
-  const set = (keys: channel.Key[], chs: channel.Channel[], strict: boolean) => {
-    for (const key of keys) {
-      loaded.channels.set(key, null);
-      if (strict) loaded.visibleOnly.delete(key);
-      else loaded.visibleOnly.add(key);
-    }
-    for (const ch of chs) loaded.channels.set(ch.key, ch);
-  };
-  set(keys, channels, true);
-  set(visible, visibleChannels, false);
-  const indexes = unloaded(channels, true);
-  const visibleIndexes = unloaded(visibleChannels, false).filter(
-    (key) => !indexes.includes(key),
-  );
-  const [indexChannels, visibleIndexChannels] = await Promise.all([
-    indexes.length === 0 ? [] : client.channels.retrieve(indexes),
-    retrieveVisible(client, visibleIndexes),
-  ]);
-  set(indexes, indexChannels, true);
-  set(visibleIndexes, visibleIndexChannels, false);
+  for (const key of [...keys, ...visible]) loaded.channels.set(key, null);
+  for (const key of visible) loaded.visibleOnly.add(key);
+  for (const ch of [...channels, ...visibleChannels]) loaded.channels.set(ch.key, ch);
   for (const name of names) loaded.names.add(name);
   for (const { name, key } of holders)
     loaded.holders.set(name, [...(loaded.holders.get(name) ?? []), key]);
@@ -315,10 +221,9 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
 
 /**
  * Plans with what the Core holds, in two runs of plan. The first run finds what plan
- * reads, one batch loads it with the index of each channel, and the second run gives
- * the result, so it retrieves channels at most 3 times. plan must have no side effects,
- * and must read each key and name that it can need before it branches on what it reads.
- * It can also read the index of a channel that it read.
+ * reads, one batch loads it, and the second run gives the result, so it retrieves
+ * channels at most 3 times. plan must have no side effects, and must read each key and
+ * name that it can need before it branches on what it reads.
  *
  * @throws an error when the second run reads something that the first did not, which is
  * a defect of plan.
@@ -352,98 +257,46 @@ export const planChannels = async <P>(
 
 /**
  * Plans the channel of every enabled field of a read source: the one it has, if it
- * exists, the one the device stores for its pointer, or a new one. A stored channel on
- * another index than the source's is not reused. The index of the source is index, if
- * it exists. Else it is the channel of the index field when that is an index, the index
- * of a live channel of the source, or the index of a stored channel. The index field
- * and each new indexed channel get it, or a new index when none exists. A new channel
- * whose name is taken gets a number, such as `_2`, and fields claim their names before
- * a new index. A replaced channel that holds the name of its replacement moves to a
- * numbered name first, so the replacement keeps the plain one. The device stores the
- * channel of the index field under its pointer. Changes neither the fields nor props.
+ * exists, the one the device stores for its pointer, or a new one. A new channel whose
+ * name is taken gets a number, such as `_2`. A replaced channel that holds the name of
+ * its replacement moves to a numbered name first, so the replacement keeps the plain
+ * one. Changes neither the fields nor props.
  */
 export const planReadChannels = <F extends ReadChannelField>({
   planner,
-  props: stored,
-  index: keptKey = 0,
+  props,
   fields,
   namePrefix,
-  indexKey,
-  indexed = isFixed,
+  virtual = ({ dataType }) => isVariable(dataType),
 }: PlanReadChannelsArgs<F>): ReadChannelPlan => {
-  const props: ReadChannelProps = stored == null ? { channels: {} } : deep.copy(stored);
-  let saves = stored != null;
-  const enabled = fields.filter(({ disabled }) => !disabled);
-  const indexField = enabled.find(({ key }) => key === indexKey);
-  const nameOf = (field: F): string =>
-    primitive.isNonZero(field.name)
-      ? field.name
-      : `${namePrefix}${channel.escapeInvalidName(field.pointer)}`;
-  const indexName =
-    indexField == null ? `${namePrefix}_${ARRIVAL_NAME}` : nameOf(indexField);
-  const keptIndex = planner.retrieve(keptKey);
-  const current = new Map(enabled.map((f) => [f.key, planner.retrieve(f.channel)]));
-  const held = new Map(
-    enabled.map((f) => [f.key, planner.retrieve(props.channels[f.pointer])]),
-  );
-  const everyStored = Object.values(props.channels).map((key) => planner.retrieve(key));
-  const replaced = new Map(
-    enabled.map((f) => [f.key, planner.retrieve(f.replaces ?? 0)]),
-  );
-  planner.readNames([...enabled.map(nameOf), indexName]);
-  const own =
-    indexField == null
-      ? null
-      : (current.get(indexField.key) ?? held.get(indexField.key) ?? null);
-  const live = enabled.filter(indexed).map((f) => current.get(f.key) ?? null);
-  const index = keptIndex?.key ?? recoverIndex(own, [...live, ...everyStored]);
+  const planned = fields
+    .filter(({ disabled }) => !disabled)
+    .map((field) => ({
+      field,
+      name: primitive.isNonZero(field.name)
+        ? field.name
+        : `${namePrefix}${channel.escapeInvalidName(field.pointer)}`,
+      current: planner.retrieve(field.channel),
+      stored: planner.retrieve(props?.channels[field.pointer] ?? 0),
+      replaced: planner.retrieve(field.replaces ?? 0),
+    }));
+  planner.readNames(planned.map(({ name }) => name));
   const channels: Record<string, channel.Key> = {};
-  const bind = (field: F): boolean => {
-    const kept = held.get(field.key);
-    const ch =
-      current.get(field.key) ??
-      (kept == null || onOtherIndex(kept, index) ? null : kept);
-    if (ch == null) return false;
-    channels[field.key] = ch.key;
-    return true;
-  };
-  const unbound: F[] = [];
-  for (const field of enabled)
-    if (field !== indexField && !bind(field)) unbound.push(field);
-  const needsIndex =
-    enabled.some(indexed) && (indexField != null || unbound.some(indexed));
-  const takesIndex = needsIndex || keptIndex != null;
-  const createsIndex = takesIndex && !primitive.isNonZero(index);
-  if (indexField != null && !takesIndex && !bind(indexField)) unbound.push(indexField);
-  const at = indexField?.pointer;
-  if (takesIndex && !createsIndex && at != null && props.channels[at] !== index) {
-    props.channels[at] = index;
-    saves = true;
+  for (const { field, current, stored } of planned) {
+    const ch = current ?? stored;
+    if (ch != null) channels[field.key] = ch.key;
   }
-  const planned = unbound.map(nameOf);
-  const named = unbound.map((field, i): [F, string] => [field, planned[i]]);
-  if (createsIndex && indexField != null) named.push([indexField, indexName]);
+  const unbound = planned.filter(({ field }) => channels[field.key] == null);
   const renames: ReadChannelPlan["renames"] = [];
-  for (const [field, name] of named) {
-    const old = replaced.get(field.key);
-    if (old == null || old.name !== name) continue;
-    renames.push({ key: old.key, name: planner.move(old) });
-  }
-  const creates: ReadChannelPlan["creates"] = unbound.map((field, i) => ({
+  for (const { name, replaced } of unbound)
+    if (replaced?.name === name)
+      renames.push({ key: replaced.key, name: planner.move(replaced) });
+  const creates = unbound.map(({ field, name }) => ({
     key: field.key,
-    name: planner.claim(planned[i]),
-    indexed: indexed(field),
+    name: planner.claim(name),
+    virtual: virtual(field),
   }));
-  const newIndex = createsIndex ? planner.claim(indexName) : undefined;
-  return {
-    props: saves ? props : null,
-    index: takesIndex && !createsIndex ? index : 0,
-    newIndex,
-    indexField: indexField != null && takesIndex ? indexField.key : undefined,
-    channels,
-    creates,
-    renames,
-  };
+  return { props: props == null ? null : deep.copy(props), channels, creates, renames };
 };
 
 /**
@@ -466,40 +319,18 @@ export const applyReadChannels = async (
     if (stored != null) stored.read[stored.key] = props;
   };
   if (plan.props != null) save();
-  let { index } = plan;
-  if (plan.newIndex != null) {
-    ({ key: index } = await client.channels.create({
-      name: plan.newIndex,
-      dataType: "timestamp",
-      isIndex: true,
-    }));
-    const indexField = fields.find(({ key }) => key === plan.indexField);
-    if (indexField != null) props.channels[indexField.pointer] = index;
-    save();
-  }
   for (const field of fields) {
-    const ch = field.key === plan.indexField ? index : plan.channels[field.key];
+    const ch = plan.channels[field.key];
     if (ch != null) field.channel = ch;
   }
-  // With no index field, only a channel on it keeps a new index stored.
-  let unheld = plan.newIndex != null && plan.indexField == null ? index : 0;
-  try {
-    for (const { key, name, indexed } of plan.creates) {
-      const field = fields.find((f) => f.key === key);
-      if (field == null) throw new Error(`no field has the key ${key}`);
-      const ch = await client.channels.create({
-        name,
-        dataType: field.dataType,
-        ...(indexed ? { index } : { virtual: true }),
-      });
-      if (indexed) unheld = 0;
-      field.channel = ch.key;
-      props.channels[field.pointer] = ch.key;
-      save();
-    }
-  } catch (err) {
-    if (unheld !== 0) await client.channels.delete(unheld).catch(console.error);
-    throw errors.fromUnknown(err);
+  for (const { key, name, virtual } of plan.creates) {
+    const field = fields.find((f) => f.key === key);
+    if (field == null) throw new Error(`no field has the key ${key}`);
+    const { dataType } = field;
+    const ch = await client.channels.create({ name, dataType, virtual });
+    field.channel = ch.key;
+    props.channels[field.pointer] = ch.key;
+    save();
   }
 };
 
@@ -510,144 +341,38 @@ export const applyReadChannels = async (
 export const newChannelName = (
   plan: ReadChannelPlan,
   key: string,
-): string | undefined =>
-  key === plan.indexField
-    ? plan.newIndex
-    : plan.creates.find((create) => create.key === key)?.name;
+): string | undefined => plan.creates.find((create) => create.key === key)?.name;
 
-/** @returns the index of ch: its own key for an index, or 0 for a virtual channel. */
-const indexOf = (ch: channel.Channel): channel.Key => (ch.isIndex ? ch.key : ch.index);
+/** Creates channels that are deleted again when the deploy that needs them fails. */
+export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channel[]>;
 
 /**
- * @returns whether ch is on another index than index. A virtual channel is on none, so
- * it is on no other index.
- */
-const onOtherIndex = (ch: channel.Channel, index: channel.Key): boolean => {
-  const own = indexOf(ch);
-  return primitive.isNonZero(own) && primitive.isNonZero(index) && own !== index;
-};
-
-/**
- * @returns own when it is an index. Else the first index among those of channels, or 0.
- */
-const recoverIndex = (
-  own: channel.Channel | null,
-  channels: (channel.Channel | null)[],
-): channel.Key => {
-  if (own?.isIndex === true) return own.key;
-  for (const ch of channels)
-    if (ch != null && primitive.isNonZero(indexOf(ch))) return indexOf(ch);
-  return 0;
-};
-
-/**
- * @returns the index that the new channels of a form join: the index of channels, the
- * existing channels that the form already maps for one kind of port, in port order. A
- * channel that is null or virtual has none. When they sit on several indexes, the one
- * named name wins, then the first that exists. 0 when none has an index. Read each
- * channel through planner first, so that its index loads with it.
- */
-export const retrieveSharedIndex = (
-  planner: Planner,
-  channels: (channel.Channel | null)[],
-  name: string,
-): channel.Key => {
-  const indexes = [
-    ...new Set(
-      channels
-        .flatMap((ch) => (ch == null ? [] : [indexOf(ch)]))
-        .filter(primitive.isNonZero),
-    ),
-  ]
-    .map((key) => planner.retrieveVisible(key))
-    .filter((ch) => ch != null);
-  return (indexes.find((ch) => ch.name === name) ?? indexes.at(0))?.key ?? 0;
-};
-
-/**
- * Creates the shared index named name for a form whose mapped channels have no index.
+ * Runs deploy, which creates channels with create and binds them to a device. When it
+ * fails, deletes each of those channels, so that a retry can take their names again. If
+ * the bindings landed before the error reached us, the Core refuses the delete, so the
+ * next deploy finds the channels.
  *
- * @throws an error that names the index when a channel holds its name. The form does
- * not take that channel, since it could be the index of another device.
- */
-export const createSharedIndex = async (
-  client: Client,
-  name: string,
-): Promise<channel.Key> => {
-  try {
-    const created = await client.channels.create({
-      name,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    return created.key;
-  } catch (e) {
-    if (!PathError.matches(e)) throw errors.fromUnknown(e);
-    const taken = await client.channels.retrieve({ name: [name] });
-    if (taken.length === 0) throw errors.fromUnknown(e);
-    throw new Error(
-      `A channel named ${name} already exists. Rename or delete it, or give the ` +
-        "task a channel that it indexes, then deploy again.",
-      { cause: e },
-    );
-  }
-};
-
-/**
- * Deletes the new index with each channel of names on it, in one delete: the Core
- * refuses to delete an index that a channel it keeps still uses.
- */
-const deleteSharedIndex = async (
-  client: Client,
-  index: channel.Key,
-  names: string[],
-): Promise<void> => {
-  const named =
-    names.length === 0 ? [] : await client.channels.retrieve({ name: names });
-  const on = named
-    .filter((ch) => !ch.isIndex && ch.index === index)
-    .map((ch) => ch.key);
-  await client.channels.delete([...on, index]);
-};
-
-/** Where the new channels of a form find their index. */
-export interface SharedIndexSpec {
-  /** The index that retrieveSharedIndex found, or 0. */
-  found: channel.Key;
-  /** The name of the index to create when found is 0. */
-  name: string;
-  /** The names of the channels that the deploy can create on the index. */
-  names: string[];
-}
-
-/**
- * Runs deploy, which creates the new channels of a form and binds them to the device.
- * deploy calls index for the key of the shared index. When found is 0, the first call
- * creates the index named name. If deploy then fails, the new index is deleted with
- * each channel of names that sits on it, so that a retry can take the name again.
- *
- * @throws an error that names the index when a channel holds its name. The form does
- * not take that channel, since it could be the index of another device.
  * @throws the error of deploy.
  */
-export const withSharedIndex = async <T>(
+export const withNewChannels = async <T>(
   client: Client,
-  { found, name, names }: SharedIndexSpec,
-  deploy: (index: () => Promise<channel.Key>) => Promise<T>,
+  deploy: (create: CreateChannels) => Promise<T>,
 ): Promise<T> => {
-  let created: channel.Key = 0;
-  const index = async (): Promise<channel.Key> => {
-    if (primitive.isNonZero(found)) return found;
-    if (primitive.isZero(created)) created = await createSharedIndex(client, name);
-    return created;
-  };
+  const created: channel.Key[] = [];
   try {
-    return await deploy(index);
+    return await deploy(async (channels) => {
+      if (channels.length === 0) return [];
+      const made = await client.channels.create(channels);
+      created.push(...made.map(({ key }) => key));
+      return made;
+    });
   } catch (e) {
-    if (primitive.isNonZero(created))
-      await deleteSharedIndex(client, created, names).catch((cleanup: unknown) =>
-        console.error("failed to delete the new index", cleanup),
-      );
+    if (created.length > 0)
+      await client.channels
+        .delete(created)
+        .catch((cleanup: unknown) =>
+          console.error("failed to delete the new channels", cleanup),
+        );
     throw errors.fromUnknown(e);
   }
 };
@@ -749,15 +474,14 @@ const configure = async (
     write[spec.propertiesKey] = plan.keeps;
     return plan.keeps;
   }
-  if (plan.moves != null) {
-    const { channel: ch, name } = plan.moves;
-    await client.channels.rename(ch.key, name);
-    // The index created with the channel moves with it.
-    const index = await retrieveChannel(client, ch.index);
-    if (index?.name === `${ch.name}_time`)
-      await client.channels.rename(index.key, `${name}_time`);
-  }
-  const cmdCh = await createChannelWithIndex(client, plan.creates, spec.dataType);
+  if (plan.moves != null)
+    await client.channels.rename(plan.moves.channel.key, plan.moves.name);
+  const { dataType } = spec;
+  const cmdCh = await client.channels.create({
+    name: plan.creates,
+    dataType,
+    virtual: isVariable(dataType),
+  });
   write[spec.propertiesKey] = cmdCh.key;
   return cmdCh.key;
 };
@@ -782,7 +506,7 @@ export const configureCommandChannel = async (
  * A former channel that an earlier target keeps is not free for a later one.
  *
  * @param write - The write properties of the device. Updated in place.
- * @param onConfigured - Called with the index and channel of each target as it gets
+ * @param onConfigured - Called with the position and channel of each target as it gets
  * the channel, so a failure keeps the channels of the targets before it.
  * @returns the command channel of each target.
  */
