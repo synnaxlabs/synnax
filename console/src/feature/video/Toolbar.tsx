@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Export } from "@/platform/export";
 import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
 
@@ -42,7 +43,10 @@ const Internal = (): ReactElement => {
           <Icon.Video />
           {name}
         </Base.Title>
-        <Core.CopyLinkToolbarButton name={name} resourceID={id} />
+        <Flex.Box x align="center" gap="small">
+          <Export.ToolbarButton id={id} />
+          <Core.CopyLinkToolbarButton name={name} resourceID={id} />
+        </Flex.Box>
       </Base.Header>
       <Base.Body>
         <Flex.Box y className={CSS.BE("video-toolbar", "body")}>

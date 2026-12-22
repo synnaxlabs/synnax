@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, video } from "@synnaxlabs/client";
-import { RoleClients } from "@synnaxlabs/client/testutil";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
+import { getIconButton } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -53,6 +54,21 @@ describe("Video toolbar", () => {
     await waitFor(async () =>
       expect((await client.videos.retrieve(key)).channel).toBe(camera.key),
     );
+  });
+
+  it("should clear the channel", async () => {
+    const channel = await createCameraChannel();
+    const { key } = await renderVideo(Toolbar, { video: { channel: channel.key } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Clear/ }));
+    await waitFor(async () =>
+      expect((await createTestClient().videos.retrieve(key)).channel).toBeUndefined(),
+    );
+  });
+
+  it("should offer to export the view", async () => {
+    await renderVideo(Toolbar);
+    await screen.findByText("Pad camera");
+    expect(getIconButton(document, "export")).toBeTruthy();
   });
 
   it("should keep the channel from a viewer", async () => {
