@@ -987,6 +987,52 @@ TEST_F(TestScanTask, testPinSeveralServers) {
     EXPECT_EQ(reads, 1);
 }
 
+/// @brief it should save no certificate in a scan that cannot read the stored ones, and
+/// pin each server at the next scan.
+TEST_F(TestScanTask, testPinWaitsForCertificateRead) {
+    const auto id = start_new_secured_server();
+    bool lose = false;
+    int reads = 0;
+    Scanner scanner(
+        intercept(
+            RETRIEVE_CERTIFICATE_ROUTE,
+            [&](const freighter::Context &context, freighter::Next &next) {
+                if (!lose) return next(context);
+                reads++;
+                return lose_request(context, next);
+            }
+        ),
+        task,
+        conn_pool,
+        store,
+        reader
+    );
+    // The first scan reads the records of the Driver certificate, which no later scan
+    // reads again.
+    ASSERT_NIL(scanner.scan({}));
+    const std::vector servers{
+        create_server(secured_connection()),
+        create_server(secured_connection()),
+    };
+    lose = true;
+    ASSERT_NIL(scanner.scan({}));
+    lose = false;
+    EXPECT_EQ(reads, 1);
+    EXPECT_TRUE(saved_keys(id).empty());
+    for (const auto &server: servers) {
+        EXPECT_EQ(stored_status(server).message, "Failed to save server certificate");
+        EXPECT_TRUE(pinned_key(server).is_nil());
+    }
+
+    ASSERT_NIL(scanner.scan({}));
+    const auto saved = saved_keys(id);
+    ASSERT_EQ(saved.size(), 1);
+    for (const auto &server: servers) {
+        EXPECT_EQ(stored_status(server).message, "Server connected");
+        EXPECT_EQ(pinned_key(server), saved[0]);
+    }
+}
+
 /// @brief it should log in to a server with the password in its secret.
 TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}});
