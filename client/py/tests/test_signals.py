@@ -131,10 +131,7 @@ class TestRegistry:
         assert set(filtered) == {10}
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("registered", "read"),
-        [("key", "name"), ("key", "key text"), ("name", "key text")],
-    )
+    @pytest.mark.parametrize(("registered", "read"), [("key", "name"), ("name", "key")])
     async def test_process_read_by_other_reference(
         self,
         fresh_client: sy.Synnax,
@@ -142,12 +139,11 @@ class TestRegistry:
         registered: str,
         read: str,
     ) -> None:
-        """Should read a registered channel by its name or by its key as text, however
-        the handler registered it."""
+        """Should read a registered channel by its name or by its key, however the
+        handler registered it."""
         refs: dict[str, int | str] = {
             "key": virtual_channel.key,
             "name": virtual_channel.name,
-            "key text": str(virtual_channel.key),
         }
         values: list[SampleValue] = []
 

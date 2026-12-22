@@ -17,12 +17,14 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -311,7 +313,8 @@ TEST(TaskConfigParsing, NestedCalculations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto base_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("config_base"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     const auto inner = ASSERT_NIL_P(create_calculated_channel(
         *client,
@@ -325,7 +328,8 @@ TEST(TaskConfigParsing, NestedCalculations) {
     ));
     const auto out = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("config_out"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     synnax::arc::Arc automation = synnax::arc::AutomationArc{{
         .name = make_unique_channel_name("config_calculations"),
@@ -1184,17 +1188,13 @@ public:
 /// program stops.
 TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto input_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("budget_input_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto input_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("budget_input"),
+    auto input_idx = create_index_channel(*client, "budget_input_idx");
+    auto input_ch = create_indexed_channel(
+        *client,
+        "budget_input",
         x::telem::INT32_T,
         input_idx.key
-    ));
+    );
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("budget_input_test")}
     };
@@ -1255,28 +1255,20 @@ TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
 /// stop with no error.
 TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto input_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_input_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto input_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_input"),
+    auto input_idx = create_index_channel(*client, "spin_input_idx");
+    auto input_ch = create_indexed_channel(
+        *client,
+        "spin_input",
         x::telem::INT32_T,
         input_idx.key
-    ));
-    auto output_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_output_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto output_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_output"),
+    );
+    auto output_idx = create_index_channel(*client, "spin_output_idx");
+    auto output_ch = create_indexed_channel(
+        *client,
+        "spin_output",
         x::telem::INT32_T,
         output_idx.key
-    ));
+    );
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("spin_test")}
     };
@@ -3482,6 +3474,177 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief opens writers on the Core, and keeps the config of the last open.
+class RecordingWriterFactory final : public pipeline::WriterFactory {
+    pipeline::SynnaxWriterFactory internal;
+    std::mutex mu;
+    synnax::framer::WriterConfig last;
+
+public:
+    /// @brief counts the opens that the Core accepted.
+    std::atomic<size_t> opens{0};
+
+    explicit RecordingWriterFactory(std::shared_ptr<synnax::Synnax> client):
+        internal(std::move(client)) {}
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->last = config;
+        }
+        auto res = this->internal.open_writer(config, canceler);
+        if (!res.second) this->opens.fetch_add(1);
+        return res;
+    }
+
+    /// @returns the config of the last open.
+    [[nodiscard]] synnax::framer::WriterConfig config() {
+        std::lock_guard lock(this->mu);
+        return this->last;
+    }
+};
+
+/// @returns a frame that holds stamp for idx and value for ch, both on the clock of
+/// idx, as the Core streams them.
+x::telem::Frame clocked_input(
+    const synnax::channel::Channel &idx,
+    const synnax::channel::Channel &ch,
+    const x::telem::Timestamp stamp,
+    const float value
+) {
+    auto fr = stamped(idx, ch, stamp, value);
+    for (auto &s: *fr.series)
+        s.clock = idx.key;
+    return fr;
+}
+
+/// @returns the samples of type T of ch that the Core stored in bounds.
+template<typename T>
+std::vector<T> stored_samples(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::channel::Channel &ch,
+    const x::telem::TimeRange &bounds
+) {
+    std::vector<T> samples;
+    auto iter = ASSERT_NIL_P(
+        client->telem.open_iterator({.channels = {ch.key}, .bounds = bounds})
+    );
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+    while (ok) {
+        ok = ASSERT_NIL_P(iter.next());
+        for (size_t i = 0; i < iter.value.size(); i++) {
+            // The iterator also reads the index of ch.
+            if (iter.value.channels->at(i) != ch.key) continue;
+            const auto &series = iter.value.series->at(i);
+            for (size_t j = 0; j < series.size(); j++)
+                samples.push_back(series.at<T>(static_cast<int>(j)));
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return samples;
+}
+
+/// @brief it should open the writer of a program that writes an output on an index and
+/// a stored output with no index with only the group with no index declared, and store
+/// a cycle that writes only one of the two outputs, for each of them.
+TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto indexed = create_io_channels(
+        client,
+        "tg_indexed_in",
+        "tg_indexed_out",
+        x::telem::FLOAT32_T
+    );
+    auto feed_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_in_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(feed_idx));
+    auto feed = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_in"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = feed_idx.key,
+    };
+    ASSERT_NIL(client->channels.create(feed));
+    // Only a Core that stores channels with no index creates this channel.
+    auto apart = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_out"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = 0,
+    };
+    ASSERT_NIL(client->channels.create(apart));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("time_groups_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" +
+                   indexed.input_ch.name + " -> pass() -> " + indexed.output_ch.name +
+                   "\n" + feed.name + " -> pass() -> " + apart.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_time_groups_test",
+        arc_prog
+    );
+
+    const auto now = x::telem::Timestamp::now();
+    const auto indexed_stamp = now - 2 * x::telem::MINUTE;
+    const auto apart_stamp = now - x::telem::MINUTE;
+    // Each input frame is one cycle, so each cycle writes one of the two outputs.
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        clocked_input(indexed.input_idx, indexed.input_ch, indexed_stamp, 5.0f)
+    );
+    input_frames->push_back(clocked_input(feed_idx, feed, apart_stamp, 7.0f));
+    auto streamer = pipeline::testutil::simple_streamer_factory(
+        {indexed.input_idx.key, indexed.input_ch.key, feed_idx.key, feed.key},
+        input_frames
+    );
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(task_meta, ctx, task_cfg, writers, streamer);
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    const auto config = writers->config();
+    EXPECT_EQ(
+        config.time_groups,
+        std::vector<std::vector<synnax::channel::Key>>{{apart.key}}
+    ) << "an output on an index is in no declared group";
+    EXPECT_TRUE(std::ranges::contains(config.channels, indexed.output_ch.key));
+    EXPECT_TRUE(std::ranges::contains(config.channels, indexed.output_idx.key));
+    EXPECT_TRUE(std::ranges::contains(config.channels, apart.key));
+
+    const x::telem::TimeRange bounds(now - x::telem::HOUR, now + x::telem::HOUR);
+    ASSERT_EVENTUALLY_EQ(
+        stored_samples<float>(client, indexed.output_ch, bounds).size(),
+        1
+    );
+    EXPECT_EQ(
+        stored_samples<float>(client, indexed.output_ch, bounds),
+        std::vector{5.0f}
+    );
+    EXPECT_EQ(
+        stored_samples<x::telem::Timestamp>(client, indexed.output_idx, bounds),
+        std::vector{indexed_stamp}
+    ) << "an output on an index keeps the time of its index";
+    ASSERT_EVENTUALLY_EQ(stored_samples<float>(client, apart, bounds).size(), 1);
+    EXPECT_EQ(stored_samples<float>(client, apart, bounds), std::vector{7.0f});
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
 TEST(ArcTests, testReadOnlyNoWriteChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
@@ -3886,15 +4049,18 @@ Run run(const std::string &source, const std::vector<float> &pressures) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto start = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_start"),
-        x::telem::UINT8_T
+        x::telem::UINT8_T,
+        true
     ));
     auto pt = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_pt"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     auto out = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_out"),
-        x::telem::UINT8_T
+        x::telem::UINT8_T,
+        true
     ));
     const auto raw = replace(
         replace(replace(source, "%start%", start.name), "%pt%", pt.name),
@@ -4508,18 +4674,13 @@ void start(
         };
         ASSERT_NIL(r.client->channels.create(r.cmd));
     } else {
-        r.idx = ASSERT_NIL_P(r.client->channels.create(
-            make_unique_channel_name("blocked_idx"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        r.cmd = ASSERT_NIL_P(r.client->channels.create(
-            make_unique_channel_name("blocked_cmd"),
+        r.idx = create_index_channel(*r.client, "blocked_idx");
+        r.cmd = create_indexed_channel(
+            *r.client,
+            "blocked_cmd",
             x::telem::INT64_T,
-            r.idx.key,
-            false
-        ));
+            r.idx.key
+        );
     }
     if (holder_authority.has_value()) {
         ASSERT_NO_FATAL_FAILURE(r.open_holder(*holder_authority));
@@ -4750,7 +4911,7 @@ public:
 
 /// @brief opens a control streamer that rejects every channel set and fails its read
 /// once fail is set, and then streamers that accept every channel set. Each streamer
-/// reads the frames that push queues.
+/// reads the newest frame of push.
 class RejectingStreamerFactory final : public pipeline::StreamerFactory {
     class Streamer final : public pipeline::Streamer {
         RejectingStreamerFactory &factory;
@@ -4767,11 +4928,7 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
             if (this->rejects && this->factory.fail)
                 return {x::telem::Frame{}, freighter::UNREACHABLE};
             std::lock_guard lock(this->factory.mu);
-            if (this->factory.frames.empty())
-                return {x::telem::Frame{}, x::errors::NIL};
-            auto fr = std::move(this->factory.frames.front());
-            this->factory.frames.erase(this->factory.frames.begin());
-            return {std::move(fr), x::errors::NIL};
+            return {std::exchange(this->factory.next, {}), x::errors::NIL};
         }
 
         x::errors::Error close() override {
@@ -4789,15 +4946,17 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
     };
 
     std::mutex mu;
-    std::vector<x::telem::Frame> frames;
+    x::telem::Frame next;
 
 public:
     std::atomic<int> opens = 0;
     std::atomic<bool> fail = false;
 
+    /// @brief makes frame the next one to read, in place of one not yet read, so that
+    /// a spec that pushes until a value arrives never waits behind its older frames.
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
-        this->frames.push_back(std::move(frame));
+        this->next = std::move(frame);
     }
     std::shared_ptr<pipeline::testutil::ChannelSets>
         sets = std::make_shared<pipeline::testutil::ChannelSets>();
@@ -4810,9 +4969,10 @@ public:
     }
 };
 
-/// @brief opens control streamers that read the frames that push queues, each in a new
-/// alignment domain. Once hold is called, the next channel set waits for release and
-/// returns its error.
+/// @brief opens control streamers that read the newest frame of push, each in a new
+/// alignment domain. Once hold is called, each channel set waits for release and
+/// returns its error. A task can ask for a second reload of one edit, when it opens
+/// during the edit, and that reload must fail as the first did.
 class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
     class Streamer final : public pipeline::Streamer {
         HeldSetStreamerFactory &factory;
@@ -4825,11 +4985,7 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
             std::lock_guard lock(this->factory.mu);
-            if (this->factory.frames.empty())
-                return {x::telem::Frame{}, x::errors::NIL};
-            auto fr = std::move(this->factory.frames.front());
-            this->factory.frames.erase(this->factory.frames.begin());
-            return {std::move(fr), x::errors::NIL};
+            return {std::exchange(this->factory.next, {}), x::errors::NIL};
         }
 
         x::errors::Error close() override { return x::errors::NIL; }
@@ -4843,37 +4999,36 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
             if (!this->factory.holding) return x::errors::NIL;
             while (!this->factory.released.has_value())
                 this->factory.cv.wait(lock);
-            const auto err = *this->factory.released;
-            this->factory.holding = false;
-            this->factory.released.reset();
-            return err;
+            return *this->factory.released;
         }
     };
 
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::vector<x::telem::Frame> frames;
+    x::telem::Frame next;
     std::vector<std::vector<synnax::channel::Key>> sets;
     bool holding = false;
     std::optional<x::errors::Error> released;
     std::uint32_t domain = 0;
 
 public:
+    /// @brief makes frame the next one to read, in place of one not yet read, so that
+    /// a spec that pushes until a value arrives never waits behind its older frames.
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
         ++this->domain;
         for (size_t i = 0; i < frame.size(); i++)
             frame.series->at(i).alignment = x::telem::Alignment(this->domain, 0);
-        this->frames.push_back(std::move(frame));
+        this->next = std::move(frame);
     }
 
-    /// @brief makes the next channel set wait for release.
+    /// @brief makes each later channel set wait for release.
     void hold() {
         std::lock_guard lock(this->mu);
         this->holding = true;
     }
 
-    /// @brief ends the held channel set with err.
+    /// @brief ends the held channel set, and each later one, with err.
     void release(const x::errors::Error &err) {
         {
             std::lock_guard lock(this->mu);
@@ -4981,9 +5136,11 @@ protected:
     /// @brief creates a virtual channel.
     [[nodiscard]] synnax::channel::Channel
     create_channel(const std::string &name, const x::telem::DataType &data_type) const {
-        return ASSERT_NIL_P(
-            this->client->channels.create(make_unique_channel_name(name), data_type)
-        );
+        return ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            data_type,
+            true
+        ));
     }
 
     /// @brief creates a calculated channel that returns expression.
@@ -4999,18 +5156,9 @@ protected:
     /// @brief creates a data channel, and the index that it is on.
     [[nodiscard]] std::pair<synnax::channel::Channel, synnax::channel::Channel>
     create_indexed(const std::string &name) const {
-        const auto index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name + "_time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
+        const auto index = create_index_channel(*this->client, name + "_time");
         return {
-            ASSERT_NIL_P(this->client->channels.create(
-                make_unique_channel_name(name),
-                x::telem::FLOAT64_T,
-                index.key
-            )),
+            create_indexed_channel(*this->client, name, x::telem::FLOAT64_T, index.key),
             index,
         };
     }
@@ -5294,15 +5442,9 @@ TEST_F(OutageTest, RestartClearsCalculations) {
 /// virtual one. v0.62.1 ran it, as the Core streamed the calculation, and the Driver
 /// now computes the calculation through a join.
 TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
-    const auto a_time = ASSERT_NIL_P(
-        this->client->channels
-            .create(make_unique_channel_name("a_time"), x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto a = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("a"),
-        x::telem::FLOAT32_T,
-        a_time.key
-    ));
+    const auto a_time = create_index_channel(*this->client, "a_time");
+    const auto
+        a = create_indexed_channel(*this->client, "a", x::telem::FLOAT32_T, a_time.key);
     const auto b = this->create_channel("b", x::telem::FLOAT32_T);
     const auto out = this->create_channel("out", x::telem::FLOAT32_T);
     const auto sum = this->create_calculated("sum", a.name + " + " + b.name);

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -50,6 +51,9 @@ type reader struct {
 	// keyframeBy is when the task starts to warn that no keyframe arrives.
 	keyframeBy time.Time
 }
+
+// Start implements driver.Reader. The task only streams, so it has no time groups.
+func (r *reader) Start(framer.PickedClocks) {}
 
 // Read implements driver.Reader. It returns one frame at a time. It reads the settings
 // of the camera again for each connection, so an edit applies to the next one.

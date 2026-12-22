@@ -67,6 +67,26 @@ describe("shiki", () => {
       expect(html).toContain(`color:${color(tokens.function)}">wait</span>`);
     });
 
+    it.each([
+      ["a flow", "'stand_a.Stand A.pt-01' -> out", "'stand_a.Stand A.pt-01'"],
+      ["an expression", "x = 2 * 'Stand A.pt'", "'Stand A.pt'"],
+      ["a for statement", "for i in range('Stand A.pt') {}", "'Stand A.pt'"],
+      ["a placeholder", `x = f"{'Stand A.pt'} psi"`, "'Stand A.pt'"],
+    ])("should color a channel path in quotes in %s", async (_, code, path) => {
+      const html = (await highlighter([grammar]))(code, "arc");
+      const span = `color:${color(tokens.channel)}">`;
+      const at = html.indexOf(span);
+      expect(at).toBeGreaterThan(-1);
+      expect(html.slice(at + span.length).replaceAll("&#39;", "'")).toMatch(
+        new RegExp(`^ ?${path}</span>`),
+      );
+    });
+
+    it("should end an unclosed channel path at the end of its line", async () => {
+      const html = (await highlighter([grammar]))("x = 'Stand A\nreturn 1.0", "arc");
+      expect(html).toContain(`color:${color(tokens.keyword)}">return</span>`);
+    });
+
     it("should leave other languages on the CSS variable theme", async () => {
       const render = await highlighter(["python"]);
       const html = render("def f():\n    return 1", "python");

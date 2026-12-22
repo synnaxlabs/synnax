@@ -481,8 +481,17 @@ var _ = Describe("Upload", func() {
 		Expect(server.Runs()).To(HaveLen(1))
 	})
 
-	It("Should resume from its saved positions an upload that was retrying",
-		func(ctx SpecContext) {
+	DescribeTable("Should resume from its saved positions an upload that was retrying",
+		func(ctx SpecContext, indexed bool) {
+			position := idx.Key()
+			if !indexed {
+				ch = createData(ctx, channel.Channel{})
+				write(ctx, channel.Channel{}, ch,
+					[]telem.TimeStamp{at(1), at(2), at(3), at(4)},
+					telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
+				)
+				position = ch.Key()
+			}
 			clock := holdRetries(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
@@ -496,7 +505,7 @@ var _ = Describe("Upload", func() {
 				HaveField("Details.Samples", BeEquivalentTo(4)),
 				HaveField(
 					"Details.Positions",
-					HaveExactElements(HaveField("Index", idx.Key())),
+					HaveExactElements(HaveField("Index", position)),
 				),
 			))
 			received := server.Received()
@@ -509,7 +518,10 @@ var _ = Describe("Upload", func() {
 			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
-		})
+		},
+		Entry("of a channel with an index", true),
+		Entry("of a channel with no index", false),
+	)
 
 	It(
 		"Should fail a waiting upload whose environment is deleted",

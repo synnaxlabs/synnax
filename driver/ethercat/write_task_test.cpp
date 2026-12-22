@@ -58,18 +58,14 @@ protected:
         };
     }
 
-    /// @returns a channel indexed by the fixture's index channel, after it creates the
-    /// channel in the Core.
+    /// @returns a new channel that the Core stores.
     synnax::channel::Channel create_cmd_channel(
         const std::string &name,
         const x::telem::DataType &data_type = x::telem::INT16_T
     ) {
-        return ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name),
-            data_type,
-            this->index_channel.key,
-            false
-        ));
+        return ASSERT_NIL_P(
+            this->client->channels.create(make_unique_channel_name(name), data_type)
+        );
     }
 
     /// @returns a sink on the fixture's engine for the write task that cfg configures.

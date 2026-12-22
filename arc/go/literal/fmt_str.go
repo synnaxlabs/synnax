@@ -85,6 +85,20 @@ func StripQuotes(text string) (body string, flags StringFlags, ok bool) {
 	return "", StringFlags{}, false
 }
 
+// EscapePlaceholder returns the text that a placeholder of a literal with the flags f
+// holds in source for expr. It returns false when none does: a raw literal cannot hold
+// its own quote.
+func (f StringFlags) EscapePlaceholder(expr string) (string, bool) {
+	quote := `"`
+	if f.Multi {
+		quote = "`"
+	}
+	if f.Raw {
+		return expr, !strings.Contains(expr, quote)
+	}
+	return strings.NewReplacer(`\`, `\\`, quote, `\`+quote).Replace(expr), true
+}
+
 // UnescapeString applies the standard Arc escape table to body. The delimiter
 // escape is asymmetric: single-line strings recognize \", multi-line strings
 // recognize \`; the other passes through verbatim. Unrecognized escapes also
@@ -266,47 +280,101 @@ func scanText(body string, pos int) (int, string) {
 }
 
 func findPlaceholderClose(body string, open int) (int, error) {
-	depth := 1
-	for i := open + 1; i < len(body); i++ {
+	depth, closing := 1, -1
+	walkPlaceholder(body, open+1, func(i int) bool {
 		switch body[i] {
 		case '{':
 			depth++
 		case '}':
 			depth--
 			if depth == 0 {
-				return i, nil
+				closing = i
+				return false
 			}
 		}
+		return true
+	})
+	if closing < 0 {
+		return 0, errors.New("unmatched '{'")
 	}
-	return 0, errors.New("unmatched '{'")
+	return closing, nil
 }
 
-// splitSpec splits a placeholder body on the last `:` at brace and bracket
-// depth 0, yielding (expr, spec). Colons inside nested `{...}` (struct
-// literals) or `[...]` (index/slice expressions) are skipped.
-func splitSpec(body string) (expr, spec string, err error) {
-	idx := -1
-	braceDepth := 0
-	bracketDepth := 0
-	for i := len(body) - 1; i >= 0; i-- {
-		switch body[i] {
-		case '}':
-			braceDepth++
-		case '{':
-			braceDepth--
-		case ']':
-			bracketDepth++
-		case '[':
-			bracketDepth--
-		case ':':
-			if braceDepth == 0 && bracketDepth == 0 {
-				idx = i
+// walkPlaceholder calls visit with the index of each byte of body from start that no
+// quoted channel path holds, until visit returns false. Strings and comments hide no
+// byte, as on v0.62: they are tracked only so that a quote in one opens no path and //
+// in a string opens no comment. A line comment ends at \r or \n, and /* at */.
+func walkPlaceholder(body string, start int, visit func(i int) bool) {
+	var in byte
+	for i := start; i < len(body); i++ {
+		c, pair := body[i], false
+		next := byte(0)
+		if i+1 < len(body) {
+			next = body[i+1]
+		}
+		switch {
+		case in == 0 && c == '\'':
+			i = quotedEnd(body, i)
+			continue
+		case in == 0 && (c == '"' || c == '`'):
+			in = c
+		case in == 0 && c == '/' && (next == '/' || next == '*'):
+			in, pair = next, true
+		case (in == '"' || in == '`') && c == '\\':
+			pair = true
+		case (in == '"' || in == '`') && c == in,
+			in == '/' && (c == '\n' || c == '\r'):
+			in = 0
+		case in == '*' && c == '*' && next == '/':
+			in, pair = 0, true
+		}
+		if !visit(i) {
+			return
+		}
+		if pair && i+1 < len(body) {
+			if i++; !visit(i) {
+				return
 			}
 		}
-		if idx >= 0 {
-			break
+	}
+}
+
+// quotedEnd returns the index of the quote that closes the channel path opening at i,
+// or the last index of body when none closes it.
+func quotedEnd(body string, i int) int {
+	delimiter := body[i]
+	for i++; i < len(body); i++ {
+		switch body[i] {
+		case '\\':
+			i++
+		case delimiter:
+			return i
 		}
 	}
+	return len(body) - 1
+}
+
+// splitSpec splits a placeholder body on the last `:` after which closing braces and
+// brackets match opening ones, yielding (expr, spec), as v0.62's scan back from the end
+// does. Colons inside nested `{...}` (struct literals), `[...]` (index/slice
+// expressions), or a quoted channel path are skipped.
+func splitSpec(body string) (expr, spec string, err error) {
+	braces, brackets := 0, 0
+	walkPlaceholder(body, 0, func(i int) bool {
+		b, k := closes(body[i])
+		braces, brackets = braces+b, brackets+k
+		return true
+	})
+	// Each byte comes off the totals, so at a colon they count what follows it.
+	idx := -1
+	walkPlaceholder(body, 0, func(i int) bool {
+		b, k := closes(body[i])
+		braces, brackets = braces-b, brackets-k
+		if body[i] == ':' && braces == 0 && brackets == 0 {
+			idx = i
+		}
+		return true
+	})
 	if idx < 0 {
 		return body, "", nil
 	}
@@ -319,6 +387,22 @@ func splitSpec(body string) (expr, spec string, err error) {
 		return "", "", errors.New("placeholder format spec after ':' is empty")
 	}
 	return expr, spec, nil
+}
+
+// closes returns 1 for a closing brace and -1 for an opening one, then the same for
+// brackets.
+func closes(c byte) (braces, brackets int) {
+	switch c {
+	case '}':
+		return 1, 0
+	case '{':
+		return -1, 0
+	case ']':
+		return 0, 1
+	case '[':
+		return 0, -1
+	}
+	return 0, 0
 }
 
 // specShape enforces the canonical anatomy [flags][width][.precision][verb].

@@ -78,8 +78,8 @@ class Retriever:
     def look_up(self, channels: Params) -> list[Payload]:
         """Looks up the channel of each key and path of channels, in order, a repeat
         included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
-        each string: one with no '.' is the channel of that name at the top level, and
-        one that holds only digits is a key.
+        each string as a path: one with no '.' is the channel of that name at the top
+        level, digits included.
 
         :raises NotFoundError: If a lookup finds no channel. For a path, the error names
             the paths of the channels of its name that the caller can see.
@@ -117,6 +117,18 @@ class Retriever:
                 except NotFoundError:
                     continue
             return found
+
+    @trace("debug")
+    def top_level(self, names: list[str]) -> list[Payload]:
+        """Returns the channels of names that are in no group. A name that finds no
+        channel, or one that the caller cannot retrieve, returns no channel.
+        """
+        # The Core fails a request that names a channel that the caller cannot retrieve,
+        # but inside an and it leaves the channel out.
+        named = Where(name=filter.String(in_=names))
+        return self.filter(
+            RetrieveRequest(where=Where(and_=[named, Where(grouped=False)]))
+        )
 
     @trace("debug")
     def filter(self, req: RetrieveRequest) -> list[Payload]:

@@ -1435,6 +1435,35 @@ func (p *Plugin) generateArrayConversion(
 	)
 }
 
+// distinctStructBase returns the struct that ref stands for when ref resolves to a
+// distinct type over a struct, and ref otherwise. C++ declares such a distinct type as
+// an alias of the struct, so a container of it converts as a container of the struct.
+func distinctStructBase(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	resolved, dealiased, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return ref
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok || omit.IsSkipped(resolved, "cpp") {
+		return ref
+	}
+	base := resolution.SubstituteTypeRef(
+		form.Base,
+		resolution.TypeArgMap(form.TypeParams, dealiased.TypeArgs),
+	)
+	target, _, ok := resolution.Dealias(base, table)
+	if !ok {
+		return ref
+	}
+	if _, isStruct := target.Form.(resolution.StructForm); !isStruct {
+		return ref
+	}
+	return base
+}
+
 // instanceArrayConversion converts each element of an array of a generic struct
 // instance through the instance's free functions.
 func instanceArrayConversion(
@@ -1485,6 +1514,7 @@ func (p *Plugin) generateArrayElementConversion(
 	isOptional bool,
 	data *templateData,
 ) (forward, backward string) {
+	elemType = distinctStructBase(elemType, data.table)
 	if inst, ok := instance.Of(elemType, data.rawNs, data.table); ok {
 		return instanceArrayConversion(
 			p.addInstance(inst, data),
@@ -1908,7 +1938,7 @@ func (p *Plugin) generateMapLoops(
 		return "// TODO: map without enough type args", "// TODO: map without enough type args"
 	}
 
-	valueType := typeRef.TypeArgs[1]
+	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
 		name := p.addInstance(inst, data)
 		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {

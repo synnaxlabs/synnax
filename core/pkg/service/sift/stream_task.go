@@ -137,10 +137,10 @@ func (t *streamTask) open(
 	}
 	runs.engine, t.engine = e, e
 	from := make(ingest.Positions)
-	for _, index := range e.Indexes() {
-		from[index] = start
-		if pos, ok := saved[index]; ok {
-			from[index] = pos
+	for _, key := range e.PositionKeys() {
+		from[key] = start
+		if pos, ok := saved[key]; ok {
+			from[key] = pos
 		}
 	}
 	p.begin(ctx, from)
@@ -196,6 +196,7 @@ func (t *streamTask) newEngine(
 		Conn:               conn,
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
+		Flow:               t.task.Name,
 		TimeRange:          tr,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
 		Retry:              t.factoryCfg.Retry,

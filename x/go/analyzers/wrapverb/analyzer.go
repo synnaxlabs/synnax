@@ -112,11 +112,6 @@ func checkVerbs(pass *analysis.Pass, call *ast.CallExpr) {
 // first malformed explicit argument index.
 func verbs(format string, nargs int) map[int]rune {
 	result := make(map[int]rune)
-	use := func(arg int, verb rune) {
-		if result[arg] != 'w' {
-			result[arg] = verb
-		}
-	}
 	argNum := 0
 	for i := 0; i < len(format); {
 		next := strings.IndexByte(format[i:], '%')
@@ -158,8 +153,8 @@ func verbs(format string, nargs int) map[int]rune {
 		if verb == '%' {
 			continue
 		}
-		if argNum < nargs {
-			use(argNum, verb)
+		if argNum < nargs && result[argNum] != 'w' {
+			result[argNum] = verb
 		}
 		argNum++
 	}

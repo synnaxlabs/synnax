@@ -77,7 +77,6 @@ type CoreConfig struct {
 	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
-	validateChannelNames *bool
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
@@ -198,7 +197,6 @@ func (c CoreConfig) Validate() error {
 	)
 	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
 	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
-	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
 }
@@ -294,10 +292,6 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		disabledIntegrations: override.Slice(
 			c.disabledIntegrations,
 			other.disabledIntegrations,
-		),
-		validateChannelNames: override.Nil(
-			c.validateChannelNames,
-			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
 		weakPasswordHashes: override.Nil(
@@ -445,6 +439,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
+	// The open of the service layer raised the clock counter above each stored key, so
+	// no key that the lease gives names stored data. A service takes keys once it
+	// starts.
+	b.clockLease.Bind(b.distribution.Channel)
 	serviceLife := b.service.Start(distributionLife, b.lifetimes)
 	if runCtx.Err() != nil {
 		return nil
@@ -453,9 +451,6 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The reporter writes through the service and storage layers, so it stops before
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
-	// The open of the service layer raised the clock counter above each stored key, so
-	// no key that the lease gives names stored data.
-	b.clockLease.Bind(b.distribution.Channel)
 	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
 	if err = b.commitUpdate(); err != nil {
 		return err
@@ -678,7 +673,6 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Version:  b.cfg.Version,
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
-		ValidateChannelNames:   b.cfg.validateChannelNames,
 		SecretsKey:             b.secretsKey,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),

@@ -2252,6 +2252,39 @@ describe("Feed.subscribe", () => {
       }
     });
 
+    it("should read a block again when a change names it just after the stream left it", async () => {
+      const { end } = grid.tileRange({
+        level: cacheBlock.RAW_LEVEL,
+        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+      });
+      const core = createCore({ now: end.sub(TimeSpan.milliseconds(500)) });
+      const feed = core.openFeed(OPTIONS);
+      const key = core.data[0].key;
+      const span = TimeSpan.seconds(30);
+      const sub = feed.subscribe(raw([key], span));
+      try {
+        await settledData(core, sub, key, span);
+        await historyStreamed(core);
+        // The stream writes the next block, and the commit point is still in this one.
+        core.advance(TimeSpan.milliseconds(800));
+        await settledData(core, sub, key, span);
+        const before = Array.from(sub.value(key).series) as number[];
+        const changed = end.sub(TimeSpan.seconds(20)).spanRange(TimeSpan.seconds(10));
+        core.rewrite(key, changed, 10);
+        await expect
+          .poll(() => {
+            const after = Array.from(sub.value(key).series) as number[];
+            return after.filter((v, i) => v > before[i] + 9).length;
+          }, POLL)
+          .toBe(1000);
+        expect(sub.value(key).series).toHaveLength(before.length);
+        expect(sub.value(key).status.variant).toBe("success");
+      } finally {
+        sub.close();
+        await feed.close();
+      }
+    });
+
     it.each([
       ["an unknown node", undefined],
       ["another node", 2],

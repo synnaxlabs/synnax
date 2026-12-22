@@ -1124,6 +1124,60 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     EXPECT_TRUE(result_time.series.empty());
 }
 
+/// @brief it should drop a clock that the program does not name once no channel has its
+/// newest series on the clock.
+TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+        }
+    );
+    const auto write = [&](const std::uint32_t clock,
+                           const std::vector<std::uint32_t> &keys) {
+        ::x::telem::Frame frame(
+            clock,
+            clocked(::x::telem::Series(static_cast<int64_t>(100)), clock)
+        );
+        for (const auto key: keys)
+            frame.emplace(key, clocked(::x::telem::Series(1.0f), clock));
+        channel_state.ingest(frame);
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+    };
+    write(8, {1, 2});
+    write(9, {1});
+    EXPECT_TRUE(channel_state.read_value(8).second)
+        << "channel 2 has its newest series on the clock";
+    EXPECT_EQ(channel_state.read_series(2).time.series.size(), 1);
+    write(9, {2});
+    EXPECT_FALSE(channel_state.read_value(8).second);
+    EXPECT_TRUE(channel_state.read_value(9).second);
+}
+
+/// @brief it should keep a clock that a digest or a group names while no channel is on
+/// it.
+TEST(ChannelStateTest, FlushInto_KeepsAClockThatTheProgramNames) {
+    const auto expect_kept = [](State channel_state) {
+        channel_state.ingest(
+            ::x::telem::Frame(
+                2,
+                clocked(::x::telem::Series(static_cast<int64_t>(100)), 2)
+            )
+        );
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+        EXPECT_TRUE(channel_state.read_value(2).second);
+    };
+    expect_kept(state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
+    ));
+    expect_kept(State(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}},
+        std::vector<Group>{{.channels = {1}, .clock = 2}}
+    ));
+}
+
 /// @brief it should number the buffered series of a channel in the order the program
 /// ingested them, through a flush and a reset.
 TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
@@ -3804,6 +3858,118 @@ TEST(GroupFlush, GivesOutputsOnOneIndexNoTimeByPosition) {
     EXPECT_EQ(out.size(), 2);
     EXPECT_EQ(out.at<double>(1, 0), 1.0);
     EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
+namespace {
+/// @brief two stored outputs with no index (3 and 4), and an output (1) on an index
+/// (2).
+const std::vector<Digest> APART_AND_INDEXED{
+    {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+    {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+    {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+    {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+};
+}
+
+/// @brief it should give two stored outputs with no index a declared group and a time
+/// each, so that a cycle that writes one of them sends no data and no time for the
+/// other.
+TEST(GroupFlush, GivesTwoOutputsWithNoIndexATimeEachInSeparateCycles) {
+    const std::vector<Digest> digests{
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {3, 4}, {});
+    ASSERT_EQ(
+        time_groups(groups),
+        (std::vector<std::vector<types::ChannelKey>>{{3}, {4}})
+    );
+    State s(digests, groups);
+    write_flow(s, 3, {1.0}, {LATER});
+    x::telem::Frame first;
+    s.flush_into(first, FLUSH_NOW);
+    EXPECT_EQ(first.size(), 1);
+    EXPECT_EQ(first.at<double>(3, 0), 1.0);
+    ASSERT_NE(first.times, nullptr);
+    ASSERT_EQ(first.times->size(), 1);
+    EXPECT_EQ(first.times->at(0).group, 0);
+    ASSERT_EQ(first.times->at(0).series.size(), 1);
+    EXPECT_EQ(first.times->at(0).series.at<int64_t>(0), LATER);
+    s.write_channel_f64(4, 2.0);
+    x::telem::Frame second;
+    s.flush_into(second, FLUSH_NOW);
+    EXPECT_EQ(second.size(), 1);
+    EXPECT_EQ(second.at<double>(4, 0), 2.0);
+    ASSERT_NE(second.times, nullptr);
+    ASSERT_EQ(second.times->size(), 1);
+    EXPECT_EQ(second.times->at(0).group, 1);
+    ASSERT_EQ(second.times->at(0).series.size(), 1);
+    EXPECT_EQ(second.times->at(0).series.at<int64_t>(0), FLUSH_NOW.nanoseconds())
+        << "4 is on its own clock, so the time of 3 does not move it";
+    s.write_channel_f64(3, 3.0);
+    x::telem::Frame third;
+    s.flush_into(third, FLUSH_NOW);
+    EXPECT_EQ(third.size(), 1);
+    ASSERT_NE(third.times, nullptr);
+    ASSERT_EQ(third.times->size(), 1);
+    EXPECT_EQ(third.times->at(0).group, 0);
+    EXPECT_EQ(third.times->at(0).series.at<int64_t>(0), LATER + 1)
+        << "3 keeps its own last time across the cycle that wrote only 4";
+}
+
+/// @brief it should declare only the groups with no index when an output on an index
+/// is among them.
+TEST(TimeGroups, ListsOnlyTheGroupsWithNoIndexBesideAnOutputOnAnIndex) {
+    EXPECT_EQ(
+        time_groups(create_groups(APART_AND_INDEXED, {1, 3, 4}, {})),
+        (std::vector<std::vector<types::ChannelKey>>{{3}, {4}})
+    );
+}
+
+/// @brief it should send an output on an index with the time of its index and no
+/// declared group time, in a cycle that writes only it beside groups with no index.
+TEST(GroupFlush, SendsAnOutputOnAnIndexAloneWithNoGroupTime) {
+    State s(APART_AND_INDEXED, create_groups(APART_AND_INDEXED, {1, 3, 4}, {}));
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.times, nullptr);
+    EXPECT_EQ(out.size(), 2);
+    EXPECT_FALSE(out.contains(3));
+    EXPECT_FALSE(out.contains(4));
+    ASSERT_EQ(series_of(out, 1).size(), 2);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<int64_t>(2, 1), FLUSH_NOW.nanoseconds());
+}
+
+/// @brief it should stamp the body writes of a compiled pair with no index with one
+/// time, under one declared group.
+TEST(GroupFlush, StampsTheBodyWritesOfACompiledPairWithOneTime) {
+    const std::vector<Digest> digests{
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {3, 4}, {{3, 4}});
+    ASSERT_EQ(
+        time_groups(groups),
+        (std::vector<std::vector<types::ChannelKey>>{{3, 4}})
+    );
+    State s(digests, groups);
+    s.write_channel_f64(3, 1.0);
+    s.write_channel_f64(3, 2.0);
+    s.write_channel_f64(4, 3.0);
+    s.write_channel_f64(4, 4.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.size(), 2);
+    ASSERT_NE(out.times, nullptr);
+    ASSERT_EQ(out.times->size(), 1);
+    EXPECT_EQ(out.times->at(0).group, 0);
+    ASSERT_EQ(out.times->at(0).series.size(), 2);
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(0), FLUSH_NOW.nanoseconds());
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(1), FLUSH_NOW.nanoseconds() + 1);
 }
 
 namespace {

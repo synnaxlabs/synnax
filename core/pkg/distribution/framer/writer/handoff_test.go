@@ -763,10 +763,10 @@ var _ = Describe("Writes across a handoff", func() {
 		},
 	)
 
-	It(
-		"Should refuse the write of a session that takes a key at a start inside its "+
-			"stored data, and leave the key with its holder",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should refuse a commit over stored data of the session that takes a key, and "+
+			"store every sample of the first holder once the key comes back to it",
+		func(ctx SpecContext, at telem.TimeStamp, values ...int64) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			createClock(ctx, db, keys, control.ConcurrencyExclusive)
@@ -809,20 +809,36 @@ var _ = Describe("Writes across a handoff", func() {
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
-			// The handoff commits the samples of first, and the claim of second would
-			// start inside the stored data, so the keys stay with first.
-			inside := MatchError(ContainSubstring("inside its stored data"))
-			Expect(second.Write(frameOf(keys, 102, 2))).Error().To(inside)
-			Expect(second.Close()).To(inside)
+			// The handoff commits the samples of first.
+			overlap := MatchError(ContainSubstring("overlaps its stored data"))
+			Expect(MustSucceed(second.Write(frameOf(keys, 101, 2)))).To(BeTrue())
+			Expect(second.Commit()).Error().To(overlap)
+			Expect(second.Close()).To(overlap)
 			Eventually(
 				ctx,
-				write(first, frameOf(keys, 11, 3)),
+				write(first, frameOf(keys, at, 3)),
 			).Should(Receive(BeTrue()))
-			Expect(MustCommit(first)).To(Equal(11*telem.SecondTS + 1))
+			Expect(MustCommit(first)).To(Equal(at*telem.SecondTS + 1))
 			Expect(first.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, channel.Key(data))).
-				To(Equal([]int64{1, 3, 100, 101}))
+				To(Equal(values))
 		},
+		Entry(
+			"before the stored data",
+			telem.TimeStamp(11),
+			int64(1),
+			int64(3),
+			int64(100),
+			int64(101),
+		),
+		Entry(
+			"after the stored data",
+			telem.TimeStamp(102),
+			int64(1),
+			int64(100),
+			int64(101),
+			int64(3),
+		),
 	)
 
 	DescribeTable(

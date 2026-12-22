@@ -118,16 +118,18 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
-   * each stored data channel is in exactly one group. A write holds all or none of the
-   * channels of a group. Without it, the channels that have one index channel share
-   * their times.
+   * each stored data channel with no index channel is in exactly one group. A write
+   * holds all or none of the channels of a group. A channel with an index channel that
+   * is in no group takes the times of its index channel. Without it, the channels that
+   * have one index channel share their times. The channels with no index channel then
+   * also share one time, and a write can hold some of them.
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
    * timeOf names a stored channel whose stamps the samples take, in order, from start.
    * Use it to add data to times that are already stored.
    */
-  timeOf: channel.keyZ.or(channel.nameZ).optional(),
+  timeOf: channel.lookupZ.optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -176,31 +178,33 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
-      z.record(channel.keyZ.or(channel.nameZ), control.authorityZ),
-      channel.keyZ.or(channel.nameZ),
+      z.map(channel.lookupZ, control.authorityZ),
+      z.record(channel.lookupZ, control.authorityZ),
+      channel.lookupZ,
       control.authorityZ,
     ]),
     control.authorityZ.optional(),
   ])
   .transform(([value, authority]) => {
+    if (value instanceof Map)
+      return { channels: [...value.keys()], authorities: [...value.values()] };
     if (z.validate(control.authorityZ, value))
-      return { keys: [], authorities: [value] };
-    if (z.validate(channel.keyZ.or(channel.nameZ), value)) {
+      return { channels: [], authorities: [value] };
+    if (z.validate(channel.lookupZ, value)) {
       if (authority == null)
         throw new Error(
           "authority is required when setting authority for a single channel",
         );
-      return {
-        keys: [value] as channel.Key[] | channel.Name[],
-        authorities: [authority],
-      };
+      return { channels: [value], authorities: [authority] };
     }
-    return { keys: Object.keys(value), authorities: Object.values(value) };
+    return { properties: Object.keys(value), authorities: Object.values(value) };
   });
 
 /**
  * Arguments to `Writer.setAuthority`: one authority for every channel, one channel and
- * its authority, or a record of channel to authority.
+ * its authority, or a map or a record of channel to authority. A record makes each key
+ * a string, so a key that is also the name of another channel of the writer needs a
+ * map.
  */
 export type AuthorityParams = z.input<typeof authorityParamsZ>;
 
@@ -336,8 +340,12 @@ export class Writer {
     const parsed = zod.parse(authorityParamsZ, [value, authority], {
       label: "authority params",
     });
+    const channels =
+      parsed.properties != null
+        ? this.adapter.recordLookups(parsed.properties)
+        : parsed.channels;
     const config = {
-      keys: await this.adapter.adaptParams(parsed.keys),
+      keys: await this.adapter.adaptParams(channels),
       authorities: parsed.authorities,
     };
     await this.execute({ command: WriterCommand.SetAuthority, config });

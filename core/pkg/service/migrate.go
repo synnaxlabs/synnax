@@ -17,7 +17,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
@@ -118,66 +117,105 @@ func newGroupRemovalReport(
 	)
 }
 
-// newArcTextMigration returns the migration that writes the new name of each renamed
-// channel into the text of each Arc and into the function bodies of each graph
-// (channelv1.TextRename), read with cfg as a v0.62 Core read it. It runs before
+// dashedArcMigration rewrites each name with a '-' in the text of each Arc and in the
+// function bodies of each graph (channelv1.Dashes). It runs before every pass that
+// reads those texts, which read a '-' as a minus.
+var dashedArcMigration = migrate.New(
+	"v63_dashed_arc_names",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.DashRename(tx, channels)
+		if err != nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		srcs := lo.FlatMap(arcs, func(a arc.Arc, _ int) []channelv1.Source {
+			return arc.Texts(a.Type(), a.Base().Source)
+		})
+		w, err := channelv1.NewDashes(ctx, renames, storedArcSymbols(), srcs)
+		if err != nil {
+			return err
+		}
+		return rewriteArcs(ctx, tx, w, arcs)
+	},
+)
+
+// arcTextMigration writes the new name of each renamed channel into the text of each
+// Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
 // newRenameReport deletes the staged renames, and before anything compiles an Arc.
-func newArcTextMigration(cfg parser.Config) gorp.Migration {
-	return migrate.New(
-		"v63_rename_arc_channels",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			var channels []channel.Channel
-			if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
-			for _, c := range channels {
-				texts[c.Key()] = channelv1.TextChannel{
-					Name:     c.Name,
-					DataType: c.DataType,
-				}
-			}
-			renames, err := channelv1.TextRename(tx, texts)
-			if err != nil || renames == nil {
-				return err
-			}
-			w := channelv1.Rewriter{
-				Renames: renames,
-				Config:  cfg,
-				Ambient: storedArcSymbols(),
-			}
-			var arcs []arc.Arc
-			if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			var changed []arc.Arc
-			for _, a := range arcs {
-				b := a.Base()
-				stage := func(src channelv1.Source, res channelv1.Result) error {
-					return channelv1.StageKept(
-						ctx,
-						tx,
-						a.ResourceID(),
-						src.Function,
-						res,
-					)
-				}
-				renamed, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
-				if err != nil {
-					return err
-				}
-				if renamed {
-					a.SetBase(b)
-					changed = append(changed, a)
-				}
-			}
-			return gorp.WrapWriter[arc.Key, *arc.Arc](
-				tx,
-			).Set(ctx, lo.ToSlicePtr(changed)...)
-		},
-	)
+var arcTextMigration = migrate.New(
+	"v63_rename_arc_channels",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.TextRename(tx, channels)
+		if err != nil || renames == nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		w := channelv1.Rewriter{Renames: renames, Ambient: storedArcSymbols()}
+		return rewriteArcs(ctx, tx, w, arcs)
+	},
+)
+
+// storedChannels returns each channel of tx as the text passes read it, by key.
+func storedChannels(
+	ctx context.Context,
+	tx gorp.Tx,
+) (map[channel.Key]channelv1.TextChannel, error) {
+	var channels []channel.Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+	}
+	return texts, nil
+}
+
+func storedArcs(ctx context.Context, tx gorp.Tx) ([]arc.Arc, error) {
+	var arcs []arc.Arc
+	err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).Exec(ctx, tx)
+	return arcs, err
+}
+
+// rewriteArcs rewrites the text of each of arcs with w, stores each one that changed,
+// and stages what w kept or warns about.
+func rewriteArcs(
+	ctx context.Context,
+	tx gorp.Tx,
+	w channelv1.TextRewriter,
+	arcs []arc.Arc,
+) error {
+	var changed []arc.Arc
+	for _, a := range arcs {
+		b := a.Base()
+		stage := func(src channelv1.Source, res channelv1.Result) error {
+			return channelv1.StageKept(ctx, tx, a.ResourceID(), src.Function, res)
+		}
+		rewritten, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
+		if err != nil {
+			return err
+		}
+		if rewritten {
+			a.SetBase(b)
+			changed = append(changed, a)
+		}
+	}
+	return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // storedArcSymbols returns the symbols that a stored Arc reads with no import.
@@ -190,50 +228,47 @@ func storedArcSymbols() []*symbol.Symbol {
 	)
 }
 
-// newModuleClashMigration returns the migration that renames each top-level channel
-// folder through which a stored Arc reads a module member: the folder is named like the
-// module and holds a channel named like the member, so the path would also name the
-// member. The folder takes the first free suffix among the top-level channels and
-// folders, and the rename is staged (StageRename). It reads each text with cfg as a
-// v0.62 Core read it, so it runs before the Arc text pass.
-func newModuleClashMigration(cfg parser.Config) gorp.Migration {
-	return migrate.New(
-		"v63_module_clashes",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			reads, err := moduleReads(ctx, tx, cfg)
-			if err != nil || len(reads) == 0 {
-				return err
+// moduleClashMigration renames each top-level channel folder through which a stored Arc
+// reads a module member: the folder is named like the module and holds a channel named
+// like the member, so the path would also name the member. The folder takes the first
+// free suffix among the top-level channels and folders, and the rename is staged
+// (StageRename). It runs before the Arc text pass.
+var moduleClashMigration = migrate.New(
+	"v63_module_clashes",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		reads, err := moduleReads(ctx, tx)
+		if err != nil || len(reads) == 0 {
+			return err
+		}
+		top, err := readTopLevel(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var renamed []group.Group
+		for _, f := range top.folders {
+			held := top.held[f.Key]
+			if !slices.ContainsFunc(reads[f.Name].Slice(), held.Contains) {
+				continue
 			}
-			top, err := readTopLevel(ctx, tx)
-			if err != nil {
-				return err
-			}
-			var renamed []group.Group
-			for _, f := range top.folders {
-				held := top.held[f.Key]
-				if !slices.ContainsFunc(reads[f.Name].Slice(), held.Contains) {
-					continue
-				}
-				name := channelv1.FreeName(f.Name, top.names.Contains)
-				top.names.Add(name)
-				if err := channelv1.StageRename(
-					ctx,
-					tx,
-					f.ResourceID(),
-					f.Name,
-					channelv1.ReasonModule,
-				); err != nil {
-					return err
-				}
-				f.Name = name
-				renamed = append(renamed, f)
-			}
-			return gorp.WrapWriter[group.Key, *group.Group](
+			name := channelv1.FreeName(f.Name, top.names.Contains)
+			top.names.Add(name)
+			if err := channelv1.StageRename(
+				ctx,
 				tx,
-			).Set(ctx, lo.ToSlicePtr(renamed)...)
-		},
-	)
-}
+				f.ResourceID(),
+				f.Name,
+				channelv1.ReasonModule,
+			); err != nil {
+				return err
+			}
+			f.Name = name
+			renamed = append(renamed, f)
+		}
+		return gorp.WrapWriter[group.Key, *group.Group](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(renamed)...)
+	},
+)
 
 // topLevel holds the top-level channel folders in key order, the names that the
 // top-level channels and folders hold, and the names of the channels in each folder.
@@ -283,18 +318,16 @@ func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 func moduleReads(
 	ctx context.Context,
 	tx gorp.Tx,
-	cfg parser.Config,
 ) (map[string]set.Set[string], error) {
-	var arcs []arc.Arc
-	if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
-		Exec(ctx, tx); err != nil {
+	arcs, err := storedArcs(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 	ambient := storedArcSymbols()
 	reads := make(map[string]set.Set[string])
 	for _, a := range arcs {
-		for _, src := range storedTexts(a.Type(), a.Base().Source) {
-			names, err := channelv1.ModuleReads(src, cfg, ambient)
+		for _, src := range arc.Texts(a.Type(), a.Base().Source) {
+			names, err := channelv1.ModuleReads(src, ambient)
 			if err != nil {
 				return nil, err
 			}
@@ -310,51 +343,23 @@ func moduleReads(
 	return reads, nil
 }
 
-// storedTexts returns each stored text of src, the source of an Arc of type t.
-func storedTexts(t arc.Type, src arc.Source) []channelv1.Source {
-	switch v := src.Variant.(type) {
-	case arc.TextSource:
-		return []channelv1.Source{
-			{Text: v.Text.Materialize().Raw, Form: arc.TextForm(t)},
-		}
-	case arc.GraphSource:
-		texts := make([]channelv1.Source, len(v.Graph.Functions))
-		for i, f := range v.Graph.Functions {
-			texts[i] = channelv1.Source{Text: f.Body.Raw, Form: channelv1.FormBody}
-		}
-		return texts
-	}
-	return nil
-}
-
 // newRenameReport returns a migration that writes a warning status for each rename that
-// the name and clash passes staged, and then deletes the staged renames.
+// the name and clash passes staged and for each channel name that the text passes left
+// as it was, and then deletes the staged renames. newPathMigration reads and deletes
+// the staged text sites.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			renames, err := channelv1.StagedRenames(tx)
-			if err != nil || len(renames) == 0 {
-				return err
-			}
-			names, err := renamedNames(ctx, tx, res, renames)
 			if err != nil {
 				return err
 			}
 			w := statuses.NewWriter(tx)
-			for _, r := range renames {
-				s, err := renameStatus(r, names[r.ID])
-				if err != nil {
-					return err
-				}
-				if err := w.Set(ctx, &s); err != nil {
-					return err
-				}
-			}
-			if err := reportTextSites(ctx, tx, res, w); err != nil {
+			if err := reportRenames(ctx, tx, res, w, renames); err != nil {
 				return err
 			}
-			if err := channelv1.ClearTextSites(ctx, tx); err != nil {
+			if err := reportTextSites(ctx, tx, res, w); err != nil {
 				return err
 			}
 			return channelv1.ClearRenames(ctx, tx)
@@ -362,8 +367,37 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 	)
 }
 
+// reportRenames writes a warning status for each of renames.
+func reportRenames(
+	ctx context.Context,
+	tx gorp.Tx,
+	res *resource.Service,
+	w status.Writer,
+	renames []channelv1.StagedRename,
+) error {
+	if len(renames) == 0 {
+		return nil
+	}
+	names, err := renamedNames(ctx, tx, res, renames)
+	if err != nil {
+		return err
+	}
+	for _, r := range renames {
+		s, err := renameStatus(r, names[r.ID])
+		if err != nil {
+			return err
+		}
+		if err := w.Set(ctx, &s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reportTextSites writes a warning status for each reference in stored text that the
-// text passes left on the old name of a renamed channel (channelv1.StagedTextSites).
+// text passes left on the old name of a renamed channel or without the quotes that its
+// name needs, and for each name with a '-' that has a second reading
+// (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -391,51 +425,19 @@ func reportTextSites(
 		if !ok {
 			return errors.Newf("staged text site of %s names no record", site.Holder)
 		}
-		s := textSiteStatus(site, holder)
+		message, description := site.Report(holder)
+		s := status.Status[any]{
+			Name:        holder,
+			Variant:     status.VariantWarning,
+			Message:     message,
+			Description: description,
+			Time:        telem.Now(),
+		}
 		if err := w.Set(ctx, &s); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// textSiteStatus returns the warning status that reports site in the text of the
-// resource named holder.
-func textSiteStatus(site channelv1.TextSite, holder string) status.Status[any] {
-	noun := "calculated channel"
-	if site.Holder.Type == resource.TypeArc {
-		noun = "Arc"
-	}
-	if site.Function != "" {
-		noun = fmt.Sprintf("function %q of %s", site.Function, noun)
-	}
-	why, fix := "the text does not parse, or its names do not bind",
-		"Edit the text so that it reads the channel."
-	switch {
-	case site.Captured:
-		why = "a symbol that the text declares holds one of these names there"
-	case site.BesideCapture:
-		why = "the upgrade keeps a whole text when a symbol that it declares holds " +
-			"the name of one of its reads"
-	}
-	return status.Status[any]{
-		Name:    holder,
-		Variant: status.VariantWarning,
-		Message: "Kept an old channel name in text",
-		Description: fmt.Sprintf(
-			"The upgrade renamed channel %q to %q, but the text of %s %q still reads "+
-				"the old name at line %d, column %d, because %s. %s",
-			site.Name,
-			site.NewName,
-			noun,
-			holder,
-			site.Line,
-			site.Column+1,
-			why,
-			fix,
-		),
-		Time: telem.Now(),
-	}
 }
 
 // renamedNames returns the name that each renamed channel and folder holds now, by

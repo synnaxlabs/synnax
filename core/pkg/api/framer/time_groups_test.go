@@ -236,6 +236,25 @@ var _ = Describe("Writer time groups", func() {
 		Expect(stored(ctx, c)).To(Equal(telem.NewSeriesV[int64](5, 6).Data))
 	})
 
+	It("Should store a channel with an index that is in no group on its index",
+		func(ctx SpecContext) {
+			client, done := open(ctx, apiframer.WriterConfig{
+				Keys:       channel.Keys{a.Key(), b.Key()},
+				TimeGroups: []channel.Keys{{a.Key()}},
+			}, []channel.Channel{a, b, i1, i2})
+			opened(client)
+			write(
+				client,
+				channel.Keys{i2.Key(), b.Key()},
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](7),
+			)
+			commit(client)
+			closeWriter(client, done)
+			Expect(stored(ctx, b)).To(Equal(telem.NewSeriesV[int64](7).Data))
+			Expect(stored(ctx, i2)).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
+		})
+
 	It("Should stop a write of part of a group with an error that names its "+
 		"channels", func(ctx SpecContext) {
 		client, done := open(ctx, apiframer.WriterConfig{
@@ -281,18 +300,6 @@ var _ = Describe("Writer time groups", func() {
 			return fmt.Sprintf(
 				"time_groups.0: channel %q: is twice in time group 0",
 				a.Name,
-			)
-		}),
-		Entry("a stored channel in no group", func() apiframer.WriterConfig {
-			return apiframer.WriterConfig{
-				Keys:       channel.Keys{a.Key(), b.Key()},
-				TimeGroups: []channel.Keys{{a.Key()}},
-			}
-		}, func() string {
-			return fmt.Sprintf(
-				"time_groups: channel %q: is in no time group. Each channel of the "+
-					"writer is in exactly one time group",
-				b.Name,
 			)
 		}),
 		Entry("an index in a group", func() apiframer.WriterConfig {

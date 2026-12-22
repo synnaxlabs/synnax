@@ -15,7 +15,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 	"uuid"
 
@@ -33,12 +32,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, deletes, and renames channels within a single transaction. It creates
-// storage channels when the transaction commits, before the channel records reach the
-// store, and a storage error aborts the commit. A failed commit does not undo the
-// storage creates that ran before the failure. It deletes the storage of deleted
-// channels after the commit, and a failed storage delete raises a status. Obtain one
-// from Service.NewWriter. A Writer is not safe for concurrent use.
+// Writer creates, deletes, and renames channels within a single transaction. A create
+// makes no storage. It deletes the storage of deleted channels after the commit, and a
+// failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer is
+// not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -462,7 +459,7 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
+	if err = checkCreatedNames(channels, stored); err != nil {
 		return err
 	}
 	if err = validateLeasedVirtual(channels, stored); err != nil {
@@ -521,17 +518,13 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 // checks it against the name rule. A channel at a position in stored keeps the name of
 // its stored record, which a Core that ran with the old flag may have made. The sibling
 // index refuses a name that another channel holds in its folder when the create writes.
-func checkCreatedNames(
-	channels []Channel,
-	stored set.Set[int],
-	identifiers bool,
-) error {
+func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 	for i := range channels {
 		if stored.Contains(i) {
 			continue
 		}
 		channels[i].Name = normalizeName(channels[i].Name)
-		if err := checkNameRule(channels[i].Name, identifiers); err != nil {
+		if err := checkSegment(channels[i].Name); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 	}
@@ -737,8 +730,8 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 }
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. When the transaction commits, it creates their storage
-// channels and records them in the external non-virtual set.
+// and writes them to the table. When the transaction commits, it records them in the
+// external non-virtual set, and gives storage the keys of new index channels.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
@@ -807,9 +800,8 @@ func (w Writer) allocateAndWrite(
 }
 
 // validateStored refuses a channel of toCreate that has storage and the wrong shape for
-// it: no data type, an index that does not store timestamps, a data channel with no
-// index, or an index that is not an index channel. The table refuses an index that does
-// not exist.
+// it: no data type, an index that does not store timestamps, or an index that is not an
+// index channel. The table refuses an index that does not exist.
 func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 	byKey := make(map[Key]Channel, len(toCreate))
 	for _, ch := range toCreate {
@@ -823,7 +815,7 @@ func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 		if err := validateStoredShape(ch); err != nil {
 			return err
 		}
-		if _, ok := byKey[ch.Index()]; !ch.IsIndex && !ok {
+		if _, ok := byKey[ch.Index()]; !ch.IsIndex && ch.LocalIndex != 0 && !ok {
 			outside = append(outside, ch.Index())
 		}
 	}
@@ -851,8 +843,8 @@ func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 	return nil
 }
 
-// validateStoredShape refuses a channel with storage that has no data type, that is an
-// index with a type other than timestamp, or that is a data channel with no index.
+// validateStoredShape refuses a channel with storage that has no data type, or that is
+// an index with a type other than timestamp.
 func validateStoredShape(ch Channel) error {
 	v := validate.New()
 	v.NotEmptyString("data_type", ch.DataType)
@@ -862,8 +854,6 @@ func validateStoredShape(ch Channel) error {
 			ch.DataType != telem.TimestampT,
 			"index channel must be of type timestamp",
 		)
-	} else {
-		v.Ternary("index", ch.LocalIndex == 0, "non-indexed channel must have an index")
 	}
 	return v.Error()
 }
@@ -928,26 +918,6 @@ func indexesFirst(a, b Channel) int {
 	default:
 		return 1
 	}
-}
-
-// checkNameRule returns a validation error when name breaks the name rule. A Core that
-// validates names takes identifiers only. Otherwise it takes any name but one that
-// holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
-// its caller.
-func checkNameRule(name string, identifiers bool) error {
-	switch {
-	case name == "":
-		return nil
-	case identifiers && !validate.IsIdentifier(name):
-		return validate.Errorf(
-			"'%s' contains invalid characters. Only letters, digits, and underscores "+
-				"are allowed, and it cannot start with a digit",
-			name,
-		)
-	case !identifiers && (strings.ContainsRune(name, '.') || !utf8.ValidString(name)):
-		return validate.Errorf("'%s' cannot hold a '.' or invalid UTF-8", name)
-	}
-	return nil
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one
@@ -1143,7 +1113,7 @@ func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if next == normalizeName(c.Name) {
 		return nil
 	}
-	return validate.PathedError(checkNameRule(next, *s.cfg.ValidateNames), "name")
+	return validate.PathedError(checkSegment(next), "name")
 }
 
 // CheckRename returns the error that Writer.Rename of the channel key to name returns

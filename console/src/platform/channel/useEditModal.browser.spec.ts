@@ -243,6 +243,27 @@ describe("useEditModal", () => {
       expect(await readName(ch.key)).toBe(ch.name);
     });
 
+    it("should save a name that Arc writes in quotes", async () => {
+      const ch = await createChannel();
+      await openName(ch);
+      const name = `${uniqueName("tank")} pressure-01`;
+      await save(name);
+      await waitForClose();
+      expect(await readName(ch.key)).toBe(name);
+    });
+
+    it("should show a name with a dot as refused at its field", async () => {
+      const ch = await createChannel();
+      const input = await openName(ch);
+      await save("tank.pressure");
+      const shown =
+        "Name 'tank.pressure' must hold a visible character, and no '.' or " +
+        "invisible character";
+      expect(await screen.findByText(shown)).toBeTruthy();
+      expect(input.isConnected).toBe(true);
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
     it("should show a taken name at its field, in the words of a new channel", async () => {
       const taken = await createChannel();
       const ch = await createChannel();

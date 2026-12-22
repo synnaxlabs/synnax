@@ -256,6 +256,38 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(3))).toEqual([5n, 7n]);
   });
 
+  describe("when a read gives a requested index in other steps than its channel", () => {
+    // joined returns the frames of the steps of one read of the index and channel 3.
+    const joined = async (...steps: Frame[]): Promise<Frame> => {
+      const adapter = await ReadAdapter.open(retrieveChannels, [1, 3]);
+      const out = new Frame();
+      steps.forEach((step) => out.push(adapter.adapt(step)));
+      return out;
+    };
+
+    it("should join the time of a series from the steps of the index", async () => {
+      const fr = await joined(
+        new Frame([1], [stamps([5n, 6n], 10n, 1)]),
+        new Frame([1, 3], [stamps([7n, 8n], 12n, 1), values([1, 2, 3, 4], 11n, 1)]),
+        new Frame([1], [stamps([9n, 10n], 14n, 1)]),
+      );
+      const [time] = fr.time(3).series;
+      expect(Array.from(time)).toEqual([6n, 7n, 8n, 9n]);
+      expect(time.dataType).toEqual(DataType.TIMESTAMP);
+      expect(time.alignment).toBe(11n);
+      expect(time.clock).toBe(1);
+      expect(Array.from(fr.get(1))).toEqual([5n, 6n, 7n, 8n, 9n, 10n]);
+    });
+
+    it("should fail for a series when the steps leave out one of its stamps", async () => {
+      const fr = await joined(
+        new Frame([1, 3], [stamps([5n, 6n], 10n, 1), values([1, 2, 3, 4], 10n, 1)]),
+        new Frame([1], [stamps([8n], 13n, 1)]),
+      );
+      expect(() => fr.time(3)).toThrow(NotFoundError);
+    });
+  });
+
   it("should fail for a series between the alignments of its time", async () => {
     // A series reduced from another start, as Pluto's reducer makes, is off the grid.
     const data = new Series({
@@ -278,7 +310,9 @@ describe("Frame.time", () => {
     });
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
-      "The frame holds no time for the series. The read marked it untimed",
+      "The frame holds no time for the series. The read marked it untimed, or its " +
+        "stamps are in another frame of the read. To get them in this frame, " +
+        "leave its index out of the read",
     );
   });
 
@@ -286,7 +320,9 @@ describe("Frame.time", () => {
     const fr = await read([3], new Frame([3], [values([1], 0n, 1)]));
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
-      "The frame holds no time for 3. The read marked it untimed",
+      "The frame holds no time for 3. The read marked it untimed, or its " +
+        "stamps are in another frame of the read. To get them in this frame, " +
+        "leave its index out of the read",
     );
   });
 
@@ -502,6 +538,33 @@ describe("the time of a write", () => {
     );
     expect(columns(await adapter.adapt(data))).toEqual(want);
   });
+
+  it.each<[string, Record<string, CrudeSeries>, Record<string, number[]>]>([
+    ["alone", { time: [5n], 4: [1] }, { 4: [1], 2: [5] }],
+    [
+      "beside a group on other index channels",
+      { time: [5n], 3: [1], 8: [2], 4: [3] },
+      { 3: [1], 8: [2], 4: [3], 1: [5], 2: [5] },
+    ],
+    [
+      "beside a group that its index channel also times",
+      { time: [5n], 3: [1], 8: [2], 9: [3] },
+      { 3: [1], 8: [2], 9: [3], 1: [5] },
+    ],
+  ])(
+    "should send the time of a channel with an index channel and no group %s",
+    async (_, data, want) => {
+      const adapter = await openWrite(
+        [3, 8, 4, 9],
+        [stored, payload(8, 7), payload(4, 2), payload(9, 7)],
+        [1],
+        [[3, 8]],
+      );
+      const fr = await adapter.adapt(data);
+      expect(columns(fr)).toEqual(want);
+      expect(() => adapter.encode(fr)).not.toThrow();
+    },
+  );
 
   it("should refuse a time for a virtual channel in a group", async () => {
     const adapter = await openWrite([4, 3], [CALC, stored], [1], [[4, 3]]);

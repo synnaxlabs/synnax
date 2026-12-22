@@ -1698,7 +1698,8 @@ var _ = Describe("Writer control on the pointer log", func() {
 	)
 
 	It(
-		"Should fail a writer that takes its clock over stored data",
+		"Should store the samples that a writer sends after the stored data that its "+
+			"start sits in, once it takes the clock",
 		func(ctx SpecContext) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
 			key := GenerateChannelKey()
@@ -1737,21 +1738,25 @@ var _ = Describe("Writer control on the pointer log", func() {
 				},
 			}))
 			Expect(w1.Close()).To(Succeed())
-			overlap := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("inside its stored data")),
-			)
-			Expect(w2.Write(ctx, telem.UnaryFrame(
+			MustSucceed(w2.Write(ctx, telem.UnaryFrame(
 				key,
 				telem.NewSeriesSecondsTSV(22),
-			))).Error().To(overlap)
-			Expect(w2.Close()).To(overlap)
+			)))
+			MustSucceed(w2.Commit(ctx))
+			Expect(w2.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+			Expect(fr.Get(key).Series).To(HaveExactElements(MatchSeriesDataV(
+				19*telem.SecondTS,
+				20*telem.SecondTS,
+				21*telem.SecondTS,
+				22*telem.SecondTS,
+			)))
 		},
 	)
 
 	It(
-		"Should refuse the first write of the next holder of a clock when its writer "+
-			"starts inside stored data",
+		"Should refuse a commit of the next holder of a clock over stored data, and keep "+
+			"that data",
 		func(ctx SpecContext) {
 			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
 			key := GenerateChannelKey()
@@ -1791,13 +1796,18 @@ var _ = Describe("Writer control on the pointer log", func() {
 			Expect(holder.Close()).To(Succeed())
 			overlap := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("inside its stored data")),
+				MatchError(ContainSubstring("overlaps its stored data")),
 			)
-			Expect(next.Write(ctx, telem.UnaryFrame(
+			MustSucceed(next.Write(ctx, telem.UnaryFrame(
 				key,
-				telem.NewSeriesSecondsTSV(22),
-			))).Error().To(overlap)
+				telem.NewSeriesSecondsTSV(20),
+			)))
+			Expect(next.Commit(ctx)).Error().To(overlap)
 			Expect(next.Close()).To(overlap)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+			Expect(fr.Get(key).Series).To(HaveExactElements(MatchSeriesDataV(
+				19*telem.SecondTS, 20*telem.SecondTS, 21*telem.SecondTS,
+			)))
 		},
 	)
 

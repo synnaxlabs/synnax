@@ -343,7 +343,8 @@ timestamps from one of two sources:
 
 Each index channel takes the time of the first of these: a field of the message that
 writes the index channel, the time field when it writes no index channel, or the arrival
-time.
+time. A stored channel with no index channel takes the time field, or the arrival time
+when the message has none.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to
@@ -351,9 +352,9 @@ timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Sou
 **Channel** under **Timestamp** names its index channel.
 
 Timestamps in an index channel must increase. When the timestamp field of a payload is
-not after the last timestamp that the task wrote to its index channel, the task skips
-the whole payload. A broker can send such a payload when it delivers a message twice at
-quality of service 1.
+not after the last timestamp that the task wrote to its index channel, or to a stored
+channel with no index channel, the task skips the whole payload. A broker can send such
+a payload when it delivers a message twice at quality of service 1.
 
 In code, bind the timestamp field to the index channel, and put the key of the field in
 `time` on the message:
@@ -677,10 +678,13 @@ message and its fields, and the data types that each field type can write to.
 
 The task read some messages that it cannot record. The description gives the topic and
 the reason for the last one, such as `field temp: no value at /temp`, a payload that
-matches no message, or a timestamp that is not after the last one written. A field that
-the task cannot read drops only the fields on its index channel, or the field alone when
-its channel is virtual, and the other fields of the payload still write. The warning
-clears 5 seconds after the last skip.
+matches no message, or a timestamp that is not after the last one written.
+
+A field that the task cannot read drops the fields on its index channel. With no index
+channel, it drops the other stored fields of its message that have none either. A field
+on a virtual channel drops alone. Fields that different multiplexor values select drop
+separately. The other fields of the payload still write. The warning clears 5 seconds
+after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>

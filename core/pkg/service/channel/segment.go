@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -36,6 +37,17 @@ func isPathSegment(s string) bool {
 		}
 	}
 	return true
+}
+
+// checkSegment returns a validation error when a path cannot hold name, the name of a
+// channel or a folder. It leaves an empty name to its caller.
+func checkSegment(name string) error {
+	if name == "" || isPathSegment(name) {
+		return nil
+	}
+	return validate.Errorf(
+		"'%s' must hold a visible character, and no '.' or invisible character", name,
+	)
 }
 
 // asciiPathSegment reports whether s is all ASCII, and if so whether it passes the rule
