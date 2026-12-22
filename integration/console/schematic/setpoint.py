@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 
-from console.notifications import click_past
 from console.schematic.symbol import Symbol
 
 
@@ -54,12 +53,12 @@ class Setpoint(Symbol):
             self.set_label(channel_name)
 
             self.open_properties_tab()
-            click_past(self.page.get_by_text("Control").last)
+            self._pick_form_tab("control")
             self.set_channel(section="Command", channel_name=channel_name)
 
         if state_channel_name is not None:
             self.open_properties_tab()
-            click_past(self.page.get_by_text("Control").last)
+            self._pick_form_tab("control")
             self.set_channel(section="State", channel_name=state_channel_name)
 
     def set_value(self, value: float) -> None:

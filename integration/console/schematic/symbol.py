@@ -200,6 +200,9 @@ class Symbol(ABC):
         """
         self.click()
         self.open_properties_tab()
+        self._pick_form_tab(tab)
+
+    def _pick_form_tab(self, tab: str) -> None:
         # The toolbar has its own Control tab, which renders before the form's.
         click_past(self.page.locator(f"[data-tab-key='{tab}']").last)
 
@@ -361,7 +364,7 @@ class Symbol(ABC):
         self.click()
         self.open_properties_tab()
         if tab:
-            click_past(self.page.get_by_text(tab).last)
+            self._pick_form_tab(tab.lower())
         return {}
 
     def open_properties_tab(self) -> None:
