@@ -2253,8 +2253,10 @@ var _ = Describe("Framer", func() {
 			iter := MustSucceed(
 				res.OpenIterator(ctx, req.Keys, res.TimeRanges[0], nil, false),
 			)
-			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(apiframer.IteratorAutoSpan)).To(BeTrue())
+			Expect(iter.SeekFirst()).To(BeTrue(), "seek: %v", iter.Error())
+			Expect(
+				iter.Next(apiframer.IteratorAutoSpan),
+			).To(BeTrue(), "next: %v", iter.Error())
 			fr := iter.Value()
 			Expect(iter.Close()).To(Succeed())
 			return fr
