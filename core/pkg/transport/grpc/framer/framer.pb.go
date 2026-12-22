@@ -223,10 +223,11 @@ type WriterConfig struct {
 	// channel with no entry takes its data type at the open.
 	DataTypes map[uint32]string `protobuf:"bytes,13,rep,name=data_types,json=dataTypes,proto3" json:"data_types,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// skips_late keeps the writer open when the time of a write does not fit. The Core
-	// then leaves out the samples that do not fit, and stores and streams the rest. It
-	// also stores and does not stream each sample that is more than 1 s older than the
-	// last one of another control subject on its channel. The response names both in
-	// late.
+	// then stores a late command after the newest stored sample, and streams it at that
+	// time. It streams any other late sample at its own time and does not store it. It
+	// stores and does not stream each sample that is more than 1 s older than the last
+	// one of another control subject on its channel. The response names in late each
+	// sample that the Core did not both store and stream.
 	SkipsLate     bool `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -488,8 +489,8 @@ type WriterResponse struct {
 	// with time_groups, clocks holds the clock of each group instead, in the order of the
 	// groups. Groups that share an index share a clock.
 	Clocks []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
-	// late holds, for a writer with skips_late, the samples that a write did not stream
-	// for their time. A clock can have more than one entry.
+	// late holds, for a writer with skips_late, the samples that a write did not both
+	// store and stream for their time. A clock can have more than one entry.
 	Late          []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -574,7 +575,8 @@ func (x *WriterResponse) GetLate() []*LateSamples {
 	return nil
 }
 
-// LateSamples describes samples of one clock that a write did not stream for their time.
+// LateSamples describes samples of one clock that a write did not both store and stream
+// for their time.
 type LateSamples struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Clock uint32                 `protobuf:"varint,1,opt,name=clock,proto3" json:"clock,omitempty"`
@@ -588,6 +590,10 @@ type LateSamples struct {
 	Last  int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
 	// outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
 	// that are not streamed since they are old, and are stored when the writer persists.
+	// Every other value is for samples that are streamed at their own time and not stored:
+	// 2 when the writer also writes data on their clock, 3 when a stored sample is too far
+	// in the future, and 4 when the Core knows no channel of the writer on their clock as
+	// a command. A reader takes a value that it does not know as not stored.
 	Outcome       int32 `protobuf:"varint,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

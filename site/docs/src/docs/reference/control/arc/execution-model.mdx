@@ -166,10 +166,20 @@ meet:
 
 Neither rule applies to a trigger timestamp before the last trigger timestamp on the
 index. This happens when two sensors write one channel and their samples arrive out of
-order. The Core leaves out that sample, does not store or stream it, and shows the
-warning "Core left out samples". The warning names each channel and how many samples it
-lost. The automation keeps running, and its next sample goes through. The same applies
-to a timestamp that stored data already covers.
+order. The automation keeps running, and the Core sends the sample on. What it stores
+depends on the channel:
+
+- **A command** -> the Core stores it 1 ns after the newest sample on the index, so the
+  history shows the commands in the order in which the hardware got them. A channel is a
+  command when a schematic writes it, or when a hardware write task sends it to a
+  device. MQTT, Kafka, HTTP, and WebSocket tasks do not count.
+- **Any other channel** -> the Core never changes the timestamp of data, so it does not
+  store the sample. The automation shows the warning "Samples not in the history", with
+  each channel, its count, and the cause. The same applies when a command shares its
+  index with data, and when the index holds a sample from the future.
+
+The Core reads which channels are commands when the automation starts. After you add a
+schematic or a write task for a channel, restart the automation.
 
 A command can also reach the Core long after its timestamp, such as after a network
 delay. When a person, a script, or another automation commanded the channel in the
@@ -177,7 +187,8 @@ meantime, and the timestamp is more than 1 s older than that command, the Core s
 the old command but does not send it on. So it cannot undo the newer command. The
 automation keeps running with the warning "Old commands stored, not sent on". If the
 command was not old, a clock is behind: check the clocks of the Driver and its devices.
-If the Core also left out samples, the same warning names those too.
+If a sample is already stored at that timestamp, the Core does not store the old command
+either, and the warning is "Core left out samples". One warning names all of these.
 
 Values that a function body writes to a channel get the current time, 1 ns apart. A
 function that reads a channel gets its latest value, or 0 before the first value.

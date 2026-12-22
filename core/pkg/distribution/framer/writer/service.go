@@ -169,14 +169,16 @@ type Config struct {
 	Aligned *bool
 	// SkipsLate keeps the writer open when the time of a write does not fit: when it is
 	// not after the last sample that the writer stored in the clock, or when it reaches
-	// samples that are stored already. The write then leaves out the samples that do
-	// not fit, stores and streams the rest, and gets a response that names them in
-	// Late. Only a stream writer sees Late: Writer drops it. Without SkipsLate, such a
-	// write fails the writer. A writer that only persists cannot set it.
+	// samples that are stored already. The write then stores the samples that fit, and
+	// the late commands as Commands says. It streams each other late sample at its own
+	// time and does not store it. Without SkipsLate, such a write fails the writer. A
+	// writer that only persists cannot set it.
 	//
 	// With SkipsLate, a write also stores and does not stream each sample of an indexed
 	// data channel that is more than 1 s older than the last one that another control
-	// subject streamed on the channel since the Core started. Late names those too.
+	// subject streamed on the channel since the Core started. The response names in
+	// Late each sample that the write did not both store and stream. Only a stream
+	// writer sees Late: Writer drops it.
 	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate *bool
@@ -185,8 +187,9 @@ type Config struct {
 	// their record holds them in the order in which the writer streamed them. A command
 	// with a stored sample at or after its time then takes the time 1 ns after the
 	// newest stored one, or 1 s before the time of the Core when that is later and the
-	// command is more than 1 s older than the newest one. The service writer sets
-	// Commands.
+	// command is more than 1 s older than the newest one. When that time is more than
+	// 5 s ahead of the Core, the write streams the command and does not store it. The
+	// service writer sets Commands.
 	//
 	// [OPTIONAL] - Defaults to no channels.
 	Commands channel.Keys

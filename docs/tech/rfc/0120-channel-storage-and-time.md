@@ -808,6 +808,23 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   where `checkOrder` runs in `write` against the mark of any holder
   (`cesium/internal/unary/writer.go:152-155`, `:862-865`, `:1574-1587`), so clock skew
   between two hosts that write one command channel can fail a commit.
+- **Late samples**: A writer of an Arc or of a schematic opens with `skips_late`, so a
+  time that does not fit never fails it. The record of a command channel then holds the
+  commands in the order in which the hardware got them. A command keeps its time when no
+  later sample is stored. Else it takes the time 1 ns after the newest stored one. When
+  it is more than 1 s older than that one, it goes no earlier than 1 s before the Core's
+  clock, and only up to 5 s ahead of it. Past that limit the Core streams the command
+  and does not store it. A command is a channel that a write task of NI, LabJack,
+  Modbus, OPC UA, or EtherCAT reads, that a CAN, serial, TCP, or UDP device record
+  reads, or that a schematic writes, also through calculations. The Core reads this at
+  the open. The time of data never moves: when a clock times a channel that is not a
+  command, the Core streams a late sample at its own time and does not store it. A
+  command that is more than 1 s older than the last one of another control subject on
+  its channel is stored at its own time when it fits there, and is never streamed. The
+  response to the write names each sample that the Core did not both store and stream. A
+  writer that only persists moves no time and cannot set `skips_late`. Samples that are
+  streamed and not stored take their numbers from a stretch of their own, one per
+  session, and skip one number where the time does not rise.
 - **Arc**: The compiler fills the groups of a program (`time_groups` in
   `schemas/arc/ir.oracle`, NEW). Each output channel has a group of its own, so from
   Phase 50, and before it for outputs with their own index, a cycle that writes part of
@@ -966,6 +983,7 @@ message WriterConfig {
   bool arrival_timed = 10;
   uint32 time_of = 11;
   repeated TimeGroup time_groups = 12;
+  bool skips_late = 14;
 }
 message WriterResponse { repeated uint32 clocks = 7; }    // fields 1 to 6 as today
 ```

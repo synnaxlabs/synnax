@@ -136,6 +136,10 @@ do not reach Core streamers. A Core error on either writer closes both.
   writer commits each one alone. It finds the first frame that the Core does not hold
   with a binary search over writer opens at authority 0, which take no channel. A marked
   frame that the Core refuses as an overlap counts as delivered.
+- **Late commands of an Arc**: The live writer of an Arc sets `skips_late`, so the Core
+  can store a late command at a later time than the Arc gave it (RFC 0120 §4.8). The
+  backlog writer and the drainer only persist, so the Core keeps the time of each frame
+  of an outage.
 - **Hand-off**: The drainer gets the held segments that are left when the task stops or
   the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
   by default. No writer of the task claims the time of that segment, so the drainer can

@@ -1105,7 +1105,7 @@ type WriterResponse struct {
 	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
 	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
-	// Late names the samples that a write did not stream for their time. A clock can
+	// Late names the samples that a write did not both store and stream. A clock can
 	// have more than one entry. Only a writer with SkipsLate gets it.
 	Late []framer.WriterLate `json:"late,omitempty"`
 }
