@@ -14,6 +14,9 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/os/os.h"
+
+#include "driver/can/can.h"
 #include "driver/http/scan_task.h"
 #include "driver/labjack/names.h"
 #include "driver/ni/names.h"
@@ -93,6 +96,39 @@ TEST(RackFactoriesTest, BuildsLabJack) {
     EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
 }
 #endif
+
+/// @brief it should build CAN into every Driver but the one for macOS, and configure
+/// its read and write tasks when a config runs CAN.
+TEST(RackFactoriesTest, ConfiguresCANTasks) {
+    const bool supported = x::os::get() != x::os::MACOS_NAME;
+    const auto built = built_integrations();
+    EXPECT_EQ(std::ranges::contains(built, can::INTEGRATION_NAME), supported);
+    const auto factory = new_factory({.integrations = {can::INTEGRATION_NAME}});
+    const std::vector<std::pair<std::string, std::string>> tasks = {
+        {can::READ_TASK_TYPE, "entries: at least one entry must be enabled"},
+        {can::WRITE_TASK_TYPE, "targets: at least one target must be enabled"},
+    };
+    for (const auto &[type, field]: tasks) {
+        const auto ctx = mock_context();
+        const auto [tsk, handled] = configure(
+            *factory,
+            ctx,
+            synnax::task::Task{.name = "t", .type = type},
+            "start-cmd"
+        );
+        EXPECT_EQ(handled, supported) << type;
+        EXPECT_EQ(tsk, nullptr) << type;
+        if (!supported) continue;
+        const auto statuses = ctx->snapshot();
+        ASSERT_EQ(statuses.size(), 1) << type;
+        EXPECT_EQ(statuses.front().variant, synnax::status::VARIANT_ERROR) << type;
+        EXPECT_EQ(statuses.front().message, "Failed to configure task") << type;
+        EXPECT_EQ(
+            statuses.front().description,
+            "device: this field is required\n" + field
+        ) << type;
+    }
+}
 
 /// @brief it should answer the boot start of a disabled scanner with only a disabled
 /// status, so the scanner never shows as starting.

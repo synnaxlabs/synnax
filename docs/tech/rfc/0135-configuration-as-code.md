@@ -491,9 +491,9 @@ refuse, or be canceled like any apply. Only a restore that applies makes a commi
 no later push carries it. If the Core stops between the two, the restored records show
 as changes that a person can commit. A restore leaves the unit's stored commit as it
 was, and only a push moves it (§4.7). So the next pull sees the restored records as
-Console edits and keeps them. A restored record other than a channel gets a new key
-(§6.16), and the key of a restored channel is open (§7). Running tasks change only on a
-deploy. Old files lift through every later format migration.
+Console edits and keeps them. A restored record gets a new key, a channel included
+(§6.16). Running tasks change only on a deploy. Old files lift through every later
+format migration.
 
 At attach, the Core fetches each commit that it does not hold and keeps a Git ref to it,
 so a later squash merge or a deleted branch does not lose it. The attach warns when it
@@ -592,7 +592,7 @@ that apply a tree from the last stable release.
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
-| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                                                                                 | 25, 26, 27                   |
+| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 
 ## 6 Resolved decisions
 
@@ -670,8 +670,33 @@ that apply a tree from the last stable release.
     cascades on delete, so no stored link holds the old key. One loss is known: a panel
     tab stores a view's ID with no tracked link (`schemas/synnax/panel.oracle:54`), so a
     tab that showed a deleted view stays empty after a restore. A tombstone for every
-    type was the other option. It adds a stored record to every delete. Channels differ,
-    since a weak link can hold the key of a deleted channel (§7).
+    type was the other option. It adds a stored record to every delete. A restored
+    channel gets a new key too. Its tombstone sits at the path that the channel had at
+    its delete, and the heal of a create looks only at the new path
+    (`core/pkg/service/channel/tombstone.go:380`). So the restore follows the channel's
+    renames through the commits to that path, as §4.6 does for an old version, and heals
+    the tombstone there onto the new key (RFC 0119 §4.12). A delete at that path
+    replaces the tombstone there (`core/pkg/service/channel/tombstone.go:128-135`), and
+    the files hold no keys, so the tombstone can be that of a later channel deleted at
+    the same path. So every heal that a restore makes, at the found path and at the
+    restored path, is planned as `channel/tree` plans the heals of a move
+    (`core/pkg/service/channel/tree/move.go:304`, RFC 0119 §4.12). The plan lists each
+    tombstone and each holder that the heal would move, with `retarget` by default or
+    `keep`, and the tombstone goes whatever the picks. `Service.Heals` plans only for
+    live channels that move or rename (`core/pkg/service/channel/tombstone.go:434`), and
+    the create's own heal takes the defaults (`core/pkg/service/channel/writer.go:521`).
+    So Phase 28 adds a plan of the heals of a channel not yet created, a create option
+    that hands the heal the plan's picks, and a heal from the found path when it differs
+    from the restored one. As in every heal, a schematic's command fields and a
+    graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
+    keeps one, and it shows a deleted channel until a person picks one. When no
+    tombstone is at the found path, because a rename that no commit holds moved the
+    channel or a later live channel took the path and its links, the restore heals
+    nothing from that path, and the plan says so. The delete already dropped the
+    recorded data (`core/pkg/service/channel/writer.go:1183`), so the old key would
+    bring none back. A script that names the old key fails and needs the new one, and a
+    lookup by path keeps working. Reuse of the deleted key was the other option, and the
+    Core has no way to reuse one today.
 
 ## 7 Open questions
 
@@ -680,11 +705,6 @@ that apply a tree from the last stable release.
    prototype used go-git, with no Git binary, so go-git is measured first.
 2. **Branches**: A Core follows one branch at a time, and branches are changes, not
    environments. This is a start, not a lock, and milestone 2 revisits it.
-3. **The key of a restored channel**: A create at the path of a deleted channel makes a
-   new key and moves the display links to it (RFC 0119 §4.12). The delete already
-   dropped the recorded data (`core/pkg/service/channel/writer.go:1183`), so the old key
-   would bring none back. The proposal is a new key, as for every other record. The plan
-   of a delete already asks for its own yes before it drops recorded data (§4.4).
 
 ## 8 What this RFC does not cover
 

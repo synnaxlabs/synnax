@@ -44,11 +44,9 @@ var _ = Describe("Readouts", func() {
 		"Should take the border out of a width that holds it, down to 1",
 		func(ctx SpecContext, old, content uint16) {
 			display := v13.StringDisplayNodeConfig{InlineSize: old}
-			Expect(lift(ctx, display).InlineSize).To(Equal(content))
+			Expect(lift(ctx, display).InlineSize).To(HaveValue(Equal(content)))
 			indicator := v13.StateIndicatorNodeConfig{InlineSize: old}
-			Expect(lift(ctx, indicator).InlineSize).To(Equal(content))
-			Expect(lift(ctx, v13.ValueNodeConfig{InlineSize: old}).InlineSize).
-				To(Equal(old))
+			Expect(lift(ctx, indicator).InlineSize).To(HaveValue(Equal(content)))
 		},
 		Entry("zero", uint16(0), uint16(1)),
 		Entry("the narrowest", uint16(1), uint16(1)),
@@ -56,6 +54,30 @@ var _ = Describe("Readouts", func() {
 		Entry("one pixel of content", uint16(3), uint16(1)),
 		Entry("the default", uint16(100), uint16(98)),
 		Entry("the widest", uint16(65535), uint16(65533)),
+	)
+
+	DescribeTable(
+		"Should keep the width of a resized value and add its units",
+		func(ctx SpecContext, size uint16, units string, level text.Level, want uint16) {
+			old := v13.ValueNodeConfig{InlineSize: size, Units: units, Level: level}
+			Expect(lift(ctx, old).InlineSize).To(HaveValue(Equal(want)))
+		},
+		Entry("no units", uint16(90), "", text.LevelH4, uint16(90)),
+		Entry("psi at h4", uint16(90), "psi", text.LevelH4, uint16(127)),
+		Entry("psi at h1", uint16(90), "psi", text.LevelH1, uint16(151)),
+		Entry("a degree sign as one character",
+			uint16(90), "°C", text.LevelH4, uint16(119)),
+		Entry("zero", uint16(0), "", text.LevelH4, uint16(1)),
+		Entry("the widest", uint16(65535), "psi", text.LevelH4, uint16(65535)),
+	)
+
+	DescribeTable("Should size a value that nobody resized from its format",
+		func(ctx SpecContext, units string) {
+			old := v13.ValueNodeConfig{InlineSize: 70, Units: units}
+			Expect(lift(ctx, old).InlineSize).To(BeNil())
+		},
+		Entry("no units", ""),
+		Entry("units", "psi"),
 	)
 
 	It("Should face a state indicator left and keep the side of the others", func(
@@ -80,7 +102,7 @@ var _ = Describe("Readouts", func() {
 			defaults.Fill(v13.StateIndicatorNodeConfig{}),
 		} {
 			want := defaults.Fill(v14.ReadoutNodeConfig{})
-			want.InlineSize = 98
+			want.InlineSize = new(uint16(98))
 			Expect(lift(ctx, old)).To(Equal(want))
 		}
 		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).
