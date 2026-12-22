@@ -201,7 +201,11 @@ func (m *ruleModel) decide(now telem.TimeStamp) {
 
 // arrive adds a frame at now.
 func (m *ruleModel) arrive(now telem.TimeStamp, f ruleFrame) {
-	m.arrivals[f.input] = append(m.arrivals[f.input], now)
+	// Frames that arrive at one time have no gap between them.
+	arrivals := m.arrivals[f.input]
+	if len(arrivals) == 0 || arrivals[len(arrivals)-1] < now {
+		m.arrivals[f.input] = append(arrivals, now)
+	}
 	for _, ms := range f.stamps {
 		var (
 			samples = m.samples[f.input]
