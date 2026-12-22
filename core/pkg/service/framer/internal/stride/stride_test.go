@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/stride"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -86,7 +85,7 @@ func every(first, last int64) []int64 {
 
 var _ = Describe("Sampler", func() {
 	var s *stride.Sampler
-	BeforeEach(func() { s = stride.New(2, set.New[uint32](own)) })
+	BeforeEach(func() { s = stride.New(2) })
 
 	It("Should keep each second output of a calculation whose alignments skip", func() {
 		out := steps(0, 41)
@@ -104,7 +103,8 @@ var _ = Describe("Sampler", func() {
 			out := steps(i, 1)
 			first = append(
 				first,
-				kept(s.Sample(add(framer.Frame{}, k, own, out)), k)...)
+				kept(s.Sample(add(framer.Frame{}, k, own, out)), k)...,
+			)
 			second = append(
 				second,
 				kept(s.Sample(add(framer.Frame{}, doubled, own, out)), doubled)...,
@@ -206,19 +206,6 @@ var _ = Describe("Sampler", func() {
 		out := steps(0, 4)
 		fr := s.Sample(add(framer.Frame{}, k, other, out))
 		Expect(kept(fr, k)).To(Equal([]int64{0, 1, 2, 3}))
-	})
-
-	It("Should count a clock from when it becomes one of a calculation's own", func() {
-		out := steps(0, 4)
-		s.SetOwn(nil)
-		Expect(kept(s.Sample(add(framer.Frame{}, k, own, out)), k)).
-			To(Equal([]int64{0, 1, 2, 3}))
-		s.SetOwn(set.New[uint32](own))
-		Expect(kept(s.Sample(add(framer.Frame{}, k, own, out)), k)).
-			To(Equal([]int64{0, 2}))
-		s.SetOwn(set.New[uint32](own, 8))
-		Expect(kept(s.Sample(add(framer.Frame{}, k, own, steps(4, 2))), k)).
-			To(Equal([]int64{4}))
 	})
 
 	It("Should not change the frame it takes", func() {

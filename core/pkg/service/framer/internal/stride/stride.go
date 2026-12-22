@@ -14,7 +14,8 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -29,25 +30,12 @@ const remembered = 1 << 10
 // not safe for concurrent use.
 type Sampler struct {
 	factor uint32
-	own    set.Set[uint32]
 	clocks map[uint32]*clock
 }
 
-// New returns a Sampler that keeps every factor-th sample, and counts the samples of
-// each clock in own.
-func New(factor uint32, own set.Set[uint32]) *Sampler {
-	return &Sampler{factor: factor, own: own, clocks: make(map[uint32]*clock)}
-}
-
-// SetOwn replaces the clocks whose samples s counts. A clock that stays keeps its
-// count.
-func (s *Sampler) SetOwn(own set.Set[uint32]) {
-	s.own = own
-	for key := range s.clocks {
-		if !own.Contains(key) {
-			delete(s.clocks, key)
-		}
-	}
+// New returns a Sampler that keeps every factor-th sample.
+func New(factor uint32) *Sampler {
+	return &Sampler{factor: factor, clocks: make(map[uint32]*clock)}
 }
 
 // Reset starts every count again.
@@ -59,18 +47,17 @@ func (s *Sampler) Sample(fr framer.Frame) framer.Frame {
 		c.forget()
 	}
 	fr = fr.ShallowCopy()
-	for i, channel := range fr.RawKeys() {
+	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		series := fr.RawSeriesAt(i)
 		// The time of a clock can be under the key of the clock.
-		key := uint32(channel)
-		if !s.own.Contains(key) {
-			key = series.Clock
+		if !compiler.IsOwnClock(key) {
+			key = channel.Key(series.Clock)
 		}
-		if s.own.Contains(key) {
-			series = s.count(key, series)
+		if compiler.IsOwnClock(key) {
+			series = s.count(uint32(key), series)
 		} else {
 			series = series.Downsample(s.factor)
 		}

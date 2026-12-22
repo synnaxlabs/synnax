@@ -751,7 +751,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Status,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			l.Calculation.PrimaryMigration(),
 		},
 	}); !ok(err, nil) {
 		return nil, err

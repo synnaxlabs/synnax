@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/stl/channels"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -649,8 +650,9 @@ func (s *Service) openCalculator(
 				ctx context.Context,
 				ch channel.Channel,
 				at telem.TimeStamp,
-			) (telem.Series, telem.Series, error) {
-				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at)
+				before int64,
+			) ([]stljoin.Part, error) {
+				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
 			},
 		},
 	)

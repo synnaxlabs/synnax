@@ -22,7 +22,7 @@ type downsampler struct {
 }
 
 func newDownsampler(factor uint32) responseSegment {
-	d := &downsampler{sampler: stride.New(factor, nil)}
+	d := &downsampler{sampler: stride.New(factor)}
 	d.Transform = d.transform
 	return d
 }

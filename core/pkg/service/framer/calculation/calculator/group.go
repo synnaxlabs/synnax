@@ -110,6 +110,17 @@ func (g Group) Next(
 	return output, changed
 }
 
+// Wait returns the time until a calculator of g has a step to do with no new input, and
+// false when none has. The caller then calls Next with an empty frame.
+func (g Group) Wait() (wait telem.TimeSpan, ok bool) {
+	for _, c := range g {
+		if at, waits := c.Wait(); waits && (!ok || at < wait) {
+			wait, ok = at, true
+		}
+	}
+	return wait, ok
+}
+
 // AppendWritten appends to out the series of fr from raw position from on, which the
 // last Next of c wrote, with their time under the clock of the primary input. It leaves
 // out a time series whose clock out holds with the same alignment bounds: calculations
