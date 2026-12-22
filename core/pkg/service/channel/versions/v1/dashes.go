@@ -235,6 +235,9 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 		name, declared := d.locals[id.name]
 		if isChannel {
 			name = parser.QuotePath(id.name)
+		} else if !declared && id.member && !t.parts(ctx, id) {
+			// An imported file does not hold the modules that it imports.
+			name = strings.ReplaceAll(id.name, "-", "_")
 		} else if !declared || !t.declared.Contains(id.name) && !id.member &&
 			t.parts(ctx, id) {
 			continue

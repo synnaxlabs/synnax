@@ -166,6 +166,19 @@ var _ = Describe("Dashes", func() {
 		Expect(res[1].Text).To(Equal("import lib\nx := lib.my_fn()"))
 	})
 
+	It("Should write '_' in a member of a module that no text holds", func(
+		ctx SpecContext,
+	) {
+		res := rewriteAll(ctx, nil, program("import lib\nx := lib.my-fn()"))
+		Expect(res[0].Text).To(Equal("import lib\nx := lib.my_fn()"))
+	})
+
+	It("Should keep a subtraction from a member of a module", func(ctx SpecContext) {
+		const src = "import lib\nx := lib.limit-1"
+		res := rewriteAll(ctx, nil, program(src))
+		Expect(res[0].Text).To(Equal(src))
+	})
+
 	It("Should write names in the placeholders of a format string", func(
 		ctx SpecContext,
 	) {
