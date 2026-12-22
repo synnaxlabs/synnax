@@ -101,9 +101,10 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 
 // buildFlows groups the data channels in channels into one flow per index, ordered by
 // index key, then one flow for the channels with no index, named name or, when name is
-// empty or the name of another flow, after its first channel. Each flow's channels are
-// ordered by key. indexes holds the index channels of the data channels. It returns a
-// validation error when Sift cannot take a channel or a flow name.
+// empty, too long for Sift, or the name of another flow, after its first channel. Each
+// flow's channels are ordered by key. indexes holds the index channels of the data
+// channels. It returns a validation error when Sift cannot take a channel or the name
+// of an index.
 func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error) {
 	byIndex := make(map[channel.Key]*flow)
 	for _, idx := range indexes {
@@ -144,15 +145,8 @@ func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error
 		taken := slices.ContainsFunc(flows, func(f flow) bool {
 			return f.name == name
 		})
-		if name == "" || taken {
+		if name == "" || taken || len(name) > maxNameLength {
 			noIndex.name = noIndex.channels[0].Name
-		}
-		if len(noIndex.name) > maxNameLength {
-			return nil, validate.Errorf(
-				"flow %s has a name longer than the %d characters Sift allows",
-				noIndex.name,
-				maxNameLength,
-			)
 		}
 		flows = append(flows, *noIndex)
 	}
