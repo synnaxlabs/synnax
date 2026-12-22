@@ -38,8 +38,7 @@ type Group struct {
 	// Index is the index channel of the group, or zero for a group with none.
 	Index channel.Key
 	// Virtual is true when the group is one virtual channel with no index channel,
-	// which
-	// has no time.
+	// which has no time.
 	Virtual bool
 	// Stamped is true when a field of the read gives the timestamps of the group: the
 	// field that writes Index, or else the time field of the read when it writes no
