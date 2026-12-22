@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type group } from "@synnaxlabs/client";
+import { type channel, DataType, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -29,6 +29,8 @@ import { Modals } from "@/platform/modals";
 const path = Channel.formPath;
 
 const INDEX_QUERY: Channel.ListQuery = { where: { isIndex: { eq: true } } };
+
+const INDEX_TRIGGER_PROPS = { placeholder: "None" } as const;
 
 type Kind = "data" | "index" | "virtual";
 
@@ -116,9 +118,10 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
             {({ value, onChange }) => (
               <Channel.SelectSingle
                 value={value}
-                onChange={onChange}
+                onChange={(key: channel.Key | null) => onChange(key ?? 0)}
                 query={INDEX_QUERY}
-                allowNone={false}
+                triggerProps={INDEX_TRIGGER_PROPS}
+                allowNone
               />
             )}
           </Form.Field>
