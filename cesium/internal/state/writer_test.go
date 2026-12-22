@@ -2712,8 +2712,8 @@ var _ = Describe("Writer", func() {
 
 		// A first writer stores samples at 100 and 110 and closes. A second one stores
 		// samples from start, or none, and gives the key to the waiting writer.
-		DescribeTable("Should return what the writer of the latest samples left, of "+
-			"those that were open at the same time as the waiting one",
+		DescribeTable("Should return the latest end and the last session of the "+
+			"writers that were open at the same time as the waiting one",
 			func(ctx SpecContext, before, hands bool, start int64, want state.Gain) {
 				first := session(1, 5)
 				var waiting *state.Writer
@@ -2742,13 +2742,13 @@ var _ = Describe("Writer", func() {
 			Entry("both, and the second stored later samples and closed",
 				true, false, int64(120), state.Gain{End: 131, Session: 2}),
 			Entry("both, and the second stored earlier samples and closed",
-				true, false, int64(50), state.Gain{End: 111, Session: 1}),
+				true, false, int64(50), state.Gain{End: 111, Session: 2}),
 			Entry("both, and the second stored nothing and closed",
 				true, false, int64(0), state.Gain{End: 111, Session: 1}),
 			Entry("both, and the second stored later samples and handed over",
 				true, true, int64(120), state.Gain{End: 131, Session: 2}),
 			Entry("both, and the second stored earlier samples and handed over",
-				true, true, int64(50), state.Gain{End: 111, Session: 1}),
+				true, true, int64(50), state.Gain{End: 111, Session: 2}),
 			Entry("both, and the second stored nothing and handed over",
 				true, true, int64(0), state.Gain{End: 111, Session: 1}),
 			Entry("the second, which stored later samples and closed",
@@ -2765,7 +2765,7 @@ var _ = Describe("Writer", func() {
 				false, true, int64(0), state.Gain{End: 111}),
 		)
 
-		It("Should return the latest samples that one of three writers left meanwhile",
+		It("Should return the latest end of three writers and the last session",
 			func(ctx SpecContext) {
 				early := session(1, 5)
 				store(early)
@@ -2783,7 +2783,7 @@ var _ = Describe("Writer", func() {
 				storeAt(third, 50)
 				Expect(third.Close()).To(Succeed())
 				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 81, Session: 2}))
+				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 81, Session: 3}))
 			})
 
 		It("Should return what a writer stored before the samples that it found",

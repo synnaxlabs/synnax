@@ -127,7 +127,7 @@ type claim struct {
 	cuts bool
 	// stored is the entry of the key in the stored of the writer, or nil before the
 	// first commit of the key under the claim.
-	stored *Gain
+	stored *storedRecord
 	// carried is true when the writer holds the key only after a move of its whole
 	// clock, and does not list it.
 	carried bool
@@ -139,19 +139,16 @@ func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return !c.idle && first <= c.end && last >= c.start
 }
 
-// store records that the writer of c committed samples of key, which end at end, at
-// stamps of the writer when own is true.
-func (c *claim) store(key uint32, end telem.TimeStamp, own bool) {
+// store adds r, a commit of samples of key by the writer of c, to what it stored. The
+// stamps of a commit with no session are not its own, so only its order counts.
+func (c *claim) store(key uint32, r storedRecord) {
 	if c.stored == nil {
 		c.stored = c.w.storedOf(key)
 	}
-	g := Gain{End: end}
-	if own && !c.carried {
-		g.Session = c.w.cfg.Session
+	if c.carried || r.session == 0 {
+		r = storedRecord{order: r.order}
 	}
-	if c.stored.before(g) {
-		*c.stored = g
-	}
+	*c.stored = c.stored.merge(r)
 }
 
 // blocks reports whether c blocks d, the claim of a delete of the key of c. The end of
@@ -227,12 +224,11 @@ type Writer struct {
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
-	// stored holds the end of the latest samples of each key that w itself committed.
-	// It stays with w when the key moves to another writer.
-	stored map[uint32]*Gain
-	// left holds the latest stored of each key of w, of the writers that closed since w
-	// opened.
-	left map[uint32]Gain
+	// stored holds what w itself committed of each key. It stays with w when the key
+	// moves to another writer.
+	stored map[uint32]*storedRecord
+	// left holds the stored of each key of w of the writers that closed since w opened.
+	left map[uint32]storedRecord
 	// gained holds the gain of each key that w claims since a move or a ClaimFree. The
 	// caller reads it between the calls of w.
 	gained map[uint32]Gain
@@ -1248,7 +1244,11 @@ func (s *State) commitVisible(r *commitRequest) error {
 			cl.end = max(cl.end, last)
 		}
 	}
-	own := w.lists(w.cfg.Clock)
+	session := uint64(0)
+	if w.lists(w.cfg.Clock) {
+		session = w.cfg.Session
+	}
+	s.commits++
 	// The spans of the channels do not cover the samples of the call yet.
 	for i, c := range commits {
 		start := commitStart{
@@ -1264,7 +1264,12 @@ func (s *State) commitVisible(r *commitRequest) error {
 			ch, last := s.core.channels[seg.key], telem.TimeStamp(c.Last)
 			for _, cl := range ch.claims {
 				if cl.w == w && !cl.pinned && !cl.bounded {
-					cl.store(seg.key, last+1, own)
+					cl.store(seg.key, storedRecord{
+						first:   start.first,
+						end:     last + 1,
+						session: session,
+						order:   s.commits,
+					})
 				}
 			}
 			if ch.last() > last {
@@ -1696,18 +1701,13 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-// keepLeft records g, what a writer that closes stored of key, unless w has a record
-// of later samples.
-func (w *Writer) keepLeft(key uint32, g Gain) {
-	// A delete can have removed the samples that the record ends.
-	left := w.left[key].cut(w.s.core.channel(key).last() + 1)
-	if !left.before(g) {
-		return
-	}
+// keepLeft adds r, what a writer that closes stored of key, to the left of w.
+func (w *Writer) keepLeft(key uint32, r storedRecord) {
 	if w.left == nil {
-		w.left = make(map[uint32]Gain)
+		w.left = make(map[uint32]storedRecord)
 	}
-	w.left[key] = g
+	end := w.s.core.channel(key).last() + 1
+	w.left[key] = w.left[key].cut(end).merge(r.cut(end))
 }
 
 type closeRequest struct {
@@ -1724,10 +1724,10 @@ func (r *closeRequest) run(s *State) {
 	}
 	s.unpin(r.w)
 	s.writers = slices.DeleteFunc(s.writers, func(o *Writer) bool { return o == r.w })
-	for key, g := range r.w.stored {
+	for key, stored := range r.w.stored {
 		for _, o := range s.writers {
 			if o.lists(key) {
-				o.keepLeft(key, *g)
+				o.keepLeft(key, *stored)
 			}
 		}
 	}
@@ -2116,7 +2116,7 @@ func passClaim(w, to *Writer, key uint32) {
 	c.stored, c.carried = nil, !to.lists(key)
 	to.claims[key] = c
 	to.gain(key)
-	if to.gained[key].End == 0 && w.lists(key) {
+	if to.gained[key] == (Gain{}) && w.lists(key) {
 		to.gained[key] = Gain{Session: w.cfg.Session}
 	}
 	delete(w.gained, key)
@@ -2124,43 +2124,68 @@ func passClaim(w, to *Writer, key uint32) {
 	delete(to.unclaimed, key)
 }
 
-// Gain is the end of the latest samples of a key of the writers that were open at the
-// same time as the one that claims it now, that one included. No start of a claim
-// depends on it.
+// Gain is what the writers that were open at the same time as the one that claims a key
+// now stored of it, that one included. No start of a claim depends on it.
 type Gain struct {
-	// End is the end of those samples. With none, it is the end of the stored samples
-	// of the key, or zero when it has none.
+	// End is the end of the latest sample that one of them stored at a stamp of its
+	// own, or zero when a delete removed them all. With no Session, it is the end of
+	// the stored samples of the key, or zero when it has none.
 	End telem.TimeStamp
-	// Session is the Session of the writer of those samples. It is zero with none, when
-	// the commit put data at stamps that others stored, and when that writer held the
-	// key only after a move of its whole clock, and did not list it. With no stored
-	// sample of the key, it is the Session of the writer that gave the key away.
+	// Session is the Session of the one that stored last. It is zero with none, when
+	// that writer put data at stamps that others stored, and when it held the key only
+	// after a move of its whole clock, and did not list it. With no stored sample of
+	// the key, it is the Session of the writer that gave the key away.
 	Session uint64
 }
 
-// cut returns g up to end.
-func (g Gain) cut(end telem.TimeStamp) Gain {
-	g.End = min(g.End, end)
-	return g
+// storedRecord is what one or more writers stored of a key, or zero for nothing.
+type storedRecord struct {
+	// first is the earliest stamp of the samples with a session, and end the end of the
+	// latest one. Both are zero when there are none, or a delete removed them.
+	first, end telem.TimeStamp
+	// session is that of the last commit, as Gain describes it, and order is the
+	// commits
+	// of the State then.
+	session, order uint64
 }
 
-// before returns true when o ends later than g, or at the same stamp with a session.
-func (g Gain) before(o Gain) bool {
-	return o.End > g.End || o.End == g.End && o.Session != 0
+// merge returns what r and o hold together.
+func (r storedRecord) merge(o storedRecord) storedRecord {
+	if o.order >= r.order {
+		r.session, r.order = o.session, o.order
+	}
+	switch {
+	case o.end == 0:
+	case r.end == 0:
+		r.first, r.end = o.first, o.end
+	default:
+		r.first, r.end = min(r.first, o.first), max(r.end, o.end)
+	}
+	return r
+}
+
+// cut returns r after a delete, when the key ends at end now.
+func (r storedRecord) cut(end telem.TimeStamp) storedRecord {
+	if end <= r.first {
+		r.first, r.end = 0, 0
+		return r
+	}
+	r.end = min(r.end, end)
+	return r
 }
 
 // gain sets what w gains with its new claim of key.
 func (w *Writer) gain(key uint32) {
-	// A delete can have removed samples since a writer stored them.
-	end := max(w.s.core.channel(key).last()+1, 0)
-	g := w.left[key].cut(end)
+	end := w.s.core.channel(key).last() + 1
+	r := w.left[key].cut(end)
 	for _, o := range w.s.writers {
-		if stored := o.stored[key]; stored != nil && g.before(stored.cut(end)) {
-			g = stored.cut(end)
+		if stored := o.stored[key]; stored != nil {
+			r = r.merge(stored.cut(end))
 		}
 	}
-	if g.End == 0 {
-		g = Gain{End: end}
+	g := Gain{End: r.end, Session: r.session}
+	if g.Session == 0 {
+		g.End = max(end, 0)
 	}
 	if w.gained == nil {
 		w.gained = make(map[uint32]Gain)
@@ -2174,16 +2199,16 @@ func (w *Writer) gain(key uint32) {
 func (w *Writer) Gained(key uint32) Gain { return w.gained[key] }
 
 // storedOf returns the entry of key in the stored of w, which it adds when w has none.
-func (w *Writer) storedOf(key uint32) *Gain {
-	g := w.stored[key]
-	if g == nil {
+func (w *Writer) storedOf(key uint32) *storedRecord {
+	r := w.stored[key]
+	if r == nil {
 		if w.stored == nil {
-			w.stored = make(map[uint32]*Gain)
+			w.stored = make(map[uint32]*storedRecord)
 		}
-		g = &Gain{}
-		w.stored[key] = g
+		r = &storedRecord{}
+		w.stored[key] = r
 	}
-	return g
+	return r
 }
 
 // lists returns true when the config of w holds key. A writer also claims a key that it
