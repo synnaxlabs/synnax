@@ -988,6 +988,65 @@ var _ = Describe("Channels with no index", func() {
 				Expect(samples).To(Equal(want))
 			})
 
+		DescribeTable(
+			"Should keep every sample of a session that wrote nothing while other "+
+				"sessions wrote to its channel and closed",
+			func(ctx SpecContext, others, grouped int) {
+				keys := make([]channel.Key, grouped)
+				for i := range keys {
+					keys[i] = data(ctx)
+				}
+				k := keys[0]
+				first := session(ctx, "first", 100, telem.SecondTS, keys...)
+				writeFirst := func(at telem.TimeStamp) {
+					GinkgoHelper()
+					fr := frame.NewMulti(
+						channel.Keys{first.Clocks[k]},
+						[]telem.Series{telem.NewSeriesSecondsTSV(at)},
+					)
+					for _, key := range keys {
+						fr = fr.Append(key, telem.NewSeriesV(int64(at)))
+					}
+					Expect(first.Write(fr)).To(BeTrue())
+					commit(first)
+				}
+				writeFirst(1)
+				at, want := telem.TimeStamp(2), []int64{1}
+				for range others {
+					other := MustSucceed(open(ctx, writer.Config{
+						Keys:           channel.Keys{k},
+						Start:          at * telem.SecondTS,
+						Authorities:    []control.Authority{200},
+						ControlSubject: control.Subject{Name: "other", Key: "other"},
+					}))
+					for range 3 {
+						write(other, k, at, int64(at))
+						want = append(want, int64(at))
+						at++
+					}
+					Expect(other.Close()).To(Succeed())
+				}
+				writeFirst(at)
+				writeFirst(at + 1)
+				want = append(want, int64(at), int64(at+1))
+				samples, _ := read(ctx, k)
+				Expect(samples).To(Equal(want))
+				for _, key := range keys[1:] {
+					samples, _ = read(ctx, key)
+					Expect(samples).To(Equal([]int64{1, int64(at), int64(at + 1)}))
+				}
+				Expect(first.Close()).To(Succeed())
+				samples = samples[:0]
+				for _, s := range reopened(ctx, k) {
+					samples = append(samples, s.Unmarshal[int64]()...)
+				}
+				Expect(samples).To(Equal(want))
+			},
+			Entry("with one other session", 1, 1),
+			Entry("with two other sessions, one after the other", 2, 1),
+			Entry("with a session that takes one of three channels", 1, 3),
+		)
+
 		DescribeTable("Should take one channel from a group, and leave the others",
 			func(ctx SpecContext, swap bool) {
 				// The entries of the two groups are locked in the order of their first
