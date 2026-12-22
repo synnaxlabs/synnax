@@ -13,6 +13,8 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +23,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // Each way that a channel gets segments on a second clock while a read is open. A step
@@ -253,6 +256,137 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			Expect(got[beside]).To(Equal([]int64{20, 21, 22, 23}))
 		},
 	)
+
+	It(
+		"Should end a chunk on a clock that a channel got since the last chunk",
+		func(ctx SpecContext) {
+			other := GenerateChannelKey()
+			types[other] = telem.TimestampT
+			db.SetRecordedClocks([]cesium.ChannelKey{index, other})
+			store := func(start telem.TimeStamp, clock cesium.ChannelKey,
+				stamps ...telem.TimeStamp,
+			) {
+				GinkgoHelper()
+				w := open(ctx, start, cesium.Group{
+					Index: clock,
+					Keys:  []cesium.ChannelKey{clock, data},
+				})
+				commit(ctx, w, clock, stamps, data)
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			store(10, index, 10, 11, 12)
+			iter := readOf(db, data)
+			Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
+			var chunks [][]int64
+			Expect(iter.NextChunks(ctx, 30*telem.Second, func(fr cesium.Frame) error {
+				defer GinkgoRecover()
+				var chunk []int64
+				for _, s := range fr.Get(data).Series {
+					chunk = append(chunk, s.Unmarshal[int64]()...)
+				}
+				if chunks = append(chunks, chunk); len(chunks) == 1 {
+					store(20, other, 20, 21, 22, 23, 24, 25)
+				}
+				return nil
+			})).To(BeTrue())
+			Expect(slices.Concat(chunks...)).
+				To(Equal([]int64{10, 11, 12, 20, 21, 22, 23, 24, 25}))
+			for _, chunk := range chunks {
+				Expect(len(chunk)).To(BeNumerically("<=", 2), "chunks %v", chunks)
+			}
+		},
+	)
+})
+
+var _ = Describe("A chunk read of a channel whose new part does not read", func() {
+	It("Should fail the channel alone when the part names a new clock", func(
+		ctx SpecContext,
+	) {
+		disk := &unreadFS{FS: xfs.NewMem()}
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		watch, taken := watchHeads()
+		db := mustOpenDBOnFS(
+			ctx,
+			disk,
+			cesium.WithPointerLog(),
+			cesium.WithChunkSize(2),
+			cesium.WithClock(clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+			watch,
+		)
+		index, other := GenerateChannelKey(), GenerateChannelKey()
+		data, beside := GenerateChannelKey(), GenerateChannelKey()
+		db.SetRecordedClocks([]cesium.ChannelKey{index, other})
+		store := func(start telem.TimeStamp, clock cesium.ChannelKey,
+			seconds []int64, keys ...cesium.ChannelKey,
+		) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types: map[cesium.ChannelKey]telem.DataType{
+					index: telem.TimestampT, other: telem.TimestampT,
+					data: telem.Int64T, beside: telem.Int64T,
+				},
+				Groups: []cesium.Group{{
+					Index: clock,
+					Keys:  slices.Concat([]cesium.ChannelKey{clock}, keys),
+				}},
+				Start: start * telem.SecondTS,
+			}))
+			stamps := make([]telem.TimeStamp, len(seconds))
+			for i, second := range seconds {
+				stamps[i] = telem.TimeStamp(second)
+			}
+			series := slices.Repeat([]telem.Series{telem.NewSeries(seconds)}, len(keys))
+			mustWrite(ctx, w, telem.MultiFrame(
+				slices.Concat([]cesium.ChannelKey{clock}, keys),
+				slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...)),
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		parts := func() []string {
+			GinkgoHelper()
+			var names []string
+			for _, info := range MustSucceed(disk.List("")) {
+				if strings.HasSuffix(info.Name(), ".part") {
+					names = append(names, info.Name())
+				}
+			}
+			return names
+		}
+		store(10, index, []int64{10, 11, 12, 13}, beside, data)
+		switchTwice(clock, taken)
+		iter := readOf(db, beside, data)
+		Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
+		got := make(map[cesium.ChannelKey][]int64)
+		chunks := 0
+		Expect(iter.NextChunks(ctx, 30*telem.Second, func(fr cesium.Frame) error {
+			defer GinkgoRecover()
+			for _, key := range []cesium.ChannelKey{beside, data} {
+				for _, s := range fr.Get(key).Series {
+					got[key] = append(got[key], s.Unmarshal[int64]()...)
+				}
+			}
+			if chunks++; chunks > 1 {
+				return nil
+			}
+			before := parts()
+			store(20, other, []int64{20, 21}, data)
+			switchTwice(clock, taken)
+			made := slices.DeleteFunc(parts(), func(name string) bool {
+				return slices.Contains(before, name)
+			})
+			Expect(made).ToNot(BeEmpty())
+			disk.fail(made[0])
+			return nil
+		})).To(BeTrue())
+		Expect(chunks).To(BeNumerically(">", 1))
+		Expect(got[beside]).To(Equal([]int64{10, 11, 12, 13}))
+		Expect(got[data]).To(Equal([]int64{10}))
+		Expect(iter.Error()).To(MatchError(errPartRead))
+		disk.fail("")
+	})
 })
 
 // readOf opens a read of all samples of keys.
