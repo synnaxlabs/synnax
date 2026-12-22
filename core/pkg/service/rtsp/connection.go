@@ -256,28 +256,7 @@ func (s *stream) close() {
 // host of c but no credentials.
 func (c connection) failure(path string, err error) error {
 	if status, ok := errors.AsType[liberrors.ErrClientBadStatusCode](err); ok {
-		switch status.Code {
-		case base.StatusUnauthorized, base.StatusForbidden:
-			// A camera locks out a client after a few refused logins, so this error is
-			// not temporary.
-			return driver.Failure{
-				Message: "Camera refused the login",
-				Description: "The camera refused the user name or the password. Check " +
-					"both on the camera device, then start the task again.",
-			}
-		case base.StatusNotFound:
-			return temporary(fmt.Sprintf(
-				"The camera at %s has no stream at %s. Check the path of the stream in "+
-					"the manual or the web page of the camera.",
-				c.host,
-				path,
-			))
-		default:
-			return temporary(fmt.Sprintf(
-				"The camera at %s answered with status %d (%s).",
-				c.host, status.Code, status.Message,
-			))
-		}
+		return c.refusal(path, status)
 	}
 	if auth, ok := errors.AsType[liberrors.ErrClientAuthSetup](err); ok {
 		return driver.Failure{
@@ -290,6 +269,41 @@ func (c connection) failure(path string, err error) error {
 	}
 	return temporary(fmt.Sprintf(
 		"The connection to the camera at %s failed: %s.", c.host, err,
+	))
+}
+
+// refusal returns the driver.Failure for an answer of the camera other than OK. A camera
+// locks out a client after a few refused logins, so a refused login is not temporary.
+func (c connection) refusal(
+	path string,
+	status liberrors.ErrClientBadStatusCode,
+) error {
+	refused := status.Code == base.StatusUnauthorized ||
+		status.Code == base.StatusForbidden
+	if refused && c.user == nil {
+		return driver.Failure{
+			Message: "Camera needs a login",
+			Description: "Set the user name and the password on the camera device, " +
+				"then start the task again.",
+		}
+	}
+	if refused {
+		return driver.Failure{
+			Message: "Camera refused the login",
+			Description: "The camera refused the user name or the password. Check " +
+				"both on the camera device, then start the task again.",
+		}
+	}
+	if status.Code == base.StatusNotFound {
+		return temporary(fmt.Sprintf(
+			"The camera at %s has no stream at %s. Check the path of the stream in "+
+				"the manual or the web page of the camera.",
+			c.host, path,
+		))
+	}
+	return temporary(fmt.Sprintf(
+		"The camera at %s answered with status %d (%s).",
+		c.host, status.Code, status.Message,
 	))
 }
 

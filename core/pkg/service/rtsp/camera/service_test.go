@@ -341,6 +341,9 @@ var _ = Describe("Service", func() {
 			Entry("a user name with a colon", func(c *camera.Camera) {
 				c.Auth.Variant = camera.UsernameAuth{Username: "admin:1"}
 			}, "username"),
+			Entry("a user name with a line break", func(c *camera.Camera) {
+				c.Auth.Variant = camera.UsernameAuth{Username: "admin\r\nCSeq: 1"}
+			}, "username"),
 			Entry("no user name", func(c *camera.Camera) {
 				c.Auth.Variant = camera.UsernameAuth{}
 			}, "username"),
@@ -517,8 +520,10 @@ var _ = Describe("Service", func() {
 				Username: "admin",
 				Password: new(uuid.New()),
 			}}
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).
-				To(MatchError(validate.ErrValidation))
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("auth.password")),
+			))
 		})
 	})
 
@@ -599,8 +604,14 @@ var _ = Describe("Service", func() {
 			c.Transport = transport(&ca, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			r := createRack(ctx, "rtsp")
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).
-				To(MatchError(validate.ErrValidation))
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"is a file of rack %d, not of rack %d",
+					c.Rack,
+					r,
+				)),
+			))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
@@ -611,8 +622,14 @@ var _ = Describe("Service", func() {
 			c.Auth = username(createFileSecret(ctx, rackSvc.EmbeddedKey))
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			r := createRack(ctx, "rtsp")
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).
-				To(MatchError(validate.ErrValidation))
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"is a file of rack %d, not of rack %d",
+					c.Rack,
+					r,
+				)),
+			))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
@@ -621,23 +638,32 @@ var _ = Describe("Service", func() {
 		) {
 			c := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", createRack(ctx)))).
-				To(MatchError(validate.ErrValidation))
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("does not run the rtsp integration")),
+				))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
 		// Each entry builds its action in the spec, after BeforeEach creates the
 		// channel that a read binds.
 		DescribeTable("Should reject an invalid write",
-			func(ctx SpecContext, act func() camera.Action) {
+			func(ctx SpecContext, act func() camera.Action, message string) {
 				c := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, c.Key, act())).
-					To(MatchError(validate.ErrValidation))
+				Expect(svc.NewWriter(tx).Apply(ctx, c.Key, act())).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
 				Expect(retrieve(ctx, c.Key)).To(Equal(c))
 			},
-			Entry("an empty name", func() camera.Action { return set("name", "") }),
+			Entry(
+				"an empty name",
+				func() camera.Action { return set("name", "") },
+				"name: required",
+			),
 			Entry("a path that another read binds", func() camera.Action {
 				return set("reads", []camera.Read{read("/live"), read("/live")})
-			}),
+			}, "duplicates the read of /live"),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -79,9 +80,8 @@ type FactoryConfig struct {
 }
 
 var (
-	_ config.Config[FactoryConfig] = FactoryConfig{}
-	// DefaultFactoryConfig is the default configuration for the RTSP task factory.
-	DefaultFactoryConfig = FactoryConfig{
+	_                    config.Config[FactoryConfig] = FactoryConfig{}
+	defaultFactoryConfig                              = FactoryConfig{
 		Timeout:         10 * time.Second,
 		KeyframeTimeout: 10 * time.Second,
 		SkipHold:        driver.SkipHold,
@@ -130,7 +130,7 @@ var _ driver.Factory = (*factory)(nil)
 
 // NewFactory creates a driver.Factory for the RTSP scan and read task types.
 func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
-	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
+	cfg, err := config.New(defaultFactoryConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -151,11 +151,11 @@ func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
 }
 
 // Name implements driver.Factory.
-func (f *factory) Name() string { return camera.Integration }
+func (f *factory) Name() string { return string(rack.IntegrationRTSP) }
 
 // InitialTasks implements driver.Factory.
 func (f *factory) InitialTasks() []task.Task {
-	return []task.Task{{Name: "RTSP Scanner", Type: ScanTaskType}}
+	return []task.Task{{Name: "RTSP Scanner", Type: scanTaskType}}
 }
 
 // autoStarter is a task that the factory starts when its config asks for it.
@@ -176,9 +176,9 @@ func (f *factory) ConfigureTask(
 		err        error
 	)
 	switch t.Type {
-	case ScanTaskType:
+	case scanTaskType:
 		configured, autoStart, err = f.configureScan(t)
-	case ReadTaskType:
+	case readTaskType:
 		configured, autoStart, err = f.configureRead(ctx, t)
 	default:
 		return nil, driver.ErrTaskNotHandled
@@ -266,6 +266,35 @@ func (f *factory) configureRead(
 	return rt, cfg.AutoStart, nil
 }
 
+// camera returns the camera with key, which t reads.
+func (f *factory) camera(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+	key *camera.Key,
+) (camera.Camera, error) {
+	if key == nil {
+		return camera.Camera{}, validate.Errorf("the task names no camera")
+	}
+	var cam camera.Camera
+	err := f.cfg.Cameras.NewRetrieve().
+		Where(camera.MatchKeys(*key)).
+		Entry(&cam).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return camera.Camera{}, validate.Errorf("camera %s does not exist", *key)
+	}
+	if err != nil {
+		return camera.Camera{}, err
+	}
+	if cam.Rack != t.Rack {
+		return camera.Camera{}, validate.Errorf(
+			"camera %s is on another rack", cam.Name,
+		)
+	}
+	return cam, nil
+}
+
 // boundChannel returns the channel that the camera of cfg binds its path to. It returns
 // a validation error when the camera is missing or on another rack than t, when it does
 // not bind the path, or when the channel does not hold video.
@@ -275,28 +304,9 @@ func (f *factory) boundChannel(
 	t task.Task,
 	cfg ReadConfig,
 ) (channel.Key, error) {
-	if cfg.Device == nil {
-		return 0, validate.PathedError(
-			validate.Errorf("the task names no camera"), "device",
-		)
-	}
-	var cam camera.Camera
-	err := f.cfg.Cameras.NewRetrieve().
-		Where(camera.MatchKeys(*cfg.Device)).
-		Entry(&cam).
-		Exec(ctx, snap)
-	if errors.Is(err, query.ErrNotFound) {
-		return 0, validate.PathedError(
-			validate.Errorf("camera %s does not exist", *cfg.Device), "device",
-		)
-	}
+	cam, err := f.camera(ctx, snap, t, cfg.Device)
 	if err != nil {
-		return 0, err
-	}
-	if cam.Rack != t.Rack {
-		return 0, validate.PathedError(
-			validate.Errorf("camera %s is on another rack", cam.Name), "device",
-		)
+		return 0, validate.PathedError(err, "device")
 	}
 	if cfg.Path == "" {
 		return 0, validate.PathedError(

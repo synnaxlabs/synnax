@@ -76,8 +76,7 @@ func (w Writer) setStatus(ctx context.Context, c Camera) error {
 // is invalid or binds one path twice, or when c names a rack that does not run RTSP, a
 // missing client certificate or one with no private key, or a file certificate or
 // secret of another rack. After the transaction commits, Create broadcasts a create
-// action that carries
-// the stored camera.
+// action that carries the stored camera.
 func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()

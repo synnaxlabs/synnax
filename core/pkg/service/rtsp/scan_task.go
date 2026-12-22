@@ -13,7 +13,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/bluenviron/gortsplib/v5/pkg/base"
 	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -33,8 +32,8 @@ type scanner struct {
 var _ driver.Scanner[camera.Camera] = scanner{}
 
 // Check implements driver.Scanner. It asks the camera for its options with no login,
-// because a camera locks out a client after a few refused ones. A camera that then asks
-// for a login is reachable.
+// because a camera locks out a client after a few refused ones. Any answer shows that
+// the camera is reachable, a refusal too.
 func (s scanner) Check(ctx context.Context, cam camera.Camera) error {
 	var conn connection
 	if err := s.cameras.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -52,12 +51,14 @@ func (s scanner) Check(ctx context.Context, cam camera.Camera) error {
 	}
 	defer client.Close()
 	_, err = client.Options(u)
-	if status, ok := errors.AsType[liberrors.ErrClientBadStatusCode](err); ok &&
-		(status.Code == base.StatusUnauthorized || status.Code == base.StatusForbidden) {
+	if _, answered := errors.AsType[liberrors.ErrClientBadStatusCode](err); answered {
 		return nil
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errors.Newf("The camera at %s did not answer.", conn.host)
+	}
 	if err != nil {
-		return conn.failure("/", err)
+		return errors.Wrapf(err, "The connection to the camera at %s failed", conn.host)
 	}
 	return nil
 }

@@ -34,10 +34,10 @@ import (
 )
 
 const (
-	// ReadTaskType is the type of a task that reads one stream of a camera.
-	ReadTaskType = "rtsp_read"
-	// ScanTaskType is the type of the internal task that checks cameras.
-	ScanTaskType = "rtsp_scan"
+	// readTaskType is the type of a task that reads one stream of a camera.
+	readTaskType = "rtsp_read"
+	// scanTaskType is the type of the internal task that checks cameras.
+	scanTaskType = "rtsp_scan"
 )
 
 // ServiceConfig is the configuration for opening a Service.
@@ -129,7 +129,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            ScanTaskType,
+			Type:            scanTaskType,
 			Rates:           scanRates,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
@@ -144,7 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            ReadTaskType,
+			Type:            readTaskType,
 			Ladder:          versions.ReadConfigLadder,
 			References:      readConfigReferences(),
 			SetEntryKey:     (*ReadConfig).SetKey,

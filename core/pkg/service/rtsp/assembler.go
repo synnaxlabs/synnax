@@ -62,6 +62,9 @@ type assembler struct {
 	// lost is true from a loss until the next keyframe. It is false before the first
 	// keyframe of a connection, since a stream may start between two.
 	lost bool
+	// skipped says why the frame in progress, or one before it, is lost. It is empty
+	// when none is.
+	skipped string
 }
 
 func newAssembler(c codec) (*assembler, error) {
@@ -93,7 +96,6 @@ const (
 
 // push adds a packet. It returns errBFrames when the stream has B-frames.
 func (a *assembler) push(pkt *rtp.Packet) (result, error) {
-	var res result
 	if a.received && pkt.SequenceNumber != a.next {
 		// The decoder may hold the start of a frame whose end is gone.
 		decode, err := a.codec.newDecoder()
@@ -101,43 +103,40 @@ func (a *assembler) push(pkt *rtp.Packet) (result, error) {
 			return result{}, err
 		}
 		a.decode = decode
-		res.skipped = a.lose(lostReason)
+		a.lose(lostReason)
 	}
 	a.received, a.next = true, pkt.SequenceNumber+1
 	if len(pkt.Payload) == 0 {
-		return res, nil
+		return result{}, nil
 	}
 	units, ts, err := a.decode(pkt)
-	switch {
-	case errors.IsAny(
+	if errors.IsAny(
 		err, rtph264.ErrMorePacketsNeeded, rtph265.ErrMorePacketsNeeded,
-	):
-		return res, nil
-	case err != nil:
-		if res.skipped == "" {
-			res.skipped = a.lose(unreadableReason)
-		}
-		return res, nil
+	) {
+		return result{}, nil
 	}
-	frame, err := a.frame(units, ts)
+	var res result
 	if err != nil {
+		a.lose(unreadableReason)
+		// Each packet left of a broken frame fails. The marker is on the last one.
+		if !pkt.Marker {
+			return result{}, nil
+		}
+	} else if res, err = a.frame(units, ts); err != nil {
 		return result{}, err
 	}
-	if frame.skipped == "" {
-		frame.skipped = res.skipped
-	}
-	return frame, nil
+	res.skipped, a.skipped = a.skipped, ""
+	return res, nil
 }
 
-// lose waits for the next keyframe. It returns reason, or an empty string when the
-// connection has had no keyframe to lose.
-func (a *assembler) lose(reason string) string {
+// lose waits for the next keyframe because of reason. A connection that has had no
+// keyframe has nothing to lose.
+func (a *assembler) lose(reason string) {
 	a.lost = a.lost || a.synced
 	a.synced = false
-	if !a.lost {
-		return ""
+	if a.lost && a.skipped == "" {
+		a.skipped = reason
 	}
-	return reason
 }
 
 // frame returns the sample of units, the NAL units of one frame with the timestamp ts.
@@ -157,7 +156,7 @@ func (a *assembler) frame(units [][]byte, ts uint32) (result, error) {
 				first = u
 			}
 			picture, key = true, key || kind == unitKeyPicture
-		case unitOther, unitDelimiter:
+		default:
 		}
 	}
 	if updated {
@@ -180,18 +179,20 @@ func (a *assembler) frame(units [][]byte, ts uint32) (result, error) {
 	}
 	a.last, a.timed = ts, true
 	if at := a.codec.firstOffset; len(first) <= at || first[at]&0x80 == 0 {
-		return result{skipped: a.lose(lostReason)}, nil
+		a.lose(lostReason)
+		return result{}, nil
 	}
 	if !key {
 		if !a.synced {
-			return result{skipped: a.lose(lostReason)}, nil
+			a.lose(lostReason)
+			return result{}, nil
 		}
 		return result{sample: a.sample(units, false)}, nil
 	}
 	for _, s := range a.parameters {
 		if len(s) == 0 {
-			a.synced, a.lost = false, true
-			return result{skipped: noParametersReason}, nil
+			a.synced, a.lost, a.skipped = false, true, noParametersReason
+			return result{}, nil
 		}
 	}
 	a.synced, a.lost = true, false

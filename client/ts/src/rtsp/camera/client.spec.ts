@@ -44,12 +44,12 @@ describe("RTSP camera", async () => {
 
   describe("create", () => {
     it("should mint a key and store the camera with its defaults", async () => {
-      const b = await create();
-      expect(b.key).not.toHaveLength(0);
-      expect(b.transport).toEqual({ type: "plaintext" });
-      expect(b.auth).toEqual({ type: "none" });
-      const retrieved = await client.rtsp.cameras.retrieve({ key: b.key });
-      expect(retrieved).toEqual(b);
+      const c = await create();
+      expect(c.key).not.toHaveLength(0);
+      expect(c.transport).toEqual({ type: "plaintext" });
+      expect(c.auth).toEqual({ type: "none" });
+      const retrieved = await client.rtsp.cameras.retrieve({ key: c.key });
+      expect(retrieved).toEqual(c);
     });
 
     it("should create several cameras", async () => {
@@ -108,39 +108,39 @@ describe("RTSP camera", async () => {
     });
 
     it("should restore the camera when a delete fails", async () => {
-      const b = await create();
+      const c = await create();
       await expect(
-        client.rtsp.cameras.delete(b.key, { onOptimistic: fail }),
+        client.rtsp.cameras.delete(c.key, { onOptimistic: fail }),
       ).rejects.toBe(WRITE_FAILED);
-      expect(expectLive(client.rtsp.cameras.watch(b.key).getCached()).name).toBe(
-        b.name,
+      expect(expectLive(client.rtsp.cameras.watch(c.key).getCached()).name).toBe(
+        c.name,
       );
     });
   });
 
   describe("retrieve", () => {
     it("should include the status of the camera", async () => {
-      const b = await create();
+      const c = await create();
       const retrieved = await client.rtsp.cameras.retrieve({
-        key: b.key,
+        key: c.key,
         includeStatus: true,
       });
-      expect(retrieved.status?.owner).toEqual(rtsp.camera.resourceID(b.key));
-      expect(retrieved.status?.details.camera).toBe(b.key);
+      expect(retrieved.status?.owner).toEqual(rtsp.camera.resourceID(c.key));
+      expect(retrieved.status?.details.camera).toBe(c.key);
     });
 
     it("should update the status of a cached camera", async () => {
-      const b = await create();
-      const params = { key: b.key, includeStatus: true };
+      const c = await create();
+      const params = { key: c.key, includeStatus: true };
       onTestFinished(client.rtsp.cameras.watch(params).onChange(() => {}));
       await client.rtsp.cameras.retrieve(params);
       await client.statuses.set({
-        owner: rtsp.camera.resourceID(b.key),
-        name: b.name,
+        owner: rtsp.camera.resourceID(c.key),
+        name: c.name,
         variant: "success",
         message: "Connected",
         time: TimeStamp.now(),
-        details: { rack: rack.key, camera: b.key, connected: true },
+        details: { rack: rack.key, camera: c.key, connected: true },
       });
       await expect
         .poll(() => {
@@ -151,9 +151,9 @@ describe("RTSP camera", async () => {
     });
 
     it("should filter cameras by rack", async () => {
-      const b = await create();
+      const c = await create();
       const cameras = await client.rtsp.cameras.retrieve({ rack: rack.key });
-      expect(cameras.map(({ key }) => key)).toContain(b.key);
+      expect(cameras.map(({ key }) => key)).toContain(c.key);
     });
 
     it("should throw a NotFoundError for a missing camera", async () => {
@@ -165,17 +165,17 @@ describe("RTSP camera", async () => {
 
   describe("dispatch", () => {
     it("should set and clear the port of the address in both sessions", async () => {
-      const b = await create();
-      await other.rtsp.cameras.retrieve({ key: b.key });
+      const c = await create();
+      await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      const local = client.rtsp.cameras.watch(b.key);
-      const remote = other.rtsp.cameras.watch(b.key);
+      const local = client.rtsp.cameras.watch(c.key);
+      const remote = other.rtsp.cameras.watch(c.key);
       const setPort = async (port: number | null | undefined): Promise<void> => {
         await client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["address", "port"], value: port }),
         );
-        const expected = { host: b.address.host, port: port ?? undefined };
+        const expected = { host: c.address.host, port: port ?? undefined };
         expect(expectLive(local.getCached()).address).toEqual(expected);
         await expect
           .poll(() => expectLive(remote.getCached()).address)
@@ -190,41 +190,41 @@ describe("RTSP camera", async () => {
     it.each([0, 65536])(
       "should refuse a port of %d and keep the cached address",
       async (port) => {
-        const b = await create();
-        const live = client.rtsp.cameras.watch(b.key);
+        const c = await create();
+        const live = client.rtsp.cameras.watch(c.key);
         const sent = client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["address", "port"], value: port }),
         );
-        expect(expectLive(live.getCached()).address).toEqual(b.address);
+        expect(expectLive(live.getCached()).address).toEqual(c.address);
         await expect(sent).rejects.toThrow("Failed to parse address");
-        expect(expectLive(live.getCached()).address).toEqual(b.address);
+        expect(expectLive(live.getCached()).address).toEqual(c.address);
       },
     );
 
     it("should set and clear the client certificate in both sessions", async () => {
-      const b = await create();
+      const c = await create();
       const certificate = await client.certificates.create({
         name: "Client",
         source: "stored",
         ...CERTIFICATE,
       });
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({
           path: ["transport"],
           value: { type: "tls", server_trust: { type: "system_roots" } },
         }),
       );
-      await other.rtsp.cameras.retrieve({ key: b.key });
+      await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      const local = client.rtsp.cameras.watch(b.key);
-      const remote = other.rtsp.cameras.watch(b.key);
+      const local = client.rtsp.cameras.watch(c.key);
+      const remote = other.rtsp.cameras.watch(c.key);
       const setCertificate = async (
         value: string | null | undefined,
       ): Promise<void> => {
         await client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["transport", "client_certificate"], value }),
         );
         const expected = {
@@ -244,45 +244,45 @@ describe("RTSP camera", async () => {
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
-      const b = await create();
+      const c = await create();
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({ path: ["name"], value: "Renamed" }),
       );
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({
           path: ["transport"],
           value: { type: "tls", server_trust: { type: "system_roots" } },
         }),
       );
-      const retrieved = await client.rtsp.cameras.retrieve({ key: b.key });
+      const retrieved = await client.rtsp.cameras.retrieve({ key: c.key });
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.transport).toMatchObject({ type: "tls" });
-      expect(retrieved.address).toEqual(b.address);
+      expect(retrieved.address).toEqual(c.address);
     });
 
     it("should set and clear the password in both sessions", async () => {
-      const b = await create();
+      const c = await create();
       const password = await client.secrets.create({
         name: "RTSP password",
         source: "stored",
         value: "camera-password",
       });
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({
           path: ["auth"],
           value: { type: "username", username: "reader" },
         }),
       );
-      await other.rtsp.cameras.retrieve({ key: b.key });
+      await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      const local = client.rtsp.cameras.watch(b.key);
-      const remote = other.rtsp.cameras.watch(b.key);
+      const local = client.rtsp.cameras.watch(c.key);
+      const remote = other.rtsp.cameras.watch(c.key);
       const setPassword = async (value: string | null | undefined): Promise<void> => {
         await client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["auth", "password"], value }),
         );
         const expected = {
@@ -314,7 +314,9 @@ describe("RTSP camera", async () => {
         rtsp.camera.set({ path: ["reads"], value: reads }),
       );
       expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual(reads);
-      await expect(client.channels.delete(main.key)).rejects.toThrow();
+      await expect(client.channels.delete(main.key)).rejects.toThrow(
+        "because rtsp_camera Test Stand uses it as its reads.channel",
+      );
     });
 
     it("should refuse two reads of one path", async () => {
@@ -338,23 +340,23 @@ describe("RTSP camera", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
-      const b = await create();
-      await other.rtsp.cameras.retrieve({ key: b.key });
+      const c = await create();
+      await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({ path: ["name"], value: "Remote" }),
       );
       await expect
-        .poll(async () => (await other.rtsp.cameras.retrieve({ key: b.key })).name)
+        .poll(async () => (await other.rtsp.cameras.retrieve({ key: c.key })).name)
         .toBe("Remote");
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
-      const b = await create();
+      const c = await create();
       await expect(
         client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["address", "host"], value: "" }),
         ),
       ).rejects.toSatisfy(ValidationError.matches);
@@ -370,46 +372,46 @@ describe("RTSP camera", async () => {
     });
 
     it("should restore the cached camera when a dispatch fails", async () => {
-      const b = await create();
+      const c = await create();
       await expect(
         client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.set({ path: ["name"], value: "" }),
         ),
       ).rejects.toSatisfy(ValidationError.matches);
-      expect(expectLive(client.rtsp.cameras.watch(b.key).getCached()).name).toBe(
-        b.name,
+      expect(expectLive(client.rtsp.cameras.watch(c.key).getCached()).name).toBe(
+        c.name,
       );
     });
 
     it("should throw before sending a set of the key", async () => {
-      const b = await create();
+      const c = await create();
       await expect(
-        client.rtsp.cameras.dispatch(b.key, [
+        client.rtsp.cameras.dispatch(c.key, [
           rtsp.camera.set({ path: ["name"], value: "Unsent" }),
           rtsp.camera.set({ path: ["key"], value: uuid.create() }),
         ]),
       ).rejects.toThrow('no editable field at "key"');
-      expect((await client.rtsp.cameras.retrieve({ key: b.key })).name).toBe(b.name);
+      expect((await client.rtsp.cameras.retrieve({ key: c.key })).name).toBe(c.name);
     });
 
     it("should throw before sending a remove of a field the camera requires", async () => {
-      const b = await create();
+      const c = await create();
       await expect(
         client.rtsp.cameras.dispatch(
-          b.key,
+          c.key,
           rtsp.camera.remove({ path: [], key: "auth" }),
         ),
-      ).rejects.toThrow();
-      expect((await client.rtsp.cameras.retrieve({ key: b.key })).name).toBe(b.name);
+      ).rejects.toThrow("Failed to parse auth");
+      expect((await client.rtsp.cameras.retrieve({ key: c.key })).name).toBe(c.name);
     });
   });
 
   describe("delete", () => {
     it("should delete the camera", async () => {
-      const b = await create();
-      await client.rtsp.cameras.delete(b.key);
-      await expect(client.rtsp.cameras.retrieve({ key: b.key })).rejects.toThrow(
+      const c = await create();
+      await client.rtsp.cameras.delete(c.key);
+      await expect(client.rtsp.cameras.retrieve({ key: c.key })).rejects.toThrow(
         NotFoundError,
       );
     });
@@ -419,20 +421,20 @@ describe("RTSP camera", async () => {
     it("should receive a camera another client creates", async () => {
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
-      const stop = other.rtsp.cameras.onSet((b) => seen.push(b.key));
-      const b = await create();
-      await expect.poll(() => seen).toContain(b.key);
+      const stop = other.rtsp.cameras.onSet((c) => seen.push(c.key));
+      const c = await create();
+      await expect.poll(() => seen).toContain(c.key);
       stop();
     });
 
     it("should drop a camera another client deletes", async () => {
-      const b = await create();
-      await other.rtsp.cameras.retrieve({ key: b.key });
+      const c = await create();
+      await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       const deleted: string[] = [];
       const stop = other.rtsp.cameras.onDelete((key) => deleted.push(key));
-      await client.rtsp.cameras.delete(b.key);
-      await expect.poll(() => deleted).toContain(b.key);
+      await client.rtsp.cameras.delete(c.key);
+      await expect.poll(() => deleted).toContain(c.key);
       stop();
     });
   });
@@ -440,14 +442,14 @@ describe("RTSP camera", async () => {
   describe("resource search", () => {
     it("should rename a camera in a subscribed search", async () => {
       const name = token();
-      const b = await create(name);
+      const c = await create(name);
       const types: resource.Type[] = ["rtsp_camera"];
       const list = await subscribeSearch(client, { searchTerm: name, types });
       await client.rtsp.cameras.dispatch(
-        b.key,
+        c.key,
         rtsp.camera.set({ path: ["name"], value: `${name} renamed` }),
       );
-      const key = resource.idToString(rtsp.camera.resourceID(b.key));
+      const key = resource.idToString(rtsp.camera.resourceID(c.key));
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${name} renamed`);

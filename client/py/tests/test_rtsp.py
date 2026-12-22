@@ -177,3 +177,28 @@ class TestCamera:
         """Should name the camera by its key under the rtsp_camera type."""
         assert sy.rtsp.camera.resource_id(self.KEY).type == "rtsp_camera"
         assert sy.rtsp.camera.resource_id(self.KEY).key == str(self.KEY)
+
+
+@pytest.mark.rtsp
+class TestReadTask:
+    """Tests for the RTSP read task."""
+
+    def test_create_and_retrieve(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should store a read task and retrieve it with its config."""
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}",
+            device=rtsp_camera.key,
+            path="/cam/realmonitor?channel=1&subtype=0",
+        )
+        client.tasks.configure(task)
+        got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
+        assert got.config.device == rtsp_camera.key
+        assert got.config.path == "/cam/realmonitor?channel=1&subtype=0"
+        assert got.config.auto_start is False
+
+    def test_rejects_a_device_that_is_not_a_key(self) -> None:
+        """Should reject a device that is not a camera key."""
+        with pytest.raises(ValidationError):
+            sy.rtsp.ReadConfig(device="camera-1")  # type: ignore[arg-type]
