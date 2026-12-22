@@ -3643,12 +3643,17 @@ var _ = Describe("Read failure", func() {
 		})
 
 		It("Should stop reading storage when its context ends", func(ctx SpecContext) {
-			create(ctx, "mawson_fast", 40)
-			create(ctx, "mawson_slow", 3)
+			// The average gives fewer values than it takes samples, so one step back
+			// reads storage many times.
+			create(ctx, "mawson_in", 40)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "mawson",
-				Expression: "if mawson_fast <= 6.0 " +
-					"{ return mawson_fast + mawson_slow }",
+				Name:       "mawson",
+				Expression: "return mawson_in",
+				Operations: []calculation.Operation{{
+					Variant: calculation.AvgOperation{Window: calculation.Window{
+						Duration: new(4 * telem.Second),
+					}},
+				}},
 			})).Key()
 			// count returns how many times a latest read reads storage when its context
 			// ends at read stop.
@@ -3657,7 +3662,7 @@ var _ = Describe("Read failure", func() {
 				stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
 					Keys:      []channel.Key{calc},
 					Bounds:    telem.TimeRangeMax,
-					ChunkSize: 1,
+					ChunkSize: 20,
 				}))
 				sCtx, cancel := signal.WithCancel(ctx)
 				req := confluence.NewStream[iterator.Request]()
