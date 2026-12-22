@@ -1767,7 +1767,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		stampsOf := func(res streamer.Response, clock channel.Key) []telem.TimeStamp {
 			var stamps []telem.TimeStamp
 			for _, s := range res.Frame.Get(clock).Series {
-				stamps = append(stamps, telem.UnmarshalSeries[telem.TimeStamp](s)...)
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 			}
 			return stamps
 		}
@@ -1803,7 +1803,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				return s.Alignment + telem.Alignment(i*int(s.Multiple()))
 			}
 			for _, s := range res.Frame.Get(src.index).Series {
-				for i, stamp := range telem.UnmarshalSeries[telem.TimeStamp](s) {
+				for i, stamp := range s.Unmarshal[telem.TimeStamp]() {
 					stamps[at(s, i)] = stamp
 				}
 			}
@@ -1813,7 +1813,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				src.chain:  func(v float32) float32 { return v - 2 },
 			} {
 				for _, s := range res.Frame.Get(calc).Series {
-					for i, v := range telem.UnmarshalSeries[float32](s) {
+					for i, v := range s.Unmarshal[float32]() {
 						g.Expect(stamps).To(HaveKeyWithValue(
 							at(s, i),
 							telem.TimeStamp(sampleOf(v)+1)*telem.SecondTS,
