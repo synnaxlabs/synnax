@@ -278,6 +278,58 @@ TEST(SamplesFrom, ReadsAnIndex) {
     EXPECT_EQ(got.back(), (Stamped<x::telem::Timestamp>{at(11), at(11)}));
 }
 
+/// @brief it should give each sample of a channel with no index the stamp of the clock
+/// that timed it, when the channel moved between clocks.
+TEST(SamplesFrom, ReadsAChannelWithNoIndexAcrossAMoveBetweenClocks) {
+    auto client = new_test_client();
+    std::vector<synnax::channel::Key> keys;
+    for (const auto *name: {"moving", "staying"}) {
+        synnax::channel::Channel ch{
+            .name = make_unique_channel_name(name),
+            .data_type = x::telem::FLOAT32_T,
+            .index = 0,
+        };
+        ASSERT_NIL(client.channels.create(ch));
+        keys.push_back(ch.key);
+    }
+    const auto [moving, staying] = std::pair{keys[0], keys[1]};
+    // write writes n samples to each channel of one group from start, one a second.
+    const auto write = [&](const std::vector<synnax::channel::Key> &group,
+                           const int start,
+                           const int n) {
+        auto cfg = absolute_writer_config(group, at(start));
+        cfg.time_groups = {group};
+        auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+        std::vector<x::telem::Timestamp> stamps;
+        std::vector<float> values;
+        for (int i = 0; i < n; i++) {
+            stamps.push_back(at(start + i));
+            values.push_back(static_cast<float>(start + i));
+        }
+        x::telem::Frame fr(group.size());
+        for (const auto key: group)
+            fr.emplace(key, x::telem::Series(values));
+        fr.emplace_time(0, x::telem::Series(stamps));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    };
+    // The other channel goes on past the next start of the moving one, so the clock of
+    // both cannot go on with the moving one.
+    write({moving, staying}, 10, 10);
+    write({staying}, 20, 40);
+    write({moving}, 30, 10);
+    const auto got = stamped<float>(
+        ASSERT_NIL_P(samples_from(client.telem, moving, x::telem::FLOAT32_T, at(15))),
+        moving
+    );
+    std::vector<Stamped<float>> want;
+    for (const int first: {10, 30})
+        for (int s = first; s < first + 10; s++)
+            want.emplace_back(at(s), static_cast<float>(s));
+    EXPECT_EQ(got, want);
+}
+
 /// @brief it should read nothing from a channel with no data.
 TEST(SamplesFrom, ReadsNothingFromAnEmptyChannel) {
     auto client = new_test_client();

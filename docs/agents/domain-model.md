@@ -37,7 +37,9 @@ place a new fact, or review such a design. The principles behind it are in
       plain resource types with their own services.
     - A copy of another system's data, such as an OPC UA node index, gets its own table.
   - Channels:
-    - A channel has no sample rate, and every data channel has an index channel.
+    - A channel has no sample rate. A data channel can have an index channel, which is
+      its clock. Storage picks the clock of a stored data channel with none, and no
+      record holds that clock.
     - Any type change is allowed, narrowing included. Reads return each segment in its
       stored type, every reader handles mixed types, and the Core never casts to the
       current type. A whole-array read of mixed types widens by NumPy's rule, text

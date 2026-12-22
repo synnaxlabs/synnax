@@ -189,8 +189,8 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
-	// last holds the last pointer of the segment of each key that w sealed last. A
-	// commit in the next segment of the key can go on with it.
+	// last holds the last pointer of the segment of each key that w claims and sealed
+	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
 	// sealing holds each segment that w sealed in view and whose Seal may not be
 	// durable yet, in the order of the seals. A take back takes them back too.
@@ -1278,9 +1278,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
-	if p, ok := seg.vis.Pointers.Last(); ok {
-		w.last[seg.key] = p
-	}
+	w.keepLast(seg)
 	w.sealing = slices.DeleteFunc(w.sealing, func(o *segEntry) bool {
 		return !s.sealPending(o)
 	})
@@ -1519,6 +1517,16 @@ func (s *State) takeBackSealed(
 // segment of w.
 func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
 	ch.reseal(seg)
+	w.keepLast(seg)
+}
+
+// keepLast keeps the last pointer of seg, which w sealed, for the next segment of its
+// key. It keeps none for a key that w gave to another writer, which can store samples
+// after that pointer before w claims the key again.
+func (w *Writer) keepLast(seg *segEntry) {
+	if _, claims := w.claims[seg.key]; !claims {
+		return
+	}
 	if p, ok := seg.vis.Pointers.Last(); ok {
 		w.last[seg.key] = p
 	}
@@ -2070,7 +2078,7 @@ func (w *Writer) HandTo(
 // handTo does. w keeps the open segment of each key until it seals it or closes. When
 // to holds no open segment of a key, it then takes one over as an open does.
 func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
-	if w.cfg.Bounded || to.cfg.Bounded || to.cfg.Idle {
+	if w.cfg.Bounded || to.cfg.Bounded {
 		return nil, false, nil
 	}
 	if err := s.core.liveIntent(keys); err != nil {
@@ -2083,6 +2091,9 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		}
 		if _, ok = to.claims[key]; ok {
 			return nil, false, nil
+		}
+		if to.cfg.Idle {
+			continue
 		}
 		start, end := to.claimFrom(to.startAfter(key))
 		if released := s.core.deleting(key, start, end); released != nil {
@@ -2103,12 +2114,12 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 // MoveTo moves the claim of w on each of keys to to, a writer of another clock that
 // lists them and claims none of them, as an inheriting open of to does. Each claim
 // starts at the start of to, or after the newest stored sample of the key when that is
-// later. w keeps the open segment of each key, which it still seals or releases at
-// Close. When to holds no open segment of a key, it takes one over as an open does.
-// MoveTo waits and fails as HandTo does. It returns false, and moves nothing, when w or
-// to is bounded, when to is idle, when w does not claim one of keys, or when to claims
-// one. After a move, Unclaimed returns the refusal of a write of each moved key on w.
-// Neither writer may be in use during MoveTo.
+// later, or at the ClaimFrom of to while it is idle. w keeps the open segment of each
+// key, which it still seals or releases at Close. When to holds no open segment of a
+// key, it takes one over as an open does. MoveTo waits and fails as HandTo does. It
+// returns false, and moves nothing, when w or to is bounded, when w does not claim one
+// of keys, or when to claims one. After a move, Unclaimed returns the refusal of a
+// write of each moved key on w. Neither writer may be in use during MoveTo.
 func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
 	return w.move(ctx, to, keys, true)
 }

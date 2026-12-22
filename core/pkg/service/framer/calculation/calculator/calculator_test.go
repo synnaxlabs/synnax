@@ -247,7 +247,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf(expression, bases[0].Name, bases[1].Name),
 			}, append([]calculator.Config{{
-				Now: func() telem.TimeStamp { return now },
+				Now:     func() telem.TimeStamp { return now },
+				Elapsed: func() telem.TimeSpan { return telem.TimeSpan(now) },
 			}}, cfgs...)...)
 		}
 		// openLive opens a live calculator of fast + slow.
@@ -530,7 +531,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.StringT},
 			}
 			cfg := calculator.Config{
-				Now: func() telem.TimeStamp { return 5 * telem.SecondTS },
+				Now:     func() telem.TimeStamp { return 5 * telem.SecondTS },
+				Elapsed: func() telem.TimeSpan { return 5 * telem.Second },
 			}
 			if history {
 				cfg = calculator.Config{
@@ -1006,6 +1008,67 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(changed).To(BeTrue())
 				Expect(of.KeysSlice()).To(ConsistOf(calc.Key()))
 				Expect(of.Get(calc.Key()).Series[0].Clock).To(BeZero())
+			},
+		)
+
+		Specify(
+			"Should time the output of a stored channel with no index by the clock "+
+				"of each series it came from",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+				}
+				Create(ctx, db, channelSvc, &base)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: fmt.Sprintf("return %s * 2", base.Name),
+				})
+				Expect(clockOf(calc)).To(Equal(compiler.PickedClock))
+				// next sends the samples of base at seconds on clock, as a writer that
+				// storage gave clock sends them, and returns the output.
+				next := func(
+					clock channel.Key,
+					alignment telem.Alignment,
+					seconds ...telem.TimeStamp,
+				) frame.Frame {
+					GinkgoHelper()
+					stamps := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
+					values := make([]float64, len(seconds))
+					for i, sec := range seconds {
+						values[i] = float64(sec)
+					}
+					data := telem.NewSeries(values)
+					stamps.Alignment, data.Alignment = alignment, alignment
+					stamps.Clock, data.Clock = uint32(clock), uint32(clock)
+					of, changed := MustSucceed2(c.Next(
+						ctx,
+						frame.NewMulti(
+							[]channel.Key{clock, base.Key()},
+							[]telem.Series{stamps, data},
+						),
+						frame.Frame{},
+					))
+					Expect(changed).To(BeTrue())
+					Expect(of.Get(calc.Key()).Series).To(HaveLen(1))
+					out := of.Get(calc.Key()).Series[0]
+					Expect(out.Clock).To(Equal(uint32(clock)))
+					Expect(out.Alignment).To(Equal(alignment))
+					times := of.TimeOf(calc.Key()).Series
+					Expect(times).To(HaveLen(1))
+					Expect(times[0].Clock).To(Equal(uint32(clock)))
+					Expect(
+						times[0],
+					).To(MatchSeriesData(telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)))
+					return of
+				}
+				first, second := channel.Key(9001), channel.Key(9002)
+				of := next(first, telem.NewAlignment(1, 0), 1, 2, 3)
+				Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(2.0, 4.0, 6.0))
+				of = next(second, telem.NewAlignment(4, 0), 4, 5)
+				Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(8.0, 10.0))
+				Expect(of.Get(first).Series).To(BeEmpty())
 			},
 		)
 
@@ -1979,6 +2042,133 @@ var _ = Describe("Calculator", Ordered, func() {
 				}
 			},
 		)
+
+		Describe("A primary with no index", func() {
+			const first, second = channel.Key(7<<20 | 1), channel.Key(7<<20 | 2)
+			var (
+				base         channel.Channel
+				calc, reader *calculator.Calculator
+				out, read    channel.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				base = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}
+				Create(ctx, db, channelSvc, &base)
+				calc, out = open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base.Name),
+				}, graph)
+				reader, read = open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", out.Name),
+				}, graph)
+			})
+			// on returns a frame with a sample of base for each of seconds, on clock.
+			on := func(clock channel.Key, seconds ...telem.TimeStamp) frame.Frame {
+				stamps := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
+				values := make([]int64, len(seconds))
+				for i, sec := range seconds {
+					values[i] = int64(sec)
+				}
+				data := telem.NewSeries(values)
+				stamps.Alignment = telem.NewAlignment(uint32(seconds[0]), 0)
+				data.Alignment = stamps.Alignment
+				stamps.Clock, data.Clock = uint32(clock), uint32(clock)
+				return frame.NewMulti(
+					[]channel.Key{clock, base.Key()},
+					[]telem.Series{stamps, data},
+				)
+			}
+			// expectOn asserts that output holds one series of out and one of read,
+			// with values, and one time series, all on clock.
+			expectOn := func(
+				output frame.Frame,
+				clock channel.Key,
+				stamps telem.Series,
+				outValues, readValues []int64,
+			) {
+				GinkgoHelper()
+				Expect(output.Count()).To(Equal(3))
+				Expect(output.Get(clock).Series).
+					To(ConsistOf(MatchSeriesData(stamps)))
+				Expect(output.Get(out.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV(outValues...)))
+				Expect(output.Get(read.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV(readValues...)))
+				for _, s := range output.Entries() {
+					Expect(s.Clock).To(Equal(uint32(clock)))
+				}
+			}
+
+			It("Should follow its clock through a calculation of a calculation", func(
+				ctx SpecContext,
+			) {
+				g := calculator.Group{calc, reader}
+				output, changed := g.Next(ctx, on(first, 1, 2), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, first, telem.NewSeriesSecondsTSV(1, 2),
+					[]int64{2, 3}, []int64{4, 6})
+				output, changed = g.Next(ctx, on(second, 3, 4), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, second, telem.NewSeriesSecondsTSV(3, 4),
+					[]int64{4, 5}, []int64{8, 10})
+				output, changed = g.Next(ctx, on(first, 5), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, first, telem.NewSeriesSecondsTSV(5),
+					[]int64{6}, []int64{12})
+			})
+
+			It("Should resolve the clock of each of two steps that share a frame", func(
+				ctx SpecContext,
+			) {
+				one, two := on(first, 1, 2), on(second, 3, 4)
+				shared := frame.Frame{}.Extend(one).Extend(two)
+				inputs := len(shared.RawKeys())
+				shared, _ = MustSucceed2(calc.Next(ctx, one, shared))
+				middle := len(shared.RawKeys())
+				shared, _ = MustSucceed2(calc.Next(ctx, two, shared))
+				outputs := shared.Get(out.Key()).Series
+				Expect(outputs).To(HaveLen(2))
+				Expect(outputs[0].Clock).ToNot(Equal(outputs[1].Clock))
+
+				for i, want := range []struct {
+					clock  channel.Key
+					from   int
+					to     int
+					stamps telem.Series
+					values []int64
+				}{
+					{first, inputs, middle, telem.NewSeriesSecondsTSV(1, 2), []int64{4, 6}},
+					{
+						second,
+						middle,
+						len(shared.RawKeys()),
+						telem.NewSeriesSecondsTSV(3, 4),
+						[]int64{8, 10},
+					},
+				} {
+					var in frame.Frame
+					for j := want.from; j < want.to; j++ {
+						in = in.Append(shared.RawKeyAt(j), shared.RawSeriesAt(j))
+					}
+					Expect(
+						in.Get(out.Key()).Series[0].Clock,
+					).To(Equal(outputs[i].Clock))
+					from := len(shared.RawKeys())
+					shared, _ = MustSucceed2(reader.Next(ctx, in, shared))
+					output := reader.AppendWritten(frame.Frame{}, shared, from)
+					Expect(output.Count()).To(Equal(2))
+					Expect(output.Get(want.clock).Series).
+						To(ConsistOf(MatchSeriesData(want.stamps)))
+					Expect(output.Get(read.Key()).Series).
+						To(ConsistOf(MatchSeriesDataV(want.values...)))
+				}
+			})
+		})
 
 		It(
 			"Should execute all calculators and aggregate results",

@@ -439,6 +439,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
+	// The open of the service layer raised the clock counter above each stored key, so
+	// no key that the lease gives names stored data. A service takes keys once it
+	// starts.
+	b.clockLease.Bind(b.distribution.Channel)
 	serviceLife := b.service.Start(distributionLife, b.lifetimes)
 	if runCtx.Err() != nil {
 		return nil
@@ -447,9 +451,6 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The reporter writes through the service and storage layers, so it stops before
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
-	// The open of the service layer raised the clock counter above each stored key, so
-	// no key that the lease gives names stored data.
-	b.clockLease.Bind(b.distribution.Channel)
 	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
 	if err = b.commitUpdate(); err != nil {
 		return err

@@ -262,6 +262,8 @@ namespace {
 constexpr ::arc::types::ChannelKey BASE = 1;
 /// @brief the index of BASE, and the clock of every channel below.
 constexpr ::arc::types::ChannelKey INDEX = 2;
+/// @brief a stored channel with no index.
+constexpr ::arc::types::ChannelKey PLAIN = 3;
 /// @brief a calculated channel that reads BASE.
 constexpr ::arc::types::ChannelKey CALC = 10;
 /// @brief a calculated channel that reads CALC.
@@ -365,6 +367,7 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                      {.key = INDEX,
                       .data_type = x::telem::TIMESTAMP_T,
                       .index = INDEX}},
+                    {PLAIN, {.key = PLAIN, .data_type = x::telem::FLOAT64_T}},
                     {CALC,
                      {.key = CALC,
                       .data_type = x::telem::FLOAT64_T,
@@ -536,6 +539,73 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
     }
 }
 
+/// @brief it should time the averaged result of an input with no index, and a result
+/// that reads it, by the clock of the input, and follow the input to another clock.
+TEST(CalculatorClockTest, TimesTheResultsOfAnInputWithNoIndex) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    for (const std::uint32_t clock: {900, 901}) {
+        auto data = x::telem::Series(std::vector<double>{1, 2, 6});
+        data.clock = clock;
+        x::telem::Frame frame(PLAIN, std::move(data));
+        auto time = x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(clock),
+                x::telem::Timestamp(clock + 1),
+                x::telem::Timestamp(clock + 2),
+            }
+        );
+        time.clock = clock;
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        calculator.compute(frame);
+        ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+        ASSERT_EQ(frame.at<double>(OUTER, 0), -3.0);
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{clock});
+            EXPECT_EQ(times_of(frame, key), std::vector<std::int64_t>{clock + 2});
+        }
+    }
+}
+
+/// @brief it should give the results of an input that a local writer timed by its group
+/// groups of their own, with the time of the last input that each averaged.
+TEST(CalculatorClockTest, GroupsTheResultsOfAGroupedInput) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    frame.groups = std::make_unique<std::vector<std::uint32_t>>(1, 4);
+    frame.emplace_time(
+        4,
+        x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(100),
+                x::telem::Timestamp(200),
+                x::telem::Timestamp(300),
+            }
+        )
+    );
+    calculator.compute(frame);
+    EXPECT_EQ(*frame.channels, std::vector<std::uint32_t>({PLAIN, CALC, OUTER}));
+    EXPECT_EQ(*frame.groups, std::vector<std::uint32_t>({4, 5, 6}));
+    for (const std::uint32_t group: {5, 6}) {
+        const auto *time = frame.time(group);
+        ASSERT_NE(time, nullptr);
+        EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{300});
+    }
+}
+
+/// @brief it should send no time for the result of an input that has neither a clock
+/// nor a group.
+TEST(CalculatorClockTest, SendsNoTimeForAnInputWithNoTime) {
+    auto calculator = load_local({calculation(PLAIN, CALC, "avg")});
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+    EXPECT_EQ(frame.times, nullptr);
+}
+
 /// @brief it should give the result of a calculation that reads another calculated
 /// channel the clock of its index.
 TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
@@ -553,12 +623,14 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
 
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, and JOINED on the clock of A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, the stored U with no index, and JOINED on the clock of
+/// A_INDEX, which the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
+constexpr ::arc::types::ChannelKey U = 106;
 constexpr ::arc::types::ChannelKey JOINED = 110;
 
 /// @brief returns an on node keyed key over ch.
@@ -677,6 +749,7 @@ Calculator load_joined(
                       .data_type = x::telem::FLOAT64_T,
                       .is_virtual = true,
                       .name = "v"}},
+                    {U, {.key = U, .data_type = x::telem::FLOAT64_T, .name = "u"}},
                     {JOINED,
                      {.key = JOINED,
                       .data_type = x::telem::FLOAT64_T,
@@ -750,6 +823,38 @@ x::telem::Frame a_frame(
     return frame;
 }
 
+/// @brief adds to frame, a read of stored samples of key, the samples of data at
+/// alignment of stretch 1 on clock, one a second from the second start, with their
+/// stamps beside the channels.
+void add_stored(
+    x::telem::Frame &frame,
+    x::telem::Series &&data,
+    const double start,
+    const std::uint32_t alignment,
+    const std::uint32_t clock = B_INDEX,
+    const ::arc::types::ChannelKey key = B
+) {
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(data.size());
+    for (size_t i = 0; i < data.size(); i++)
+        stamps.emplace_back(secs(start + static_cast<double>(i)));
+    x::telem::Series time(stamps);
+    time.alignment = x::telem::Alignment(1, alignment);
+    time.clock = clock;
+    data.alignment = time.alignment;
+    data.clock = clock;
+    frame.emplace(key, std::move(data));
+    frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+}
+
+/// @brief returns a read that gives a copy of frame.
+Calculator::ReadStored read_of(x::telem::Frame &&frame) {
+    auto held = std::make_shared<x::telem::Frame>(std::move(frame));
+    return [held](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+        return std::pair{held->deep_copy(), x::errors::NIL};
+    };
+}
+
 /// @brief returns the frame that a read of stored samples of B gives: values stamped
 /// at seconds.
 x::telem::Frame
@@ -789,7 +894,9 @@ x::telem::Frame b_history() {
     std::vector<double> values;
     for (int s = 2; s <= 18; s++)
         values.push_back(s);
-    return b_stored(values, values);
+    x::telem::Frame frame(1);
+    add_stored(frame, x::telem::Series(values), 2, 0);
+    return frame;
 }
 }
 
@@ -856,28 +963,15 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
 /// before holds those up to 10 s, and after the others.
 Calculator::ReadStored
 b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
-    auto frame = std::make_shared<x::telem::Frame>(4);
-    double at = 2;
-    std::uint64_t alignment = 0;
-    for (const auto *part: {&before, &after}) {
-        std::vector<x::telem::Timestamp> stamps;
-        stamps.reserve(part->size());
-        for (size_t i = 0; i < part->size(); i++)
-            stamps.emplace_back(secs(at++));
-        x::telem::Series time(stamps);
-        time.alignment = x::telem::Alignment(1, alignment);
-        time.clock = B_INDEX;
-        auto data = part->deep_copy();
-        data.alignment = time.alignment;
-        data.clock = B_INDEX;
-        frame->emplace(B, std::move(data));
-        frame->emplace(B_INDEX, std::move(time));
-        alignment += part->size();
-    }
-    frame->add_index_times();
-    return [frame](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
-        return std::pair{frame->deep_copy(), x::errors::NIL};
-    };
+    x::telem::Frame frame(2);
+    add_stored(frame, before.deep_copy(), 2, 0);
+    add_stored(
+        frame,
+        after.deep_copy(),
+        2 + static_cast<double>(before.size()),
+        static_cast<std::uint32_t>(before.size())
+    );
+    return read_of(std::move(frame));
 }
 
 /// @brief returns the values from first to last as numbers of type T.
@@ -1029,6 +1123,54 @@ TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
     add(frame, B, B_INDEX, {7}, {30}, 0);
     calculator.compute(frame);
     EXPECT_EQ(joined_of(frame), std::vector<double>{7});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should give each stored sample of an input with no index the stamp of its
+/// own clock, when the input moved between clocks.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOnTwoClocks) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(2);
+    // Both parts have the same alignments, which only their clocks tell apart.
+    add_stored(frame, x::telem::Series(numbers<double>(2, 10)), 2, 0, 901, U);
+    add_stored(frame, x::telem::Series(numbers<double>(11, 18)), 11, 0, 902, U);
+    auto calculator = load_joined(
+        {join_calculation(U)},
+        heard,
+        read_of(std::move(frame))
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should take the stamps of a stored series that starts inside the time of
+/// its clock from the alignment of the series.
+TEST(CalculatorJoinTest, LoadsStoredSamplesInsideALongerTime) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(1);
+    x::telem::Series data(numbers<double>(11, 18));
+    data.alignment = x::telem::Alignment(1, 9);
+    data.clock = B_INDEX;
+    frame.emplace(B, std::move(data));
+    const auto seconds = numbers<double>(2, 40);
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(seconds.size());
+    for (const auto s: seconds)
+        stamps.emplace_back(secs(s));
+    x::telem::Series time(stamps);
+    time.alignment = x::telem::Alignment(1, 0);
+    time.clock = B_INDEX;
+    frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        read_of(std::move(frame))
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
 }

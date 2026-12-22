@@ -134,9 +134,23 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-	storageTS = DeferCloseContext(MustSucceed(
-		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-	))
+	// Each clock key that storage picks counts down from the last channel key of the
+	// node, so it names no channel.
+	var clockKeys atomic.Uint32
+	storageTS = DeferCloseContext(MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(faultyFS),
+		cesium.WithClockKeys(
+			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i] = 1<<20 | (1<<20 - clockKeys.Add(1))
+				}
+				return keys, nil
+			},
+		),
+	)))
 	StartRun(storageTS.Run)
 	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)

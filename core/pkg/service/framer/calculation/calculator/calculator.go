@@ -15,6 +15,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
@@ -60,13 +62,17 @@ type Calculator struct {
 	scheduler *scheduler.Scheduler
 	cfg       Config
 	deps      runtime.Dependencies
-	start     telem.TimeStamp
 	// timeKey is the key of the time of the output in the frame that Next returns.
 	timeKey uint32
+	// pastKeys holds the earlier values of timeKey that TimeKeys still resolves.
+	pastKeys []uint32
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
-	clock   telem.MonoClock
-	closers closers
+	clock telem.MonoClock
+	// timeClock is the clock that the time of the output goes under: the clock of the
+	// newest series of the primary input that has one.
+	timeClock uint32
+	closers   closers
 	// err is the first node error of the running Next call.
 	err error
 	// failed is true from a failed step until the next clean step with output.
@@ -100,27 +106,56 @@ func (s *joinState) addMissing(missing []int) {
 // in the frames that the calculators of the graph share. No channel has such a key, as
 // the key of a channel holds its node, which is never 0, above the low 20 bits. So a
 // calculator that reads the clock takes no such time for new samples of it. The zero
-// value is ready to use. It is not safe for concurrent use.
+// value is ready to use. It is safe for concurrent use.
 type TimeKeys struct {
-	last uint32
-	// used holds the key of each open calculator.
-	used set.Set[uint32]
+	mu struct {
+		sync.Mutex
+		last uint32
+		// clocks holds the clock that each key in use stands for.
+		clocks map[uint32]uint32
+	}
 }
 
 // maxTimeKey is the largest key below the keys of the first node.
 const maxTimeKey = 1<<20 - 1
 
-// next returns a key that no open calculator has.
-func (k *TimeKeys) next() uint32 {
-	if k.used == nil {
-		k.used = make(set.Set[uint32])
+// next returns a key that is not in use, and makes it stand for clock.
+func (k *TimeKeys) next(clock uint32) uint32 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.mu.clocks == nil {
+		k.mu.clocks = make(map[uint32]uint32)
 	}
-	k.last = k.last%maxTimeKey + 1
-	for k.used.Contains(k.last) {
-		k.last = k.last%maxTimeKey + 1
+	for used := true; used; _, used = k.mu.clocks[k.mu.last] {
+		k.mu.last = k.mu.last%maxTimeKey + 1
 	}
-	k.used.Add(k.last)
-	return k.last
+	k.mu.clocks[k.mu.last] = clock
+	return k.mu.last
+}
+
+// clockOf returns the clock that key stands for, or key itself when it is a clock.
+func (k *TimeKeys) clockOf(key uint32) uint32 {
+	if k == nil {
+		return key
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if clock, ok := k.mu.clocks[key]; ok {
+		return clock
+	}
+	return key
+}
+
+// free ends the use of each of keys that is in use.
+func (k *TimeKeys) free(keys ...uint32) {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, key := range keys {
+		delete(k.mu.clocks, key)
+	}
 }
 
 type Config struct {
@@ -129,12 +164,17 @@ type Config struct {
 	// The calculators of one graph share it, and each gives its key back when it
 	// closes. AppendWritten puts the clock back.
 	//
-	// [OPTIONAL] - Defaults to nil, for the clock of the calculated channel itself.
+	// [OPTIONAL] - Defaults to nil, for the clock of the primary input itself.
 	TimeKeys *TimeKeys
 	// Now returns the wall clock the calculator stamps its cycles from.
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
+	// Elapsed returns the time since the calculator opened, from a clock that a step of
+	// the wall clock does not move. The nodes judge their deadlines by it.
+	//
+	// [OPTIONAL] - Defaults to the monotonic time since Open.
+	Elapsed func() telem.TimeSpan
 	// Failed opens the calculator with an error or a warning of an earlier calculator
 	// still stored, so Group reports a success on its first clean step with output.
 	//
@@ -171,6 +211,7 @@ func (c Config) Override(other Config) Config {
 	c.Module = override.Zero(c.Module, other.Module)
 	c.TimeKeys = override.Nil(c.TimeKeys, other.TimeKeys)
 	c.Now = override.Nil(c.Now, other.Now)
+	c.Elapsed = override.Nil(c.Elapsed, other.Elapsed)
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
 	c.Load = override.Nil(c.Load, other.Load)
 	c.From = override.Zero(c.From, other.From)
@@ -190,7 +231,11 @@ func (c Config) Validate() error {
 // The calculator must be closed by calling Close() after use, or memory leaks will
 // occur.
 func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
-	cfg, err := config.New(Config{Now: telem.Now}, cfgs...)
+	opened := time.Now()
+	cfg, err := config.New(Config{
+		Now:     telem.Now,
+		Elapsed: func() telem.TimeSpan { return telem.TimeSpan(time.Since(opened)) },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -203,15 +248,12 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	)
 	defer func() {
 		if err != nil {
+			cfg.TimeKeys.free(timeKey)
 			err = errors.Join(err, closers.close(ctx))
 		}
 	}()
 	if cfg.TimeKeys != nil && timeKey != 0 {
-		timeKey = cfg.TimeKeys.next()
-		closers = append(closers, func(context.Context) error {
-			cfg.TimeKeys.used.Remove(timeKey)
-			return nil
-		})
+		timeKey = cfg.TimeKeys.next(timeKey)
 		groups = slices.Clone(groups)
 		for i, g := range groups {
 			if g.Clock == uint32(cfg.Module.Clock) {
@@ -304,8 +346,8 @@ func newCalculator(
 		state:     cs,
 		deps:      cfg.Module.Dependencies,
 		closers:   closers,
-		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
+		timeClock: uint32(cfg.Module.Clock),
 		failed:    cfg.Failed,
 		budget:    budget,
 	}
@@ -470,6 +512,7 @@ func (c *Calculator) Next(
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
+	c.followPrimary(input, output)
 	c.budget.Reset()
 	c.join.missing = c.join.missing[:0]
 	var (
@@ -480,7 +523,7 @@ func (c *Calculator) Next(
 	for {
 		cycle := node.Cycle{
 			Now:     c.clock.Now(),
-			Elapsed: telem.Since(c.start),
+			Elapsed: c.cfg.Elapsed(),
 			Reason:  node.ReasonChannelInput,
 		}
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
@@ -515,6 +558,56 @@ func (c *Calculator) Next(
 	return frame.NewFromStorage(ofr), true, nil
 }
 
+// followPrimary moves the time of the output to the clock of the newest series of the
+// primary input in fr that has one. A channel with no index can change clocks between
+// series, as when another writer takes it over. graph is the frame that the calculators
+// of the graph share.
+func (c *Calculator) followPrimary(fr, graph framer.Frame) {
+	if c.cfg.Module.Primary == 0 {
+		return
+	}
+	for i, key := range slices.Backward(fr.RawKeys()) {
+		if key != c.cfg.Module.Primary || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		on := fr.RawSeriesAt(i).Clock
+		if on == 0 {
+			continue
+		}
+		if clock := c.cfg.TimeKeys.clockOf(on); clock != c.timeClock {
+			c.timeClock = clock
+			c.moveTimeKey(graph)
+			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), c.timeKey)
+		}
+		return
+	}
+}
+
+// moveTimeKey gives the time of the output a key that stands for timeClock. It frees
+// each earlier key that no series of graph has as its clock.
+func (c *Calculator) moveTimeKey(graph framer.Frame) {
+	keys := c.cfg.TimeKeys
+	if keys == nil {
+		c.timeKey = c.timeClock
+		return
+	}
+	if c.timeKey != 0 {
+		c.pastKeys = append(c.pastKeys, c.timeKey)
+	}
+	inUse := make(set.Set[uint32])
+	for _, s := range graph.Entries() {
+		inUse.Add(s.Clock)
+	}
+	c.pastKeys = slices.DeleteFunc(c.pastKeys, func(key uint32) bool {
+		if inUse.Contains(key) {
+			return false
+		}
+		keys.free(key)
+		return true
+	})
+	c.timeKey = keys.next(c.timeClock)
+}
+
 // stampClocks gives the series of fr from index from on, which the calculation wrote,
 // the key of their time as their clock.
 func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
@@ -527,6 +620,7 @@ func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
 
 // Close releases the resources of the calculator on ctx.
 func (c *Calculator) Close(ctx context.Context) error {
+	c.cfg.TimeKeys.free(append(c.pastKeys, c.timeKey)...)
 	return c.closers.close(ctx)
 }
 

@@ -501,7 +501,9 @@ names no clock key.
 - **Closed frames**: Every frame the Core sends holds, for each data series of a timed
   key, the time series of its clock for the same alignments, under the clock key, on
   every transport and encoding. A frame holds one time series for each clock and each
-  contiguous range of alignments, so it can hold several.
+  contiguous range of alignments, so it can hold several. Until Phase 50, a read that
+  names an index gets each stamp of it once, in the steps of the index, so the time of a
+  series can lie in another frame of the read.
 - **Untimed keys**: A streamer or iterator request may list `untimed_keys`, a subset of
   its keys whose values a reader needs with no time: readouts, gauges, lights, and the
   other value displays. Staleness ages a sample from its series' time range
@@ -770,6 +772,9 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   clock. The wait ends with the open's error only when no open session of the source can
   still write that stamp. A write that holds `"time"` fails, and so does an open whose
   `start` is not a sample of the source, or whose source times itself (hard rule 4).
+  Until Phase 50, an open that mixes channels with and without an index channel fails
+  too: storage names each group of a writer by its clock, and both groups would take the
+  source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -970,18 +975,18 @@ has no proto message: it runs only over Freighter, and its open request carries
 
 **Errors:** Each message names channels and "time", never a clock.
 
-| Case                                   | Error                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| A partial declared group               | The write holds temperature but not pressure. A write holds all or none of the channels of a time group |
-| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed or time_of     |
-| Lengths differ                         | pressure has 2 samples, and its time has 3                                                              |
-| Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups     |
-| Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present            |
-| Time in a writer that takes none       | The writer takes its time on arrival, so a write cannot hold "time"                                     |
-| A `time_of` start that is not a sample | temperature has no sample at the start. A writer with time_of starts at a sample of that channel        |
-| `"time"` in an open or read list       | "time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel's time  |
-| `frame.time` with no time              | The frame holds no time for temperature. The read marked it untimed                                     |
-| A new channel named `time`             | time is a reserved name                                                                                 |
+| Case                                   | Error                                                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A partial declared group               | The write holds temperature but not pressure. A write holds all or none of the channels of a time group                                                                         |
+| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed or time_of                                                                             |
+| Lengths differ                         | pressure has 2 samples, and its time has 3                                                                                                                                      |
+| Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups                                                                             |
+| Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present                                                                                    |
+| Time in a writer that takes none       | The writer takes its time on arrival, so a write cannot hold "time"                                                                                                             |
+| A `time_of` start that is not a sample | temperature has no sample at the start. A writer with time_of starts at a sample of that channel                                                                                |
+| `"time"` in an open or read list       | "time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel's time                                                                          |
+| `frame.time` with no time              | The frame holds no time for temperature. The read marked it untimed, or its stamps are in another frame of the read. To get them in this frame, leave its index out of the read |
+| A new channel named `time`             | time is a reserved name                                                                                                                                                         |
 
 ### 4.9 Tasks and devices
 
@@ -997,18 +1002,22 @@ continuation. A partial group from a task fails loud, as a partial index group d
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Driver read task: NI, LabJack, Modbus, EtherCAT, OPC UA    | One group of every enabled stored channel                                                                                                                                                                                     |
 | Driver state writer (`driver/common/write_task.h:258-269`) | One group of every state channel                                                                                                                                                                                              |
-| HTTP read, Kafka read, MQTT plain topics, both ICD readers | One group per message read                                                                                                                                                                                                    |
+| HTTP read, Kafka read, MQTT plain topics, both ICD readers | One group per message read, and one for each multiplexor selection of a binary message                                                                                                                                        |
 | MQTT Sparkplug                                             | One group per tag. A history fill writes the tag's group on its index clock until Phase 50 (`Group.Index`), as on `main`, and from Phase 50 on a new clock, since it writes before the live stamps: two files per tag and gap |
 | Sparkplug edge commands                                    | One writer per command, as today, with one group                                                                                                                                                                              |
 | Arc, Pluto control, the Python `Controller`                | §4.8                                                                                                                                                                                                                          |
-| The metrics service                                        | One adaptive group, `arrival_timed`, and no index channel from Phase 44                                                                                                                                                       |
+| The metrics service                                        | One adaptive group, `arrival_timed`, and no index channel from Phase 44. The metrics channels of an older release keep their index until Phase 50                                                                             |
 | Scripts                                                    | None: one adaptive group                                                                                                                                                                                                      |
 | Calculations, signals, statuses, task commands             | None: free or virtual channels                                                                                                                                                                                                |
 
 - **Time fields**: A message read takes its time from its time field, else the record
-  time (Kafka) or arrival (MQTT, HTTP). The ICD field `ReadMessage.index` becomes `time`
-  in a new schema version at Phase 37 (`schemas/synnax/icd.oracle:713-718`), for every
-  schema that embeds it, and the checks that the index field writes an index channel go
+  time (Kafka) or arrival (MQTT, HTTP). Its stored channels with no index channel take
+  the time field even when that field also writes an index channel. Until Phase 50, a
+  group on another index channel takes the field that writes that index, else the time
+  field when it writes no index channel, else the arrival time. The ICD field
+  `ReadMessage.index` becomes `time` in a new schema version at Phase 37
+  (`schemas/synnax/icd.oracle:713-718`), for every schema that embeds it, and the checks
+  that the index field writes an index channel go
   (`core/pkg/service/icd/read/read.go:703-714`). An OPC UA read task has one task-level
   `time` node (NEW `ReadConfig.time`), in place of `is_index` on a read channel
   (`schemas/synnax/opcua.oracle:53-55`); with none, the Driver stamps the samples. A

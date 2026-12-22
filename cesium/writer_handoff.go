@@ -70,16 +70,36 @@ func (db *DB) Handoff(
 			"a writer does not hand off to itself",
 		), ErrHandoffRefused)
 	}
-	old, next := from.group(clock), to.group(clock)
-	if old == nil || next == nil || old.unstored || next.unstored {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"a handoff of clock %d needs two writers that store samples on it",
-			clock,
-		)
+	return retryMove(ctx, from, to, func() (old, next *logWriter, err error) {
+		old, next = from.group(clock), to.group(clock)
+		if old == nil || next == nil || old.unstored || next.unstored {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"a handoff of clock %d needs two writers that store samples on it",
+				clock,
+			)
+		}
+		return old, next, handoff(ctx, from, to, old, next, keys)
+	})
+}
+
+// retryMove calls move with the locks of both writers held, until it does not fail with
+// a flightError or an error that wraps state.ErrStampsNotDurable. move returns the
+// group of from and the group of to that it moves keys between. It chooses them at each
+// call, since a pause can move a key to another group while no call holds the locks.
+// Between the calls, retryMove waits for the sync or the stamps that the error names,
+// with both locks free.
+func retryMove(
+	ctx context.Context,
+	from, to *Writer,
+	move func() (old, next *logWriter, err error),
+) error {
+	locked := func() (*logWriter, *logWriter, error) {
+		defer lockBoth(from, to)()
+		return move()
 	}
 	for {
-		err := handoff(ctx, from, to, old, next, keys)
+		old, next, err := locked()
 		if f, ok := errors.AsType[flightError](err); ok {
 			select {
 			case <-f.done:
@@ -115,14 +135,6 @@ func handoff(
 	old, next *logWriter,
 	keys []ChannelKey,
 ) error {
-	first, second := from, to
-	if second.order < first.order {
-		first, second = second, first
-	}
-	first.lock.Lock()
-	defer first.lock.Unlock()
-	second.lock.Lock()
-	defer second.lock.Unlock()
 	if err := to.check(); err != nil {
 		return err
 	}
@@ -174,6 +186,20 @@ func handoff(
 		"the writer of clock %d is bounded",
 		old.clock,
 	))
+}
+
+// lockBoth takes the locks of a and b in the order of their opens, and returns the
+// function that releases them.
+func lockBoth(a, b *Writer) func() {
+	if b.order < a.order {
+		a, b = b, a
+	}
+	a.lock.Lock()
+	b.lock.Lock()
+	return func() {
+		b.lock.Unlock()
+		a.lock.Unlock()
+	}
 }
 
 // syncMove makes durable the records that a move from old to next needs before it, as

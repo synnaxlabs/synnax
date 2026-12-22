@@ -331,7 +331,7 @@ describe("queries", () => {
       );
     });
 
-    it("should validate that data channels have an index or are virtual", async () => {
+    it("should accept a data channel with no index", async () => {
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
@@ -344,10 +344,7 @@ describe("queries", () => {
         result.current.form.set(path.virtual, false);
       });
 
-      expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.index).status.message).toContain(
-        "Data channel must have an index",
-      );
+      expect(result.current.form.validate()).toBe(true);
     });
 
     it("should validate that name cannot be empty", async () => {

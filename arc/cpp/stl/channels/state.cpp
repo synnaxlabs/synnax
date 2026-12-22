@@ -80,6 +80,8 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     for (const auto &digest: digests) {
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
+        this->named.insert(digest.key);
+        this->named.insert(digest.index);
     }
     std::uint32_t position = 0;
     for (size_t g = 0; g < this->groups.size(); g++) {
@@ -88,6 +90,7 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
             this->group_of[key] = g;
         if (const auto clock = this->groups[g].clock; clock != 0)
             this->clock_of[clock] = g;
+        this->named.insert(this->groups[g].clock);
     }
 }
 
@@ -681,6 +684,17 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 }
 
 void State::clear_reads() {
+    this->in_use.clear();
+    for (const auto &[key, buf]: this->reads) {
+        if (buf.series.empty()) continue;
+        const auto clock = buf.series.back().data->clock;
+        if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
+    }
+    std::erase_if(this->reads, [this](const auto &read) {
+        const auto &[key, buf] = read;
+        return !buf.series.empty() && buf.series.back().data->clock == key &&
+               !this->named.contains(key) && !this->in_use.contains(key);
+    });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
         if (series.size() <= 1) continue;
