@@ -701,12 +701,12 @@ export class Store {
   }
 
   /**
-   * Drops the streamed samples of the raw blocks of each calculation on the clock of ch,
-   * and of the clock, at the tile once the stream has left each of them and the commit
-   * point has passed the tile, so a read fetches them again from history. The stream of
-   * a calculation brings only the stamps of its own samples, so the block of the clock
-   * can miss others. A calculation with no history keeps its samples, and so does a
-   * block that history already replaced. The blocks of stored channels stay.
+   * Drops the streamed samples of the raw blocks of each calculation on the clock of
+   * ch, and of the clock, at the tile once the stream has left each of them and the
+   * commit point has passed the tile, so a read fetches them again from history. The
+   * stream of a calculation brings only the stamps of its own samples, so the block of
+   * the clock can miss others. A calculation with no history keeps its samples, and so
+   * does a block that history already replaced. The blocks of stored channels stay.
    * @param ch - The calculated channel, or its clock.
    * @param tile - The raw tile of the blocks.
    */
