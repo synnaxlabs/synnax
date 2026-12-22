@@ -111,7 +111,8 @@ export class Video extends aether.Leaf<typeof videoStateZ, InternalState> {
     const { data, end } = i.telem.value();
     const empty = data == null;
     const { unsupported } = i.telem.wrapped;
-    const pictureTime = (s.paused || s.stale) && end != null ? end.toString() : "";
+    const pictureTime =
+      (s.paused || s.stale) && end != null ? String(end.valueOf()) : "";
     if (
       empty === s.empty &&
       unsupported === s.unsupported &&

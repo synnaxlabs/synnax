@@ -9,3 +9,4 @@
 
 export * from "@/video/aether/testutil/colorOf";
 export * from "@/video/aether/testutil/samples";
+export * from "@/video/aether/testutil/source";

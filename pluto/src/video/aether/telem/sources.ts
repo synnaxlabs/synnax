@@ -114,9 +114,11 @@ export class StreamVideo
       },
       onError: (error, unsupported) => {
         this.unsupported = unsupported;
-        // The view says that the codec does not play, so it posts no status.
         if (unsupported == null)
           this.decodeFailures.report(error, "Failed to decode video");
+        // The view says that the codec does not play in place of the picture, so it
+        // posts no status.
+        else this.clearPicture();
         this.observer.notify();
       },
     });
@@ -173,9 +175,13 @@ export class StreamVideo
     this.unwatch = null;
     this.decoder?.close();
     this.decoder = null;
+    this.clearPicture();
+    this.taken = null;
+  }
+
+  private clearPicture(): void {
     this.picture?.close();
     this.picture = null;
-    this.taken = null;
   }
 }
 
