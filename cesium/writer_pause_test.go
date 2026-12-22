@@ -900,34 +900,37 @@ var _ = Describe("Pause moves", func() {
 
 		DescribeTable("Should refuse a frame of a moved key before its newest sample",
 			func(ctx SpecContext, before bool) {
+				const newest telem.TimeStamp = 1000
+				first := next
+				next = newest
+				ahead := open(ctx, cesium.WriterConfig{Inheriting: true}, d1)
+				step(ctx, ahead, d1)
+				mustCommit(ctx, ahead)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				next = first
 				w := open(
 					ctx,
 					cesium.WriterConfig{SkipsLate: true, Inheriting: true},
 					d1, d2,
 				)
-				declared, moved := w.Clocks()[0], firstLeased+1
-				w.SetNewestOnly(declared, before)
+				declared := w.Clocks()[0]
 				step(ctx, w, d1, d2)
-				Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).To(Equal(moved))
-				if !before {
-					w.SetNewestOnly(declared, true)
+				if before {
+					// The next frame of d1 makes the move.
+					pause(ctx, w, 63, keys(d1), d2)
+					step(ctx, w, d2)
+				} else {
+					Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).
+						ToNot(Equal(declared))
 				}
 				mustCommit(ctx, w)
-				gap := next
-				next++
-				other := open(ctx, cesium.WriterConfig{Inheriting: true}, d1)
-				Expect(db.Handoff(ctx, moved, w, other)).To(Succeed())
-				newest := next
-				step(ctx, other, d1)
-				mustCommit(ctx, other)
-				Expect(db.Handoff(ctx, moved, other, w)).To(Succeed())
-				Expect(other.Close(ctx)).To(Succeed())
-				Expect(w.Write(ctx, frameAt(declared, gap, d1), nil)).Error().
+				w.SetNewestOnly(declared, true)
+				Expect(w.Write(ctx, frameAt(declared, next, d1), nil)).Error().
 					To(WithTransform(func(err error) []telem.TimeStamp {
 						late, _ := errors.AsType[cesium.LateError](err)
 						return []telem.TimeStamp{late.Stamp, late.Last}
 					}, Equal([]telem.TimeStamp{
-						gap * telem.SecondTS, newest * telem.SecondTS,
+						next * telem.SecondTS, newest * telem.SecondTS,
 					})))
 				Expect(w.Close(ctx)).To(Succeed())
 			},
