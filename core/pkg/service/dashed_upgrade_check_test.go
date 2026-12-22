@@ -31,7 +31,7 @@ var _ = Describe("Check: the upgrade of a subtraction from a module", func() {
 			storeModule(ctx, n, "export limit := i64(5)")
 			spaced := strings.ReplaceAll(src, "-", " - ")
 			arcs := storeArcs(ctx, n, []string{src, spaced}, nil)
-			l := MustOpen(layer.Open(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			upgraded := sourceOf(ctx, n, arcs[0])
 			_, err := l.Arc.CompileProgram(ctx, arcs[0])
 			AddReportEntry(
