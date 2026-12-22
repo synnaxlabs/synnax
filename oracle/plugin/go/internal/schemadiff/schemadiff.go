@@ -281,6 +281,7 @@ func diffWalk(
 	case resolution.AliasForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Target,
 			oldTable,
 			newTable,
@@ -291,6 +292,7 @@ func diffWalk(
 	case resolution.DistinctForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Base,
 			oldTable,
 			newTable,
@@ -383,24 +385,32 @@ func diffStruct(
 	return TypeUnchanged
 }
 
-// diffWrapped records old as descendant-changed when the type it wraps through target
-// changed.
+// diffWrapped records old as changed when its type parameters changed, or as
+// descendant-changed when the type it wraps through target changed.
 func diffWrapped(
-	old resolution.Type,
+	old, next resolution.Type,
 	target resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 	result map[string]TypeDiff,
 	visiting set.Set[string],
 ) TypeChangeKind {
-	if diffRefWalk(
+	descendantChanged := diffRefWalk(
 		target,
 		oldTable,
 		newTable,
 		counterpart,
 		result,
 		visiting,
-	) == TypeUnchanged {
+	) != TypeUnchanged
+	if !typeParamsEqual(old, next, oldTable, newTable) {
+		result[old.QualifiedName] = TypeDiff{
+			QualifiedName: old.QualifiedName,
+			Kind:          TypeChanged,
+		}
+		return TypeChanged
+	}
+	if !descendantChanged {
 		return TypeUnchanged
 	}
 	result[old.QualifiedName] = TypeDiff{

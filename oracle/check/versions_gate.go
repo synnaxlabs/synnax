@@ -242,8 +242,8 @@ func propagateChanges(
 
 // referencesAny reports whether t's fields, variants, extended types, narrowed enum,
 // alias target, distinct base, or type parameter bounds and defaults name a type in
-// names. An inline variant's payload is
-// part of its union, so its references count as the union's.
+// names. An inline variant's payload is part of its union, so its references count as
+// the union's.
 func referencesAny(
 	t resolution.Type,
 	names set.Set[string],
