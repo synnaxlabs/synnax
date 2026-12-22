@@ -512,7 +512,7 @@ var _ = Describe("Fills", func() {
 						ControlSubject: testSubject,
 						Sync:           new(true),
 					}))
-					clock := w.Clocks()[ch.Key()]
+					clock := w.Clocks[ch.Key()]
 					stamps := telem.NewSeriesV(at(s))
 					value := telem.NewSeriesV(float64(s))
 					stamps.Clock, value.Clock = uint32(clock), uint32(clock)
@@ -565,7 +565,7 @@ var _ = Describe("Fills", func() {
 					EnableAutoCommit: new(true),
 					Sync:             new(true),
 				}))
-				Expect(w.Clocks()[ch.Key()]).To(Equal(idx.Key()))
+				Expect(w.Clocks[ch.Key()]).To(Equal(idx.Key()))
 				Expect(MustSucceed(w.Write(
 					frame.NewUnary(ch.Key(), telem.NewSeriesV(float64(s))),
 				))).To(BeTrue())
