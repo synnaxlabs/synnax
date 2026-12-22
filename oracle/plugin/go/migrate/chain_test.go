@@ -560,6 +560,102 @@ Board struct {
 			},
 			[]string{"Entries: old.Entries"},
 		),
+		Entry("leaves a map of lists of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
+		Entry("leaves a list of maps of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
 			`Color struct {
