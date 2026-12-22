@@ -533,7 +533,7 @@ var _ = Describe("Calculation records upgrade", func() {
 })
 
 var _ = Describe("Calculation primaries upgrade", func() {
-	It("Should pick a primary for each calculation that the upgrade builds", func(
+	It("Should name no primary in a calculation that the upgrade builds", func(
 		ctx SpecContext,
 	) {
 		var plain, doubled, windowed channelv1.Channel
@@ -542,13 +542,13 @@ var _ = Describe("Calculation primaries upgrade", func() {
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Primary).
-			To(Equal(new(plain.Key())))
+			To(BeNil())
 		Expect(calculationOf(ctx, n, l.Calculation, windowed.Key()).Primary).
 			To(BeNil())
 	})
 
-	It("Should keep no primary for a calculation whose expression does not "+
-		"analyze, and pick one at its next save", func(ctx SpecContext) {
+	It("Should name no primary in a calculation whose expression does not analyze, "+
+		"nor at its next save", func(ctx SpecContext) {
 		var plain, doubled, windowed, broken channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
@@ -571,14 +571,14 @@ var _ = Describe("Calculation primaries upgrade", func() {
 			)
 			return err
 		})).To(Succeed())
-		Expect(calculationOf(ctx, n, l.Calculation, broken.Key()).Primary).
-			To(Equal(new(plain.Key())))
+		c = calculationOf(ctx, n, l.Calculation, broken.Key())
+		Expect(c.Expression).To(Equal("return plain * 3"))
+		Expect(c.Primary).To(BeNil())
 	})
 
-	It("Should count an input that fails to read as having no stored data", func(
-		ctx SpecContext,
-	) {
-		var plain, doubled, windowed, ghost, reader channelv1.Channel
+	It("Should delete the time channel of a calculation when an input fails to "+
+		"read", func(ctx SpecContext) {
+		var plain, doubled, windowed, ghost, reader, readerTime channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
 			// The records of ghost and its index have no storage channels, so a read of
@@ -609,10 +609,22 @@ var _ = Describe("Calculation primaries upgrade", func() {
 				DataType:   telem.Float32T,
 				Expression: "return plain + ghost",
 			})
+			readerTime = createV062Channel(ctx, n, channelv1.Channel{
+				Name:     "reader_time",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			})
+			reader.LocalIndex = readerTime.LocalKey
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &reader)).To(Succeed())
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(calculationOf(ctx, n, l.Calculation, reader.Key()).Primary).
-			To(Equal(new(ghost.Key())))
+			To(BeNil())
+		Expect(storedChannel(ctx, n, l.Channel, reader.Key()).Index()).To(BeZero())
+		Expect(MustSucceed(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(readerTime.Key())).
+			Exists(ctx, n.DB))).To(BeFalse())
 	})
 })
 

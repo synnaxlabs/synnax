@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // Package join pairs the inputs of a calculation by sample time. The output takes the
-// stamps and alignments of a primary input. Each other input holds its last sample at
+// stamps and alignments of a primary input, or, with Automatic, of the inputs that lead
+// at each stamp, with alignments of its own. Each other input holds its last sample at
 // or before each stamp until its next sample, however long that takes. A live join
-// waits for no input.
+// waits for no input, except that with Automatic it waits for a lead until it stops.
 package join
 
 import (
@@ -78,8 +79,7 @@ type Run struct {
 	// Values holds one series per input, in input order, with one sample per stamp of
 	// Time.
 	Values []telem.Series
-	// Time holds the stamps of the primary input, with the run's alignment and time
-	// range.
+	// Time holds the stamps of the samples, with the run's alignment and time range.
 	Time telem.Series
 }
 
@@ -89,9 +89,9 @@ type Run struct {
 type Output struct {
 	// Runs holds the joined samples, a new run after each gap.
 	Runs []Run
-	// Missing holds the index of each input that left a primary stamp from From on with
-	// no output, because it had no sample at or before the stamp. It holds an input
-	// once, in the order the join found them.
+	// Missing holds the index of each input that left a stamp from From on with no
+	// output, because it had no sample at or before the stamp. It holds an input once,
+	// in the order the join found them.
 	Missing []int
 }
 
@@ -386,34 +386,13 @@ func (j *Join) add(i int, data, t telem.Series, load bool) error {
 	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
 	stamps, alignments := len(in.stamps), len(in.alignments)
 	offsets, bytes := len(in.offsets), len(in.data)
+	oldLast, oldAdded := in.last, in.added
+	first := in.addOrdered(data, t, j.repeats(in, load, in.last), j.auto != nil)
 	last, added := in.last, in.added
 	// pos is the byte of data where sample k starts, and kept the byte where the run
 	// that follows the last skip starts, which add appends at the next skip or at the
 	// end.
-	pos, kept, first := 0, 0, 0
-	if in.density > 0 {
-		first = ordered(ts, last, added, j.repeats(in, load, last))
-		pos, kept = first*in.density, first*in.density
-		in.stamps = append(in.stamps, ts[:first]...)
-		in.data = append(in.data, data.Data[:pos]...)
-		if in.aligned {
-			n := len(in.alignments)
-			in.alignments = slices.Grow(in.alignments, first)[:n+first]
-			for k := range first {
-				in.alignments[n+k] = t.Alignment + telem.Alignment(k)
-			}
-		}
-		if j.auto != nil {
-			n := len(in.clocks)
-			in.clocks = slices.Grow(in.clocks, first)[:n+first]
-			for k := range first {
-				in.clocks[n+k] = t.Clock
-			}
-		}
-		if first > 0 {
-			last, added = ts[first-1], true
-		}
-	}
+	pos, kept := first*in.density, first*in.density
 	for k := first; k < len(ts); k++ {
 		next := pos + in.density
 		if in.density == 0 {
@@ -427,6 +406,7 @@ func (j *Join) add(i int, data, t telem.Series, load bool) error {
 				in.stamps, in.alignments = in.stamps[:stamps], in.alignments[:alignments]
 				in.clocks = in.clocks[:min(stamps, len(in.clocks))]
 				in.offsets, in.data = in.offsets[:offsets], in.data[:bytes]
+				in.last, in.added = oldLast, oldAdded
 				return errors.Wrapf(
 					validate.ErrValidation,
 					"stamp %s of input %d does not follow %s",
@@ -455,6 +435,39 @@ func (j *Join) add(i int, data, t telem.Series, load bool) error {
 	in.data = append(in.data, data.Data[kept:pos]...)
 	in.last, in.added = last, added
 	return nil
+}
+
+// addOrdered appends the first samples of data that each follow the one before them, in
+// one copy, and returns how many. It takes none of a type of variable size. repeats is
+// true when the first one can repeat the input's last stamp, and clocks is true when
+// the input keeps the clock of each sample.
+func (in *input) addOrdered(data, t telem.Series, repeats, clocks bool) int {
+	if in.density == 0 {
+		return 0
+	}
+	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
+	n := ordered(ts, in.last, in.added, repeats)
+	if n == 0 {
+		return 0
+	}
+	in.stamps = append(in.stamps, ts[:n]...)
+	in.data = append(in.data, data.Data[:n*in.density]...)
+	if in.aligned {
+		from := len(in.alignments)
+		in.alignments = slices.Grow(in.alignments, n)[:from+n]
+		for k := range n {
+			in.alignments[from+k] = t.Alignment + telem.Alignment(k)
+		}
+	}
+	if clocks {
+		from := len(in.clocks)
+		in.clocks = slices.Grow(in.clocks, n)[:from+n]
+		for k := range n {
+			in.clocks[from+k] = t.Clock
+		}
+	}
+	in.last, in.added = ts[n-1], true
+	return n
 }
 
 // repeats reports whether a sample of in can repeat its last stamp. A live push cannot

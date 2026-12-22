@@ -116,10 +116,10 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 
 // CreateOutput creates c with a new output: a virtual channel with the name, group, and
 // description of output, at the root when output has no group, and typed by the
-// expression of c. The output has no index: it carries the clock of the primary input
-// of c. It sets every other field of output, and returns the output alone. It returns
-// an error wrapping validate.ErrValidation when c names an output or the output is not
-// valid, with the path of the field at fault, and fails as Create does.
+// expression of c. The output has no index: Service.Clocks returns its clock. It sets
+// every other field of output, and returns the output alone. It returns an error
+// wrapping validate.ErrValidation when c names an output or the output is not valid,
+// with the path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,

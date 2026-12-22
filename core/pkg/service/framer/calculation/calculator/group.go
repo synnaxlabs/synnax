@@ -122,9 +122,9 @@ func (g Group) Wait() (wait telem.TimeSpan, ok bool) {
 }
 
 // AppendWritten appends to out the series of fr from raw position from on, which the
-// last Next of c wrote, with their time under the clock of the primary input. It leaves
-// out a time series whose clock out holds with the same alignment bounds: calculations
-// on one clock write the same time for one alignment.
+// last Next of c wrote, with their time under the clock of the output. It leaves out a
+// time series whose clock out holds with the same alignment bounds: calculations on one
+// clock write the same time for one alignment.
 func (c *Calculator) AppendWritten(out, fr framer.Frame, from int) framer.Frame {
 	for i := from; i < len(fr.RawKeys()); i++ {
 		if fr.ShouldExcludeRaw(i) {

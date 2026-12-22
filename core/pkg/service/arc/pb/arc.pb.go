@@ -596,11 +596,11 @@ type Calculation struct {
 	// has a clock of its own, and when the inputs pair by arrival, so the outputs have no
 	// clock.
 	Primary uint32 `protobuf:"varint,2,opt,name=primary,proto3" json:"primary,omitempty"`
+	// program is the compiled module that computes the channel.
+	Program *pb1.Program `protobuf:"bytes,3,opt,name=program,proto3" json:"program,omitempty"`
 	// cumulative is true when a value of the channel depends on every sample since the
 	// calculation started, so a read of stored samples cannot give a live value.
-	Cumulative bool `protobuf:"varint,3,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
-	// program is the compiled module that computes the channel.
-	Program       *pb1.Program `protobuf:"bytes,4,opt,name=program,proto3" json:"program,omitempty"`
+	Cumulative    bool `protobuf:"varint,4,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -649,18 +649,18 @@ func (x *Calculation) GetPrimary() uint32 {
 	return 0
 }
 
-func (x *Calculation) GetCumulative() bool {
-	if x != nil {
-		return x.Cumulative
-	}
-	return false
-}
-
 func (x *Calculation) GetProgram() *pb1.Program {
 	if x != nil {
 		return x.Program
 	}
 	return nil
+}
+
+func (x *Calculation) GetCumulative() bool {
+	if x != nil {
+		return x.Cumulative
+	}
+	return false
 }
 
 type SourceTextPayload struct {
@@ -1065,11 +1065,11 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\x05_name\"\x94\x01\n" +
 	"\vCalculation\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x18\n" +
-	"\aprimary\x18\x02 \x01(\rR\aprimary\x12\x1e\n" +
+	"\aprimary\x18\x02 \x01(\rR\aprimary\x121\n" +
+	"\aprogram\x18\x03 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\x12\x1e\n" +
 	"\n" +
-	"cumulative\x18\x03 \x01(\bR\n" +
-	"cumulative\x121\n" +
-	"\aprogram\x18\x04 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\":\n" +
+	"cumulative\x18\x04 \x01(\bR\n" +
+	"cumulative\":\n" +
 	"\x11SourceTextPayload\x12%\n" +
 	"\x04text\x18\x01 \x01(\v2\x11.arc.text.pb.TextR\x04text\"?\n" +
 	"\x12SourceGraphPayload\x12)\n" +
