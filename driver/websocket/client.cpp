@@ -154,7 +154,10 @@ Client::connect(const Config &cfg) {
         curl_easy_setopt(h, CURLOPT_HTTPHEADER, client->headers);
     curl::set_tls(h, cfg.tls);
     const auto code = curl_easy_perform(h);
-    if (code == CURLE_OPERATION_TIMEDOUT)
+    // curl sets this time once the TCP and TLS handshakes finish.
+    curl_off_t upgrade_start = 0;
+    curl_easy_getinfo(h, CURLINFO_PRETRANSFER_TIME_T, &upgrade_start);
+    if (code == CURLE_OPERATION_TIMEDOUT && upgrade_start > 0)
         return {
             nullptr,
             x::errors::Error(
