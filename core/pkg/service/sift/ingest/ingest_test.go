@@ -558,6 +558,33 @@ var _ = Describe("Engine", func() {
 			}))
 		})
 
+		DescribeTable("Should take the stored types of a channel from its own start",
+			func(
+				ctx SpecContext,
+				since func(idx, ch, idle channel.Channel) channel.Key,
+				dropped int,
+			) {
+				idx, idleIdx := createIndex(ctx), createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float32T)
+				idle := createData(ctx, idleIdx, telem.Float32T)
+				writeAs(ctx, idx, ch, 1, telem.NewSeriesV("open"))
+				writeAs(ctx, idx, ch, 3, telem.NewSeriesV[float32](2.5))
+				e := open(ctx, channel.Keys{ch.Key(), idle.Key()}, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Since: map[channel.Key]telem.TimeStamp{
+						since(idx, ch, idle): at(0),
+					},
+				})
+				Expect(e.Dropped()).To(HaveLen(dropped))
+			},
+			Entry("With an earlier start of its index",
+				func(idx, _, _ channel.Channel) channel.Key { return idx.Key() }, 1),
+			Entry("With an earlier start of its own",
+				func(_, ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
+			Entry("With an earlier start of a channel on another index",
+				func(_, _, idle channel.Channel) channel.Key { return idle.Index() }, 0),
+		)
+
 		It("Should leave out a channel with text and numbers, and send the others",
 			func(ctx SpecContext) {
 				idx := createIndex(ctx)

@@ -108,6 +108,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to every stored sample.
 	TimeRange telem.TimeRange
+	// Since holds the start of each channel whose stored samples to send begin before
+	// TimeRange. The key of an index stands for every channel on it.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Since map[channel.Key]telem.TimeStamp
 	// Fills holds the stored samples that Stream sends though they precede their
 	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
 	//
@@ -183,6 +188,7 @@ func (c Config) Override(other Config) Config {
 	c.Keys = override.Slice(c.Keys, other.Keys)
 	c.Flow = override.String(c.Flow, other.Flow)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
+	c.Since = override.If(c.Since, other.Since, len(other.Since) > 0)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.CheckpointInterval = override.Numeric(
 		c.CheckpointInterval,
@@ -271,7 +277,7 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange)
+	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange, cfg.Since)
 	if err != nil {
 		return nil, err
 	}

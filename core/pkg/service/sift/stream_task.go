@@ -130,8 +130,7 @@ func (t *streamTask) open(
 		rejected: make(map[ranger.Key]string),
 	}
 	saved, behind := p.from()
-	fills := p.fills.All()
-	e, err := t.newEngine(ctx, conn, runs, earliest(start, saved, behind, fills))
+	e, err := t.newEngine(ctx, conn, runs, start, since(saved, behind, p.fills.All()))
 	if err != nil {
 		closeConn()
 		return nil, err
@@ -154,25 +153,29 @@ func (t *streamTask) open(
 	}, nil
 }
 
-// earliest returns the time range from the earliest of start, each position in saved
-// and behind, and each of fills, to the end of time.
-func earliest(
-	start telem.TimeStamp,
+// since returns the earliest time that each key has in saved, behind, and fills.
+func since(
 	saved ingest.Positions,
 	behind ingest.ChannelPositions,
 	fills []ingest.Fill,
-) telem.TimeRange {
-	tr := telem.TimeRange{Start: start, End: telem.TimeStampMax}
-	for _, pos := range saved {
-		tr.Start = min(tr.Start, pos)
+) map[channel.Key]telem.TimeStamp {
+	starts := make(map[channel.Key]telem.TimeStamp, len(saved)+len(behind))
+	add := func(key channel.Key, t telem.TimeStamp) {
+		if s, ok := starts[key]; ok {
+			t = min(t, s)
+		}
+		starts[key] = t
 	}
-	for _, pos := range behind {
-		tr.Start = min(tr.Start, pos)
+	for key, pos := range saved {
+		add(key, pos)
+	}
+	for key, pos := range behind {
+		add(key, pos)
 	}
 	for _, f := range fills {
-		tr.Start = min(tr.Start, f.TimeRange.Start)
+		add(f.Channel, f.TimeRange.Start)
 	}
-	return tr
+	return starts
 }
 
 // leftOut returns the description of a status that names each channel an engine left
@@ -186,12 +189,14 @@ func leftOut(dropped []error) string {
 }
 
 // newEngine returns the engine that streams the channels of the task to Sift over
-// conn. Its checkpoints advance the progress of runs.
+// conn from start, and each key of since from its time. Its checkpoints advance the
+// progress of runs.
 func (t *streamTask) newEngine(
 	ctx context.Context,
 	conn *grpc.ClientConn,
 	runs *runSync,
-	tr telem.TimeRange,
+	start telem.TimeStamp,
+	since map[channel.Key]telem.TimeStamp,
 ) (*ingest.Engine, error) {
 	return ingest.New(ctx, ingest.Config{
 		DB:                 t.factoryCfg.DB,
@@ -202,7 +207,8 @@ func (t *streamTask) newEngine(
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
 		Flow:               t.task.Name,
-		TimeRange:          tr,
+		TimeRange:          telem.TimeRange{Start: start, End: telem.TimeStampMax},
+		Since:              since,
 		Fills:              t.progress.fills,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
 		Retry:              t.factoryCfg.Retry,

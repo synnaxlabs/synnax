@@ -159,6 +159,20 @@ var _ = Describe("Stream task", func() {
 		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
 	})
 
+	It("Should send a new channel whose old samples are text, beside a channel that "+
+		"was idle since before them", func(ctx SpecContext) {
+		idle := createData(ctx, createIndex(ctx))
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{idle.Key()}
+		start(ctx, cfg)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		write(ctx, idx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		cfg["channels"] = []channel.Key{idle.Key(), ch.Key()}
+		start(ctx, cfg)
+		send(ctx, 1)
+		Eventually(values).Should(HaveExactElements(1.0))
+	})
+
 	It("Should send the data written while it was stopped", func(ctx SpecContext) {
 		start(ctx, streamConfig())
 		send(ctx, 1)
