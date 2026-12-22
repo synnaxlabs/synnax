@@ -159,6 +159,20 @@ var _ = Describe("Stream task", func() {
 		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
 	})
 
+	It("Should send a new channel whose old samples are text, beside a channel that "+
+		"was idle since before them", func(ctx SpecContext) {
+		idle := createData(ctx, createIndex(ctx))
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{idle.Key()}
+		start(ctx, cfg)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		write(ctx, idx, ch, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		cfg["channels"] = []channel.Key{idle.Key(), ch.Key()}
+		start(ctx, cfg)
+		send(ctx, 1)
+		Eventually(values).Should(HaveExactElements(1.0))
+	})
+
 	It("Should send the data written while it was stopped", func(ctx SpecContext) {
 		start(ctx, streamConfig())
 		send(ctx, 1)
@@ -969,6 +983,47 @@ var _ = Describe("Stream task", func() {
 				Should(HaveField("Details.Behind", BeEmpty()))
 			Expect(values()).To(HaveExactElements(10.0, 20.0))
 		})
+
+	It("Should leave out a channel at its next start when its values behind its index "+
+		"have a type that Sift cannot take", func(ctx SpecContext) {
+		other := createData(ctx, idx)
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
+		start(ctx, cfg)
+		stamp := telem.Now()
+		write(ctx, idx, other, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
+		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+			"Details.Positions",
+			HaveExactElements(HaveField("Time", BeNumerically(">", stamp))),
+		))
+		keys := channel.Keys{ch.Key()}
+		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           keys,
+			Start:          stamp,
+			ControlSubject: testSubject,
+			DataTypes:      map[channel.Key]telem.DataType{ch.Key(): telem.StringT},
+		}))
+		Expect(MustSucceed(w.Write(frame.NewMulti(
+			keys,
+			[]telem.Series{telem.NewSeriesV("open")},
+		)))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		Eventually(taskStatus).WithArguments(ctx, t).
+			Should(HaveField("Message", "Failed to run task"))
+		Expect(progressOf(ctx)).To(SatisfyAll(
+			HaveField("Details.Behind", HaveExactElements(
+				HaveField("Channel", ch.Key()),
+			)),
+			HaveField("Details.Fills", BeEmpty()),
+		))
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+			HaveField("Message", "Left channels out of the Sift stream"),
+			HaveField("Description", ContainSubstring(ch.Name)),
+		))
+	})
 
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {

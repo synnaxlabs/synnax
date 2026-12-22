@@ -163,8 +163,10 @@ func (c FactoryConfig) Validate() error {
 
 // Factory configures the Sift task types. It also deletes and renames the progress
 // status of each stream task as the task is deleted or renamed, whether or not the task
-// runs, and repairs the changes it missed when Run starts. Run runs the uploads of each
-// rack that a scan task claims. Safe for concurrent use.
+// runs, and repairs the changes it missed when Run starts. From open to close, it adds
+// the data that storage gets late to the progress of each stream task, also of a
+// stopped one. Run runs the uploads of each rack that a scan task claims. Safe for
+// concurrent use.
 type Factory struct {
 	cfg FactoryConfig
 	// guard orders Run against Close.
@@ -188,25 +190,36 @@ type Factory struct {
 	// opened signals that claim added an uploader.
 	opened     chan struct{}
 	disconnect observe.Disconnect
+	// progress holds the progress of each stream task.
+	progress *progressRegistry
+	// disconnectHistory ends the notices of late data to progress.
+	disconnectHistory observe.Disconnect
 }
 
 var _ driver.Factory = (*Factory)(nil)
 
-// OpenFactory opens the factory for the Sift task types. The caller must Close it after
-// the last of its tasks stops.
-func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
+// OpenFactory opens the factory for the Sift task types. Open it before anything writes
+// samples, so that it misses no late data. The caller must Close it after the last of
+// its tasks stops.
+func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	progress, err := openProgressRegistry(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	f := &Factory{
 		cfg:      cfg,
+		progress: progress,
 		uploads:  make(map[rack.Key]*rackUploads),
 		stopping: make(map[rack.Key]chan struct{}),
 		wake:     make(chan struct{}, 1),
 		opened:   make(chan struct{}, 1),
 	}
 	f.disconnect = cfg.Task.Observe().OnChange(f.onTaskChange)
+	f.disconnectHistory = cfg.Framer.OnHistoryChange(progress.onHistoryChange)
 	return f, nil
 }
 
@@ -224,6 +237,7 @@ func (f *Factory) Run(ctx context.Context) error {
 	defer f.end()
 	var wg sync.WaitGroup
 	wg.Go(func() { f.followTasks(ctx) })
+	wg.Go(func() { f.progress.follow(ctx) })
 	for {
 		for _, u := range f.takeAdded() {
 			wg.Go(func() { u.run(ctx) })
@@ -293,8 +307,9 @@ func (f *Factory) endAddedLocked() {
 	f.added = nil
 }
 
-// Close ends a running Run and waits for it, and stops following the deletes and
-// renames of stream tasks. Close is safe to call concurrently with Run.
+// Close ends a running Run and waits for it, stops following the deletes and renames of
+// stream tasks, and saves the late data that no save holds yet. Close is safe to call
+// concurrently with Run.
 func (f *Factory) Close() error {
 	f.mu.Lock()
 	f.closed = true
@@ -307,24 +322,34 @@ func (f *Factory) Close() error {
 	first, err := f.guard.Close()
 	if first {
 		f.disconnect()
+		f.disconnectHistory()
+		// The ctx of Run has ended, and the late data must still be saved.
+		f.progress.save(context.Background())
 	}
 	return err
 }
 
-// onTaskChange runs in the commit of a task change, so it wakes followTasks and never
-// waits.
+// onTaskChange runs in the commit of a task change, so it wakes followTasks, forgets
+// the progress of each deleted task, and never waits.
 func (f *Factory) onTaskChange(
 	_ context.Context,
 	r gorp.TxReader[task.Key, *task.Task],
 ) {
+	wake := false
 	for ch := range r {
-		if ch.Kind == gorp.ChangeDelete || ch.Value.Type == StreamTaskType {
-			select {
-			case f.wake <- struct{}{}:
-			default:
-			}
-			return
+		if ch.Kind == gorp.ChangeDelete {
+			f.progress.drop(ch.Key)
+			wake = true
+		} else if ch.Value.Type == StreamTaskType {
+			wake = true
 		}
+	}
+	if !wake {
+		return
+	}
+	select {
+	case f.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -441,7 +466,12 @@ func (f *Factory) configureStreamTask(
 		f.reporter().Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	st, err := newStreamTask(f.cfg, t, cfg)
+	p, err := f.progress.track(ctx, t.Key, cfg.Channels)
+	if err != nil {
+		f.reporter().Report(ctx, t, cmdKey, err)
+		return nil, err
+	}
+	st, err := newStreamTask(f.cfg, t, cfg, p)
 	if err != nil {
 		return nil, err
 	}

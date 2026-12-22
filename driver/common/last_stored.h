@@ -141,8 +141,9 @@ constexpr size_t MOST_SAMPLES = 1 << 16;
 constexpr size_t MOST_SAMPLE_BYTES = MOST_SAMPLES << 10;
 
 /// @brief reads the newest stored sample of a channel at or before at, and each later
-/// one. When there are later ones, it can also return samples before those. It reads
-/// back from the newest one, and stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
+/// one, of those before the stamp before. When there are later ones, it can also return
+/// samples before those. It reads back from before, and stops at MOST_SAMPLES or
+/// MOST_SAMPLE_BYTES.
 /// @param channel the key of the channel.
 /// @param type the data type of the channel.
 /// @returns a frame of the samples in the order of their stamps, which stamps_of gives,
@@ -151,11 +152,12 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     const synnax::framer::Client &client,
     const synnax::channel::Key channel,
     const x::telem::DataType &type,
-    const x::telem::Timestamp at
+    const x::telem::Timestamp at,
+    const x::telem::Timestamp before = x::telem::TIMESTAMP_MAX
 ) {
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
-        .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
+        .bounds = {x::telem::Timestamp(0), before},
         // A gRPC message holds at most 4 MiB, and one text can be long.
         .chunk_size = type.is_variable() ? 1 : 1024,
     });
@@ -164,7 +166,7 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     size_t samples = 0;
     size_t bytes = 0;
     bool reached = false;
-    auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
+    auto [ok, err] = it.seek_le(before);
     while (ok && !err && !reached && samples < MOST_SAMPLES &&
            bytes < MOST_SAMPLE_BYTES) {
         std::tie(ok, err) = it.prev();

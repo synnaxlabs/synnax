@@ -1093,7 +1093,7 @@ class TestMain:
             "review.__main__.claude",
             lambda args, stdin, cwd: iter(json.dumps(m) for m in stream),
         )
-        with pytest.raises(ExceptionGroup):
+        with pytest.RaisesGroup(UsageLimit):
             main(["run", str(tmp_path / "review.json")])
         assert output.read_text() == "limited-until=1795266000\n"
 
