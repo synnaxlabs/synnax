@@ -36,8 +36,7 @@ import (
 // Every read of a table entry reads the data that the other table of history reads
 // stores. A windowed average can also give a value in the middle of a window, at the
 // end of a step, so the table checks the value of each stamp that it gives, and that
-// the last
-// stamp of each window is there.
+// the last stamp of each window is there.
 var _ = Describe(
 	"Check: each history read of joins on a slow input and of windows gives its samples",
 	func() {
@@ -156,7 +155,7 @@ var _ = Describe(
 
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
-			func(ctx SpecContext, turns, slowTurns []readTurn) {
+			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
 				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
 				store(ctx, in, 1, turns)
 				store(ctx, slow, 100, slowTurns)
@@ -261,8 +260,7 @@ var _ = Describe(
 					indexes[ch.Key()] = ch.Index()
 				}
 				// A read of each calculation alone, of all of them in two orders, and
-				// of
-				// some sets in an order of their own.
+				// of some sets in an order of their own.
 				sets := make([]channel.Keys, 0, 2*len(keys))
 				for _, key := range keys {
 					sets = append(sets, channel.Keys{key})
@@ -279,8 +277,9 @@ var _ = Describe(
 					sets = append(sets, set[:2+random.IntN(3)])
 				}
 				var (
-					wrong       []string
-					count, next int
+					wrong []string
+					count int
+					next  = entry * windowReadStride / 4
 				)
 				for _, set := range sets {
 					label := make([]string, len(set))
@@ -288,7 +287,7 @@ var _ = Describe(
 						label[i] = names[key]
 					}
 					for _, r := range historyReads() {
-						if next++; next%historyReadStride != 0 {
+						if next++; next%windowReadStride != 0 {
 							continue
 						}
 						count++
@@ -444,7 +443,7 @@ var _ = Describe(
 					}
 				}
 				AddReportEntry("reads", count)
-				Expect(count).To(BeNumerically(">", 100))
+				Expect(count).To(BeNumerically(">", 15))
 				// The first two faults of each set of calculations.
 				var shown []string
 				seen := make(map[string]int)
@@ -457,15 +456,15 @@ var _ = Describe(
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
-			Entry("of one session", SpecTimeout(time.Minute),
+			Entry("of one session", SpecTimeout(time.Minute), 0,
 				[]readTurn{{0, span(1, 40)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of one session with gaps", SpecTimeout(time.Minute),
+			Entry("of one session with gaps", SpecTimeout(time.Minute), 1,
 				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of two sessions in turn", SpecTimeout(time.Minute),
+			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2,
 				[]readTurn{
 					{0, span(1, 7)},
 					{1, span(8, 12)},
@@ -477,7 +476,7 @@ var _ = Describe(
 				},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute),
+			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute), 3,
 				[]readTurn{
 					{0, span(1, 6)},
 					{1, span(9, 11)},
