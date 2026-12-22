@@ -328,24 +328,14 @@ class TestChannel:
         fake_keys = [1234, 5781, 99123]
         assert client.channels.retrieve(fake_keys) == []
 
-    def test_retrieve_numeric_string(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        names = [ch.name for ch in indexed_pair]
-        channels = client.channels.retrieve(
-            [str(indexed_pair[0].key), str(indexed_pair[1].key)]
-        )
-        for channel in channels:
-            assert channel.name in names
-
-    def test_retrieve_bad_numeric_string(self, client: sy.Synnax) -> None:
-        ch1 = client.channels.create(
+    def test_retrieve_digits_as_a_path(self, client: sy.Synnax) -> None:
+        """Should read a string of digits as a path, and an int as a key."""
+        ch = client.channels.create(
             data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
-
-        # Should get first channel since the numeric string gets converted to a key
-        result_channel = client.channels.retrieve(str(ch1.key))
-        assert result_channel.name == ch1.name
+        with pytest.raises(sy.NotFoundError, match=f"{ch.key} does not exist"):
+            client.channels.retrieve(str(ch.key))
+        assert client.channels.retrieve(ch.key).name == ch.name
 
     def test_retrieve_names_exactly(self, client: sy.Synnax) -> None:
         """Should match each name in a list exactly and never as a pattern"""
@@ -905,7 +895,7 @@ class TestChannelRetriever:
         b = client.channels.create(
             data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
-        found = client.channels._retriever.look_up([a.key, b.name, a.name, str(b.key)])
+        found = client.channels._retriever.look_up([a.key, b.name, a.name, b.key])
         assert [ch.key for ch in found] == [a.key, b.key, a.key, b.key]
 
     def test_look_up_not_found(self, client: sy.Synnax) -> None:
@@ -1118,6 +1108,17 @@ class TestChannelGroup:
         )
         return ch, f"{g.name}.{ch.name}"
 
+    def test_top_level(self, client: sy.Synnax) -> None:
+        """Should return the channel of a name that is in no group, and nothing for a
+        name that finds none.
+        """
+        ch, _ = self.in_folder(client)
+        top = client.channels.create(
+            name=ch.name, data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        found = client.channels._retriever.top_level([ch.name, channel_name()])
+        assert [c.key for c in found] == [top.key]
+
     def test_retrieve_one_by_path(self, client: sy.Synnax) -> None:
         """Should look up one channel in a folder by its path."""
         ch, path = self.in_folder(client)
@@ -1143,12 +1144,12 @@ class TestChannelGroup:
         got = client.channels.retrieve(refs)
         assert sorted(c.key for c in got) == sorted([ch.key, top.key])
 
-    def test_read_digits_in_a_list_as_a_key(self, client: sy.Synnax) -> None:
-        """Should read a list member that holds only digits as a key."""
+    def test_read_digits_in_a_list_as_a_path(self, client: sy.Synnax) -> None:
+        """Should read a list member that holds only digits as a path."""
         top = client.channels.create(
             name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
-        got = client.channels.retrieve([str(top.key), channel_name()])
+        got = client.channels.retrieve([str(top.key), top.name])
         assert [c.key for c in got] == [top.key]
 
     def test_delete_by_path(self, client: sy.Synnax) -> None:

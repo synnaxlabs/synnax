@@ -22,20 +22,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// validateFields validates c and refuses a read of a path that another read binds.
+// validateFields validates c and refuses two reads that share a key or a path.
 func validateFields(c Camera) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
 	v := validate.New()
+	keys := make(set.Set[string], len(c.Reads))
 	paths := make(set.Set[string], len(c.Reads))
 	for i, r := range c.Reads {
+		field := "reads." + strconv.Itoa(i)
+		v.Ternaryf(field, keys.Contains(r.Key), "duplicates the key %s", r.Key)
 		v.Ternaryf(
-			"reads."+strconv.Itoa(i),
+			field,
 			paths.Contains(r.Path),
 			"duplicates the read of %s",
 			r.Path,
 		)
+		keys.Add(r.Key)
 		paths.Add(r.Path)
 	}
 	return v.Error()

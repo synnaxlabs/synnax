@@ -625,6 +625,7 @@ var _ = Describe("Reduce", func() {
 			Entry("string", telem.StringT, false),
 			Entry("json", telem.JSONT, false),
 			Entry("uuid", telem.UUIDT, false),
+			Entry("video", telem.VideoT, false),
 		)
 	})
 })

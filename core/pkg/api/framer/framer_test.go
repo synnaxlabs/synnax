@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -1188,6 +1189,9 @@ var _ = Describe("Framer", func() {
 		)
 
 		Describe("The index of a written channel on the pointer log", func() {
+			// pickedClock is the first clock key that storage picks, which names no
+			// channel.
+			const pickedClock = uint32(1<<20 | 1<<19)
 			for fsName, openFS := range FileSystems {
 				Context("FS:"+fsName, func() {
 					var (
@@ -1205,6 +1209,16 @@ var _ = Describe("Framer", func() {
 							GinkgoT().Context(),
 							storage.LayerConfig{
 								TSFS: openFS(),
+								ClockKeys: func(
+									_ context.Context,
+									n int,
+								) ([]cesium.ChannelKey, error) {
+									keys := make([]cesium.ChannelKey, n)
+									for i := range keys {
+										keys[i] = pickedClock + uint32(i)
+									}
+									return keys, nil
+								},
 							},
 						))
 						node := testutil.NewNode(
@@ -1318,6 +1332,25 @@ var _ = Describe("Framer", func() {
 							func(ctx SpecContext) {
 								client, done := open(ctx, 100, indexed, idx)
 								Expect(ack.Clocks).To(Equal(channel.Keys{idx.Key()}))
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should hold the clock that storage picked for a channel "+
+								"with no index",
+							func(ctx SpecContext) {
+								free := channel.Channel{
+									Name:     UniqueChannelName(),
+									DataType: telem.Float64T,
+								}
+								Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+									return l.Channel.NewWriter(tx).Create(ctx, &free)
+								})).To(Succeed())
+								keys = channel.Keys{indexed.Key(), free.Key()}
+								client, done := open(ctx, 100, indexed, idx, free)
+								Expect(ack.Clocks).To(Equal(
+									channel.Keys{idx.Key(), channel.Key(pickedClock)},
+								))
 								closeWriter(client, done)
 							},
 						)
@@ -2470,6 +2503,59 @@ var _ = Describe("Framer", func() {
 					).UntimedKeys).To(BeEmpty())
 				},
 			)
+		})
+
+		Describe("Calculations of a channel with no index", func() {
+			var calc channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				data = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				calc = createCalculated(ctx, data)
+				w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{data.Key()},
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[data.Key()], data.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2),
+						telem.NewSeriesV[float32](1, 2),
+					},
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			})
+			reader := func(ctx SpecContext) freighter.Context {
+				GinkgoHelper()
+				return readerCtx(ctx, data, calc)
+			}
+
+			It("Should read the time of the calculation for a subject that may read "+
+				"only it and its input", func(ctx SpecContext) {
+				fr := read(reader(ctx), apiframer.ReadRequest{
+					Keys: channel.Keys{calc.Key()},
+				})
+				stamps := fr.TimeOf(calc.Key())
+				Expect(stamps.Series).To(HaveLen(1))
+				Expect(stamps.Series[0]).To(
+					MatchSeriesDataV(telem.SecondTS, 2*telem.SecondTS),
+				)
+			})
+
+			It("Should accept a read of the calculation that includes timestamps", func(
+				ctx SpecContext,
+			) {
+				Expect(MustSucceed(apiSvc.Read(reader(ctx), apiframer.ReadRequest{
+					Keys:               channel.Keys{calc.Key()},
+					TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
+					TimestampsIncluded: true,
+				})).UntimedKeys).To(BeEmpty())
+			})
 		})
 
 		Describe("Calculations of a virtual channel with an index", func() {

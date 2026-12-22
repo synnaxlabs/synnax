@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apivideo "github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -53,7 +52,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the video views that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createVideo(ctx, "leave-out-granted")
 		createVideo(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -101,20 +100,14 @@ var _ = Describe("Create", func() {
 			Expect(second.Videos[0].Name).To(Equal(key))
 		})
 
-		It("Should return a not found error for a deleted video view", func(
-			ctx SpecContext,
-		) {
-			first := MustSucceed(send(ctx, key))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Video.NewWriter(tx).Delete(ctx, first.Videos[0].Key)
-			})).To(Succeed())
-			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apivideo.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Video.NewWriter(tx).Delete(ctx, res.Videos[0].Key)
+				})).To(Succeed())
+			},
+		)
 	})
 
 	It("Should stamp the dispatch key onto the create broadcast", func(
@@ -135,7 +128,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should refuse the create without create on the video view",
 		func(ctx SpecContext) {
-			u := newUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grant(
 				ctx,
 				access.ActionUpdate,
@@ -190,7 +183,7 @@ var _ = Describe("Delete", func() {
 		v video.Video
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		v = createVideo(ctx, "Deleted")
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
@@ -246,7 +239,7 @@ var _ = Describe("Dispatch", func() {
 		v video.Video
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		v = createVideo(ctx, "Dispatched")
 	})
 	dispatchAs := func(ctx SpecContext, acts ...video.Action) (apivideo.DispatchResponse, error) {
@@ -347,14 +340,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest = project.Project{Name: "Create destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
+			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -402,7 +388,7 @@ var _ = Describe("Create in a group", func() {
 
 var _ = Describe("Create with an owner", func() {
 	It("Should refuse the create without update on the owner", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(
 			ctx,
 			access.ActionCreate,
@@ -425,17 +411,10 @@ var _ = Describe("Dispatch of a move", func() {
 		rec    *Recorder[video.Key, video.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
+		u = CreateUser(ctx, db, svc)
 		target = createVideo(ctx, "Moved")
 		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &dest)
-		})).To(Succeed())
-		destG = group.Group{Name: "Destination", Parent: new(dest.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &destG)
-		})).To(Succeed())
+		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
 		rec = &Recorder[video.Key, video.Action]{}
 	})
 	setGroup := func(k group.Key) video.Action {

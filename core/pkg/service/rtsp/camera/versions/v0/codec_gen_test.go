@@ -66,8 +66,12 @@ var _ = Describe("Codec", func() {
 				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-				Reads:     []v0.Read{{Path: "test_10", Channel: channel.Key(12)}},
-				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Reads: []v0.Read{{
+					Key:     "test_10",
+					Path:    "test_11",
+					Channel: channel.Key(13),
+				}},
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			}),
 			Entry("zero values", v0.Camera{
 				Key:       uuid.Nil(),
@@ -106,8 +110,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.Read{Path: "test_1", Channel: channel.Key(3)}),
-			Entry("zero values", v0.Read{Path: "", Channel: channel.Key(0)}),
+			Entry("fully populated", v0.Read{
+				Key:     "test_1",
+				Path:    "test_2",
+				Channel: channel.Key(4),
+			}),
+			Entry("zero values", v0.Read{
+				Key:     "",
+				Path:    "",
+				Channel: channel.Key(0),
+			}),
 		)
 	})
 })
@@ -137,8 +149,12 @@ func BenchmarkEncodeDecodeCamera(b *testing.B) {
 		Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 		Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-		Reads:     []v0.Read{{Path: "test_10", Channel: channel.Key(12)}},
-		Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+		Reads: []v0.Read{{
+			Key:     "test_10",
+			Path:    "test_11",
+			Channel: channel.Key(13),
+		}},
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -156,7 +172,11 @@ func BenchmarkEncodeDecodeCamera(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeRead(b *testing.B) {
-	seed := v0.Read{Path: "test_1", Channel: channel.Key(3)}
+	seed := v0.Read{
+		Key:     "test_1",
+		Path:    "test_2",
+		Channel: channel.Key(4),
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -223,8 +243,12 @@ func FuzzDecodeCamera(f *testing.F) {
 			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-			Reads:     []v0.Read{{Path: "test_10", Channel: channel.Key(12)}},
-			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Reads: []v0.Read{{
+				Key:     "test_10",
+				Path:    "test_11",
+				Channel: channel.Key(13),
+			}},
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -290,7 +314,11 @@ func FuzzDecodeCamera(f *testing.F) {
 
 func FuzzDecodeRead(f *testing.F) {
 	{
-		seed := v0.Read{Path: "test_1", Channel: channel.Key(3)}
+		seed := v0.Read{
+			Key:     "test_1",
+			Path:    "test_2",
+			Channel: channel.Key(4),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -298,7 +326,11 @@ func FuzzDecodeRead(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Read{Path: "", Channel: channel.Key(0)}
+		seed := v0.Read{
+			Key:     "",
+			Path:    "",
+			Channel: channel.Key(0),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

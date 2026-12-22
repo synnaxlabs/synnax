@@ -37,7 +37,7 @@ echo "=========================="
 echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
 
 # Create keychain if it doesn't exist
-if ! security list-keychains -d user | grep -q "$KEYCHAIN_NAME"; then
+if ! grep -q "$KEYCHAIN_NAME" <<< "$(security list-keychains -d user)"; then
     echo "Creating new keychain: $KEYCHAIN_NAME"
     security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
     CURRENT_KEYCHAINS=$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')

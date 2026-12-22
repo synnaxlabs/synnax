@@ -24,8 +24,8 @@ import (
 // Key is a unique identifier for a grant.
 type Key = v0.Key
 
-// Grant lets a subject read secrets once, such as for a rack to test a connection
-// before the device that uses them is saved.
+// Grant lets a subject run one command once with secrets and certificates, such as for
+// a rack to test a connection before the device that uses them is saved.
 type Grant struct {
 	// Key is the unique identifier for this grant.
 	Key Key `json:"key" msgpack:"key"`

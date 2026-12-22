@@ -20,12 +20,12 @@ const registerValueZSchema = z.object({
   dataType: z.string().default("uint16"),
   /**
    * bytesSwapped is true when the byte order within each 16-bit word is swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
   bytesSwapped: zod.nullToUndefined(z.boolean()),
   /**
    * wordsSwapped is true when the word order of multi-register values is swapped. When
-   * absent, the device's word order applies.
+   * absent, the words_swapped of the server connection applies.
    */
   wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
@@ -88,7 +88,7 @@ const registerStringZSchema = z.object({
   length: zod.uint16.min(1).max(250),
   /**
    * bytesSwapped is true when the two characters of each register are swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
   bytesSwapped: zod.nullToUndefined(z.boolean()),
 });

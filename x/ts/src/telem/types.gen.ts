@@ -29,8 +29,15 @@ export enum DataTypeCode {
   bytes = 14,
   json = 15,
   boolean = 16,
+  video = 17,
 }
 export const dataTypeCodeZ = z.enum(DataTypeCode);
+
+export enum VideoCodec {
+  h264 = 1,
+  h265 = 2,
+}
+export const videoCodecZ = z.enum(VideoCodec);
 
 export const DATA_TYPE_NAMES = [
   "float64",
@@ -49,6 +56,7 @@ export const DATA_TYPE_NAMES = [
   "string",
   "json",
   "bytes",
+  "video",
 ] as const;
 const dataTypeNameZSchema = z.enum(DATA_TYPE_NAMES);
 type DataTypeNameZSchema = typeof dataTypeNameZSchema;

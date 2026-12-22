@@ -553,7 +553,10 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
-	return c.targetFunc(typ, goName, oldName, newName, form.Target, form.TypeParams)
+	return c.targetFunc(
+		typ, goName, oldName, newName,
+		withDefaults(form.Target, form.TypeParams), form.TypeParams,
+	)
 }
 
 // targetFunc converts an alias or distinct type of typ through the fields of the
@@ -612,9 +615,9 @@ func (c *collector) newTargetForm(
 	var target resolution.TypeRef
 	switch form := newType.Form.(type) {
 	case resolution.AliasForm:
-		target = form.Target
+		target = withDefaults(form.Target, form.TypeParams)
 	case resolution.DistinctForm:
-		target = form.Base
+		target = withDefaults(form.Base, form.TypeParams)
 	default:
 		return newSF
 	}
@@ -622,6 +625,14 @@ func (c *collector) newTargetForm(
 		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
 	}
 	return newSF
+}
+
+// withDefaults fills each defaulted type parameter of tparams in ref with its default,
+// as the generated Go type does.
+func withDefaults(
+	ref resolution.TypeRef, tparams []resolution.TypeParam,
+) resolution.TypeRef {
+	return resolution.SubstituteTypeRef(ref, resolution.TypeArgMap(tparams, nil))
 }
 
 // underlyingTarget resolves ref through any chain of aliases and distinct types to the
@@ -664,7 +675,10 @@ func (c *collector) distinctFunc(
 			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
-	return c.targetFunc(typ, goName, oldName, newName, form.Base, form.TypeParams)
+	return c.targetFunc(
+		typ, goName, oldName, newName,
+		withDefaults(form.Base, form.TypeParams), form.TypeParams,
+	)
 }
 
 // mapFunc converts each value of the map that an alias or distinct type is. A map

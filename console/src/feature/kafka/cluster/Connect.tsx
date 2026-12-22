@@ -13,13 +13,11 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import {
-  type formSchema,
   type FormValues,
   useForm,
   ZERO_FORM_VALUES,
@@ -177,7 +175,7 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
-  const { form, save, status, variant } = useForm({
+  const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
@@ -186,43 +184,31 @@ const Connect = ({
       close(get(path.key).value);
     },
   });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
+  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "Kafka",
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Logo.Kafka />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <BrokersField />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Security">
-              <TransportFields />
-              <AuthFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.Logo.Kafka />}
+      header={HEADER}
+      namePlaceholder="Cluster name"
+      reason={reason}
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Connection">
+        <BrokersField />
+        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+      </Form.Section>
+      <Form.Section title="Security">
+        <TransportFields />
+        <AuthFields />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
@@ -244,11 +230,3 @@ export const NETWORK: PlatformDevice.Network = {
 };
 
 const HEADER = ["Kafka cluster", "Connect"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Cluster name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;

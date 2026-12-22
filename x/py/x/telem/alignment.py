@@ -70,7 +70,6 @@ class Alignment(int):
         elif sample_idx is not None:
             packed_value = _pack_alignment(int(value), sample_idx)
         elif isinstance(value, (int, np.integer)):
-            # Packed value or zero
             packed_value = int(value)
         else:
             raise TypeError(f"Cannot convert {type(value)} to Alignment")
@@ -81,11 +80,7 @@ class Alignment(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        return core_schema.no_info_after_validator_function(cls._validate, handler(int))
-
-    @classmethod
-    def _validate(cls, value: int) -> Alignment:
-        return cls(value)
+        return core_schema.no_info_after_validator_function(cls, handler(int))
 
     @property
     def domain_index(self) -> int:

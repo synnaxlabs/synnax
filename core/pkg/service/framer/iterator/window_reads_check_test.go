@@ -20,15 +20,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -51,114 +47,13 @@ var _ = Describe(
 			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
 			creator.DB, creator.Channel = node.DB, channelSvc
 		})
-		create := func(ctx SpecContext, name string) channel.Channel {
-			GinkgoHelper()
-			index := channel.Channel{
-				Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, &index)
-			ch := channel.Channel{
-				Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
-			return ch
-		}
-		// store writes scale times its second to ch at the stamps of turns. Each
-		// session has one writer, open over all turns.
-		store := func(
-			ctx SpecContext,
-			ch channel.Channel,
-			scale float32,
-			turns []readTurn,
-		) {
-			GinkgoHelper()
-			writers := make(map[int]*framer.Writer)
-			for _, t := range turns {
-				if writers[t.session] == nil {
-					name := fmt.Sprintf("%s_%d", ch.Name, t.session)
-					writers[t.session] = MustSucceed(node.Framer.OpenWriter(
-						ctx,
-						framer.WriterConfig{
-							Keys:           channel.Keys{ch.Index(), ch.Key()},
-							Start:          secs(t.seconds[0]),
-							Sync:           new(true),
-							Authorities:    []control.Authority{10},
-							ControlSubject: control.Subject{Name: name, Key: name},
-						},
-					))
-				}
-			}
-			for _, t := range turns {
-				w := writers[t.session]
-				authority := func(a control.Authority) {
-					GinkgoHelper()
-					Expect(w.SetAuthority(framer.WriterConfig{
-						Authorities: []control.Authority{a},
-					})).To(Succeed())
-				}
-				values := make([]float32, len(t.seconds))
-				for i, s := range t.seconds {
-					values[i] = scale * float32(s)
-				}
-				authority(200)
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{ch.Index(), ch.Key()},
-					[]telem.Series{
-						telem.NewSeries(stampsAt(t.seconds...)),
-						telem.NewSeries(values),
-					},
-				))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				authority(10)
-			}
-			for _, w := range writers {
-				Expect(w.Close()).To(Succeed())
-			}
-		}
-		// samples appends the value of key at each stamp of fr to values and stamps. It
-		// returns false when a series of key has no stamps in fr for its alignments.
-		samples := func(
-			fr framer.Frame,
-			key, index channel.Key,
-			stamps []telem.TimeStamp,
-			values []float32,
-		) ([]telem.TimeStamp, []float32, bool) {
-			for _, d := range fr.Get(key).Series {
-				if d.Len() == 0 {
-					continue
-				}
-				bounds, found, clock := d.AlignmentBounds(), false, index
-				if clock == 0 {
-					clock = channel.Key(d.Clock)
-				}
-				for _, t := range fr.Get(clock).Series {
-					held := t.AlignmentBounds()
-					if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
-						continue
-					}
-					from := int(bounds.Lower - held.Lower)
-					stamps = append(
-						stamps,
-						t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
-					)
-					found = true
-					break
-				}
-				if !found {
-					return stamps, values, false
-				}
-				values = append(values, d.Unmarshal[float32]()...)
-			}
-			return stamps, values, true
-		}
-
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
 			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
-				store(ctx, in, 1, turns)
-				store(ctx, slow, 100, slowTurns)
+				in := createIndexed(ctx, node, channelSvc, "table_in")
+				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				storeTurns(ctx, node, in, 1, turns)
+				storeTurns(ctx, node, slow, 100, slowTurns)
 				var stored []float64
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
@@ -191,7 +86,7 @@ var _ = Describe(
 							last = i
 						}
 					}
-					if last >= 0 && holds(stored, last, at-stored[last]) {
+					if last >= 0 {
 						onSlow = append(onSlow, sample{
 							at, float32(stored[last]) + 100*float32(at),
 						})
@@ -361,7 +256,7 @@ var _ = Describe(
 							}
 							for _, key := range set {
 								var ok bool
-								stamps[key], values[key], ok = samples(
+								stamps[key], values[key], ok = appendSamples(
 									iter.Value(),
 									key,
 									indexes[key],
@@ -383,12 +278,6 @@ var _ = Describe(
 							continue
 						}
 						for _, key := range set {
-							// A back read in chunks ends at a chunk with no output, as
-							// one
-							// of slow stamps past the last sample of table_in has.
-							if r.back && r.span == 0 && byKey[key].samples != nil {
-								continue
-							}
 							var (
 								wantStamps []telem.TimeStamp
 								wantValues []float32
@@ -495,25 +384,3 @@ var _ = Describe(
 		)
 	},
 )
-
-// holds returns whether a join holds the sample at stamps[at] for a stamp gap seconds
-// later: at most 3 times the median of its last 16 intervals, or with no limit when
-// fewer than 3 in 4 of them are near the median.
-func holds(stamps []float64, at int, gap float64) bool {
-	var spans []float64
-	for i := max(1, at-15); i <= at; i++ {
-		spans = append(spans, stamps[i]-stamps[i-1])
-	}
-	if len(spans) == 0 {
-		return true
-	}
-	slices.Sort(spans)
-	n := len(spans)
-	median, near := (spans[(n-1)/2]+spans[n/2])/2, 0
-	for _, s := range spans {
-		if s <= 2*median && median <= 2*s {
-			near++
-		}
-	}
-	return 4*near < 3*n || gap <= 3*median
-}

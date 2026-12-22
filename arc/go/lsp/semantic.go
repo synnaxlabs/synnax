@@ -94,7 +94,7 @@ func (s *Server) SemanticTokensFull(
 		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
@@ -246,7 +246,7 @@ func parameterMemberIdents(
 	for _, p := range text.Paths(tokens, imports) {
 		first := tokens[p.Idents[0]]
 		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
-		if scope.BodyInput(p.Name.Head) == nil {
+		if scope.BodyInput(p.Name) == nil {
 			continue
 		}
 		if out == nil {
@@ -615,7 +615,7 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(ctx, seg, placed[0])
+		e.emitInner(ctx, seg, placed[0].Tokens)
 		placed = placed[1:]
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}

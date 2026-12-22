@@ -62,12 +62,12 @@ func moveEdit(groups []group.Key, parent *group.Key) folderEdit {
 // seen by snap, with the picks of opts, and the token that ApplyRenameGroup checks. The
 // token holds name, so the plan of one name does not apply another. Each Arc and
 // calculation whose text names a path below the folder is an entry with the effect
-// update_text, and offers no choice. A record whose new text Arc cannot read, or whose
-// text does not parse, carries a note. A pick that names an entry or that is not a
-// choice, or a group that is not a channel folder, fails with a validation error. A
-// name that ApplyRenameGroup would refuse fails as group.Service.CheckRename does, so a
-// name whose holder opts.Allowed refuses fails only at the apply. pass is what
-// PrepareRenameGroup prepared, or nil.
+// update_text, and offers no choice. A record whose text does not parse, or holds a raw
+// format string that cannot hold the new path, carries a note. A pick that names an
+// entry or that is not a choice, or a group that is not a channel folder, fails with a
+// validation error. A name that ApplyRenameGroup would refuse fails as
+// group.Service.CheckRename does, so a name whose holder opts.Allowed refuses fails
+// only at the apply. pass is what PrepareRenameGroup prepared, or nil.
 func (s *Service) PlanRenameGroup(
 	ctx context.Context,
 	snap gorp.Snapshot,

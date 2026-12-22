@@ -131,7 +131,7 @@ describe("Readout form", () => {
     await waitFor(() => expect(value(path.enumeration)).toBe(created.key));
   });
 
-  it("should offer a channel of each data type", async () => {
+  it("should offer a channel of each data type but video", async () => {
     const term = id.create();
     const channels = await client.channels.create(
       [
@@ -142,6 +142,11 @@ describe("Readout form", () => {
         DataType.FLOAT32,
       ].map((dataType, i) => ({ name: `${term}_${i}`, dataType, virtual: true })),
     );
+    const video = await client.channels.create({
+      name: `${term}_video`,
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
     const { findByRole } = render();
     fireEvent.click(await findByRole("button", { name: /channel/i }));
     fireEvent.change(await screen.findByPlaceholderText(/search/i), {
@@ -149,6 +154,7 @@ describe("Readout form", () => {
     });
     const list = await screen.findByRole("listbox");
     for (const ch of channels) await within(list).findByText(ch.name);
+    expect(within(list).queryByText(video.name)).toBeNull();
   });
 
   it("should offer every field of a number", async () => {

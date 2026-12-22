@@ -92,6 +92,12 @@ var _ = Describe("Data types", func() {
 				DataTypes: map[channel.Key]telem.DataType{idx: telem.Int64T},
 			}
 		}, "is an index of type timestamp, so the writer cannot write it as int64"),
+		Entry("video for a stored channel", func() writer.Config {
+			return writer.Config{
+				Keys:      channel.Keys{idx, ch},
+				DataTypes: map[channel.Key]telem.DataType{ch: telem.VideoT},
+			}
+		}, "is not virtual, so the writer cannot write it as video"),
 	)
 
 	It("Should open with the type of an index named", func(ctx SpecContext) {

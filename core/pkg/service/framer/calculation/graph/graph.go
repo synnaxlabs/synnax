@@ -339,8 +339,12 @@ func (g *Graph) updateSingle(
 		return err
 	}
 
-	// Assign to new group (may be same or different)
-	newGroupID := g.assignToGroup(baseDeps, newCalcDeps)
+	// A calculation stays in its group while its reads fit, so an update that changes
+	// no read moves nothing.
+	newGroupID := oldGroupID
+	if len(newCalcDeps) > 0 || !baseDeps.IsSubsetOf(g.groups[oldGroupID].baseDeps) {
+		newGroupID = g.assignToGroup(baseDeps, newCalcDeps)
+	}
 
 	// Update channel info with new data while preserving reference counts
 	// Do this BEFORE recalculating group base deps so the new module is used

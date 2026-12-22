@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -195,6 +197,19 @@ var _ = Describe("Pacer", Ordered, func() {
 	}
 	stamps := func(series []telem.Series) []telem.TimeStamp {
 		return merged(series).Unmarshal[telem.TimeStamp]()
+	}
+	// outputStamps returns the stamps of the samples of key in out.
+	outputStamps := func(
+		out map[channel.Key][]telem.Series,
+		key channel.Key,
+	) []telem.TimeStamp {
+		var fr framer.Frame
+		for k, series := range out {
+			for _, s := range series {
+				fr = fr.Append(k, s)
+			}
+		}
+		return stamps(fr.TimeOf(key).Series)
 	}
 
 	Describe("Two clocks", func() {
@@ -397,6 +412,9 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(values(out[joined.Key()])).To(Equal(
 					[]float32{6, 7, 8, 9, 116, 117, 118, 119},
 				))
+				Expect(outputStamps(out, joined.Key())).To(Equal(
+					stampsAt(append(span(1, 4), span(11, 14)...)...),
+				))
 			},
 			Entry("that comes first", "copies_first", true),
 			Entry("that comes last", "copies_last", false),
@@ -427,6 +445,111 @@ var _ = Describe("Pacer", Ordered, func() {
 			))
 		}, NodeTimeout(time.Minute))
 
+		// The check of converted data cuts the samples whose stamps fall. A read before
+		// it meets them.
+		DescribeTable("Should give a read of a held input that falls only samples at "+
+			"their stored stamps, or the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("falls_%d", chunk)
+				fast, _ := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				_, index := create(ctx, name+"_slow", []float64{1, 2, 3, 4, 9}, tens)
+				overwrite(disk, index, stampsAt(1, 2, 3, 4, 9), stampsAt(1, 5, 4, 5, 9))
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []telem.Series
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					got = append(got, iter.Value().Get(calc.Key()).Series...)
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				if chunk == 100 {
+					Expect(err).ToNot(HaveOccurred())
+				}
+				var sums []float32
+				if len(got) > 0 {
+					sums = values(got)
+				}
+				if err != nil {
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+				} else {
+					Expect(sums).To(HaveLen(10))
+				}
+				for i, sum := range sums {
+					// The slow channel holds 10 at 1 s, 20 and then 40 at 5 s, 30 at
+					// 4 s, and 90 at 9 s.
+					held := []float32{10}
+					switch {
+					case i >= 8:
+						held = []float32{90}
+					case i >= 4:
+						held = []float32{20, 40}
+					}
+					Expect(held).To(ContainElement(sum - float32(1000*(i+1))))
+				}
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
+
+		DescribeTable("Should read on past a whole chunk of a primary that falls, or "+
+			"give the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("primary_falls_%d", chunk)
+				fast, index := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				create(ctx, name+"_slow", []float64{1, 5, 8}, tens)
+				overwrite(
+					disk,
+					index,
+					stampsAt(span(1, 10)...),
+					stampsAt(1, 7, 2, 3, 4, 5, 6, 8, 9, 10),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []float32
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					series := iter.Value().Get(calc.Key()).Series
+					if len(series) > 0 {
+						got = append(got, values(series)...)
+					}
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				want := []float32{1010, 2050, 8080, 9080, 10080}
+				if err != nil {
+					Expect(chunk).To(BeNumerically("<", 100))
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+					want = want[:len(got)]
+				}
+				Expect(got).To(HaveExactElements(want))
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
+
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
 		) {
@@ -448,8 +571,8 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should look back a held calculated input on the channel that stamps it, "+
 			"not on another channel of its index", func(ctx SpecContext) {
 			create(ctx, "base_fast", span(1, 10), seconds)
-			// base_other comes first on the index, and its last 17 samples before 9 s
-			// all lie after the last sample of base_slow.
+			// base_other comes first on the index, and its last sample before 9 s lies
+			// after the last sample of base_slow.
 			other, index := create(ctx, "base_other", []float64{1}, seconds)
 			slow := &channel.Channel{
 				Name:       "base_slow",
@@ -507,7 +630,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
 		})
 
-		It("Should give no output past the hold limit, and a new series after it",
+		It("Should hold the last sample of an input over a gap of its samples",
 			func(ctx SpecContext) {
 				create(ctx, "gap_fast", span(1, 25), seconds)
 				slow, slowIndex := create(ctx, "gap_slow", span(1, 5), tens)
@@ -522,15 +645,20 @@ var _ = Describe("Pacer", Ordered, func() {
 					iterator.AutoSpan,
 				)
 				Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
-					stampsAt(slices.Concat(span(1, 8), span(20, 25))...),
+					stampsAt(span(1, 25)...),
 				))
-				Expect(values(out[calc.Key()])).To(Equal([]float32{
-					11, 22, 33, 44, 55, 56, 57, 58, 220, 231, 242, 253, 264, 265,
-				}))
-				Expect(slices.ContainsFunc(
-					out[calc.Key()],
-					func(s telem.Series) bool { return s.TimeRange.Start == secs(20) },
-				)).To(BeTrue())
+				want := make([]float32, 0, 25)
+				for s := range 25 {
+					fast, slow := s+1, s+1
+					switch {
+					case fast > 24:
+						slow = 24
+					case fast > 5 && fast < 20:
+						slow = 5
+					}
+					want = append(want, float32(fast+10*slow))
+				}
+				Expect(values(out[calc.Key()])).To(Equal(want))
 			},
 		)
 
@@ -564,12 +692,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}
 				primary := fastSeconds
 				if slowPrimary {
-					// The fast input holds no sample across its gap, so the slow stamps
-					// inside the gap get no output.
-					calc.Primary, primary = new(slow.Key()), slices.DeleteFunc(
-						slices.Clone(slowSeconds),
-						func(s float64) bool { return s > 600 && s < 1200 },
-					)
+					calc.Primary, primary = new(slow.Key()), slowSeconds
 				}
 				out := MustSucceed(creator.Create(ctx, calc))
 				got := read(ctx, iterator.Config{
@@ -623,6 +746,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}
 				Expect(values(got[double.Key()])).To(Equal(doubled))
 				Expect(values(got[joined.Key()])).To(Equal(want))
+				Expect(outputStamps(got, joined.Key())).To(Equal(stampsAt(primary...)))
 			},
 			Entry("beside another calculation of the primary", "gaps_beside", false),
 			Entry("that is a calculation", "gaps_nested", true),
@@ -670,13 +794,13 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
-		It("Should give a latest read fewer values past the hold limit of an input",
+		It("Should give a latest read all its values after an input stopped",
 			func(ctx SpecContext) {
-				create(ctx, "latest_stale_fast", span(1, 10), seconds)
-				create(ctx, "latest_stale_slow", span(1, 3), tens)
+				create(ctx, "latest_quiet_fast", span(1, 10), seconds)
+				create(ctx, "latest_quiet_slow", span(1, 3), tens)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "latest_stale",
-					Expression: "return latest_stale_fast + latest_stale_slow",
+					Name:       "latest_quiet",
+					Expression: "return latest_quiet_fast + latest_quiet_slow",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:      []channel.Key{calc.Key()},
@@ -686,11 +810,30 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(values(iter.Value().Get(calc.Key()).Series)).
-					To(Equal([]float32{36}))
+					To(Equal([]float32{36, 37, 38, 39, 40}))
 				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
-					To(Equal(stampsAt(6)))
+					To(Equal(stampsAt(6, 7, 8, 9, 10)))
 				Expect(iter.Close()).To(Succeed())
 			})
+
+		It("Should hold a sample from one day before the read start", func(
+			ctx SpecContext,
+		) {
+			const day = 86_400
+			create(ctx, "day_fast", span(day+1, day+5), seconds)
+			create(ctx, "day_slow", []float64{1}, tens)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "day",
+				Expression: "return day_fast + day_slow",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(day + 1), End: secs(day + 4)},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{day + 11, day + 12, day + 13},
+			))
+		})
 
 		It("Should reduce the output of a point limit read", func(ctx SpecContext) {
 			create(ctx, "limited_fast", span(1, 100), seconds)

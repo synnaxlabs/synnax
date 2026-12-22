@@ -17,11 +17,8 @@ import "github.com/synnaxlabs/x/validate"
 // reports as required.
 func CheckFolderName(name string) (string, error) {
 	name = normalizeName(name)
-	if name == "" || isPathSegment(name) {
-		return name, nil
+	if err := checkSegment(name); err != nil {
+		return "", validate.PathedError(err, "name")
 	}
-	return "", validate.PathedError(validate.Errorf(
-		"'%s' must hold a visible character, and no '.' or invisible character",
-		name,
-	), "name")
+	return name, nil
 }
