@@ -1244,7 +1244,8 @@ class TestWriteFrameAdapter:
                     raise sy.NotFoundError(f"{refs} does not exist")
                 return [by_key[r] for r in lookups if isinstance(r, int)]
 
-        adapter = WriteFrameAdapter(retriever=Retriever())  # type: ignore[arg-type]
+        retriever: Any = Retriever()
+        adapter = WriteFrameAdapter(retriever=retriever)
         adapter.update([ch.key for ch in channels])
         return adapter
 
@@ -1396,13 +1397,14 @@ class TestWriteFrameAdapter:
             def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
                 return [ch for ch in channels if ch.name in names]
 
+        retriever: Any = Retriever()
         stream = Mock()
         client = Client(
             stream_client=stream,
             async_client=Mock(),
             unary_client=Mock(),
             file_transport=Mock(),
-            retriever=Retriever(),  # type: ignore[arg-type]
+            retriever=retriever,
             deleter=Mock(),
             registry=Mock(),
         )
