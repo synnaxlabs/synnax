@@ -21,19 +21,21 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
-// logView holds the Channels of a home clock, of the keys of a read on it, and of every
-// other clock that the segments of those keys name, for one call of the read. It loads
-// them from one request of the state's owner, at the first seek of each step of the
-// call in which the state published. A load guesses the clocks of the last load, and
+// logView holds the Channels of the keys of a read, and of every clock that their
+// segments name, for one call of the read. It loads them all from one request of the
+// state's owner, at the first seek of each step of the call in which the state
+// published, so a step reads one state. A load guesses the clocks of the last load, and
 // loads again when a key names another. A key that a load drops keeps its last Channel
-// for the rest of the call, and so does every key once a load drops a clock or cuts its
-// stamps, since the keys take their stamps from the clocks. The cover of the engine
+// for the rest of the call. When a load drops a clock or cuts its stamps, so do that
+// clock, each key that it times, each other clock of those keys, and so on, since the
+// keys take their stamps from the clocks. The cover of the engine
 // keeps the segments of a kept Channel until the call ends and parks the view, so a
 // read holds no file between its calls. A park keeps the Channels of a view that holds
 // one load with no frozen or failed key, and the next call takes them back when it
@@ -42,19 +44,16 @@ import (
 //
 // Of a key that parts hold, a load reads only the records that the read can reach:
 // those in the bounds for a data key, and for a clock also those back to the start of a
-// range of a data key that the bounds cut, since a lookup counts the samples from
+// range that it times and that the bounds cut, since a lookup counts the samples from
 // there. A step of a cursor reads no part.
 type logView struct {
 	e   *engine
 	ins alamos.Instrumentation
-	// keys holds the home clock, each key of the read on it, and then each clock of
-	// extra, and chs their Channels. next is the array that the next load fills. live
-	// counts the keys that do not keep their last Channel, whose Channels came from the
-	// load of cur.
+	// keys holds the data keys of the read, and then its clocks, and chs their
+	// Channels. next is the array that the next load fills. live counts the keys that
+	// do not keep their last Channel, whose Channels came from the load of cur.
 	keys []ChannelKey
 	chs  []viewKey
-	// want counts the data keys that the open of the read has yet to add, until grow.
-	want int
 	next []*state.Channel
 	live int
 	cur  uint64
@@ -66,11 +65,8 @@ type logView struct {
 	// kept is true from a park that kept the Channels of the load of cur until the next
 	// load takes them back or drops them, or new bounds drop them.
 	kept bool
-	// bounds are the bounds of the data cursors, and reach the stamps that the clocks
-	// must hold: the bounds, and from the start of each range of a data key that a load
-	// found at their start. It shrinks only with new bounds, since a cursor can hold an
-	// older load. Each End is exclusive.
-	bounds, reach telem.TimeRange
+	// bounds are the bounds of the data cursors. Their End is exclusive.
+	bounds telem.TimeRange
 	// A bounds change can require another load at the same count.
 	moved bool
 	// loads holds the registered count of each load whose Channels a key or a data
@@ -79,11 +75,20 @@ type logView struct {
 	// cursors holds the data cursors of the view. The Close of the last releases every
 	// use.
 	cursors []*logCursor
-	// extra holds each clock after the home clock that a load found.
-	extra []*viewClock
+	// clocks holds the clocks of the read in the order of keys: those of the newest
+	// segments, and those that a load found. byClock finds them in a read on more than
+	// maxScannedClocks clocks.
+	clocks  []*viewClock
+	byClock map[ChannelKey]*viewClock
+	// sources holds the source of each data key, also of one that joins after the open.
+	// The open sizes it, and it never moves, since the cursors keep their sources.
+	sources []logSource
 	// The arrays back keys, chs, and next for a clock and one key, loads for two loads,
-	// and cursors for one data cursor, so a view that fits allocates none of them. A
-	// view must not be copied.
+	// cursors for one data cursor, sources for its source, and clocks for the clock
+	// clock0, so a view that fits allocates none of them. A view must not be copied.
+	clock0    viewClock
+	clockArr  [1]*viewClock
+	sourceArr [1]logSource
 	keyArr    [2]ChannelKey
 	chArr     [2]viewKey
 	nextArr   [2]*state.Channel
@@ -96,6 +101,9 @@ type logView struct {
 type viewKey struct {
 	ch  *state.Channel
 	win *checkpoint.Window
+	// outside is true for a data key that parts hold and that has no sample in the
+	// bounds. It has no window, so it reads no part.
+	outside bool
 	// A frozen key keeps ch and the use of count, the load of ch, so the files that ch
 	// names stay until the call ends. It reads windows of its parts as a live key does.
 	frozen bool
@@ -120,64 +128,196 @@ type viewLoad struct {
 	uses  int
 }
 
-// viewClock is a clock of a view after its home clock: the source of its key, and its
-// index.
+// viewClock is a clock of a view: the source of its key, and its index.
 type viewClock struct {
 	src logSource
 	idx index.Domain
+	// start is the first stamp that the clock must hold: the start of the bounds, or of
+	// an earlier range that the clock times and a load found there. It moves forward
+	// only with new bounds, since a cursor can hold an older load.
+	start telem.TimeStamp
+	// cut is true while a freeze finds that the clock keeps its last Channel.
+	cut bool
 }
 
-// init sets up v for e with clock as its home clock. v must be zero.
-func (v *logView) init(e *engine, ins alamos.Instrumentation, clock ChannelKey) {
+// maxScannedClocks is the most clocks of a read that a lookup finds by a scan. A read
+// on more clocks finds them in a map, so its open stays linear in the channels.
+const maxScannedClocks = 8
+
+// newLogView returns a view of e with room for keys data keys, from the pool of e when
+// it holds one.
+func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
+	v, ok := e.views.Get().(*logView)
+	if !ok {
+		v = &logView{}
+	} else if invariants.Enabled && v.e != nil {
+		panic("cesium: the engine pools a pointer log view that its free did not clear")
+	}
 	v.e, v.ins = e, ins
-	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
-	v.loads, v.cursors = v.loadArr[:0], v.cursorArr[:0]
-	v.add(clock)
+	if v.keys == nil {
+		v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
+		v.loads, v.cursors, v.sources = v.loadArr[:0], v.cursorArr[:0], v.sourceArr[:0]
+		v.clockArr[0] = &v.clock0
+		v.clocks = v.clockArr[:0]
+	}
+	v.keys = slices.Grow(v.keys, keys+1)
+	v.chs = slices.Grow(v.chs, keys+1)
+	v.next = slices.Grow(v.next, keys+1)
+	v.cursors = slices.Grow(v.cursors, keys)
+	v.sources = slices.Grow(v.sources, keys)[:keys]
+	return v
 }
 
-// grow sizes the keys of v for the want data keys that the open of the read adds, so
-// the open grows them once.
-func (v *logView) grow() {
-	n := len(v.keys) + v.want
-	v.keys = slices.Grow(v.keys, v.want)
-	v.chs = slices.Grow(v.chs, v.want)
-	v.next = slices.Grow(v.next, n)
-	v.cursors = slices.Grow(v.cursors, v.want)
-	v.want = 0
+// free clears v and gives it back to its engine. The iterators of the read must be
+// closed, and v must not be used after it. v keeps its empty arrays and its cleared
+// clocks for the next read.
+func (v *logView) free() {
+	e := v.e
+	clear(v.chs)
+	clear(v.next)
+	clear(v.loads)
+	clear(v.cursors)
+	clear(v.sources)
+	clear(v.byClock)
+	for _, x := range v.clocks {
+		*x = viewClock{}
+	}
+	*v = logView{
+		keys:    v.keys[:0],
+		chs:     v.chs[:0],
+		next:    v.next[:0],
+		loads:   v.loads[:0],
+		cursors: v.cursors[:0],
+		sources: v.sources[:0],
+		clocks:  v.clocks[:0],
+		byClock: v.byClock,
+		// clocks can still be on the array, which holds clock0.
+		clockArr: [1]*viewClock{&v.clock0},
+	}
+	e.views.Put(v)
 }
 
-// add adds clock to the keys of v, and returns its index.
-func (v *logView) add(clock ChannelKey) int {
-	v.keys = append(v.keys, clock)
+// clock returns the clock of v with key, or nil.
+func (v *logView) clock(key ChannelKey) *viewClock {
+	if len(v.byClock) > 0 {
+		return v.byClock[key]
+	}
+	for _, x := range v.clocks {
+		if v.keys[x.src.nth] == key {
+			return x
+		}
+	}
+	return nil
+}
+
+// addClock adds the clock key to the end of the keys of v, unless v holds it, and
+// returns it.
+func (v *logView) addClock(key ChannelKey) *viewClock {
+	if x := v.clock(key); x != nil {
+		return x
+	}
+	n := len(v.clocks)
+	v.clocks = slices.Grow(v.clocks, 1)[:n+1]
+	if v.clocks[n] == nil {
+		v.clocks[n] = &viewClock{}
+	}
+	x := v.clocks[n]
+	x.src = logSource{view: v, nth: len(v.keys), clock: true}
+	x.start = v.bounds.Start
+	x.idx = index.Domain{
+		Instrumentation: v.ins,
+		DB:              &x.src,
+		Channel:         clockChannel(key),
+	}
+	v.keys = append(v.keys, key)
 	v.chs = append(v.chs, viewKey{})
 	v.live++
-	return len(v.keys) - 1
+	switch {
+	case len(v.byClock) > 0:
+		v.byClock[key] = x
+	case len(v.clocks) > maxScannedClocks:
+		if v.byClock == nil {
+			v.byClock = make(map[ChannelKey]*viewClock, 2*len(v.clocks))
+		}
+		for _, x := range v.clocks {
+			v.byClock[v.keys[x.src.nth]] = x
+		}
+	}
+	return x
 }
 
-// join adds the data key to the keys of v, before the clocks of extra, and returns its
-// index. No call of the read may run, so v holds no load and no clock has a cursor. The
-// next seek loads v anew, since a load that the last park kept lacks key.
-func (v *logView) join(key ChannelKey) int {
+// join adds the data key and clock, the clock of its newest segment, to v, and returns
+// the source of the key and the index of the clock. No call of the read may run, so v
+// holds no load and no clock has a cursor. The next seek loads v anew, since a load
+// that the last park kept lacks key.
+func (v *logView) join(key, clock ChannelKey) (*logSource, *index.Domain) {
 	if invariants.Enabled && v.loaded {
 		panic("cesium: a key joins a pointer log view that holds a load")
 	}
 	if v.kept {
 		v.unkeep()
 	}
-	i := len(v.keys) - len(v.extra)
+	i := len(v.keys) - len(v.clocks)
 	v.keys = slices.Insert(v.keys, i, key)
 	v.chs = slices.Insert(v.chs, i, viewKey{})
 	v.live++
-	for _, x := range v.extra {
+	for _, x := range v.clocks {
 		x.src.nth++
 	}
-	return i
+	s := &v.sources[i]
+	*s = logSource{view: v, nth: i}
+	return s, &v.addClock(clock).idx
 }
 
-// isClock reports whether key i of v is its home clock or a clock of extra.
-func (v *logView) isClock(i int) bool {
-	return i == 0 || i >= len(v.keys)-len(v.extra)
+var _ unary.Indexes = (*logView)(nil)
+
+// Of implements unary.Indexes. It panics when clock is not a clock of v, since every
+// range of a key of v comes from a load that added the clocks of the key.
+func (v *logView) Of(clock uint32) *index.Domain {
+	x := v.clock(clock)
+	if x == nil {
+		panic(errors.Newf("cesium: clock %d is not a clock of the read", clock))
+	}
+	return &x.idx
 }
+
+// names returns the lists of the clocks that the records of k name, or none for a key
+// outside the bounds, which reads no stamps.
+func (k viewKey) names() (lists [3][]uint32) {
+	if k.outside {
+		return lists
+	}
+	if lists[0] = k.clocks; k.ch != nil {
+		lists[1] = k.ch.Clocks()
+	}
+	if k.win != nil {
+		lists[2] = k.win.Clocks()
+	}
+	return lists
+}
+
+// countClocks returns the sum over the data keys of v of the clocks that each names,
+// and at least one for each key.
+func (v *logView) countClocks() int {
+	total := 0
+	for i := range len(v.keys) - len(v.clocks) {
+		lists, n := v.chs[i].names(), 0
+		for l, clocks := range lists {
+			for _, clock := range clocks {
+				if !slices.ContainsFunc(lists[:l], func(earlier []uint32) bool {
+					return slices.Contains(earlier, clock)
+				}) {
+					n++
+				}
+			}
+		}
+		total += max(1, n)
+	}
+	return total
+}
+
+// isClock reports whether key i of v is a clock.
+func (v *logView) isClock(i int) bool { return i >= len(v.keys)-len(v.clocks) }
 
 // bound sets the bounds of the data cursors of v, which all get the same ones. The next
 // seek loads again when the last load read only the parts that the last bounds reach.
@@ -188,8 +328,13 @@ func (v *logView) bound(bounds telem.TimeRange) {
 	if v.kept {
 		v.unkeep()
 	}
-	v.bounds, v.reach = bounds, bounds
-	if slices.ContainsFunc(v.chs, func(k viewKey) bool { return k.win != nil }) {
+	v.bounds = bounds
+	for _, x := range v.clocks {
+		x.start = bounds.Start
+	}
+	if slices.ContainsFunc(v.chs, func(k viewKey) bool {
+		return k.win != nil || k.outside
+	}) {
 		v.fresh, v.moved = false, true
 	}
 }
@@ -233,9 +378,13 @@ func (v *logView) load() {
 			v.e.unregister(count)
 			return
 		}
-		// The keys freeze first, so the reach covers the ranges of a key that freezes.
+		// The keys freeze first, so a clock reaches the ranges of a key that freezes. A
+		// window can then name a frozen clock.
 		v.freeze()
 		v.readParts()
+		for v.freeze() {
+			v.readParts()
+		}
 		if !v.addClocks() {
 			break
 		}
@@ -292,32 +441,40 @@ func (v *logView) unkeep() {
 	}
 }
 
-// The retained and parted stamps together bound the gaps between consecutive samples.
-// Leave a miss unloaded so wider bounds still check the parts.
+// outside reports whether parts hold a data key of the load in next and no data key has
+// a sample in the bounds. The caller leaves such a load out, so wider bounds still
+// check the parts.
 func (v *logView) outside() bool {
-	if v.bounds.Start >= v.bounds.End {
-		return false
-	}
 	parted := false
-	for _, ch := range v.next[1 : len(v.keys)-len(v.extra)] {
+	for _, ch := range v.next[:len(v.keys)-len(v.clocks)] {
 		if ch == nil {
 			continue
 		}
-		parted = parted || ch.Oldest != 0
-		if ch.Last() < v.bounds.Start {
-			continue
-		}
-		if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
+		if !v.misses(ch) {
 			return false
 		}
-		if ch.Oldest != 0 {
-			if before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End); err != nil ||
-				!before {
-				return false
-			}
-		}
+		parted = parted || ch.Oldest != 0
 	}
 	return parted
+}
+
+// misses reports whether ch has no sample in the bounds. It reads no part: the retained
+// and the parted stamps of ch together bound the gaps between its samples.
+func (v *logView) misses(ch *state.Channel) bool {
+	if v.bounds.Start >= v.bounds.End {
+		return false
+	}
+	if ch.Last() < v.bounds.Start {
+		return true
+	}
+	if r, ok := ch.At(0); ok && r.Start < v.bounds.End {
+		return false
+	}
+	if ch.Oldest == 0 {
+		return true
+	}
+	before, err := v.e.ckpt.Cache().Before(ch, v.bounds.End)
+	return err == nil && before
 }
 
 // given returns key i as the load in next gives it: with its last Channel when it is
@@ -332,36 +489,44 @@ func (v *logView) given(i int) viewKey {
 
 // readParts sets the Window of each key that parts hold for the load in next, read
 // through the part cache while the load is registered, so the parts stay. The window of
-// a clock covers the reach, which first grows over the first ranges of the data keys.
+// a clock starts at its start, which first moves back over the first ranges of the data
+// keys that it times.
 func (v *logView) readParts() {
 	parted := false
 	for i := range v.next {
 		if v.isClock(i) {
 			parted = parted || v.inParts(i)
-		} else {
-			v.window(i, v.bounds)
+			continue
 		}
+		k := &v.chs[i]
+		if k.outside = v.inParts(i) && v.misses(v.given(i).ch); k.outside {
+			k.win = nil
+			continue
+		}
+		v.window(i, v.bounds)
 	}
 	if parted {
 		v.growReach()
 	}
-	for i := range v.next {
-		if v.isClock(i) {
-			v.window(i, v.reach)
-		}
+	for _, x := range v.clocks {
+		v.window(x.src.nth, x.start.Range(v.bounds.End))
 	}
 }
 
-// growReach moves the start of the reach back to the start of each range of a data key
-// that the start of the bounds cuts.
+// growReach moves the start of each clock back to the start of the ranges that it times
+// and the start of the bounds cuts.
 func (v *logView) growReach() {
 	for i := range v.next {
 		k := v.given(i)
-		if v.isClock(i) || k.ch == nil || k.fault != nil {
+		if v.isClock(i) || k.ch == nil || k.fault != nil || k.outside {
 			continue
 		}
-		if r, ok := k.merge().SeekGE(v.bounds.Start); ok {
-			v.reach.Start = min(v.reach.Start, r.Start)
+		r, ok := k.merge().SeekGE(v.bounds.Start)
+		if !ok {
+			continue
+		}
+		if x := v.clock(r.Segment.Clock); x != nil {
+			x.start = min(x.start, r.Start)
 		}
 	}
 }
@@ -433,7 +598,8 @@ func checkWindow(ch *state.Channel, m checkpoint.Merge, tr telem.TimeRange) {
 }
 
 // addClocks adds to v each clock that a data key names and v does not hold, and reports
-// whether it added one, so the load must fill next again.
+// whether it added one, so the load must fill next again. A clock that it adds has no
+// use of the previous registration.
 func (v *logView) addClocks() bool {
 	n := len(v.keys)
 	for i := range v.next {
@@ -441,30 +607,13 @@ func (v *logView) addClocks() bool {
 		if v.isClock(i) || k.ch == nil || k.fault != nil {
 			continue
 		}
-		v.addNamed(k.ch.Clocks())
-		v.addNamed(k.clocks)
-		if k.win != nil {
-			v.addNamed(k.win.Clocks())
+		for _, clocks := range k.names() {
+			for _, clock := range clocks {
+				v.addClock(clock)
+			}
 		}
 	}
 	return len(v.keys) > n
-}
-
-// A clock first found in this load has no use of the previous registration.
-func (v *logView) addNamed(clocks []uint32) {
-	for _, clock := range clocks {
-		if v.holds(clock) {
-			continue
-		}
-		x := &viewClock{}
-		x.src = logSource{view: v, nth: v.add(clock), clock: true}
-		x.idx = index.Domain{
-			Instrumentation: v.ins,
-			DB:              &x.src,
-			Channel:         clockChannel(clock),
-		}
-		v.extra = append(v.extra, x)
-	}
 }
 
 // clockChannel returns the index channel of clock. It builds the channel from the key,
@@ -478,53 +627,96 @@ func clockChannel(clock ChannelKey) channel.Channel {
 	}
 }
 
-// holds reports whether clock is the home clock of v or a clock of extra.
-func (v *logView) holds(clock ChannelKey) bool {
-	if v.keys[0] == clock {
+// cut marks each clock that keeps its last Channel over the load in next, and reports
+// whether it marked one: a frozen clock, one that the load drops or whose stamps it
+// cuts, and each clock that shares a data key with a marked one. The key freezes, so a
+// clock that loads on would give a commit on it to its other keys, and not to that key.
+func (v *logView) cut() bool {
+	found := false
+	for _, x := range v.clocks {
+		i := x.src.nth
+		last, next := v.chs[i].ch, v.next[i]
+		x.cut = v.chs[i].frozen ||
+			(last != nil && (next == nil || next.Cuts != last.Cuts))
+		found = found || x.cut
+	}
+	for spread := found; spread; {
+		spread = false
+		for i := range len(v.keys) - len(v.clocks) {
+			if v.namesCut(i) && v.mark(i) {
+				spread = true
+			}
+		}
+	}
+	return found
+}
+
+// namesCut reports whether data key i names a marked clock, in its last Channel or in
+// the load in next.
+func (v *logView) namesCut(i int) bool {
+	lists := v.chs[i].names()
+	if slices.ContainsFunc(lists[:], v.marked) {
 		return true
 	}
-	for _, x := range v.extra {
-		if v.keys[x.src.nth] == clock {
-			return true
-		}
-	}
-	return false
+	return !v.chs[i].frozen && v.next[i] != nil && v.marked(v.next[i].Clocks())
 }
 
-// cut reports whether the load in next drops a clock of v or cuts its stamps.
-func (v *logView) cut() bool {
-	for i, next := range v.next {
-		last := v.chs[i].ch
-		if v.isClock(i) && last != nil && (next == nil || next.Cuts != last.Cuts) {
-			return true
-		}
-	}
-	return false
+// marked reports whether one of clocks is a marked clock of v.
+func (v *logView) marked(clocks []uint32) bool {
+	return slices.ContainsFunc(clocks, func(clock uint32) bool {
+		x := v.clock(clock)
+		return x != nil && x.cut
+	})
 }
 
-// freeze freezes each live key that the load in next drops, and every live key when the
-// load drops a clock or cuts its stamps. It leaves the keys that have no Channel yet to
-// settle.
-func (v *logView) freeze() {
-	cut := v.cut()
+// mark marks each clock that the last Channel of data key i names, and reports whether
+// it marked a new one.
+func (v *logView) mark(i int) bool {
+	found := false
+	for _, clocks := range v.chs[i].names() {
+		for _, clock := range clocks {
+			if x := v.clock(clock); x != nil && !x.cut {
+				x.cut, found = true, true
+			}
+		}
+	}
+	return found
+}
+
+// stops reports whether key i keeps its last Channel over the load in next, after cut
+// marked the clocks: a marked clock, or a data key that names one.
+func (v *logView) stops(i int) bool {
+	if n := i - (len(v.keys) - len(v.clocks)); n >= 0 {
+		return v.clocks[n].cut
+	}
+	return v.namesCut(i)
+}
+
+// freeze freezes each live key that the load in next drops, and each one that a cut
+// stops, and reports whether it froze one. It leaves the keys that have no Channel yet
+// to settle.
+func (v *logView) freeze() bool {
+	cut, froze := v.cut(), false
 	for i, next := range v.next {
 		k := v.chs[i]
-		if k.frozen || k.ch == nil || (!cut && next != nil) {
+		if k.frozen || k.ch == nil || (next != nil && (!cut || !v.stops(i))) {
 			continue
 		}
+		froze = true
 		v.live--
 		v.chs[i].frozen, v.chs[i].count = true, v.cur
 		if k.fault == nil {
 			v.hold(i)
 		}
 	}
+	return froze
 }
 
 // settle freezes the live keys without a Channel that cannot load on, once next holds
 // every clock that a frozen key names. A clock that a frozen key names and that no cut
 // ever reached holds in next every stamp that the key takes from it, so it loads on.
 // Another such clock may have lost stamps, so it freezes with none, and a read of the
-// ranges that it times fails.
+// ranges that it times fails. A data key that a cut stops freezes with none too.
 func (v *logView) settle(original int) {
 	if v.live == len(v.keys) {
 		return
@@ -538,7 +730,7 @@ func (v *logView) settle(original int) {
 		if named && next != nil && next.Cuts == 0 {
 			continue
 		}
-		if named || cut {
+		if named || (cut && v.stops(i)) {
 			v.chs[i] = viewKey{frozen: true}
 			v.live--
 			if i < original {
@@ -610,7 +802,12 @@ func (v *logView) release(count uint64, n int) {
 }
 
 // reset makes the view load again at its next seek.
-func (v *logView) reset() { v.fresh = false }
+func (v *logView) reset() {
+	if invariants.Enabled && v.e == nil {
+		panic("cesium: use of a pointer log view after the Close of its iterator")
+	}
+	v.fresh = false
+}
 
 // close drops c, a data cursor of v. The close of the last parks v.
 func (v *logView) close(c *logCursor) {
