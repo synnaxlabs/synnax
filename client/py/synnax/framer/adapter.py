@@ -422,7 +422,7 @@ class WriteFrameAdapter:
             if not ch.virtual
         }
         if self.time_groups is not None:
-            grouped = {
+            group_clocks = {
                 key: clock
                 for group, clock in zip(self.time_groups, clocks, strict=False)
                 for key in group
@@ -430,11 +430,11 @@ class WriteFrameAdapter:
             }
             # The Core copies the time of a group under each index channel of the group,
             # and refuses a write that holds one of them too.
-            by_index = {indexes[key]: clock for key, clock in grouped.items()}
+            by_index = {indexes[key]: clock for key, clock in group_clocks.items()}
             by_channel = {
                 key: key
                 if self._channels[key].is_index
-                else grouped.get(key, by_index.get(index, index))
+                else group_clocks.get(key, by_index.get(index, index))
                 for key, index in indexes.items()
             }
             self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
