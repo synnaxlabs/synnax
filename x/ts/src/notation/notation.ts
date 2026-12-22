@@ -111,7 +111,11 @@ export const stringifyNumber = (
     return precision === 0 ? value.toString() : `${value}.${"0".repeat(precision)}`;
   if (typeof value === "bigint")
     return stringifyNumber(Number(value), precision, notation);
-  if (notation === "standard") return value.toFixed(precision);
+  if (notation === "standard") {
+    const fixed = value.toFixed(precision);
+    // A value that rounds to zero has no sign, so noise near zero does not flicker one.
+    return fixed[0] === "-" && Number(fixed) === 0 ? fixed.slice(1) : fixed;
+  }
   // toExponential rounds the exact value. Rounding can carry the value to the next
   // power of ten, so the digits are placed by the exponent after rounding: 9.999 at
   // precision 1 in scientific becomes "1.0ᴇ1", not "10.0ᴇ0".

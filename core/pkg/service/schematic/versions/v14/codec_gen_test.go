@@ -580,7 +580,7 @@ var _ = Describe("Codec", func() {
 					Smooth: false,
 				},
 				Units:      "test_15",
-				InlineSize: 17,
+				InlineSize: new(uint16(17)),
 				Level:      text.Level("h1"),
 			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
@@ -2261,7 +2261,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				Smooth: false,
 			},
 			Units:      "test_15",
-			InlineSize: 17,
+			InlineSize: new(uint16(17)),
 			Level:      text.Level("h1"),
 		}}
 		w := orc.NewWriter(0)
