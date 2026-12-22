@@ -439,6 +439,9 @@ var _ = Describe("Writer", func() {
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
 				}))
+				Expect(w.Clocks()).To(Equal(writer.PickedClocks{
+					free.Key(): channel.Key(freeClock),
+				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{channel.Key(freeClock), free.Key()},
 					[]telem.Series{

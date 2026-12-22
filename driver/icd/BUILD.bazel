@@ -70,19 +70,23 @@ cc_test(
         "reader_test.cpp",
         "writer_test.cpp",
     ],
+    data = ["//core/pkg/service/icd:read_fixtures"],
     deps = [
         ":icd",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
+        "//driver/codec/testutil",
         "//driver/errors",
         "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
     ],
 )
 
