@@ -166,8 +166,8 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 					ControlSubject: testSubject,
 				}))
 				var (
-					stored []float32
-					stamps []telem.TimeStamp
+					stored = make([]float32, 0, 6)
+					stamps = make([]telem.TimeStamp, 0, 6)
 				)
 				for step := range 3 {
 					// Each frame holds two samples of each channel.
@@ -293,7 +293,6 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 					check(set, entries, true)
 				}
 			}
-			println("CASES", cases, "WRONG", len(wrong))
 			Expect(wrong).To(BeEmpty(), "%d faults in %d cases, the first:\n%s",
 				len(wrong), cases, strings.Join(wrong[:min(len(wrong), 24)], "\n"))
 		},
