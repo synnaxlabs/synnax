@@ -4464,7 +4464,7 @@ var _ = Describe("Task", func() {
 				}
 			}
 			// streamValves streams valves. The returned function waits until valve gets
-			// value.
+			// value, also in a frame that a wait for another valve took.
 			streamValves := func(
 				ctx SpecContext,
 				valves ...channel.Channel,
@@ -4474,17 +4474,26 @@ var _ = Describe("Task", func() {
 					ctx, channel.KeysFromChannels(valves), 4,
 				)
 				DeferCleanup(closeStreamer)
+				got := make(map[channel.Key][]uint8, len(valves))
 				return func(valve channel.Channel, value uint8) {
 					GinkgoHelper()
-					Eventually(responses).Should(Receive(WithTransform(
-						func(res framer.StreamerResponse) (values []uint8) {
-							for _, s := range res.Frame.Get(valve.Key()).Series {
-								values = append(values, s.Unmarshal[uint8]()...)
+					Eventually(func(g Gomega) {
+						if !slices.Contains(got[valve.Key()], value) {
+							var res framer.StreamerResponse
+							g.Expect(responses).To(Receive(&res))
+							for _, v := range valves {
+								for _, s := range res.Frame.Get(v.Key()).Series {
+									got[v.Key()] = append(
+										got[v.Key()], s.Unmarshal[uint8]()...,
+									)
+								}
 							}
-							return values
-						},
-						ContainElement(value),
-					)))
+						}
+						g.Expect(got[valve.Key()]).To(ContainElement(value))
+					}).Should(Succeed())
+					// The next wait takes only later values.
+					i := slices.Index(got[valve.Key()], value)
+					got[valve.Key()] = got[valve.Key()][i+1:]
 				}
 			}
 			retrieveStatus := func(ctx SpecContext, t task.Task) (stat task.Status) {
@@ -4631,6 +4640,7 @@ var _ = Describe("Task", func() {
 						"%s -> %s\n%s -> %s\n",
 						first.Name, valve.Name, second.Name, valve.Name,
 					)
+					late := valve.Name + " (1)"
 					if data {
 						pressure := channel.Channel{
 							Name:       "live_pressure_" + uuid.New().String()[:8],
@@ -4640,8 +4650,13 @@ var _ = Describe("Task", func() {
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 							return channelSvc.NewWriter(tx).Create(ctx, &pressure)
 						})).To(Succeed())
-						_, third := createIndexed(ctx, "live_third")
-						raw += fmt.Sprintf("%s -> %s\n", third.Name, pressure.Name)
+						// Each write holds every channel of the index that the Arc
+						// writes.
+						raw += fmt.Sprintf(
+							"%s -> %s\n%s -> %s\n",
+							first.Name, pressure.Name, second.Name, pressure.Name,
+						)
+						late += ", " + pressure.Name + " (1)"
 					}
 					t := startText(ctx, arc.Text{Raw: raw}, "test-live")
 					newest := telem.Now().Add(ahead)
@@ -4657,7 +4672,7 @@ var _ = Describe("Task", func() {
 						g.Expect(stat.Description).To(SatisfyAll(
 							HavePrefix(
 								"The Core sent these samples live, but they are "+
-									"not in the history: "+valve.Name+" (1). ",
+									"not in the history: "+late+". ",
 							),
 							ContainSubstring(cause),
 						))
