@@ -94,11 +94,11 @@ public:
     /// type.
     [[nodiscard]] x::errors::Error create(std::vector<Channel> &channels) const;
 
-    /// @brief creates a new index or indexed channel.
+    /// @brief creates a channel.
     /// @param name a human-readable name for the channel.
     /// @param data_type the data type of the channel.
-    /// @param index the index of the channel.
-    /// @param is_index whether the channel is an index channel.
+    /// @param is_virtual whether the Core streams the samples of the channel without
+    /// storing them.
     /// @returns a pair containing the created channel and an error where ok() is
     /// false if the channel could not be created. In the case of an error, the
     /// returned channel will be invalid. Use err.message() to get the error message
@@ -106,15 +106,16 @@ public:
     [[nodiscard]] std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
-        Key index,
-        bool is_index = false
+        bool is_virtual = false
     ) const;
 
-    [[nodiscard]] std::pair<Channel, x::errors::Error> create(
+    /// @brief deleted, because a key in the third position would convert to a true
+    /// is_virtual.
+    std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
-        bool is_virtual = true
-    ) const;
+        Key key
+    ) const = delete;
 
     /// @brief retrieves the channel with the given key.
     /// @param key the key of the channel.

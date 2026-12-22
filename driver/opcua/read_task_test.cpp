@@ -85,72 +85,67 @@ protected:
     void SetUp() override {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-        this->index_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("index"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        this->bool_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("bool_test"),
+        this->index_channel = create_index_channel(*client, "index");
+        this->bool_channel = create_indexed_channel(
+            *client,
+            "bool_test",
             x::telem::UINT8_T,
-            this->index_channel.key,
-            false
-        ));
-        this->uint16_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint16_test"),
+            this->index_channel.key
+        );
+        this->uint16_channel = create_indexed_channel(
+            *client,
+            "uint16_test",
             x::telem::UINT16_T,
-            this->index_channel.key,
-            false
-        ));
-        this->uint32_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint32_test"),
+            this->index_channel.key
+        );
+        this->uint32_channel = create_indexed_channel(
+            *client,
+            "uint32_test",
             x::telem::UINT32_T,
-            this->index_channel.key,
-            false
-        ));
-        this->uint64_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("uint64_test"),
+            this->index_channel.key
+        );
+        this->uint64_channel = create_indexed_channel(
+            *client,
+            "uint64_test",
             x::telem::UINT64_T,
-            this->index_channel.key,
-            false
-        ));
-        this->int8_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int8_test"),
+            this->index_channel.key
+        );
+        this->int8_channel = create_indexed_channel(
+            *client,
+            "int8_test",
             x::telem::INT8_T,
-            this->index_channel.key,
-            false
-        ));
-        this->int16_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int16_test"),
+            this->index_channel.key
+        );
+        this->int16_channel = create_indexed_channel(
+            *client,
+            "int16_test",
             x::telem::INT16_T,
-            this->index_channel.key,
-            false
-        ));
-        this->int32_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int32_test"),
+            this->index_channel.key
+        );
+        this->int32_channel = create_indexed_channel(
+            *client,
+            "int32_test",
             x::telem::INT32_T,
-            this->index_channel.key,
-            false
-        ));
-        this->int64_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("int64_test"),
+            this->index_channel.key
+        );
+        this->int64_channel = create_indexed_channel(
+            *client,
+            "int64_test",
             x::telem::INT64_T,
-            this->index_channel.key,
-            false
-        ));
-        this->float_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("float_test"),
+            this->index_channel.key
+        );
+        this->float_channel = create_indexed_channel(
+            *client,
+            "float_test",
             x::telem::FLOAT32_T,
-            this->index_channel.key,
-            false
-        ));
-        this->double_channel = ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name("double_test"),
+            this->index_channel.key
+        );
+        this->double_channel = create_indexed_channel(
+            *client,
+            "double_test",
             x::telem::FLOAT64_T,
-            this->index_channel.key,
-            false
-        ));
+            this->index_channel.key
+        );
         auto rack = ASSERT_NIL_P(client->racks.create("opc_read_task_test_rack"));
 
         // Use the comprehensive default server configuration
@@ -482,18 +477,13 @@ protected:
                 "[test.times] "
             )
         );
-        this->other_index = ASSERT_NIL_P(this->ctx->client->channels.create(
-            make_unique_channel_name("other_index"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        this->other_data = ASSERT_NIL_P(this->ctx->client->channels.create(
-            make_unique_channel_name("other_data"),
+        this->other_index = create_index_channel(*this->ctx->client, "other_index");
+        this->other_data = create_indexed_channel(
+            *this->ctx->client,
+            "other_data",
             x::telem::FLOAT64_T,
-            this->other_index.key,
-            false
-        ));
+            this->other_index.key
+        );
     }
 
     /// @brief sets TestTimes to times.
@@ -2096,18 +2086,13 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     );
 
     // Create index and data channels
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("opc_test_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("opc_test_channel"),
+    auto index_ch = create_index_channel(*client, "opc_test_index");
+    auto ch = create_indexed_channel(
+        *client,
+        "opc_test_channel",
         x::telem::FLOAT32_T,
-        index_ch.key,
-        false
-    ));
+        index_ch.key
+    );
 
     x::json::json task_cfg{
         {"data_saving_disabled", false},
@@ -2358,12 +2343,12 @@ TEST_F(TestReadTask, testTimeNodeThatIsAlsoDataChannel) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    const auto stamps = ASSERT_NIL_P(this->ctx->client->channels.create(
-        make_unique_channel_name("stamps"),
+    const auto stamps = create_indexed_channel(
+        *this->ctx->client,
+        "stamps",
         x::telem::TIMESTAMP_T,
-        this->index_channel.key,
-        false
-    ));
+        this->index_channel.key
+    );
     auto cfg = this->create_cfg(
         x::json::json::array(
             {{{"node_id", "NS=1;S=TestTimes"}, {"channel", stamps.key}}}

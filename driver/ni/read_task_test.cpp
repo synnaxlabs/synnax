@@ -252,26 +252,16 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
     std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
     std::size_t make_hw_calls = 0;
-    synnax::channel::Channel index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0,
-    };
     synnax::channel::Channel data_channel;
 
     MockReadTest(const std::string &data_name, const x::telem::DataType &data_type):
         data_channel{
             .name = make_unique_channel_name(data_name),
             .data_type = data_type,
-            .is_index = false,
-            .index = index_channel.key,
         } {}
 
     void parse_config(const MockReadSpec &spec) {
         client = std::make_shared<synnax::Synnax>(new_test_client());
-        ASSERT_NIL(client->channels.create(index_channel));
-        data_channel.index = index_channel.key;
         ASSERT_NIL(client->channels.create(data_channel));
         auto rack = ASSERT_NIL_P(client->racks.create(spec.rack_name));
         auto dev = synnax::ni::device::Device{
@@ -381,7 +371,6 @@ TEST_F(AnalogReadTest, testBasicAnalogRead) {
     ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.contains(data_channel.key), true);
-    ASSERT_FALSE(fr.contains(index_channel.key));
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
     EXPECT_EQ(fr.times->at(0).series.size(), 1);
@@ -1001,7 +990,6 @@ TEST_F(DigitalReadTest, testBasicDigitalRead) {
     ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_FALSE(fr.contains(index_channel.key));
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
     EXPECT_EQ(fr.times->at(0).series.size(), 1);
@@ -1138,7 +1126,6 @@ TEST_F(CounterReadTest, testBasicCounterFrequencyRead) {
     ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_FALSE(fr.contains(index_channel.key));
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
     EXPECT_EQ(fr.times->at(0).series.size(), 1);
@@ -1267,7 +1254,6 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
         ASSERT_EQ(fr.size(), 1);
         ASSERT_EQ(fr.length(), 1);
         ASSERT_TRUE(fr.contains(data_channel.key));
-        ASSERT_FALSE(fr.contains(index_channel.key));
         ASSERT_EQ(fr.times->size(), 1);
         EXPECT_EQ(fr.times->at(0).group, 0);
         EXPECT_EQ(fr.times->at(0).series.size(), 1);
@@ -1766,23 +1752,14 @@ x::json::json analog_config_reading(
 /// stored channels in one time group and the virtual channel in none.
 TEST(ReadTaskConfigTest, testWriterGroupsStoredChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto idx = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto a = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("a"), x::telem::FLOAT64_T, idx.key, false)
-    );
+    const auto idx = create_index_channel(*client, "index");
+    const auto a = create_indexed_channel(*client, "a", x::telem::FLOAT64_T, idx.key);
     const auto virt = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-    const auto b = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("b"), x::telem::FLOAT64_T, idx.key, false)
-    );
+    const auto b = create_indexed_channel(*client, "b", x::telem::FLOAT64_T, idx.key);
     auto p = x::json::Parser(analog_config_reading(client, {a.key, virt.key, b.key}));
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
@@ -1859,12 +1836,7 @@ protected:
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("digital_input_index"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
+        this->index = create_index_channel(*this->client, "digital_input_index");
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
@@ -1882,12 +1854,12 @@ protected:
         Run &run,
         const bool data_saving_disabled = false
     ) {
-        const auto data = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("digital_input_data"),
+        const auto data = create_indexed_channel(
+            *this->client,
+            "digital_input_data",
             x::telem::FLOAT64_T,
-            this->index.key,
-            false
-        ));
+            this->index.key
+        );
         auto task = synnax::task::Task{.name = name, .type = "ni_analog_read"};
         ASSERT_NIL(this->rack.tasks.create(task));
         auto j = base_analog_config();

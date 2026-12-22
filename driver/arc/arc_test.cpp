@@ -292,7 +292,8 @@ TEST(TaskConfigParsing, NestedCalculations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto base_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("config_base"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     const auto inner = ASSERT_NIL_P(create_calculated_channel(
         *client,
@@ -306,7 +307,8 @@ TEST(TaskConfigParsing, NestedCalculations) {
     ));
     const auto out = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("config_out"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     synnax::arc::Arc automation = synnax::arc::AutomationArc{{
         .name = make_unique_channel_name("config_calculations"),
@@ -1218,17 +1220,13 @@ public:
 /// program stops.
 TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto input_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("budget_input_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto input_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("budget_input"),
+    auto input_idx = create_index_channel(*client, "budget_input_idx");
+    auto input_ch = create_indexed_channel(
+        *client,
+        "budget_input",
         x::telem::INT32_T,
         input_idx.key
-    ));
+    );
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("budget_input_test")}
     };
@@ -1289,28 +1287,20 @@ TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
 /// stop with no error.
 TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto input_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_input_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto input_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_input"),
+    auto input_idx = create_index_channel(*client, "spin_input_idx");
+    auto input_ch = create_indexed_channel(
+        *client,
+        "spin_input",
         x::telem::INT32_T,
         input_idx.key
-    ));
-    auto output_idx = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_output_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto output_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("spin_output"),
+    );
+    auto output_idx = create_index_channel(*client, "spin_output_idx");
+    auto output_ch = create_indexed_channel(
+        *client,
+        "spin_output",
         x::telem::INT32_T,
         output_idx.key
-    ));
+    );
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("spin_test")}
     };
@@ -3978,15 +3968,18 @@ Run run(const std::string &source, const std::vector<float> &pressures) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto start = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_start"),
-        x::telem::UINT8_T
+        x::telem::UINT8_T,
+        true
     ));
     auto pt = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_pt"),
-        x::telem::FLOAT32_T
+        x::telem::FLOAT32_T,
+        true
     ));
     auto out = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("scope_out"),
-        x::telem::UINT8_T
+        x::telem::UINT8_T,
+        true
     ));
     const auto raw = replace(
         replace(replace(source, "%start%", start.name), "%pt%", pt.name),
@@ -4600,18 +4593,13 @@ void start(
         };
         ASSERT_NIL(r.client->channels.create(r.cmd));
     } else {
-        r.idx = ASSERT_NIL_P(r.client->channels.create(
-            make_unique_channel_name("blocked_idx"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        r.cmd = ASSERT_NIL_P(r.client->channels.create(
-            make_unique_channel_name("blocked_cmd"),
+        r.idx = create_index_channel(*r.client, "blocked_idx");
+        r.cmd = create_indexed_channel(
+            *r.client,
+            "blocked_cmd",
             x::telem::INT64_T,
-            r.idx.key,
-            false
-        ));
+            r.idx.key
+        );
     }
     if (holder_authority.has_value()) {
         ASSERT_NO_FATAL_FAILURE(r.open_holder(*holder_authority));
@@ -5073,9 +5061,11 @@ protected:
     /// @brief creates a virtual channel.
     [[nodiscard]] synnax::channel::Channel
     create_channel(const std::string &name, const x::telem::DataType &data_type) const {
-        return ASSERT_NIL_P(
-            this->client->channels.create(make_unique_channel_name(name), data_type)
-        );
+        return ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            data_type,
+            true
+        ));
     }
 
     /// @brief creates a calculated channel that returns expression.
@@ -5280,15 +5270,9 @@ TEST_F(OutageTest, RestartClearsCalculations) {
 /// virtual one. v0.62.1 ran it, as the Core streamed the calculation, and the Driver
 /// now computes the calculation through a join.
 TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
-    const auto a_time = ASSERT_NIL_P(
-        this->client->channels
-            .create(make_unique_channel_name("a_time"), x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto a = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("a"),
-        x::telem::FLOAT32_T,
-        a_time.key
-    ));
+    const auto a_time = create_index_channel(*this->client, "a_time");
+    const auto
+        a = create_indexed_channel(*this->client, "a", x::telem::FLOAT32_T, a_time.key);
     const auto b = this->create_channel("b", x::telem::FLOAT32_T);
     const auto out = this->create_channel("out", x::telem::FLOAT32_T);
     const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
