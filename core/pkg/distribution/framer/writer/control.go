@@ -43,9 +43,9 @@ type controls struct {
 	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
-	// unindexed holds, for each data channel with no index, the entry of its group in
-	// each session that writes it. An entry is there once for each such session.
-	unindexed map[cesium.ChannelKey][]*clockEntry
+	// unindexed holds, for each data channel with no index, its group in each session
+	// that writes it.
+	unindexed map[cesium.ChannelKey][]*unindexedGroup
 	mu        sync.Mutex
 }
 
@@ -88,8 +88,8 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 func (cs *controls) releaseClocks(ws []*clockWriter) {
 	for _, c := range ws {
 		if c.entry != nil {
-			if c.entry.data {
-				cs.leaveUnindexed(c.entry, c.member.keys)
+			if c.unindexed != nil {
+				cs.leaveUnindexed(c.unindexed, c.member.keys)
 			}
 			cs.release(channel.Key(c.entry.clock))
 		}
@@ -101,35 +101,110 @@ func newControls(ins alamos.Instrumentation) *controls {
 		ins:       ins,
 		updates:   observe.New[ControlUpdate](),
 		byKey:     make(map[channel.Key]*controlled),
-		unindexed: make(map[cesium.ChannelKey][]*clockEntry),
+		unindexed: make(map[cesium.ChannelKey][]*unindexedGroup),
 	}
 }
 
-// joinUnindexed records that a session writes the channels of keys, a group with no
-// index, through a member of e, until leaveUnindexed.
-func (cs *controls) joinUnindexed(e *clockEntry, keys []cesium.ChannelKey) {
+// unindexedGroup is the write of one session on a group of data channels with no index.
+type unindexedGroup struct {
+	entry *clockEntry
+	// source is the channel whose stamps time the group, or nil for a group that writes
+	// the stamps of the clock that storage picked for it.
+	source *channel.Channel
+	// w is the writer that stores the group, and clock the clock that names the group
+	// in w. w is nil until the open ends, and for a session that only streams.
+	w     *cesium.Writer
+	clock cesium.ChannelKey
+}
+
+// joinUnindexed records that a session writes the channels of keys, the group g, until
+// leaveUnindexed.
+func (cs *controls) joinUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for _, key := range keys {
-		cs.unindexed[key] = append(cs.unindexed[key], e)
+		cs.unindexed[key] = append(cs.unindexed[key], g)
 	}
 }
 
-// leaveUnindexed drops one record of joinUnindexed.
-func (cs *controls) leaveUnindexed(e *clockEntry, keys []cesium.ChannelKey) {
+// storeUnindexed records the writer that stores each group with no index of ws: the
+// shared writer of the session, or else the own writer of the handle.
+func (cs *controls) storeUnindexed(ws []*clockWriter, shared *cesium.Writer) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	for _, key := range keys {
-		entries := cs.unindexed[key]
-		if i := slices.Index(entries, e); i >= 0 {
-			entries = slices.Delete(entries, i, i+1)
+	for _, c := range ws {
+		if c.unindexed != nil {
+			c.unindexed.w, c.unindexed.clock = cmp.Or(shared, c.own), c.clock
 		}
-		if len(entries) == 0 {
+	}
+}
+
+// leaveUnindexed drops the record of joinUnindexed.
+func (cs *controls) leaveUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, key := range keys {
+		groups := cs.unindexed[key]
+		if i := slices.Index(groups, g); i >= 0 {
+			groups = slices.Delete(groups, i, i+1)
+		}
+		if len(groups) == 0 {
 			delete(cs.unindexed, key)
 			continue
 		}
-		cs.unindexed[key] = entries
+		cs.unindexed[key] = groups
 	}
+}
+
+// syncStamps is the SyncClock of a group that takes the stamps of source. It syncs the
+// clock in each open writer that can hold those stamps, and returns the errors of those
+// syncs. It finds the writers at the call, since source can change its clock after the
+// open. A writer that closed with no error is synced.
+func (cs *controls) syncStamps(ctx context.Context, source channel.Channel) error {
+	entries, groups := cs.stampsOf(source)
+	var err error
+	for _, e := range entries {
+		err = errors.Join(err, e.syncClock(ctx))
+	}
+	for _, g := range groups {
+		err = errors.Join(
+			err,
+			errors.Skip(g.w.SyncClock(ctx, g.clock), cesium.ErrWriterClosed),
+		)
+	}
+	return err
+}
+
+// stampsOf returns the entry of each index, and each group with no index, whose open
+// writers can hold the stamps of source. A source that itself takes the stamps of
+// another channel leads to that channel.
+func (cs *controls) stampsOf(
+	source channel.Channel,
+) (entries []*clockEntry, groups []unindexedGroup) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	sources, seen := []channel.Channel{source}, set.New(source.Key())
+	for len(sources) > 0 {
+		ch := sources[0]
+		sources = sources[1:]
+		if index := ch.Index(); index != 0 {
+			if ctl, ok := cs.byKey[index]; ok && ctl.clock != nil &&
+				!slices.Contains(entries, ctl.clock) {
+				entries = append(entries, ctl.clock)
+			}
+			continue
+		}
+		for _, g := range cs.unindexed[cesium.ChannelKey(ch.Key())] {
+			switch {
+			case g.source == nil && g.w != nil:
+				groups = append(groups, *g)
+			case g.source != nil && !seen.Contains(g.source.Key()):
+				seen.Add(g.source.Key())
+				sources = append(sources, *g.source)
+			}
+		}
+	}
+	return entries, groups
 }
 
 // unindexedEntries returns each distinct entry of a group with no index that holds one
@@ -139,9 +214,9 @@ func (cs *controls) unindexedEntries(keys []cesium.ChannelKey) []*clockEntry {
 	defer cs.mu.Unlock()
 	var entries []*clockEntry
 	for _, key := range keys {
-		for _, e := range cs.unindexed[key] {
-			if !slices.Contains(entries, e) {
-				entries = append(entries, e)
+		for _, g := range cs.unindexed[key] {
+			if !slices.Contains(entries, g.entry) {
+				entries = append(entries, g.entry)
 			}
 		}
 	}

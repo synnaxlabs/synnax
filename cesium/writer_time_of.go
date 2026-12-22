@@ -149,8 +149,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 	return nil
 }
 
-// waitPieces waits with the lock released until the stamps of pieces are durable on
-// their clocks. It skips the pieces that an earlier prepare of the write found durable.
+// waitPieces calls syncClock, then waits until the stamps of pieces are durable on
+// their clocks, both with the lock released. It skips the pieces that an earlier
+// prepare of the write found durable.
 func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 	var waits []piece
 	var needs []*log.Commit
@@ -181,8 +182,11 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 	if len(waits) == 0 {
 		return nil
 	}
-	var err error
+	var err, syncErr error
 	w.lock.release(func() {
+		if w.syncClock != nil {
+			syncErr = w.syncClock(ctx)
+		}
 		for i, p := range waits {
 			err = w.parkForStamps(ctx, func(ctx context.Context) error {
 				return w.st.WaitStampsOn(ctx, p.clock, needs[i])
@@ -192,10 +196,11 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 			}
 		}
 	})
-	if err == nil {
-		w.plan.durable = append(w.plan.durable, waits...)
+	if err != nil {
+		return errors.Join(err, syncErr)
 	}
-	return err
+	w.plan.durable = append(w.plan.durable, waits...)
+	return nil
 }
 
 // placed returns the pieces of the plan of the write, or else places n samples.

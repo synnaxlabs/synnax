@@ -540,6 +540,8 @@ type clockWriter struct {
 	deferred *channel.Channel
 	// took is true once the session took the clock at its first frame that held it.
 	took bool
+	// unindexed is the group of a handle whose keys have no index, or nil.
+	unindexed *unindexedGroup
 }
 
 // lock locks the entry of an own writer in the entry's own to read.

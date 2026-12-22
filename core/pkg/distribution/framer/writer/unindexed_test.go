@@ -10,7 +10,9 @@
 package writer_test
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -443,6 +445,172 @@ var _ = Describe("Channels with no index", func() {
 			Entry("with an index", true),
 			Entry("with no index", false),
 		)
+
+		Describe("a live source that no timer syncs", func() {
+			// auto opens a session that commits each write and does not sync on its
+			// own.
+			auto := func(
+				ctx SpecContext,
+				name string,
+				auth control.Authority,
+				cfg writer.Config,
+			) *writer.Writer {
+				GinkgoHelper()
+				cfg.ControlSubject = control.Subject{Key: name, Name: name}
+				cfg.Authorities = []control.Authority{auth}
+				cfg.Start = cmp.Or(cfg.Start, telem.SecondTS)
+				cfg.EnableAutoCommit = new(true)
+				cfg.AutoIndexPersistInterval = telem.Hour
+				cfg.Sync = new(true)
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				return w
+			}
+			timesOf := func(
+				ctx SpecContext,
+				name string,
+				source, key channel.Key,
+			) *writer.Writer {
+				GinkgoHelper()
+				return auto(ctx, name, 100, writer.Config{
+					Keys:   channel.Keys{key},
+					TimeOf: source,
+				})
+			}
+			// stored returns the samples of key that the open DB holds, and those that
+			// a DB opened after a crash of this one holds.
+			stored := func(ctx SpecContext, key channel.Key) (live, crashed []int64) {
+				GinkgoHelper()
+				live, _ = read(ctx, key)
+				for _, s := range restarted(ctx, key) {
+					crashed = append(crashed, s.Unmarshal[int64]()...)
+				}
+				return live, crashed
+			}
+
+			It("Should make a commit durable while the source stays open", func(
+				ctx SpecContext,
+			) {
+				src, k := data(ctx), data(ctx)
+				s := auto(ctx, "source", 100, writer.Config{Keys: channel.Keys{src}})
+				Expect(s.Write(timed(
+					s.Clocks()[src],
+					src,
+					seconds(1, 2, 3),
+					10,
+					20,
+					30,
+				))).To(BeTrue())
+				// A writer that does not auto commit syncs each commit.
+				w := mustOpen(ctx, writer.Config{
+					Keys:   channel.Keys{k},
+					TimeOf: src,
+					Start:  telem.SecondTS,
+				})
+				Expect(
+					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+				).To(BeTrue())
+				commit(w)
+				live, crashed := stored(ctx, k)
+				Expect(live).To(Equal([]int64{5, 6}))
+				Expect(crashed).To(Equal([]int64{5, 6}))
+			})
+
+			It("Should keep the samples of a writer whose source takes its time from "+
+				"another live channel", func(ctx SpecContext) {
+				root, src, k := data(ctx), data(ctx), data(ctx)
+				r := auto(ctx, "root", 100, writer.Config{Keys: channel.Keys{root}})
+				Expect(r.Write(
+					timed(r.Clocks()[root], root, seconds(1, 2), 1, 2),
+				)).To(BeTrue())
+				s := timesOf(ctx, "source", root, src)
+				Expect(
+					s.Write(frame.NewUnary(src, telem.NewSeriesV[int64](10, 20))),
+				).To(BeTrue())
+				w := timesOf(ctx, "writer", src, k)
+				Expect(
+					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+				).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				live, crashed := stored(ctx, k)
+				Expect(live).To(Equal([]int64{5, 6}))
+				Expect(crashed).To(Equal([]int64{5, 6}))
+			})
+
+			It("Should keep the samples of a writer whose source a takeover moved",
+				func(ctx SpecContext) {
+					src, k := data(ctx), data(ctx)
+					first := auto(ctx, "first", 10, writer.Config{
+						Keys: channel.Keys{src},
+					})
+					Expect(first.Write(
+						timed(first.Clocks()[src], src, seconds(1, 2), 10, 20),
+					)).To(BeTrue())
+					second := auto(ctx, "second", 200, writer.Config{
+						Keys:  channel.Keys{src},
+						Start: 5 * telem.SecondTS,
+					})
+					Expect(second.Write(
+						timed(second.Clocks()[src], src, seconds(5, 6), 50, 60),
+					)).To(BeTrue())
+					w := timesOf(ctx, "writer", src, k)
+					want := []int64{1, 2, 5, 6}
+					Expect(
+						w.Write(frame.NewUnary(k, telem.NewSeries(want))),
+					).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					live, crashed := stored(ctx, k)
+					Expect(live).To(Equal(want))
+					Expect(crashed).To(Equal(want))
+					_, clocks := read(ctx, k)
+					Expect(clocks).To(Equal([]uint32{
+						uint32(first.Clocks()[src]),
+						uint32(second.Clocks()[src]),
+					}))
+				})
+
+			It("Should keep the samples of a writer whose source a pause moved", func(
+				ctx SpecContext,
+			) {
+				src, other, k := data(ctx), data(ctx), data(ctx)
+				s := auto(ctx, "source", 100, writer.Config{
+					Keys: channel.Keys{src, other},
+				})
+				clock, at := s.Clocks()[src], telem.SecondTS
+				var want []int64
+				write := func(withSource bool) {
+					GinkgoHelper()
+					fr := frame.NewMulti(
+						channel.Keys{clock, other},
+						[]telem.Series{
+							telem.NewSeriesV(at),
+							telem.NewSeriesV(int64(at)),
+						},
+					)
+					if withSource {
+						fr = fr.Append(src, telem.NewSeriesV(int64(at)))
+						want = append(want, int64(at))
+					}
+					Expect(s.Write(fr)).To(BeTrue())
+					at += telem.MillisecondTS
+				}
+				write(true)
+				for range 70 {
+					write(false)
+					write(true)
+				}
+				_, moved := read(ctx, src)
+				Expect(moved[len(moved)-1]).ToNot(Equal(uint32(clock)))
+				w := timesOf(ctx, "writer", src, k)
+				Expect(w.Write(frame.NewUnary(k, telem.NewSeries(want)))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				live, crashed := stored(ctx, k)
+				Expect(live).To(Equal(want))
+				Expect(crashed).To(Equal(want))
+				_, clocks := read(ctx, k)
+				Expect(slices.Compact(clocks)).To(Equal(slices.Compact(moved)))
+			})
+		})
 
 		It("Should refuse a channel with no index whose source has one", func(
 			ctx SpecContext,
