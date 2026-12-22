@@ -177,8 +177,7 @@ type pacer struct {
 	cursor, prevStart telem.TimeStamp
 	// cutAt is the stamp of the first output of the last Prev of AutoSpan when it left
 	// older ones out. The inputs before that stamp can give outputs from it on, since
-	// an
-	// output at a stamp that repeats moves past it.
+	// each output at a stamp that repeats moves past it.
 	cutAt telem.TimeStamp
 	// apart is true once a Prev has given the newest samples of each calculation. Each
 	// one is then at its own position, until a seek or SetBounds.
