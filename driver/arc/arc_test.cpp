@@ -3544,6 +3544,95 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
     );
 }
 
+/// @brief it should start an Arc that writes the calculated channel of the time of a
+/// calculation, and stream live the stamps that it writes.
+TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto create_virtual = [&](const std::string &name,
+                                    const x::telem::DataType &data_type) {
+        return ASSERT_NIL_P(
+            client->channels.create(make_unique_channel_name(name), data_type)
+        );
+    };
+    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
+    const auto value = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f"),
+        "return " + base.name + " * 2"
+    ));
+    const auto value_time = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f_time"),
+        "return time.of(" + value.name + ")"
+    ));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("written_time_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = feed.name + " -> " + value_time.name + "\n"}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_written_time_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_written_time_test",
+        .type = "arc_runtime",
+    };
+    const auto task_cfg = configure_task(client, task_meta, arc_prog);
+
+    x::sync::List<std::int64_t> streamed;
+    auto live = ASSERT_NIL_P(client->telem.open_streamer(
+        synnax::framer::StreamerConfig{.channels = {value_time.key}}
+    ));
+    std::thread reader([&] {
+        while (true) {
+            const auto [fr, err] = live.read();
+            if (err) return;
+            for (const auto &[key, series]: fr)
+                if (key == value_time.key)
+                    for (const auto stamp: series.values<std::int64_t>())
+                        streamed.push_back(stamp);
+        }
+    });
+    x::defer::defer stop_reader([&] {
+        live.close_send();
+        reader.join();
+        EXPECT_NIL(live.close());
+    });
+
+    const auto now = x::telem::Timestamp::now();
+    const std::vector<std::int64_t> stamps{
+        now.nanoseconds(),
+        (now + x::telem::MILLISECOND).nanoseconds(),
+    };
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    for (const auto stamp: stamps)
+        input_frames->push_back(
+            x::telem::Frame(feed.key, x::telem::Series(x::telem::Timestamp(stamp)))
+        );
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        writers,
+        pipeline::testutil::simple_streamer_factory({feed.key}, input_frames)
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    ASSERT_EVENTUALLY_GE(streamed.size(), stamps.size());
+    EXPECT_EQ(streamed.snapshot(), stamps);
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
 TEST(ArcTests, testReadOnlyNoWriteChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 

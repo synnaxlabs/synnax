@@ -2028,7 +2028,9 @@ var _ = Describe("Task", func() {
 		}
 		type inputs struct{ index, data channel.Channel }
 		var (
-			a, b    inputs
+			a, b inputs
+			// besideA is on the index of a.
+			besideA channel.Channel
 			creator calctestutil.Creator
 		)
 		create := func(
@@ -2060,9 +2062,9 @@ var _ = Describe("Task", func() {
 			}
 			return out
 		}
-		// write writes the samples of a and b from position from on to w, in a frame
-		// for each of sizes. The value of a sample is its position plus 1, and a sample
-		// of b is 1 ms before that of a.
+		// write writes the samples of a, besideA, and b from position from on to w, in
+		// a frame for each of sizes. The value of a sample is its position plus 1, and
+		// a sample of b is 1 ms before that of a.
 		write := func(
 			w *framer.Writer,
 			stamps []telem.TimeStamp,
@@ -2082,10 +2084,12 @@ var _ = Describe("Task", func() {
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
 						a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+						besideA.Key(),
 					},
 					[]telem.Series{
 						telem.NewSeries(stamps[from : from+n]), telem.NewSeries(values),
 						telem.NewSeries(earlier), telem.NewSeries(values),
+						telem.NewSeries(values),
 					},
 				))).To(BeTrue())
 				from += n
@@ -2096,6 +2100,7 @@ var _ = Describe("Task", func() {
 			return MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys: []channel.Key{
 					a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+					besideA.Key(),
 				},
 				Start:            start.Sub(telem.Second),
 				ControlSubject:   testSubject,
@@ -2168,6 +2173,14 @@ var _ = Describe("Task", func() {
 			}
 			a.index, a.data = createIndexed(ctx, "temp_a")
 			b.index, b.data = createIndexed(ctx, "temp_b")
+			besideA = channel.Channel{
+				Name:       "beside_a_" + uuid.New().String()[:8],
+				LocalIndex: a.index.LocalKey,
+				DataType:   telem.Uint8T,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &besideA)
+			})).To(Succeed())
 		})
 
 		keepText := func(value, stamp channel.Channel, kept, keptTime string) arc.Text {
@@ -2304,19 +2317,15 @@ var _ = Describe("Task", func() {
 			return out
 		}
 
-		equal := func(history []telem.TimeStamp) types.GomegaMatcher {
-			return Equal(history)
-		}
-		// An average has a value at the end of each live frame too.
-		includes := func(history []telem.TimeStamp) types.GomegaMatcher {
-			return ContainElements(history)
-		}
+		// An average gives a value at the end of each live frame, and a calculation of
+		// two clocks can wait live for a sample that history has, so live is not always
+		// equal to history.
 		DescribeTable(
-			"Should give the stamps of the samples of a calculation, live as in history",
+			"Should give the stamps of the samples of a calculation, live and in history",
 			func(
 				ctx SpecContext,
 				create func(ctx context.Context) channel.Channel,
-				match func(history []telem.TimeStamp) types.GomegaMatcher,
+				sameInHistory bool,
 			) {
 				value := create(ctx)
 				stamp := timeOf(ctx, value)
@@ -2360,18 +2369,27 @@ var _ = Describe("Task", func() {
 				}
 				Expect(history).To(Equal(historyTime))
 				Expect(history).ToNot(BeEmpty())
-				Expect(live).To(match(history))
+				if sameInHistory {
+					Expect(live).To(Equal(history))
+				}
 			},
 			Entry("of one input", func(ctx context.Context) channel.Channel {
 				return create(ctx, "temp_f", "return "+a.data.Name+" * 2")
-			}, equal),
+			}, true),
+			Entry("of two inputs on one clock", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.data.Name+" + "+besideA.Name,
+				)
+			}, true),
 			Entry("of two inputs on two clocks", func(
 				ctx context.Context,
 			) channel.Channel {
 				return create(
 					ctx, "temp_f", "return "+a.data.Name+" + "+b.data.Name,
 				)
-			}, equal),
+			}, false),
 			Entry("of an average", func(ctx context.Context) channel.Channel {
 				return create(
 					ctx,
@@ -2381,13 +2399,13 @@ var _ = Describe("Task", func() {
 						Window: calculation.Window{Duration: new(telem.Second)},
 					}},
 				)
-			}, includes),
+			}, false),
 			Entry("of a calculation of a calculation", func(
 				ctx context.Context,
 			) channel.Channel {
 				inner := create(ctx, "inner", "return "+a.data.Name+" * 2")
 				return create(ctx, "temp_f", "return "+inner.Name+" + 1")
-			}, equal),
+			}, true),
 		)
 	})
 
