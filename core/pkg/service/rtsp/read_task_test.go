@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"net"
 	"net/http/httptest"
+	"runtime"
 	"time"
 	"uuid"
 
@@ -208,6 +209,55 @@ var _ = Describe("Read task", func() {
 			cam.send(h264Key(4))
 			Expect(v.next()).To(Equal(h264KeySample(1)))
 			Expect(v.next()).To(Equal(h264KeySample(4)))
+		})
+
+		It("Should skip a keyframe with a part that does not follow the format", func(
+			ctx SpecContext,
+		) {
+			t, v := read(ctx, cam.port, newFactory())
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			cam.timestamp += frameTicks
+			second := append([]byte{0x65, 0x40}, bytes.Repeat([]byte{7}, 300)...)
+			pkts := cam.packets(cam.timestamp, [][]byte{h264Key(2), second})
+			starts := 0
+			for _, p := range pkts {
+				if p.Payload[1]&0x80 == 0 {
+					continue
+				}
+				// The second slice loses the bit that marks its first fragment.
+				if starts++; starts == 2 {
+					p.Payload[1] &^= 0x80
+				}
+			}
+			Expect(starts).To(Equal(2))
+			cam.sendPackets(pkts...)
+			cam.send(h264Delta(3))
+			cam.send(h264Key(4))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			Expect(v.next()).To(Equal(h264KeySample(4)))
+			eventually(ctx, t, status.VariantWarning, "left out a part of the stream")
+		})
+
+		It("Should rest while no frame arrives after a loss", func(ctx SpecContext) {
+			t, _ := read(ctx, cam.port, newFactory(rtsp.FactoryConfig{
+				KeyframeTimeout: 200 * time.Millisecond,
+				SkipHold:        300 * time.Millisecond,
+			}))
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			cam.sendWithout(2, h264Delta(2))
+			eventually(ctx, t, status.VariantWarning, "keyframe interval")
+			// A task that does not rest allocates a timer on each turn of its loop.
+			allocations := func() uint64 {
+				var stats runtime.MemStats
+				runtime.ReadMemStats(&stats)
+				return stats.Mallocs
+			}
+			time.Sleep(300 * time.Millisecond)
+			before := allocations()
+			time.Sleep(300 * time.Millisecond)
+			Expect(allocations() - before).To(BeNumerically("<", 50_000))
 		})
 
 		It("Should warn while no keyframe arrives", func(ctx SpecContext) {

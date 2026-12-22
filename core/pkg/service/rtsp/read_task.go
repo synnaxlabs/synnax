@@ -111,6 +111,8 @@ func (r *reader) accept(res result) (driver.Batch, error) {
 
 // health returns the warning to show at now, or nil.
 func (r *reader) health(now time.Time) error {
+	// This also moves the deadline of the skips, so it runs under any warning.
+	skipped := r.skips.Warning(now)
 	if !now.Before(r.keyframeBy) {
 		return driver.Warning{
 			Message: fmt.Sprintf("No keyframe for %s", r.keyframeTimeout),
@@ -119,8 +121,8 @@ func (r *reader) health(now time.Time) error {
 				"it the I-frame interval or the GOP length.",
 		}.Degraded()
 	}
-	if w := r.skips.Warning(now); w != nil {
-		return w.Degraded()
+	if skipped != nil {
+		return skipped.Degraded()
 	}
 	return nil
 }
