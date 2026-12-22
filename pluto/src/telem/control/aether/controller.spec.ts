@@ -172,12 +172,13 @@ interface Intercept {
  */
 const interceptWrites = (
   onWrite: (attempt: number) => Error | null = () => null,
+  open: control.OpenWriter = async (client, config) => await client.openWriter(config),
 ): Intercept => {
   let opens = 0;
   let writes = 0;
   const openWriter: control.OpenWriter = async (client, config) => {
     opens += 1;
-    const w = await client.openWriter(config);
+    const w = await open(client, config);
     const write = w.write.bind(w);
     return Object.assign(Object.create(w) as framer.Writer, {
       write: async (...args: Parameters<typeof write>) => {
@@ -595,6 +596,36 @@ describe("control/aether/Controller", SUITE, () => {
     await controller.set({ [ch.key]: [1] });
     expect(writeCount()).toEqual(2);
     expect(openCount()).toEqual(2);
+  });
+
+  it("should replay the write when the lost writer also fails to close", async () => {
+    const ch = await createIndexed();
+    const { openWriter, openCount, writeCount } = interceptWrites(
+      (attempt) => (attempt === 1 ? new StreamClosed() : null),
+      failClose(() => new StreamClosed()),
+    );
+    const { controller, source } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [ch.key]: [1] });
+    expect(writeCount()).toEqual(2);
+    expect(openCount()).toEqual(2);
+  });
+
+  it("should propagate another error from the close of a lost writer", async () => {
+    const ch = await createIndexed();
+    const { openWriter, openCount, writeCount } = interceptWrites(
+      () => new StreamClosed(),
+      failClose(() => new Error("close failed")),
+    );
+    const { controller, source } = await setup([ch.key], openWriter);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("close failed");
+    expect(writeCount()).toEqual(1);
+    expect(openCount()).toEqual(1);
   });
 
   it("should propagate a write error that is not retryable", async () => {
