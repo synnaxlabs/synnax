@@ -2522,6 +2522,24 @@ var _ = Describe("Engine", func() {
 				}
 			}
 
+			// persist stores series with a writer that streams nothing.
+			persist := func(
+				ctx context.Context,
+				start telem.TimeStamp,
+				keys channel.Keys,
+				series ...telem.Series,
+			) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          start,
+					Mode:           framer.WriterModePersistOnly,
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+
 			It("Should send a stored frame that the live stream did not carry",
 				func(ctx SpecContext) {
 					idx := createIndex(ctx)
@@ -2644,24 +2662,9 @@ var _ = Describe("Engine", func() {
 				live(100)
 				live(101)
 				Eventually(sent).Should(ContainElement(point(at(101), 101.0)))
-				persist := func(
-					start telem.TimeStamp,
-					keys channel.Keys,
-					series ...telem.Series,
-				) {
-					GinkgoHelper()
-					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:           keys,
-						Start:          start,
-						Mode:           framer.WriterModePersistOnly,
-						ControlSubject: testSubject,
-					}))
-					Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).
-						To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-				}
-				persist(at(100), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				persist(ctx, at(100), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
 				persist(
+					ctx,
 					at(102),
 					channel.Keys{idx.Key(), ch.Key()},
 					telem.NewSeriesV(at(102)),
@@ -2675,6 +2678,40 @@ var _ = Describe("Engine", func() {
 					point(at(102), 2.0),
 				}))
 				Expect(stop()).To(Succeed())
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send the earlier values of a channel before a later one that a "+
+				"checkpoint finds in storage", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
+					map[channel.Key]telem.Series{
+						other.Key(): telem.NewSeriesV(10.0, 20.0),
+					})
+				Eventually(func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}).Should(HaveLen(2))
+				// No live frame carries these values, so nothing marks the channel.
+				persist(ctx, at(1), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				persist(
+					ctx,
+					at(3),
+					channel.Keys{idx.Key(), ch.Key()},
+					telem.NewSeriesV(at(3)),
+					telem.NewSeriesV(3.0),
+				)
+				Eventually(func() []fake.Point {
+					return server.Points("stand", ch.Name)
+				}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(3), 3.0)}))
+				Expect(stop()).To(Succeed())
+				Expect(server.Points("stand", other.Name)).To(HaveLen(2))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 

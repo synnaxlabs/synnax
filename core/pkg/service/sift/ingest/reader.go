@@ -710,7 +710,7 @@ func (r *reader) sendMarked(ctx context.Context, f flow) error {
 
 // sendBehind sends the stored values of each channel of f in keys, from its last value
 // sent to the index position. Only storage sends the values before the index position,
-// so Sift gets no value twice.
+// so Sift gets a value twice only when a fill sends it too.
 func (r *reader) sendBehind(
 	ctx context.Context,
 	f flow,
