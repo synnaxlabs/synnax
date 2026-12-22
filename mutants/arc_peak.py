@@ -24,23 +24,37 @@ entries = {
 		Entry("=> with 510, 490", "%[1]s > 500 => abort", "", []float64{510, 490}, 1),
 """,
 }
-entries["main"] = entries["old"] + """		Entry("-> with 510, 490", "%[1]s > 500 -> %[2]s", "", []float64{510, 490}, 1),
-		Entry("a function that takes the sample, with 510, 490",
-			"%[1]s -> take()", "func take(x f64) { if x > 500 { %[2]s = 1 } }",
+entries["main"] = entries["old"] + """		Entry("a function on each sample, with 510, 490",
+			"%[1]s -> take()",
+			"func take() {x f64} { if x > 500.0 { %[2]s = 1 } }",
 			[]float64{510, 490}, 1),
+		Entry("a function on each sample, with 490 only",
+			"%[1]s -> take()",
+			"func take() {x f64} { if x > 500.0 { %[2]s = 1 } }", []float64{490}, 0),
+		Entry("a function that holds the trip => abort, with 510, 490",
+			"%[1]s -> tripped() => abort",
+			`func tripped() {x f64} bool {
+				hit bool $= false
+				if x > 500.0 { hit = true }
+				return hit
+			}`, []float64{510, 490}, 1),
+		Entry("a function that holds the trip => abort, with 490 only",
+			"%[1]s -> tripped() => abort",
+			`func tripped() {x f64} bool {
+				hit bool $= false
+				if x > 500.0 { hit = true }
+				return hit
+			}`, []float64{490}, 0),
 		Entry("a function that reads the channel, with 490, 510",
-			"%[1]s -> look()", "func look(x f64) { if %[1]s > 500 { %[2]s = 1 } }",
+			"%[1]s -> look()", "func look() { if %[1]s > 500.0 { %[2]s = 1 } }",
 			[]float64{490, 510}, 1),
 		Entry("a function that reads the channel, with 510, 490",
-			"%[1]s -> look()", "func look(x f64) { if %[1]s > 500 { %[2]s = 1 } }",
+			"%[1]s -> look()", "func look() { if %[1]s > 500.0 { %[2]s = 1 } }",
 			[]float64{510, 490}, 1),
+		Entry("select, true: abort, with 490, 510",
+			"%[1]s > 500 -> select() -> { true: abort }", "", []float64{490, 510}, 1),
 		Entry("select, true: abort, with 510, 490",
 			"%[1]s > 500 -> select() -> { true: abort }", "", []float64{510, 490}, 1),
-		Entry("select, true: true => abort, with 510, 490",
-			"%[1]s > 500 -> select() -> { true: true => abort }", "",
-			[]float64{510, 490}, 1),
-		Entry("select, true: abort, with 490 only",
-			"%[1]s > 500 -> select() -> { true: abort }", "", []float64{490}, 0),
 """
 spec = """	DescribeTable("Peak: one series into a stage",
 		func(ctx SpecContext, line, function string, samples []float64, want int) {
