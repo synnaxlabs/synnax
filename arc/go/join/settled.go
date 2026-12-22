@@ -10,8 +10,10 @@
 package join
 
 import (
+	"fmt"
 	"math"
 	"math/bits"
+	"os"
 	"slices"
 	"sort"
 
@@ -115,8 +117,49 @@ func (j *Join) settled(
 		}
 		end = a.inputs[i].settle(in, *p, end, a.span)
 	}
+	DbgSearch++
+	if end < stamp {
+		DbgFail++
+		if DbgFail%997 == 1 && DbgFail < 40000 {
+			fmt.Fprintf(
+				os.Stderr,
+				"DBG fail %d place=%d shared=%t end-stamp=%d until=%d to=%d",
+				DbgFail,
+				place,
+				shared,
+				end-stamp,
+				until-stamp,
+				a.to-1-stamp,
+			)
+			for i, in := range j.inputs {
+				p := a.paces[i]
+				fmt.Fprintf(
+					os.Stderr,
+					" | in%d left=%d next=%d held=%d clock=%d fast=%t mid=%v lower=%v upper=%v last=%v",
+					i,
+					len(in.stamps)-in.first,
+					func() telem.TimeStamp {
+						if in.first < len(in.stamps) {
+							return in.stamps[in.first] - stamp
+						}
+						return -1
+					}(),
+					in.heldStamp-stamp,
+					a.inputs[i].held.clock,
+					p.fast,
+					p.middles,
+					p.lower,
+					p.upper,
+					a.inputs[i].samples.last,
+				)
+			}
+			fmt.Fprintln(os.Stderr)
+		}
+	}
 	return place, end, end >= stamp
 }
+
+var DbgSingle, DbgFail, DbgSearch int
 
 // band sets the pace of each input from its median, and returns the place of the input
 // that leads while each median stays in its band, or -1 for none.

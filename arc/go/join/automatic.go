@@ -219,6 +219,7 @@ func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 				j.emitSettled(place, end, out)
 				continue
 			}
+			DbgSingle++
 			lead, ok := j.lead(stamp)
 			if !ok {
 				j.compact()

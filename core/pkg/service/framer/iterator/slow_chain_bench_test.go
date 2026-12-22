@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -120,7 +121,17 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 		key := env.createCalculation(b, name, expression).Key()
 		for _, limit := range []uint32{0, 1000} {
 			b.Run(fmt.Sprintf("level=%d/limit=%d", level, limit), func(b *testing.B) {
+				join.DbgSingle, join.DbgFail, join.DbgSearch = 0, 0, 0
 				readSlow(b, env, key, limit)
+				fmt.Printf(
+					"DBG level=%d limit=%d N=%d single=%d fail=%d search=%d\n",
+					level,
+					limit,
+					b.N,
+					join.DbgSingle,
+					join.DbgFail,
+					join.DbgSearch,
+				)
 			})
 		}
 	}
