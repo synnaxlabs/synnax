@@ -33,6 +33,16 @@ type VideoSample struct {
 	Keyframe bool
 }
 
+// EncodeVideoSample returns the sample of VideoT that holds the frame v.
+func EncodeVideoSample(v VideoSample) []byte {
+	sample := make([]byte, videoHeaderSize, videoHeaderSize+len(v.Data))
+	if v.Keyframe {
+		sample[0] = videoKeyframeFlag
+	}
+	sample[1] = byte(v.Codec)
+	return append(sample, v.Data...)
+}
+
 // DecodeVideoSample returns the frame in sample, one sample of VideoT. The data of the
 // frame aliases sample. It returns an error wrapping validate.ErrValidation when sample
 // is shorter than its header, sets an unknown flag, or names an unknown codec.

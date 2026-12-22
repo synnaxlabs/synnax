@@ -40,11 +40,13 @@ class Read(BaseModel):
     """Binds a stream of a camera to a channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the camera.
         path: Is the path of one stream of the camera, with its query, such as
             /Streaming/Channels/101.
         channel: Is the channel that holds the frames of the stream.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     path: str = Field(min_length=1, pattern="^/[!$-~]*$")
     channel: channel_.Key = Field(gt=0, le=4294967295)
 

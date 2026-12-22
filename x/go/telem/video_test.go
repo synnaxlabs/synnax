@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// videoVectors are the frames that every language decodes.
+// videoVectors are the frames that every language encodes and decodes.
 type videoVectors struct {
 	Frames []struct {
 		Name     string           `json:"name"`
@@ -45,6 +45,14 @@ var _ = Describe("VideoSample", func() {
 	Expect(vectors.Invalid).ToNot(BeEmpty())
 
 	for _, v := range vectors.Frames {
+		It("Should encode "+v.Name, func() {
+			Expect(telem.EncodeVideoSample(telem.VideoSample{
+				Data:     MustSucceed(hex.DecodeString(v.Data)),
+				Codec:    v.Codec,
+				Keyframe: v.Keyframe,
+			})).To(Equal(MustSucceed(hex.DecodeString(v.Sample))))
+		})
+
 		It("Should decode "+v.Name, func() {
 			sample := MustSucceed(hex.DecodeString(v.Sample))
 			Expect(telem.DecodeVideoSample(sample)).To(Equal(telem.VideoSample{
