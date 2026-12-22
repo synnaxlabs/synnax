@@ -253,7 +253,9 @@ describe("WriteFrameAdapter", () => {
       await expect(both.adapt({ 65539: 1 })).rejects.toThrow(
         "65539 is the name of channel 65538 and the key of channel other",
       );
-      expect((await both.adapt(new Map([[65539, 1]]))).columns).toEqual([65539]);
+      expect((await both.adapt(new Map([[65539, new Series(1)]]))).columns).toEqual([
+        65539,
+      ]);
     });
   });
 
