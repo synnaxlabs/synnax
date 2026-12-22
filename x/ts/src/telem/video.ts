@@ -38,6 +38,13 @@ export const encodeVideoSample = ({
 };
 
 /**
+ * @returns true if the sample of a VIDEO series holds a frame that decodes without an
+ * earlier frame. A sample with no header holds none.
+ */
+export const isVideoKeyframe = (sample: Uint8Array): boolean =>
+  ((sample[0] ?? 0) & KEYFRAME_FLAG) !== 0;
+
+/**
  * @returns the frame in a sample of a VIDEO series. Its data is a view of the sample.
  * @throws if the sample is shorter than its header, or if its codec is unknown.
  */
@@ -52,6 +59,6 @@ export const decodeVideoSample = (sample: Uint8Array): VideoSample => {
   return {
     data: sample.subarray(HEADER_SIZE),
     codec: codec.data,
-    keyframe: (flags & KEYFRAME_FLAG) !== 0,
+    keyframe: isVideoKeyframe(sample),
   };
 };
