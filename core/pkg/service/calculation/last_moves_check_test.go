@@ -11,10 +11,13 @@ package calculation_test
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/join"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -100,50 +103,85 @@ var _ = Describe(
 			_, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
 		}
-		expectSamples := func(
-			data, stamps telem.Series,
+		// expectParts checks that parts hold the samples of dt from first to last, each
+		// in a part on the clock that wrote it, and returns first. A zero first stands
+		// for the first sample that parts hold.
+		expectParts := func(
+			parts []stljoin.Part,
 			dt telem.DataType,
 			first, last int,
-		) {
+			clockOf func(second int) channel.Key,
+		) int {
 			GinkgoHelper()
-			Expect(stamps.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(first, last)))
-			Expect(data.DataType).To(Equal(dt))
-			Expect(data.Data).To(Equal(values(dt, first, last).Data))
+			var (
+				stamps []telem.TimeStamp
+				data   []byte
+			)
+			for _, p := range parts {
+				Expect(p.Data.Len()).To(BeNumerically(">", 0))
+				Expect(p.Time.Len()).To(Equal(p.Data.Len()))
+				Expect(p.Data.DataType).To(Equal(dt))
+				Expect(p.Time.Alignment).To(Equal(p.Data.Alignment))
+				Expect(p.Time.Clock).To(Equal(p.Data.Clock))
+				for _, stamp := range p.Time.Unmarshal[telem.TimeStamp]() {
+					second := int(stamp / telem.SecondTS)
+					Expect(channel.Key(p.Data.Clock)).To(
+						Equal(
+							clockOf(second),
+						), "the clock of the sample at %d s", second,
+					)
+					stamps = append(stamps, stamp)
+				}
+				data = slices.Concat(data, p.Data.Data)
+			}
+			if first == 0 {
+				first = last - len(stamps) + 1
+			}
+			Expect(stamps).To(Equal(seconds(first, last)))
+			Expect(data).To(Equal(values(dt, first, last).Data))
+			return first
 		}
 		// expectReads checks both reads of ch, which holds the samples from 1 to last,
-		// at each second of ats.
+		// at each second of ats, for a join with a primary and for one with none.
 		expectReads := func(
 			ctx SpecContext,
 			ch channel.Channel,
 			last int,
+			clockOf func(second int) channel.Key,
 			ats ...int,
 		) {
 			GinkgoHelper()
-			d, t := MustSucceed2(
-				calculation.LastSample(ctx, node.Framer, ch, telem.TimeStampMax),
-			)
-			expectSamples(d, t, ch.DataType, last, last)
-			for _, at := range ats {
-				By(fmt.Sprintf("reading at second %d", at))
-				stamp := telem.TimeStamp(at) * telem.SecondTS
-				d, t = MustSucceed2(calculation.LastSample(ctx, node.Framer, ch, stamp))
-				if at <= 1 {
-					Expect(d.Len()).To(BeZero())
-					Expect(t.Len()).To(BeZero())
-				} else {
-					before := min(at-1, last)
-					expectSamples(d, t, ch.DataType, before, before)
-				}
-				d, t = MustSucceed2(
-					calculation.SamplesFrom(ctx, node.Framer, ch, stamp),
+			// before is the last sample before the end of the read.
+			expectBefore := func(end telem.TimeStamp, before, n int) {
+				GinkgoHelper()
+				parts := MustSucceed(
+					calculation.SamplesBefore(ctx, node.Framer, ch, end, int64(n)),
 				)
-				// The read can also return samples from before the one that at needs.
-				first := last - int(t.Len()) + 1
-				Expect(first).To(BeNumerically("<=", max(1, min(at, last))))
-				if at >= last {
-					Expect(first).To(Equal(last))
+				if before < 1 {
+					Expect(parts).To(BeEmpty())
+					return
 				}
-				expectSamples(d, t, ch.DataType, first, last)
+				first := expectParts(parts, ch.DataType, 0, before, clockOf)
+				Expect(first).To(BeNumerically("<=", max(1, before-n+1)))
+				if n == 1 {
+					Expect(first).To(Equal(before))
+				}
+			}
+			for _, n := range []int{1, join.LookBack} {
+				expectBefore(telem.TimeStampMax, last, n)
+				for _, at := range ats {
+					By(fmt.Sprintf("reading %d samples at second %d", n, at))
+					stamp := telem.TimeStamp(at) * telem.SecondTS
+					expectBefore(stamp, min(at-1, last), n)
+					// The read can also return samples from before those that at needs.
+					first := expectParts(MustSucceed(
+						calculation.SamplesFrom(ctx, node.Framer, ch, stamp, int64(n)),
+					), ch.DataType, 0, last, clockOf)
+					Expect(first).To(BeNumerically("<=", max(1, min(at, last)-n+1)))
+					if at >= last && n == 1 {
+						Expect(first).To(Equal(last))
+					}
+				}
 			}
 		}
 
@@ -164,12 +202,21 @@ var _ = Describe(
 						Authorities: []control.Authority{auth},
 					})).To(Succeed())
 				}
-				at, ats := 1, []int{0, 1, 2}
+				var (
+					at, ats = 1, []int{0, 1, 2}
+					// ends holds the last second of each turn.
+					ends []int
+				)
+				clockOf := func(second int) channel.Key {
+					turn, _ := slices.BinarySearch(ends, second)
+					return ws[turn%2].Clocks[ch.Key()]
+				}
 				for i, n := range turns {
 					w := ws[i%2]
 					lead(w, 200)
 					write(w, at, at+n-1, ch)
 					at += n
+					ends = append(ends, at-1)
 					ats = append(ats, at-2, at-1, at, at+1)
 					if i%2 == 1 {
 						write(w, at, at, other)
@@ -178,11 +225,11 @@ var _ = Describe(
 				}
 				last := at - 1
 				ats = append(ats, max(last-1024, 0), max(last-1023, 0), last/2)
-				expectReads(ctx, ch, last, ats...)
+				expectReads(ctx, ch, last, clockOf, ats...)
 				for _, w := range ws {
 					Expect(w.Close()).To(Succeed())
 				}
-				expectReads(ctx, ch, last, ats...)
+				expectReads(ctx, ch, last, clockOf, ats...)
 			},
 			Entry("and it comes back", telem.Float64T, 12, 3, 5),
 			Entry("one sample at a time", telem.Float64T,
@@ -216,10 +263,16 @@ var _ = Describe(
 						ChangeDataType(ctx, ch.Key(), telem.Float64T)
 				})).To(Succeed())
 				ch.DataType = telem.Float64T
-				second := open(ctx, "second", 9, ch.Key())
-				write(second, 9, 20, ch)
-				expectReads(ctx, ch, 20, 1, 4, 8, 9, 10, 20)
-				Expect(second.Close()).To(Succeed())
+				later := open(ctx, "second", 9, ch.Key())
+				write(later, 9, 20, ch)
+				clockOf := func(second int) channel.Key {
+					if second <= 8 {
+						return first.Clocks[ch.Key()]
+					}
+					return later.Clocks[ch.Key()]
+				}
+				expectReads(ctx, ch, 20, clockOf, 1, 4, 8, 9, 10, 20)
+				Expect(later.Close()).To(Succeed())
 			},
 		)
 	},

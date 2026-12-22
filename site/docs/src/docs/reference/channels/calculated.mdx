@@ -33,19 +33,19 @@ reads.
 Synnax computes the output when you read or stream the channel. It does not store the
 output values.
 
-- **Past data** -> Synnax computes past values from stored samples. An indexed input
-  other than the primary can supply a sample from before the time range. See
+- **Past data** -> Synnax computes past values from stored samples. An input can supply
+  a sample from before the time range. See
   [pair inputs by sample time](#pair-inputs-by-sample-time).
 - **Edits** -> when you change `pressure * 3` to `pressure * 10`, Synnax uses the new
   expression for past data too. The stored pressure samples stay the same.
-- **Samples** -> each sample of the [primary input](#primary-input) sets the time for
-  the expression. Each other input supplies its last valid sample at or before that
-  time.
+- **Samples** -> the samples of the inputs set the [output times](#output-times). At
+  each of those times, every input supplies its last sample at or before that time.
 - **Data type** -> the return value sets the output type. For example, `return 1` gives
   `int64` and `return 1.0` gives `float64`. A derivative always gives `float64`.
-- **Timestamps** -> the output has no index channel. Its samples have the timestamps of
-  the [primary input](#primary-input). A read or a stream of the output also returns
-  those timestamps, under the key of the index that times the primary input.
+- **Timestamps** -> the output has no index channel. A calculation of one input, or one
+  with a [primary input](#primary-input), has the timestamps of that input. Any other
+  calculation has timestamps of its own. A read or a stream of the output also returns
+  its timestamps.
 - **Chains** -> a calculation can read other calculated channels. A chain cannot loop
   back to itself.
 
@@ -319,33 +319,35 @@ rename, move, or create of that channel. See [troubleshooting](#refused-channel-
 
 ### Pair inputs by sample time
 
-For each primary sample, Synnax takes the last sample of each other indexed input at or
-before the primary timestamp. The inputs can use different indexes. A sample stays in
-use until the next sample of its input, however long that takes. So you can write an
-offset or a setpoint once and use it in a calculation from then on.
+At each [output time](#output-times), Synnax takes the last sample of each input at or
+before that time. The inputs can use different indexes. A sample stays in use until the
+next sample of its input, however long that takes. So you can write an offset or a
+setpoint once and use it in a calculation from then on.
 
-For example, read `inlet_pressure - outlet_pressure` from 10 s up to 14 s. The inlet is
-the primary input. The outlet has a separate index. It has samples at 9 s and 12 s.
+For example, read `inlet_pressure - outlet_pressure` from 10 s up to 14 s. The two
+channels have separate indexes. The inlet has a sample each second. The outlet has
+samples at 9 s and 12.5 s.
 
-| Time | Inlet | Outlet sample used | Pressure drop |
-| ---- | ----- | ------------------ | ------------- |
-| 10 s | 100   | 40 at 9 s          | 60            |
-| 11 s | 101   | 40 at 9 s          | 61            |
-| 12 s | 102   | 42 at 12 s         | 60            |
-| 13 s | 103   | 42 at 12 s         | 61            |
+| Time   | Inlet sample used | Outlet sample used | Pressure drop |
+| ------ | ----------------- | ------------------ | ------------- |
+| 10 s   | 100               | 40 at 9 s          | 60            |
+| 11 s   | 101               | 40 at 9 s          | 61            |
+| 12 s   | 102               | 40 at 9 s          | 62            |
+| 12.5 s | 102 at 12 s       | 42                 | 60            |
+| 13 s   | 103               | 42 at 12.5 s       | 61            |
 
 When a sensor stops, the calculation continues with the last value of the sensor. The
 output does not show that the value is old.
 
-An input with no sample at or before a primary timestamp has no value yet, so Synnax
-skips that timestamp. In live data, the channel then shows the status "Input has no
-value", which names the input. The status changes to "Calculation running" at the first
-output.
+Until each input has a sample, the calculation gives no output. In live data, the
+channel then shows the status "Input has no value", which names the input. The status
+changes to "Calculation running" at the first output.
 
 Synnax does not store the output of a calculated channel. When a live calculation reads
-another calculated channel, that input has no value until it gives its next output. For
-example, when that channel doubles an offset, the live calculation gives no output until
-someone writes the offset again. A read of past data has every value.
+another calculated channel, Synnax computes the past value of that channel when the live
+calculation starts. A minimum, maximum, or average with no window, or an expression with
+a stateful variable, has no such value, since it starts with the live data. As an input,
+it has no value until its next output.
 
 When no input has stored timestamps, Synnax pairs the samples in the order that they
 arrive, and only in live data.
@@ -385,36 +387,43 @@ The Arc reference describes [operators](/reference/control/arc/reference/operato
 
 <Divider.Divider x />
 
-## Primary input
+## Output times
 
-If an expression reads channels, one of them is the primary input. Its samples set the
-output timestamps. An expression that reads no channels has no primary input.
+Synnax decides from the samples of the inputs when a calculation gives an output:
 
-### How Synnax picks the primary input
+- **One input is fast** -> an input is fast when it has a sample at least each 0.75 s.
+  The fastest input leads, and each of its samples gives an output. The other inputs
+  supply their last samples. So a 1 kHz pressure and an offset give 1,000 outputs each
+  second.
+- **Two inputs have about the same rate** -> the first one in the expression leads, when
+  no other input is more than 1.4 times faster. Two 1 kHz sensors give 1,000 outputs
+  each second, not 2,000.
+- **No input is fast** -> each sample of every input gives an output. A setpoint that
+  you write twice gives two outputs.
+- **The leading input stops** -> after 1.5 s with no sample, the other inputs give the
+  outputs. An emergency stop that you press after a sensor dies still changes the
+  output.
 
-When you save a calculated channel and do not name a primary input, Synnax picks one:
+You set nothing for this, and it follows the rates of your channels. Samples of several
+inputs at the same time give one output. An expression that reads one channel gives one
+output for each of its samples.
 
-1. The input with the highest sample rate, from the newest stored samples of its index.
-   When two inputs have the same rate, the first one in the expression.
-2. If no input has stored samples, the first input that stores its samples.
-3. If every input is virtual, the first input that has stored timestamps.
-4. If no input has stored timestamps, the first input in the expression.
+In live data, a sample can arrive after the calculation gave an output for a later time.
+The output then changes at once, 1 ns after the last output. Past data has the output at
+the time of the sample.
 
-A live signal from a virtual channel has no stored timestamps. A calculated channel can
-get timestamps from a stored input, directly or through other calculations.
+A live signal from a virtual channel with no index has no stored timestamps. It supplies
+its newest value, and its samples give no output when another input has timestamps.
 
-Synnax keeps the primary input when you change the expression, if the expression still
-reads it. If the new expression does not read it, or the primary input has no stored
-timestamps and the new expression reads an input with them, Synnax picks again. It
-records the status "Primary input changed".
+### Primary input
 
-When you upgrade from an earlier version, Synnax picks a primary input for each
-calculated channel whose expression compiles. Others get one at their next save.
-
-### Name the primary input
+When you want an output at each sample of one input and at no other time, name that
+input as the primary input. For example, name it to sample a fast pressure at the times
+of a slow weight.
 
 Pass the channel key as `primary` when you create the calculation. To change the primary
-input later, dispatch a `set` action to the calculation.
+input later, dispatch a `set` action to the calculation. To go back to the times that
+Synnax sets, dispatch a `remove` action for `primary`.
 
 <Client.Tabs
   unavailable={{ console: "The Console has no field for the primary input." }}
@@ -437,6 +446,10 @@ client.calculations.dispatch(
     drop.key,
     sy.calculation.set(sy.calculation.SetPayload(path=["primary"], value=outlet.key)),
 )
+client.calculations.dispatch(
+    drop.key,
+    sy.calculation.remove(sy.calculation.RemovePayload(key="primary")),
+)
 ```
 
   </Fragment>
@@ -458,6 +471,7 @@ await client.calculations.dispatch(
   drop.key,
   calculation.set({ path: ["primary"], value: outlet.key }),
 );
+await client.calculations.dispatch(drop.key, calculation.remove({ key: "primary" }));
 ```
 
   </Fragment>
@@ -465,7 +479,8 @@ await client.calculations.dispatch(
 </Client.Tabs>
 
 The primary input must be a channel that the expression reads. An input with no stored
-timestamps cannot be the primary input when another input has them.
+timestamps cannot be the primary input when another input has them. When you change the
+expression and it no longer reads the primary input, Synnax removes the primary input.
 
 <Divider.Divider x />
 
@@ -507,11 +522,11 @@ Synnax receives, not one for each input sample. They reset in two ways:
   midnight UTC. Leave out the window to disable timed resets. In the Console, a window
   of `0s` does the same. A reset channel can still reset the operation.
 - **Reset channel** (`reset`) -> a `true` sample of a `boolean` reset channel resets the
-  operation at the first sample of the [primary input](#primary-input) at or after the
-  time of the `true` sample. Each sample of a reset channel with no index takes the time
-  at which Synnax receives it. A schematic button or an Arc automation can write to the
-  reset channel. A late reset does not change samples that Synnax has already processed.
-  The reset channel is optional.
+  operation at the first [output time](#output-times) at or after the time of the `true`
+  sample. Each sample of a reset channel with no index takes the time at which Synnax
+  receives it. A schematic button or an Arc automation can write to the reset channel. A
+  late reset does not change samples that Synnax has already processed. The reset
+  channel is optional.
 
 `derivative` has no window and no reset channel.
 
@@ -599,7 +614,6 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 | "Failed to request calculation" | Synnax could not start the calculation when something streamed or read the channel.   |
 | "Failed to run calculation"     | The calculation failed while it computed a value.                                     |
 | "Input has no value"            | A live input has no sample yet. The icon shows a warning.                             |
-| "Primary input changed"         | Synnax picked another primary input. This status is informational.                    |
 | "Calculation running"           | The calculation computes values again after a failure, and the status icon goes away. |
 
 <Client.Tabs>
@@ -658,20 +672,20 @@ const avgWithStatus = await client.calculations.retrieve({
 
 <Problem.Item symptom={"A past time range shows no values."}>
   <Problem.Cause>
-    The range has no primary samples, or every primary sample lacks a valid match for at
-    least one input.
+    No input has a sample in the range, or an input has no sample at or before the end
+    of the range. With a [primary input](#primary-input), only its samples count.
   </Problem.Cause>
   <Problem.Fix>
-    Select a range with primary samples. Check that each other input has a sample at or
-    before the primary timestamp. See [pair inputs by sample
+    Select a range that has samples of the inputs. Check that each input has a sample at
+    or before the end of the range. See [pair inputs by sample
     time](#pair-inputs-by-sample-time).
   </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item symptom={'The channel shows the status "Input has no value".'}>
   <Problem.Cause>
-    An input has no sample at or before the samples of the primary input. See [pair
-    inputs by sample time](#pair-inputs-by-sample-time).
+    An input has had no sample yet. See [pair inputs by sample
+    time](#pair-inputs-by-sample-time).
   </Problem.Cause>
   <Problem.Fix>
     Write at least one sample to the input that the status names. If that input is a
@@ -679,23 +693,11 @@ const avgWithStatus = await client.calculations.retrieve({
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item
-  message={
-    "calculation <name> reads <count> channels and has no primary input among them"
-  }
->
-  <Problem.Cause>The calculated channel has no primary input.</Problem.Cause>
-  <Problem.Fix>
-    Save the calculated channel again. Synnax picks a primary input when you save it.
-    See [primary input](#primary-input).
-  </Problem.Fix>
-</Problem.Item>
-
 <Problem.Item message={"channel <key> is not a channel that the expression reads"}>
   <Problem.Cause>The named primary input is not in the expression.</Problem.Cause>
   <Problem.Fix>
-    Name a channel that the expression reads, or name no primary input and let Synnax
-    pick one. See [primary input](#primary-input).
+    Name a channel that the expression reads, or name no primary input. See [primary
+    input](#primary-input).
   </Problem.Fix>
 </Problem.Item>
 
@@ -706,11 +708,10 @@ const avgWithStatus = await client.calculations.retrieve({
 >
   <Problem.Cause>
     The named primary input has no stored timestamps, and another input has them. See
-    [how Synnax picks the primary input](#how-synnax-picks-the-primary-input).
+    [primary input](#primary-input).
   </Problem.Cause>
   <Problem.Fix>
-    Name an input that has stored timestamps, or name no primary input and let Synnax
-    pick one.
+    Name an input that has stored timestamps, or name no primary input.
   </Problem.Fix>
 </Problem.Item>
 

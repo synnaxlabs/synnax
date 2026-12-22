@@ -273,7 +273,9 @@ func (a Aggregation) IsValid() bool {
 type ReductionType string
 
 const (
-	// StrideReductionType keeps every factor-th sample of each series read.
+	// StrideReductionType keeps every factor-th sample of each series read. Of a
+	// calculation on a clock of its own, it keeps the first sample of the read and each
+	// factor-th one after it.
 	StrideReductionType ReductionType = "stride"
 	// LimitReductionType reduces each group of samples so that each channel comes back
 	// as about point_limit points. Channels on one index reduce over the same groups.
@@ -285,7 +287,9 @@ type ReductionVariant interface {
 	isReductionVariant()
 }
 
-// StrideReduction keeps every factor-th sample of each series read.
+// StrideReduction keeps every factor-th sample of each series read. Of a calculation on
+// a clock of its own, it keeps the first sample of the read and each factor-th one
+// after it.
 type StrideReduction struct {
 	// Factor is the stride. Values below 2 keep every sample.
 	Factor uint32 `json:"factor" msgpack:"factor"`

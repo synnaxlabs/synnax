@@ -495,9 +495,10 @@ func (s *Service) retrieveReadChannels(
 }
 
 // clocks returns the clock of each channel in channels, as snap sees them: its index,
-// or the clock of its primary input when a calculation writes it. The clock is zero for
-// a channel with neither, and for one on a clock that storage picks, which has no
-// record to check access to.
+// or the clock that times it when a calculation writes it. The clock is zero for a
+// channel with neither, and for one on a clock with no record to check access to: one
+// that storage picks, or one of a calculation itself, whose stamps go to each reader of
+// its output.
 func (s *Service) clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -518,7 +519,7 @@ func (s *Service) clocks(
 		return nil, err
 	}
 	for key, clock := range calculated {
-		if clock == compiler.PickedClock {
+		if clock == compiler.PickedClock || compiler.IsOwnClock(clock) {
 			clock = 0
 		}
 		clocks[key] = clock

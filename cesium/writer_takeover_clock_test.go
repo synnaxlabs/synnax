@@ -132,6 +132,60 @@ var _ = Describe("Takeover", func() {
 		Expect(handled.list()).To(BeEmpty())
 	})
 
+	Describe("With later stored data of the channel", func() {
+		// take stores d1 at 30 s and 31 s, then at 10 s by a writer that still claims
+		// it. It returns a writer from begin that took d1 to its own clock.
+		take := func(ctx SpecContext, begin telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			start(ctx, xfs.NewMem())
+			next = 30
+			later := open(ctx, cesium.Group{Keys: moving})
+			step(ctx, later, d1)
+			step(ctx, later, d1)
+			mustCommit(ctx, later)
+			Expect(later.Close(ctx)).To(Succeed())
+			next = 10
+			from := DeferCloseContext(open(ctx, cesium.Group{Keys: both}))
+			step(ctx, from, both...)
+			next = begin
+			to := open(ctx, cesium.Group{Keys: moving})
+			Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+			return to
+		}
+
+		DescribeTable("Should store the samples of the other writer that are free",
+			func(ctx SpecContext, begin, first telem.TimeStamp, want []int64) {
+				to := take(ctx, begin)
+				next = first
+				step(ctx, to, d1)
+				step(ctx, to, d1)
+				mustCommit(ctx, to)
+				Expect(to.Close(ctx)).To(Succeed())
+				Expect(stored(ctx, d1)).To(Equal(want))
+				Expect(handled.list()).To(BeEmpty())
+			},
+			Entry("before that data", telem.TimeStamp(20), telem.TimeStamp(20),
+				[]int64{10, 20, 21, 30, 31}),
+			Entry("after that data", telem.TimeStamp(20), telem.TimeStamp(32),
+				[]int64{10, 30, 31, 32, 33}),
+			Entry("after that data, from a start inside it", telem.TimeStamp(30),
+				telem.TimeStamp(32), []int64{10, 30, 31, 32, 33}),
+		)
+
+		It("Should refuse a commit over that data and keep it", func(ctx SpecContext) {
+			to := take(ctx, 20)
+			next = 31
+			step(ctx, to, d1)
+			overlap := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("its stored data from")),
+			)
+			Expect(to.Commit(ctx, nil)).Error().To(overlap)
+			Expect(to.Close(ctx)).To(overlap)
+			Expect(stored(ctx, d1)).To(Equal([]int64{10, 30, 31}))
+		})
+	})
+
 	DescribeTable(
 		"Should store the next samples of a writer that gets a channel back when the "+
 			"other writer closes",

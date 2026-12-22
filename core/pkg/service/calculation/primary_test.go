@@ -14,7 +14,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -23,11 +25,12 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("LastSample", func() {
+var _ = Describe("Stored samples of an input", func() {
 	var (
 		node     disttestutil.Node
 		channels *channel.Service
@@ -99,30 +102,86 @@ var _ = Describe("LastSample", func() {
 		return out
 	}
 
+	DescribeTable(
+		"Should give the first stored stamp of a channel, or the end of time",
+		func(ctx SpecContext, first func(SpecContext) (channel.Channel, telem.TimeStamp)) {
+			ch, want := first(ctx)
+			Expect(calculation.FirstStamp(ctx, node.Framer, ch)).To(Equal(want))
+		},
+		Entry("data", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+			data, _ := stored(ctx, 40)
+			return data, telem.SecondTS
+		}),
+		Entry("an index", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+			_, index := stored(ctx, 40)
+			return index, telem.SecondTS
+		}),
+		Entry(
+			"a virtual channel",
+			func(SpecContext) (channel.Channel, telem.TimeStamp) {
+				return channel.Channel{Virtual: true}, telem.TimeStampMax
+			},
+		),
+		Entry("a channel with no sample", func(
+			ctx SpecContext,
+		) (channel.Channel, telem.TimeStamp) {
+			index := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			channeltestutil.Create(ctx, node.DB, channels, &index)
+			return index, telem.TimeStampMax
+		}),
+	)
+
+	// joined returns the samples of parts as one series, with their stamps.
+	joined := func(parts []join.Part) (data, time telem.Series) {
+		GinkgoHelper()
+		for i, part := range parts {
+			Expect(part.Time.Len()).To(Equal(part.Data.Len()))
+			Expect(part.Time.Clock).To(Equal(part.Data.Clock))
+			Expect(part.Time.Alignment).To(Equal(part.Data.Alignment))
+			if i == 0 {
+				data, time = part.Data.DeepCopy(), part.Time.DeepCopy()
+				continue
+			}
+			data.Data = append(data.Data, part.Data.Data...)
+			time.Data = append(time.Data, part.Time.Data...)
+		}
+		return data, time
+	}
+
 	It("Should return the last sample of a channel with the stamp of its index",
 		func(ctx SpecContext) {
 			data, _ := stored(ctx, 20)
-			d, t := MustSucceed2(
-				calculation.LastSample(ctx, node.Framer, data, telem.TimeStampMax),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesBefore(
+					ctx,
+					node.Framer,
+					data,
+					telem.TimeStampMax,
+					1,
+				),
+			))
 			Expect(d.Unmarshal[float64]()).To(Equal(values(20, 20)))
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
 
 	It("Should return the last sample before the end", func(ctx SpecContext) {
 		data, _ := stored(ctx, 20)
-		d, t := MustSucceed2(
-			calculation.LastSample(ctx, node.Framer, data, 11*telem.SecondTS),
-		)
+		d, t := joined(MustSucceed(
+			calculation.SamplesBefore(ctx, node.Framer, data, 11*telem.SecondTS, 1),
+		))
 		Expect(d.Unmarshal[float64]()).To(Equal(values(10, 10)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(10, 10)))
 	})
 
 	It("Should return a sample from one day before the end", func(ctx SpecContext) {
 		data, _ := stored(ctx, 5)
-		d, t := MustSucceed2(
-			calculation.LastSample(ctx, node.Framer, data, 86_405*telem.SecondTS),
-		)
+		d, t := joined(MustSucceed(
+			calculation.SamplesBefore(ctx, node.Framer, data, 86_405*telem.SecondTS, 1),
+		))
 		Expect(d.Unmarshal[float64]()).To(Equal(values(5, 5)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(5, 5)))
 	})
@@ -131,9 +190,9 @@ var _ = Describe("LastSample", func() {
 		ctx SpecContext,
 	) {
 		data, _ := stored(ctx, 5)
-		d, t := MustSucceed2(
-			calculation.LastSample(ctx, node.Framer, data, telem.SecondTS),
-		)
+		d, t := joined(MustSucceed(
+			calculation.SamplesBefore(ctx, node.Framer, data, telem.SecondTS, 1),
+		))
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
 	})
@@ -141,9 +200,15 @@ var _ = Describe("LastSample", func() {
 	It("Should return the stamp of an index as both its sample and its stamp",
 		func(ctx SpecContext) {
 			_, index := stored(ctx, 20)
-			d, t := MustSucceed2(
-				calculation.LastSample(ctx, node.Framer, index, telem.TimeStampMax),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesBefore(
+					ctx,
+					node.Framer,
+					index,
+					telem.TimeStampMax,
+					1,
+				),
+			))
 			Expect(d.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
@@ -181,14 +246,14 @@ var _ = Describe("LastSample", func() {
 			return clock
 		}
 		Expect(write("first", 10, 1, 12)).ToNot(Equal(write("second", 200, 13, 20)))
-		d, t := MustSucceed2(
-			calculation.SamplesFrom(ctx, node.Framer, data, seconds(4, 4)[0]),
-		)
+		d, t := joined(MustSucceed(
+			calculation.SamplesFrom(ctx, node.Framer, data, seconds(4, 4)[0], 1),
+		))
 		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 20)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 20)))
-		d, t = MustSucceed2(
-			calculation.LastSample(ctx, node.Framer, data, seconds(13, 13)[0]),
-		)
+		d, t = joined(MustSucceed(
+			calculation.SamplesBefore(ctx, node.Framer, data, seconds(13, 13)[0], 1),
+		))
 		Expect(d.Unmarshal[float64]()).To(Equal(values(12, 12)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(12, 12)))
 	})
@@ -257,14 +322,20 @@ var _ = Describe("LastSample", func() {
 			want telem.Series,
 		) {
 			data := retyped(ctx, before, after, want.DataType)
-			d, t := MustSucceed2(
-				calculation.LastSample(ctx, node.Framer, data, telem.TimeStampMax),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesBefore(
+					ctx,
+					node.Framer,
+					data,
+					telem.TimeStampMax,
+					1,
+				),
+			))
 			Expect(d.Len()).To(Equal(want.Len()))
 			Expect(t.Len()).To(Equal(want.Len()))
-			from, fromTime := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.TimeStampMax),
-			)
+			from, fromTime := joined(MustSucceed(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.TimeStampMax, 1),
+			))
 			Expect(from.Data).To(Equal(d.Data))
 			Expect(fromTime.Len()).To(Equal(want.Len()))
 			if want.Len() == 0 {
@@ -315,9 +386,15 @@ var _ = Describe("LastSample", func() {
 	It("Should return the last sample alone when no later one follows the stamp",
 		func(ctx SpecContext) {
 			data, _ := stored(ctx, 20)
-			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, 86_400*telem.SecondTS),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					86_400*telem.SecondTS,
+					1,
+				),
+			))
 			Expect(d.Unmarshal[float64]()).To(Equal(values(20, 20)))
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
@@ -325,9 +402,9 @@ var _ = Describe("LastSample", func() {
 	DescribeTable("Should return the samples from the one at or before the stamp",
 		func(ctx SpecContext, at telem.TimeStamp, oldest int) {
 			data, _ := stored(ctx, 5000)
-			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, at),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesFrom(ctx, node.Framer, data, at, 1),
+			))
 			first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
 			Expect(first).To(BeNumerically("<=", oldest))
 			Expect(d.Unmarshal[float64]()).To(Equal(values(first, 5000)))
@@ -343,9 +420,9 @@ var _ = Describe("LastSample", func() {
 		"Should return the samples around a change of the data type in the new type",
 		func(ctx SpecContext, before, after telem.Series, first int, want telem.Series) {
 			data := retyped(ctx, before, after, want.DataType)
-			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
-			)
+			d, t := joined(MustSucceed(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+			))
 			Expect(d.DataType).To(Equal(want.DataType))
 			Expect(d.Data).To(Equal(want.Data))
 			Expect(t.Unmarshal[telem.TimeStamp]()).
@@ -367,13 +444,81 @@ var _ = Describe("LastSample", func() {
 		),
 	)
 
+	DescribeTable("Should return as many samples at or before the stamp as a join asks",
+		func(ctx SpecContext, at telem.TimeStamp, first int) {
+			data, _ := stored(ctx, 5000)
+			_, t := joined(MustSucceed(
+				calculation.SamplesFrom(ctx, node.Framer, data, at, 17),
+			))
+			Expect(t.ValueAt[telem.TimeStamp](0)).
+				To(BeNumerically("<=", telem.TimeStamp(first)*telem.SecondTS))
+			d, _ := joined(MustSucceed(
+				calculation.SamplesBefore(ctx, node.Framer, data, at+1, 17),
+			))
+			last := int(at / telem.SecondTS)
+			Expect(d.Unmarshal[float64]()).To(Equal(values(first, last)))
+		},
+		Entry("in the newest chunk", 4990*telem.SecondTS, 4974),
+		Entry("over two chunks", 3985*telem.SecondTS, 3969),
+		Entry("with fewer samples in the store", 5*telem.SecondTS, 1),
+	)
+
+	Describe("SamplesOf", func() {
+		DescribeTable("Should return what SamplesFrom does",
+			func(ctx SpecContext, at telem.TimeStamp, n int64) {
+				data, _ := stored(ctx, 5000)
+				Expect(calculation.SamplesOf(data, at, n, func(
+					chunkSize int64,
+				) (calculation.SampleIterator, error) {
+					return node.Framer.OpenIterator(ctx, framer.IteratorConfig{
+						Keys:      channel.Keys{data.Key()},
+						Bounds:    telem.TimeRangeMax,
+						ChunkSize: chunkSize,
+					})
+				})).To(Equal(MustSucceed(
+					calculation.SamplesFrom(ctx, node.Framer, data, at, n),
+				)))
+			},
+			Entry("in the newest chunk", 4990*telem.SecondTS, int64(17)),
+			Entry("several chunks back", 100*telem.SecondTS, int64(1)),
+		)
+
+		It("Should return the error of an iterator that does not open", func() {
+			failed := errors.New("no iterator")
+			Expect(calculation.SamplesOf(channel.Channel{}, 1, 1, func(
+				int64,
+			) (calculation.SampleIterator, error) {
+				return nil, failed
+			})).Error().To(MatchError(failed))
+		})
+	})
+
+	It("Should return one part for each stretch of the store", func(ctx SpecContext) {
+		data := retyped(
+			ctx,
+			telem.NewSeriesV[float32](1, 2),
+			telem.NewSeriesV(3.0, 4.0),
+			telem.Float64T,
+		)
+		parts := MustSucceed(calculation.SamplesBefore(
+			ctx, node.Framer, data, telem.TimeStampMax, 17,
+		))
+		Expect(parts).To(HaveLen(2))
+		Expect(parts[0].Data.Unmarshal[float64]()).To(Equal(values(1, 2)))
+		Expect(parts[0].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 2)))
+		Expect(parts[1].Data.Unmarshal[float64]()).To(Equal(values(3, 4)))
+		Expect(parts[1].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(3, 4)))
+		Expect(parts[0].Data.Alignment.DomainIndex()).
+			ToNot(Equal(parts[1].Data.Alignment.DomainIndex()))
+	})
+
 	It("Should return at most what a live join keeps, up to the newest sample",
 		func(ctx SpecContext) {
 			const n = 1<<16 + 10_000
 			data, _ := stored(ctx, n)
-			_, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
-			)
+			_, t := joined(MustSucceed(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+			))
 			Expect(t.Len()).To(BeNumerically(">=", 1<<16))
 			Expect(t.Len()).To(BeNumerically("<", n))
 			Expect(t.ValueAt[telem.TimeStamp](-1)).To(Equal(n * telem.SecondTS))
@@ -387,9 +532,9 @@ var _ = Describe("LastSample", func() {
 			large[i] = strings.Repeat("a", 1<<20)
 		}
 		data := retyped(ctx, telem.NewSeriesV(large...), telem.Series{}, telem.StringT)
-		_, t := MustSucceed2(
-			calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
-		)
+		_, t := joined(MustSucceed(
+			calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+		))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(7, 70)))
 	})
 
@@ -402,12 +547,14 @@ var _ = Describe("LastSample", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channels.NewWriter(tx).Create(ctx, &virtual)
 		})).To(Succeed())
-		d, t := MustSucceed2(
-			calculation.LastSample(ctx, node.Framer, virtual, telem.TimeStampMax),
-		)
+		d, t := joined(MustSucceed(
+			calculation.SamplesBefore(ctx, node.Framer, virtual, telem.TimeStampMax, 1),
+		))
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
-		d, t = MustSucceed2(calculation.SamplesFrom(ctx, node.Framer, virtual, 1))
+		d, t = joined(
+			MustSucceed(calculation.SamplesFrom(ctx, node.Framer, virtual, 1, 1)),
+		)
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
 	})

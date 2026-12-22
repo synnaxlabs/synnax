@@ -1231,9 +1231,12 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   At open, a later session with the same key, type, and clock key takes it over only
   after the commits of the earlier writer are durable, and only when the writer's start
   is after the segment's last stamp, so stamps still rise within it. If not, as for a
-  backfill into a gap of an index group, the key starts a new segment on that clock. At
-  a handoff, the gainer takes it over at once, with the loser's records of the clock
-  that are not yet queued (§4.2). Crash tests cover it: two open writers, a handoff, the
+  backfill into a gap of an index group, the key starts a new segment on that clock. A
+  write can still come before that last stamp: a first write can lie before the writer's
+  start, and a gained key can hold later samples. Such a write seals the segment and
+  starts a new one, since the repair relies on stamps that rise (§5.5). At a handoff,
+  the gainer takes the segment over at once, with the loser's records of the clock that
+  are not yet queued (§4.2). Crash tests cover it: two open writers, a handoff, the
   gainer's sync first, then a restart; and a handoff while the loser's `Sync` waits on
   its segment syncs, once with the gainer's sync first and once with the loser's segment
   sync failed after the gainer's sync of the same segment passed; and a pause move of

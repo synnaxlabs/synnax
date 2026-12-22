@@ -261,7 +261,7 @@ private:
         const size_t calc,
         const std::string &calculated,
         const std::vector<::arc::types::ChannelKey> &channels,
-        const std::set<::arc::types::ChannelKey> &calculated_keys,
+        const std::map<::arc::types::ChannelKey, bool> &loads,
         const std::shared_ptr<std::vector<MissingInputs>> &missing,
         const ::arc::types::ChannelKey clock,
         const std::shared_ptr<std::optional<std::int64_t>> &wake,
@@ -279,8 +279,9 @@ private:
             by_key;
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
-        // The digest of each input to read, or none for an input that stores no
-        // sample: a virtual or calculated channel.
+        // The digest of each input to read, or none for an input with no history: a
+        // virtual channel, or a calculation whose value depends on where its read
+        // starts.
         std::vector<std::optional<::arc::runtime::state::ChannelDigest>> stored(
             channels.size()
         );
@@ -292,7 +293,9 @@ private:
                 continue;
             }
             names[i] = it->second.name;
-            if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
+            const auto calculated_input = loads.find(it->second.key);
+            if (calculated_input == loads.end() ? !it->second.is_virtual
+                                                : calculated_input->second)
                 stored[i] = it->second;
         }
         // Why the read of each input that the join reads again failed.
@@ -376,9 +379,10 @@ private:
         std::vector<Module> loaded;
         std::set<::arc::types::ChannelKey> loaded_computed;
         std::set<::arc::types::ChannelKey> loaded_inputs;
-        std::set<::arc::types::ChannelKey> calculated_keys;
+        // Whether a join loads the history of each calculation.
+        std::map<::arc::types::ChannelKey, bool> loads;
         for (const auto &c: this->calculations)
-            calculated_keys.insert(c.channel);
+            loads.emplace(c.channel, !c.cumulative);
         auto missing = std::make_shared<std::vector<MissingInputs>>(
             this->calculations.size()
         );
@@ -408,7 +412,7 @@ private:
                 i,
                 name,
                 join_channels(c.program),
-                calculated_keys,
+                loads,
                 missing,
                 clock,
                 wake,

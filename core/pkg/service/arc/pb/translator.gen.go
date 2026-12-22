@@ -388,26 +388,35 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 		return nil, err
 	}
 	pb := &Calculation{
-		Channel: uint32(r.Channel),
-		Primary: uint32(r.Primary),
-		Program: programVal,
+		Channel:    uint32(r.Channel),
+		Primary:    uint32(r.Primary),
+		Cumulative: r.Cumulative,
+		Program:    programVal,
 	}
 	return pb, nil
 }
 
 // CalculationFromPB converts Calculation to Calculation.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 	var r arc.Calculation
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
-	r.Program, err = programpb.ProgramFromPB(pb.Program)
-	if err != nil {
-		return arc.Calculation{}, err
+	if pb.Program != nil {
+		r.Program, err = programpb.ProgramFromPB(pb.Program)
+		if err != nil {
+			return arc.Calculation{}, err
+		}
 	}
 	r.Channel = channel.Key(pb.Channel)
 	r.Primary = channel.Key(pb.Primary)
+	r.Cumulative = pb.Cumulative
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

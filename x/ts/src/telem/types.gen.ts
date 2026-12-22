@@ -131,7 +131,11 @@ const strideReductionZSchema = z.object({
 });
 type StrideReductionZSchema = typeof strideReductionZSchema;
 export interface StrideReductionZ extends StrideReductionZSchema {}
-/** StrideReduction keeps every factor-th sample of each series read. */
+/**
+ * StrideReduction keeps every factor-th sample of each series read. Of a calculation on
+ * a clock of its own, it keeps the first sample of the read and each factor-th one
+ * after it.
+ */
 export const strideReductionZ: StrideReductionZ = strideReductionZSchema;
 export interface StrideReduction extends z.infer<typeof strideReductionZ> {}
 

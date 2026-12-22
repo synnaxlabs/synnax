@@ -10,9 +10,7 @@
 package service_test
 
 import (
-	"context"
 	"fmt"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -41,7 +39,7 @@ var _ = Describe("Calculation heal", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
-	It("Should move the primary input to the new channel with no Repick", func(
+	It("Should move the primary input to the new channel", func(
 		ctx SpecContext,
 	) {
 		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
@@ -64,6 +62,7 @@ var _ = Describe("Calculation heal", Ordered, func() {
 		a := create(UniqueChannelName())
 		c := calculation.Calculation{
 			Expression: fmt.Sprintf("return %s.%s * 2", g.Name, a.Name),
+			Primary:    new(a.Key()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
@@ -73,29 +72,15 @@ var _ = Describe("Calculation heal", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		Expect(c.Primary).To(Equal(new(a.Key())))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Delete(ctx, a.Key(), false)
 		})).To(Succeed())
-		var (
-			mu      sync.Mutex
-			repicks []calculation.Repick
-		)
-		disconnect := db.Observe().OnChange(func(_ context.Context, cm gorp.Commit) {
-			mu.Lock()
-			defer mu.Unlock()
-			repicks = append(repicks, layer.Calculation.Repicks(cm)...)
-		})
 		healed := create(a.Name)
-		disconnect()
 		var stored calculation.Calculation
 		Expect(layer.Calculation.NewRetrieve().
 			Where(calculation.MatchKeys(c.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Primary).To(Equal(new(healed.Key())))
-		mu.Lock()
-		defer mu.Unlock()
-		Expect(repicks).To(BeEmpty())
 	})
 })

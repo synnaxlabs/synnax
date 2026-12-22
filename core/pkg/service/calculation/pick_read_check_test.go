@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -83,7 +84,8 @@ var _ = Describe("Pick read failure checks", func() {
 		faulty       *fstestutil.FaultyFS
 		readErr      *atomic.Pointer[error]
 		channels     *channel.Service
-		svc          *calculation.Service
+		statuses     *status.Service
+		upgrade      pickUpgrade
 		logs         *observer.ObservedLogs
 		errorHandler func(error)
 	)
@@ -98,7 +100,7 @@ var _ = Describe("Pick read failure checks", func() {
 		}))
 		StartRun(store.Run)
 		node = disttestutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		groups := channeltestutil.OpenGroups(ctx, node.DB)
 		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
 	})
@@ -108,26 +110,21 @@ var _ = Describe("Pick read failure checks", func() {
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
-		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:              node.DB,
 			Channel:         channels,
 			Framer:          node.Framer,
 			ErrorHandler:    errorHandler,
 			Instrumentation: alamos.New("calculation", alamos.WithLogger(logger)),
 		}))
+		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
 	})
 
 	start := 10 * telem.SecondTS
-	createIn := func(ctx SpecContext, tx gorp.Tx, ch channel.Channel) channel.Channel {
-		GinkgoHelper()
-		Expect(channels.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
-		return ch
-	}
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			ch = createIn(ctx, tx, ch)
-			return nil
+			return channels.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return ch
 	}
@@ -160,28 +157,6 @@ var _ = Describe("Pick read failure checks", func() {
 			LocalIndex: index.LocalKey,
 		})
 	}
-	output := func(ctx SpecContext, name string) channel.Channel {
-		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{
-			Name:     name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-		})
-	}
-	create := func(ctx SpecContext, c *calculation.Calculation) error {
-		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, c)
-		})
-	}
-	primaryOf := func(ctx SpecContext, key calculation.Key) *channel.Key {
-		GinkgoHelper()
-		var c calculation.Calculation
-		Expect(svc.NewRetrieve().
-			Where(calculation.MatchKeys(key)).
-			Entry(&c).
-			Exec(ctx, node.DB)).To(Succeed())
-		return c.Primary
-	}
 	// withFailedReads runs f while each read of stored samples fails with an error that
 	// is not a not-found error.
 	withFailedReads := func(f func() error) error {
@@ -194,27 +169,6 @@ var _ = Describe("Pick read failure checks", func() {
 		readErr.Store(&err)
 		defer readErr.Store(nil)
 		return f()
-	}
-	// upgrade clears the primary of c and runs the primary upgrade under failed reads.
-	upgrade := func(ctx SpecContext, c calculation.Calculation) error {
-		GinkgoHelper()
-		Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
-			Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](c.Key)).
-			Change(func(
-				_ gorp.Context,
-				c *calculation.Calculation,
-			) *calculation.Calculation {
-				c.Primary = nil
-				return c
-			}).
-			Exec(ctx, node.DB)).To(Succeed())
-		return withFailedReads(func() error {
-			return gorp.Migrate(ctx, gorp.MigrateConfig{
-				DB:         node.DB,
-				Namespace:  "pick_read_check",
-				Migrations: []gorp.Migration{svc.PrimaryMigration()},
-			})
-		})
 	}
 	// failedRead matches the error of a failed read of the stored samples of name.
 	failedRead := func(name string) types.GomegaMatcher {
@@ -257,86 +211,72 @@ var _ = Describe("Pick read failure checks", func() {
 			return slices.Clone(handled)
 		}
 
-		It("Should save with the pick for no stored data and hand each failed read to "+
-			"the handler", func(ctx SpecContext) {
-			slow := stored(ctx, "slow", telem.Second)
-			fast := stored(ctx, "fast", 100*telem.Millisecond)
-			read := calculation.Calculation{
-				Output:     output(ctx, "read").Key(),
-				Expression: "return slow + fast",
-			}
-			Expect(create(ctx, &read)).To(Succeed())
-			Expect(primaryOf(ctx, read.Key)).To(Equal(new(fast.Key())))
+		It("Should save with no primary and read no stored sample", func(
+			ctx SpecContext,
+		) {
+			stored(ctx, "slow", telem.Second)
+			stored(ctx, "fast", 100*telem.Millisecond)
+			var c calculation.Calculation
+			Expect(withFailedReads(func() error {
+				_, c = upgrade.create(ctx, "out", "return slow + fast")
+				return nil
+			})).To(Succeed())
+			Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
 			Expect(handledErrors()).To(BeEmpty())
-			failed := calculation.Calculation{
-				Output:     output(ctx, "failed").Key(),
-				Expression: "return slow + fast",
-			}
-			Expect(withFailedReads(func() error { return create(ctx, &failed) })).
-				To(Succeed())
-			Expect(primaryOf(ctx, failed.Key)).To(Equal(new(slow.Key())))
-			Expect(handledErrors()).
-				To(ConsistOf(failedRead("slow"), failedRead("fast")))
-			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
+			Expect(logs.All()).To(BeEmpty())
+		})
+
+		It("Should pick the faster input and hand the handler nothing when each read "+
+			"succeeds", func(ctx SpecContext) {
+			stored(ctx, "slow", telem.Second)
+			fast := stored(ctx, "fast", 100*telem.Millisecond)
+			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			holder := upgrade.hold(ctx, out)
+			Expect(upgrade.run(ctx)).To(Succeed())
+			Expect(upgrade.held(ctx, holder)).To(Equal(fast.Index()))
+			Expect(handledErrors()).To(BeEmpty())
 		})
 
 		It("Should upgrade with the pick for no stored data and hand each failed read "+
 			"to the handler", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)
-			fast := stored(ctx, "fast", 100*telem.Millisecond)
-			c := calculation.Calculation{
-				Output:     output(ctx, "out").Key(),
-				Expression: "return slow + fast",
-			}
-			Expect(create(ctx, &c)).To(Succeed())
-			Expect(primaryOf(ctx, c.Key)).To(Equal(new(fast.Key())))
-			Expect(upgrade(ctx, c)).To(Succeed())
-			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			stored(ctx, "fast", 100*telem.Millisecond)
+			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			holder := upgrade.hold(ctx, out)
+			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
+				To(Succeed())
+			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
 			Expect(handledErrors()).
 				To(ConsistOf(failedRead("slow"), failedRead("fast")))
+			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
 		})
 
-		It("Should hand the handler nothing for an input that the same save creates",
-			func(ctx SpecContext) {
-				out := output(ctx, "out")
-				c := calculation.Calculation{
-					Output:     out.Key(),
-					Expression: "return fresh",
-				}
-				var fresh channel.Channel
-				// The time-series store holds a new channel only once its save commits,
-				// so the pick reads fresh as not found.
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					index := createIn(ctx, tx, channel.Channel{
-						Name:     "fresh_time",
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					})
-					fresh = createIn(ctx, tx, channel.Channel{
-						Name:       "fresh",
-						DataType:   telem.Float32T,
-						LocalIndex: index.LocalKey,
-					})
-					return svc.NewWriter(tx).Create(ctx, &c)
-				})).To(Succeed())
-				Expect(primaryOf(ctx, c.Key)).To(Equal(new(fresh.Key())))
-				Expect(handledErrors()).To(BeEmpty())
-			},
-		)
+		It("Should hand the handler nothing for an input that the time-series store "+
+			"does not hold", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", telem.Second)
+			fast := stored(ctx, "fast", 100*telem.Millisecond)
+			out, _ := upgrade.create(ctx, "out", "return fast + slow")
+			holder := upgrade.hold(ctx, out)
+			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{
+				cesium.ChannelKey(fast.Key()),
+				cesium.ChannelKey(fast.Index()),
+			})).To(Succeed())
+			Expect(upgrade.run(ctx)).To(Succeed())
+			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
+			Expect(handledErrors()).To(BeEmpty())
+		})
 
 		DescribeTable("Should hand the handler a read error that wraps a context "+
-			"error of a live save", func(ctx SpecContext, cause error) {
+			"error of a live upgrade", func(ctx SpecContext, cause error) {
 			slow := stored(ctx, "slow", telem.Second)
 			stored(ctx, "fast", 100*telem.Millisecond)
-			c := calculation.Calculation{
-				Output:     output(ctx, "out").Key(),
-				Expression: "return slow + fast",
-			}
+			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			holder := upgrade.hold(ctx, out)
 			inner := errors.Wrap(cause, "storage read timed out")
-			Expect(withReadError(inner, func() error { return create(ctx, &c) })).
+			Expect(withReadError(inner, func() error { return upgrade.run(ctx) })).
 				To(Succeed())
 			Expect(ctx.Err()).To(Succeed())
-			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
 			readOf := func(name string) types.GomegaMatcher {
 				return SatisfyAll(
 					MatchError(cause),
@@ -353,17 +293,15 @@ var _ = Describe("Pick read failure checks", func() {
 	Context("With no error handler", func() {
 		BeforeEach(func() { errorHandler = nil })
 
-		It("Should save with the pick for no stored data and log each failed read as "+
-			"a warning", func(ctx SpecContext) {
+		It("Should upgrade with the pick for no stored data and log each failed read "+
+			"as a warning", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)
 			stored(ctx, "fast", 100*telem.Millisecond)
-			c := calculation.Calculation{
-				Output:     output(ctx, "out").Key(),
-				Expression: "return slow + fast",
-			}
-			Expect(withFailedReads(func() error { return create(ctx, &c) })).
+			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			holder := upgrade.hold(ctx, out)
+			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
 				To(Succeed())
-			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			Expect(upgrade.held(ctx, holder)).To(Equal(slow.Index()))
 			Expect(logs.All()).To(ContainElements(
 				failedReadWarning("slow"),
 				failedReadWarning("fast"),

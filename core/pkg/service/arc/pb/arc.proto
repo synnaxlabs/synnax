@@ -111,11 +111,15 @@ message Calculation {
   // channel is the key of the calculated channel.
   uint32 channel = 1;
   // primary is the key of the input whose stamps time the channel: each output takes
-  // the clock of the series of primary that it came from. It is zero when the inputs
-  // pair by arrival, so the outputs have no clock.
+  // the clock of the series of primary that it came from. It is zero when the channel
+  // has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+  // clock.
   uint32 primary = 2;
+  // cumulative is true when a value of the channel depends on every sample since the
+  // calculation started, so a read of stored samples cannot give a live value.
+  bool cumulative = 3;
   // program is the compiled module that computes the channel.
-  .arc.program.pb.Program program = 3;
+  .arc.program.pb.Program program = 4;
 }
 message SourceTextPayload {
   // text is the text-based Arc source code.

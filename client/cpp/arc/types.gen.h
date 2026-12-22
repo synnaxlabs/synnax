@@ -86,8 +86,13 @@ struct Calculation {
     ::synnax::channel::Key channel = 0;
     /// @brief primary is the key of the input whose stamps time the channel: each
     /// output takes the clock of the series of primary that it came from. It is zero
-    /// when the inputs pair by arrival, so the outputs have no clock.
+    /// when the channel has a clock of its own, and when the inputs pair by arrival, so
+    /// the outputs have no clock.
     ::synnax::channel::Key primary = 0;
+    /// @brief cumulative is true when a value of the channel depends on every sample
+    /// since the calculation started, so a read of stored samples cannot give a live
+    /// value.
+    bool cumulative = false;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
 

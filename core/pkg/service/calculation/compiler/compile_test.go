@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -599,26 +598,32 @@ var _ = Describe("Join", func() {
 		}),
 	)
 
-	DescribeTable("Should fail a joined calculation with no primary input among its "+
-		"inputs, with an error that names the calculation", func(
-		ctx SpecContext,
-		name string,
-		primary func(SpecContext) *channel.Key,
-	) {
-		timed(ctx, name+"_a")
-		timed(ctx, name+"_b")
-		p := primary(ctx)
-		Expect(compileCalc(
-			ctx,
-			name,
-			"return "+name+"_a + "+name+"_b",
-			func(c *calculation.Calculation) { c.Primary = p },
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("calculation "+name+" ")),
-			MatchError(ContainSubstring("no primary input")),
-		))
-	},
+	DescribeTable(
+		"Should give a calculation that names none of its inputs as its primary "+
+			"a clock of its own",
+		func(
+			ctx SpecContext,
+			name string,
+			primary func(SpecContext) *channel.Key,
+		) {
+			timed(ctx, name+"_a")
+			timed(ctx, name+"_b")
+			p := primary(ctx)
+			mod := MustSucceed(compileCalc(
+				ctx,
+				name,
+				"return "+name+"_a + "+name+"_b",
+				func(c *calculation.Calculation) { c.Primary = p },
+			))
+			Expect(mod.Primary).To(BeZero())
+			Expect(mod.Clock).To(Equal(compiler.OwnClock(mod.Channel.Key())))
+			Expect(compiler.IsOwnClock(mod.Clock)).To(BeTrue())
+			Expect(mod.JoinInputs).To(HaveLen(2))
+			Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+				Channels: []uint32{uint32(mod.Channel.Key())},
+				Clock:    uint32(mod.Clock),
+			}}))
+		},
 		Entry("no primary", "join_none", func(SpecContext) *channel.Key { return nil }),
 		Entry("a primary it does not read", "join_other", func(
 			ctx SpecContext,
@@ -626,6 +631,14 @@ var _ = Describe("Join", func() {
 			return new(timed(ctx, "join_other_c").Key())
 		}),
 	)
+
+	It("Should tell a clock of a calculation from the key of a channel", func(
+		ctx SpecContext,
+	) {
+		Expect(compiler.IsOwnClock(0)).To(BeFalse())
+		Expect(compiler.IsOwnClock(timed(ctx, "own_clock_a").Key())).To(BeFalse())
+		Expect(compiler.IsOwnClock(compiler.PickedClock)).To(BeFalse())
+	})
 })
 
 var _ = Describe("Check", func() {

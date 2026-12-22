@@ -95,6 +95,20 @@ func calculationReads(
 	analyzer *compiler.Analyzer,
 	c Calculation,
 ) (channel.Keys, error) {
+	result, err := analyze(ctx, analyzer, c)
+	if err != nil {
+		return nil, err
+	}
+	return append(result.Deps, resets(c.Operations)...), nil
+}
+
+// analyze returns what an analysis of the expression of c resolved. The analysis keeps
+// the stored reads of c. An expression that fails analysis is no error.
+func analyze(
+	ctx context.Context,
+	analyzer *compiler.Analyzer,
+	c Calculation,
+) (compiler.AnalysisResult, error) {
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
 		channel.Channel{Leaseholder: c.Output.Lease(), LocalKey: c.Output.LocalKey()},
@@ -103,7 +117,7 @@ func calculationReads(
 		c.Reads...,
 	)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
-		return nil, err
+		return compiler.AnalysisResult{}, err
 	}
-	return append(result.Deps, resets(c.Operations)...), nil
+	return result, nil
 }

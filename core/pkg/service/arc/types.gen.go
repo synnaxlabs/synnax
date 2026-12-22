@@ -105,9 +105,13 @@ type Calculation struct {
 	// Channel is the key of the calculated channel.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Primary is the key of the input whose stamps time the channel: each output takes
-	// the clock of the series of primary that it came from. It is zero when the inputs
-	// pair by arrival, so the outputs have no clock.
+	// the clock of the series of primary that it came from. It is zero when the channel
+	// has a clock of its own, and when the inputs pair by arrival, so the outputs have
+	// no clock.
 	Primary channel.Key `json:"primary" msgpack:"primary"`
+	// Cumulative is true when a value of the channel depends on every sample since the
+	// calculation started, so a read of stored samples cannot give a live value.
+	Cumulative bool `json:"cumulative" msgpack:"cumulative"`
 	// Program is the compiled module that computes the channel.
 	Program program.Program `json:"program" msgpack:"program"`
 }

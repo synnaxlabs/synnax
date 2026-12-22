@@ -592,11 +592,15 @@ type Calculation struct {
 	// channel is the key of the calculated channel.
 	Channel uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	// primary is the key of the input whose stamps time the channel: each output takes
-	// the clock of the series of primary that it came from. It is zero when the inputs
-	// pair by arrival, so the outputs have no clock.
+	// the clock of the series of primary that it came from. It is zero when the channel
+	// has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+	// clock.
 	Primary uint32 `protobuf:"varint,2,opt,name=primary,proto3" json:"primary,omitempty"`
+	// cumulative is true when a value of the channel depends on every sample since the
+	// calculation started, so a read of stored samples cannot give a live value.
+	Cumulative bool `protobuf:"varint,3,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
 	// program is the compiled module that computes the channel.
-	Program       *pb1.Program `protobuf:"bytes,3,opt,name=program,proto3" json:"program,omitempty"`
+	Program       *pb1.Program `protobuf:"bytes,4,opt,name=program,proto3" json:"program,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -643,6 +647,13 @@ func (x *Calculation) GetPrimary() uint32 {
 		return x.Primary
 	}
 	return 0
+}
+
+func (x *Calculation) GetCumulative() bool {
+	if x != nil {
+		return x.Cumulative
+	}
+	return false
 }
 
 func (x *Calculation) GetProgram() *pb1.Program {
@@ -1051,11 +1062,14 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\vdirectories\x18\x06 \x01(\v2\x18.service.arc.pb.UuidListR\vdirectoriesB\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
-	"\x05_name\"t\n" +
+	"\x05_name\"\x94\x01\n" +
 	"\vCalculation\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x18\n" +
-	"\aprimary\x18\x02 \x01(\rR\aprimary\x121\n" +
-	"\aprogram\x18\x03 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\":\n" +
+	"\aprimary\x18\x02 \x01(\rR\aprimary\x12\x1e\n" +
+	"\n" +
+	"cumulative\x18\x03 \x01(\bR\n" +
+	"cumulative\x121\n" +
+	"\aprogram\x18\x04 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\":\n" +
 	"\x11SourceTextPayload\x12%\n" +
 	"\x04text\x18\x01 \x01(\v2\x11.arc.text.pb.TextR\x04text\"?\n" +
 	"\x12SourceGraphPayload\x12)\n" +

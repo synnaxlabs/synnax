@@ -443,9 +443,10 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 }
 
 // BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
-// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone. A
-// full read steps every chunk, and a latest read takes the last chunk, as the latest
-// value of a readout does.
+// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone and
+// one of two 10 Hz inputs on one index. A full read steps every chunk, and a latest
+// read
+// takes the last chunk, as the latest value of a readout does.
 func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	const (
 		chunk     = 1000
@@ -458,12 +459,17 @@ func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	slowIdx, slow := env.createChannels(b, "clocks_slow", 1)
 	env.writeHist(b, fastIdx, fast, fastCount, 100*telem.Millisecond)
 	env.writeHist(b, slowIdx, slow, slowCount, telem.Second)
+	taskIdx, task := env.createChannels(b, "clocks_task", 2)
+	env.writeHist(b, taskIdx, task, fastCount, 100*telem.Millisecond)
 	calcs := []struct {
 		name string
 		calc *channel.Channel
 	}{
 		{"one_clock", env.createCalculation(
 			b, "clocks_one", "return clocks_fast_sensor_0 * 2",
+		)},
+		{"one_task", env.createCalculation(
+			b, "clocks_same", "return clocks_task_sensor_0 - clocks_task_sensor_1",
 		)},
 		{"two_clocks", env.createCalculation(
 			b, "clocks_two", "return clocks_fast_sensor_0 + clocks_slow_sensor_0",

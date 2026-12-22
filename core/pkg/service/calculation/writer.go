@@ -235,12 +235,10 @@ func outputError(format string, ch channel.Channel) error {
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts: a set of the reads that the new expression changed, and a set of the
-// primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. A primary that an action sets is named, and the save fails on it as
-// compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no clock beside
-// a read with one, and it attaches a Repick when the pick replaces a primary.
+// adds to acts: a set of the reads that the new expression changed, and a remove of the
+// stored primary when the new expression no longer reads it, or when it has no clock
+// beside a read with one. A primary that an action sets is named, and the save fails on
+// it as compile does, even when it is the stored primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -287,16 +285,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	if !samePrimary(next.Primary, reduced) {
 		computed = append(computed, primaryAction(next.Primary))
-		if reduced != nil {
-			w.svc.repicks.Add(w.tx, Repick{
-				Output: next.Output,
-				From:   *reduced,
-				To:     next.Primary,
-			})
-		}
 	}
 	// The broadcast holds the fields that acts changed, then computed, as the sender
-	// applies them. The primary that the save picks is in computed, not in changes.
+	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
 	sent.Primary = reduced
 	w.attach(next, slices.Concat(changes(c, sent), computed)...)

@@ -229,7 +229,9 @@ Window = Annotated[
 
 
 class StrideReduction(BaseModel):
-    """Keeps every factor-th sample of each series read."""
+    """Keeps every factor-th sample of each series read. Of a calculation on a clock of
+    its own, it keeps the first sample of the read and each factor-th one after it.
+    """
 
     variant: Literal["stride"] = "stride"
     factor: int = Field(ge=0, le=4294967295)
