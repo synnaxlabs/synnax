@@ -87,7 +87,7 @@ var _ = Describe("Fit", func() {
 					view := i.View()
 					Expect(i.FitAuto(ctx, size, prev)).To(Equal(expected))
 					Expect(i.View()).To(Equal(view))
-					Expect(i.Error()).ToNot(HaveOccurred())
+					Expect(i.Error()).To(Succeed())
 				},
 				Entry("in the first range", 25*telem.Byte, false, int64(50), int64(2)),
 				Entry("exactly", 30*telem.Byte, false, int64(50), int64(3)),

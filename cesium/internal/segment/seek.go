@@ -84,31 +84,47 @@ func (s *Committed) CountWithin(
 	if err != nil || x < end {
 		return n, err
 	}
-	full := s.Length / BlockSize
-	b, last := x/BlockSize, min(to/BlockSize, full-1)
-	if b < last {
-		// x is the first start of block b, so the trailer of b holds its position.
-		base, _, err := s.trailerAt(rd, r, buf, b)
-		if err != nil {
-			return 0, err
-		}
-		pos, off, err := s.trailerAt(rd, r, buf, last)
-		if err != nil {
-			return 0, err
-		}
-		if pos <= base {
-			return 0, errors.Wrapf(place.ErrCorrupt, "segment block %d counts %d "+
-				"samples before it, and block %d counts %d", last, pos, b, base)
-		}
-		if x = last*BlockSize + int64(off); off == noStart || x > to {
-			if x, pos, err = s.seekBlock(rd, r, buf, pos-1, full); err != nil {
-				return 0, err
-			}
-		}
-		n += pos - base
+	x, skipped, err := s.skipTo(rd, r, buf, x, to)
+	if err != nil {
+		return 0, err
 	}
 	_, rest, err := s.fit(rd, r, buf, x, to, to)
-	return n + rest, err
+	return n + skipped + rest, err
+}
+
+// skipTo returns the stream offset of a sample near stream offset to that starts at or
+// before it, and the count of the samples from x to that sample. x is the first start
+// of
+// its block.
+func (s *Committed) skipTo(
+	rd *Reader,
+	r io.ReaderAt,
+	buf []byte,
+	x, to int64,
+) (int64, uint32, error) {
+	full := s.Length / BlockSize
+	b, last := x/BlockSize, min(to/BlockSize, full-1)
+	if b >= last {
+		return x, 0, nil
+	}
+	base, _, err := s.trailerAt(rd, r, buf, b)
+	if err != nil {
+		return 0, 0, err
+	}
+	pos, off, err := s.trailerAt(rd, r, buf, last)
+	if err != nil {
+		return 0, 0, err
+	}
+	if pos <= base {
+		return 0, 0, errors.Wrapf(place.ErrCorrupt, "segment block %d counts %d "+
+			"samples before it, and block %d counts %d", last, pos, b, base)
+	}
+	x = last*BlockSize + int64(off)
+	if off == noStart || x > to {
+		// The last sample before the block starts at or before to.
+		x, pos, err = s.seekBlock(rd, r, buf, pos-1, full)
+	}
+	return x, pos - base, err
 }
 
 // fit walks the sample lengths from the sample that starts at stream offset x, to the

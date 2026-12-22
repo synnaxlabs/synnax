@@ -42,7 +42,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			cache:      cache,
 			limited:    limited,
 			chunkSize:  db.chunkSize,
-			chunkBytes: db.chunkBytes,
+			chunkBytes: telem.Int64T.Density().Size(db.chunkSize),
 			ins:        db.Instrumentation,
 			guard:      &db.guard,
 			db:         db,

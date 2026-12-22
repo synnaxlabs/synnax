@@ -93,11 +93,6 @@ var _ = Describe("Options", func() {
 			"chunk_size: must be positive",
 		),
 		Entry(
-			"a non-positive chunk size in bytes",
-			cesium.WithChunkBytes(0),
-			"chunk_bytes: must be positive",
-		),
-		Entry(
 			"a negative part size",
 			cesium.WithPartSize(-1),
 			"part_size: must be greater than or equal to 0",

@@ -1461,7 +1461,8 @@ var _ = Describe("Iterator Behavior", func() {
 				DescribeTable(
 					"Should cut a chunk to its bytes, and not in a run of equal timestamps",
 					func(ctx SpecContext, span telem.TimeSpan, backward bool) {
-						// Each sample takes 10 bytes with its length.
+						// Each sample takes 10 bytes with its length, so 24 bytes hold
+						// two.
 						all := []string{
 							"1aaaaa",
 							"2aaaaa",
@@ -1473,7 +1474,7 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
 							telem.NewSeriesV(all...),
-							cesium.WithChunkBytes(20*telem.Byte),
+							cesium.WithChunkSize(3),
 						)
 						i := MustOpen(pdb.OpenIterator(cesium.IteratorConfig{
 							Bounds:   (1 * telem.SecondTS).Range(4 * telem.SecondTS),
@@ -1486,7 +1487,7 @@ var _ = Describe("Iterator Behavior", func() {
 						Expect(seek(ctx)).To(BeTrue())
 						var got [][]string
 						emit := func(fr cesium.Frame) error {
-							var chunk []string
+							chunk := make([]string, 0, len(all))
 							for _, s := range fr.RawSeries() {
 								chunk = append(chunk, s.Unmarshal[string]()...)
 							}

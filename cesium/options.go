@@ -35,10 +35,6 @@ type Option func(*options)
 // defaultChunkSize keeps a chunk of a fixed-span read at about 64 MB of 8-byte samples.
 const defaultChunkSize = 1 << 23
 
-// defaultChunkBytes keeps a chunk of samples of variable types at the size of a full
-// chunk of 8-byte samples.
-const defaultChunkBytes = 8 * defaultChunkSize * telem.Byte
-
 type options struct {
 	alamos.Instrumentation
 	fs        xfs.FS
@@ -47,8 +43,6 @@ type options struct {
 	gcCfg     GCConfig
 	fileSize  telem.Size
 	chunkSize int64
-	// chunkBytes is the most bytes of samples of variable types of a chunk.
-	chunkBytes telem.Size
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
 	// clearHandler receives the marker of each kind of fault that cleared.
@@ -80,9 +74,8 @@ func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dir
 
 func newOptions(dirname string, opts ...Option) (*options, error) {
 	o := &options{
-		dirname:    dirname,
-		chunkSize:  defaultChunkSize,
-		chunkBytes: defaultChunkBytes,
+		dirname:   dirname,
+		chunkSize: defaultChunkSize,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -182,7 +175,6 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
-	v.Positive("chunk_bytes", o.chunkBytes)
 	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
 }
@@ -296,16 +288,11 @@ func WithPartSize(size telem.Size) Option {
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
-// chunk of a fixed-span Next or Prev holds. A run of equal timestamps can exceed it.
-// Defaults to 8,388,608 samples. IteratorConfig.AutoChunkSize sets the chunk size of
-// an automatic span, per channel.
+// chunk of a fixed-span Next or Prev holds. The samples of variable types in a chunk of
+// any span also take at most 8 bytes for each sample of size, so 64 MiB by default. A
+// run of equal timestamps can exceed both, and one large sample the bytes. Defaults to
+// 8,388,608 samples. IteratorConfig.AutoChunkSize sets the chunk size of an automatic
+// span, per channel.
 func WithChunkSize(size int64) Option {
 	return func(o *options) { o.chunkSize = size }
-}
-
-// WithChunkBytes sets the most bytes of samples of variable types, summed over an
-// iterator's channels, that one chunk of a Next or Prev holds. One large sample or a
-// run of equal timestamps can exceed it. Defaults to 64 MiB.
-func WithChunkBytes(size telem.Size) Option {
-	return func(o *options) { o.chunkBytes = size }
 }

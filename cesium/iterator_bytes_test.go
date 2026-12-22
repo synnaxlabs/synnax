@@ -102,7 +102,7 @@ var _ = Describe("Chunks of a variable type", func() {
 		for move(ctx, cesium.AutoSpan) {
 			chunks = append(chunks, iter.Value())
 		}
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 		if prev {
 			slices.Reverse(chunks)
 		}
@@ -123,25 +123,25 @@ var _ = Describe("Chunks of a variable type", func() {
 	DescribeTable(
 		"Should hold at most the bytes, and return each sample once",
 		func(ctx SpecContext, size telem.Size, prev bool, expected []int) {
-			db, all := open(ctx, even, stretches, cesium.WithChunkBytes(size))
+			db, all := open(ctx, even, stretches, cesium.WithChunkSize(int64(size/8)))
 			chunks := auto(ctx, db, prev, cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{text},
 			})
 			Expect(join(chunks)).To(Equal(all))
 			Expect(counts(text, chunks)).To(Equal(expected))
 		},
-		Entry("forward, two samples a chunk", 250*telem.Byte, false,
+		Entry("forward, two samples a chunk", 248*telem.Byte, false,
 			[]int{2, 2, 2, 2, 2, 2}),
-		Entry("forward, over two stretches", 700*telem.Byte, false, []int{7, 5}),
+		Entry("forward, over two stretches", 704*telem.Byte, false, []int{7, 5}),
 		Entry("forward, exactly two samples", 200*telem.Byte, false,
 			[]int{2, 2, 2, 2, 2, 2}),
-		Entry("forward, less than a sample", 10*telem.Byte, false,
+		Entry("forward, less than a sample", 8*telem.Byte, false,
 			slices.Repeat([]int{1}, 12)),
 		Entry("forward, all", telem.Megabyte, false, []int{12}),
-		Entry("backward, two samples a chunk", 250*telem.Byte, true,
+		Entry("backward, two samples a chunk", 248*telem.Byte, true,
 			[]int{2, 2, 2, 2, 2, 2}),
-		Entry("backward, over two stretches", 750*telem.Byte, true, []int{5, 7}),
-		Entry("backward, less than a sample", 10*telem.Byte, true,
+		Entry("backward, over two stretches", 752*telem.Byte, true, []int{5, 7}),
+		Entry("backward, less than a sample", 8*telem.Byte, true,
 			slices.Repeat([]int{1}, 12)),
 		Entry("backward, all", telem.Megabyte, true, []int{12}),
 	)
@@ -153,7 +153,7 @@ var _ = Describe("Chunks of a variable type", func() {
 				ctx,
 				map[telem.TimeStamp]int{1: 20, 2: 20, 3: 200_000, 4: 20, 5: 20},
 				[][]telem.TimeStamp{{1, 2, 3, 4, 5}},
-				cesium.WithChunkBytes(100*telem.Byte),
+				cesium.WithChunkSize(13),
 			)
 			chunks := auto(ctx, db, prev, cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{text},
@@ -169,7 +169,7 @@ var _ = Describe("Chunks of a variable type", func() {
 	DescribeTable(
 		"Should end the chunks of the channels of one clock together",
 		func(ctx SpecContext, prev bool) {
-			db, all := open(ctx, even, stretches, cesium.WithChunkBytes(250*telem.Byte))
+			db, all := open(ctx, even, stretches, cesium.WithChunkSize(31))
 			chunks := auto(ctx, db, prev, cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{text, number},
 				Timed:    []cesium.ChannelKey{text, number},
@@ -187,7 +187,7 @@ var _ = Describe("Chunks of a variable type", func() {
 	DescribeTable(
 		"Should cut a fixed span to the bytes",
 		func(ctx SpecContext, prev bool) {
-			db, all := open(ctx, even, stretches, cesium.WithChunkBytes(250*telem.Byte))
+			db, all := open(ctx, even, stretches, cesium.WithChunkSize(31))
 			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   (1 * second).Range(25 * second),
 				Channels: []cesium.ChannelKey{text, number},
@@ -215,7 +215,7 @@ var _ = Describe("Chunks of a variable type", func() {
 		"Should find each sample of a large range by its position",
 		func(ctx SpecContext, opts ...cesium.Option) {
 			var (
-				stamps []telem.TimeStamp
+				stamps = make([]telem.TimeStamp, 0, 3_000)
 				sizes  = make(map[telem.TimeStamp]int)
 			)
 			for i := range 3_000 {
