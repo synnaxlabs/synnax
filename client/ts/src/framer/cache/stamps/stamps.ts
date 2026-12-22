@@ -9,13 +9,12 @@
 
 import { array, type bounds, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 
+import { block } from "@/framer/cache/block";
+
 const INITIAL_SIZE = 16;
 
-/**
- * The stamps of the writes to a channel with no index, one record per write. The Core
- * stamps a write's samples 1ns apart. The caller forgets the writes it no longer holds.
- */
-export class Stamps {
+// The stamps of the writes in one domain, one record per write, sorted by alignment.
+class Domain {
   private starts: BigUint64Array;
   private lengths: Uint32Array;
   private stamps: BigInt64Array;
@@ -28,24 +27,18 @@ export class Stamps {
     this.stamps = new BigInt64Array(INITIAL_SIZE);
   }
 
-  /**
-   * Records the write the series carries. A series with no samples or no time range
-   * records nothing. A write that starts at or before a recorded one replaces the
-   * records from there on.
-   */
-  record(series: Series): void {
-    const { length, alignment: lower } = series;
-    if (length === 0 || series.timeRange.isZero) return;
+  // Records a write. A write that starts at or before a recorded one replaces the
+  // records from there on.
+  record({ length, alignment: lower, timeRange }: Series): void {
     while (this.length > 0 && this.startAt(this.length - 1) >= lower) this.length--;
     if (this.length === this.size) this.grow();
     const i = this.slot(this.length);
     this.starts[i] = lower;
     this.lengths[i] = length;
-    this.stamps[i] = series.timeRange.start.valueOf();
+    this.stamps[i] = timeRange.start.valueOf();
     this.length++;
   }
 
-  /** Forgets the writes whose samples all come before the alignment. */
   forget(before: bigint): void {
     while (this.length > 0) {
       const i = this.slot(0);
@@ -55,7 +48,6 @@ export class Stamps {
     }
   }
 
-  /** @returns the stamp of the sample at alignment, else null. */
   at(alignment: bigint): TimeStamp | null {
     const i = this.recordOf(alignment);
     return i == null
@@ -63,7 +55,6 @@ export class Stamps {
       : new TimeStamp(this.stamps[i] + alignment - this.starts[i]);
   }
 
-  /** @returns the stamps of the samples at the alignments, else undefined. */
   timeOf({ lower, upper }: Span): Series | undefined {
     const data = new BigInt64Array(Number(upper - lower));
     for (let at = lower; at < upper;) {
@@ -75,6 +66,10 @@ export class Stamps {
         data[Number(at - lower)] = this.stamps[i] + at - start;
     }
     return new Series({ data, dataType: DataType.TIMESTAMP, alignment: lower });
+  }
+
+  get isEmpty(): boolean {
+    return this.length === 0;
   }
 
   // Returns the slot of the record that holds the sample at alignment, else null.
@@ -113,6 +108,47 @@ export class Stamps {
 
   private startAt(i: number): bigint {
     return this.starts[this.slot(i)];
+  }
+}
+
+/**
+ * The stamps of the writes to a channel with no index. The Core stamps a write's samples
+ * 1ns apart. Alignments compare only inside one domain, which each writer has for
+ * itself. The caller forgets the writes it no longer holds.
+ */
+export class Stamps {
+  // domains holds no empty domain.
+  private readonly domains = new Map<bigint, Domain>();
+
+  /**
+   * Records the write the series carries. A series with no samples or no time range
+   * records nothing. A write that starts at or before a recorded one of its domain
+   * replaces the records from there on.
+   */
+  record(series: Series): void {
+    if (series.length === 0 || series.timeRange.isZero) return;
+    const key = block.domainOf(series.alignment);
+    let domain = this.domains.get(key);
+    if (domain == null) this.domains.set(key, (domain = new Domain()));
+    domain.record(series);
+  }
+
+  /** Forgets the writes in the domain whose samples all come before the alignment. */
+  forget(before: bigint): void {
+    const key = block.domainOf(before);
+    const domain = this.domains.get(key);
+    domain?.forget(before);
+    if (domain?.isEmpty) this.domains.delete(key);
+  }
+
+  /** @returns the stamp of the sample at alignment, else null. */
+  at(alignment: bigint): TimeStamp | null {
+    return this.domains.get(block.domainOf(alignment))?.at(alignment) ?? null;
+  }
+
+  /** @returns the stamps of the samples at the alignments, else undefined. */
+  timeOf(span: Span): Series | undefined {
+    return this.domains.get(block.domainOf(span.lower))?.timeOf(span);
   }
 }
 

@@ -1063,10 +1063,14 @@ continuation. A partial group from a task fails loud, as a partial index group d
   as time" at Phase 36.
 - **Index reads that Phase 50 removes from the UI**: Phase 47 makes no index channel but
   still reads those of older releases. Phase 50 removes the reads of `isIndex` and
-  `index` in `console/src/feature/opcua/task/Read.tsx`,
+  `index` in `console/src/feature/ethercat/task/configure.ts`,
+  `console/src/feature/lineplot/toolbar/Lines.tsx`,
+  `console/src/feature/modbus/task/Read.tsx`, `console/src/feature/opcua/task/Read.tsx`,
+  `console/src/platform/channel/useEditModal.tsx`,
   `console/src/platform/icd/configure.ts`, `console/src/platform/icd/Details.tsx`,
-  `console/src/platform/icd/stored`, `pluto/src/schematic/drop/drop.ts`,
-  `pluto/src/schematic/tooltip/tooltip.tsx`, `pluto/src/telem/aether/remote.ts`, and
+  `console/src/platform/icd/stored`, `pluto/src/channel/queries.ts`,
+  `pluto/src/schematic/drop/drop.ts`, `pluto/src/schematic/tooltip/tooltip.tsx`,
+  `pluto/src/telem/aether/remote.ts`, and
   `pluto/src/telem/control/aether/controller.ts`.
 - **Writes out**: From Phases 39 and 40, the Kafka write task and the MQTT edge writer
   take each sample's stamp from `frame.time`, in place of the index series of the frame

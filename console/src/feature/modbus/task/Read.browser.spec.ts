@@ -524,6 +524,43 @@ describe("Read", () => {
     expect(Modbus.Task.readChannels(stored, coil)).toEqual([other, own]);
   });
 
+  it("should give a new entry its own channel when the task has an index and another index reads the value", async () => {
+    const dev = await createModbusServer(client);
+    const other = (await createIndexedCoil()).channel;
+    const own = (await createIndexedCoil()).channel;
+    const [kept, added] = [0, 1].map((address) =>
+      Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({
+        type: "coil",
+        key: uniqueName("coil"),
+        address,
+      }),
+    );
+    await Modbus.Task.bind(client, dev, {
+      reads: [
+        { location: Modbus.Task.readLocation(kept), channel: own },
+        { location: Modbus.Task.readLocation(added), channel: other },
+      ],
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [{ ...kept, channel: own }, added],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(2));
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    const [first, second] = config.channels.map((c) => c.channel);
+    expect(first).toBe(own);
+    expect([own, other]).not.toContain(second);
+    const stored = await client.modbus.servers.retrieve({ key: dev.key });
+    expect(Modbus.Task.readChannels(stored, added)).toEqual([other, second]);
+  });
+
   it("should deploy a string register to a string channel", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {

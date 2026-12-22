@@ -955,6 +955,30 @@ describe("Latest", () => {
       }
     });
 
+    it.each([
+      ["a higher number", 5n << 32n, 9n << 32n],
+      ["a lower number", 9n << 32n, 5n << 32n],
+    ])("should time the samples of a writer that has %s", async (_, first, second) => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const times = () => Array.from(latest.value().time ?? []);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        expect(times()).toEqual([0, 1].map((i) => stampAt(i).valueOf()));
+        [2, 3].forEach((i) => writeAt(core, second + BigInt(i), i));
+        await expect.poll(() => latest.timeAt(first), POLL).toBeNull();
+        expect(times()).toEqual([2, 3].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
     it("should keep the time of a snapshot the same object", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);

@@ -155,7 +155,7 @@ describe("Sample project", () => {
     expect(configs.tank).toMatchObject({ variant: "tank", channel: pt });
     expect(configs.tank_pt).toMatchObject({ variant: "readout", channel: pt });
     const plot = await client.lineplots.retrieve({ key: sample.linePlot });
-    expect(plot.channels.x1).toBe(0);
+    expect(plot.channels.x1).toBeUndefined();
     expect(plot.channels.y1).toEqual([pt]);
     expect(sample.arcs).toHaveLength(2);
   });
