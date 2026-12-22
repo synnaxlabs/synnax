@@ -932,6 +932,7 @@ b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
     std::uint64_t alignment = 0;
     for (const auto *part: {&before, &after}) {
         std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(part->size());
         for (size_t i = 0; i < part->size(); i++)
             stamps.emplace_back(secs(at++));
         x::telem::Series time(stamps);
