@@ -14,6 +14,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"time"
 
 	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -38,6 +39,8 @@ type sender struct {
 	stream ingestv1.IngestService_IngestWithConfigDataStreamClient
 	// cancel ends the ctx of stream. It is nil when no stream is open.
 	cancel context.CancelCauseFunc
+	// cause returns why the ctx of stream ended, or nil while it has not.
+	cause func() error
 	// sent holds the position of each index and of each channel with no index after the
 	// last batch sent.
 	sent Positions
@@ -108,20 +111,32 @@ func (s *sender) sendRequest(
 ) error {
 	if s.stream == nil {
 		streamCtx, cancel := context.WithCancelCause(ctx)
+		s.cancel = cancel
+		s.cause = func() error { return context.Cause(streamCtx) }
 		stream, err := s.engine.ingest.IngestWithConfigDataStream(streamCtx)
 		if err != nil {
-			cancel(err)
+			err = s.streamError(err)
+			s.abort(err)
 			return err
 		}
-		s.stream, s.cancel = stream, cancel
+		s.stream = stream
 	}
 	err := s.stream.Send(req)
 	if errors.Is(err, io.EOF) {
 		// Sift ended the stream; its status is the real error.
 		_, err = s.stream.CloseAndRecv()
 	}
-	if err != nil && ctx.Err() != nil {
-		return context.Cause(ctx)
+	return s.streamError(err)
+}
+
+// streamError returns why the ctx of stream ended when it did, and err otherwise. gRPC
+// reports only that the ctx ended. It returns nil when err is nil.
+func (s *sender) streamError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if cause := s.cause(); cause != nil {
+		return cause
 	}
 	return err
 }
@@ -129,7 +144,7 @@ func (s *sender) sendRequest(
 // confirm waits up to ConfirmTimeout for Sift to confirm every batch sent, then reports
 // the new positions. Unless cp.always is set, it reports nothing when nothing changed.
 func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
-	if err := s.closeStream(ctx); err != nil {
+	if err := s.closeStream(); err != nil {
 		return err
 	}
 	s.idle = cp.idle
@@ -139,9 +154,10 @@ func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
 			s.unindexed[index].Remove(key)
 		}
 	}
+	s.engine.cfg.Fills.confirm(cp.filled)
 	through := s.through()
-	if !cp.always && s.pending == 0 && maps.Equal(s.sent, s.confirmed) &&
-		through == s.reported {
+	if !cp.always && len(cp.filled) == 0 && s.pending == 0 &&
+		maps.Equal(s.sent, s.confirmed) && through == s.reported {
 		return s.engine.report(ctx, s.progress)
 	}
 	maps.Copy(s.confirmed, s.sent)
@@ -171,23 +187,18 @@ func (s *sender) through() telem.TimeStamp {
 
 // closeStream half-closes the stream, if one is open, and waits for Sift to confirm
 // every request sent on it.
-func (s *sender) closeStream(ctx context.Context) error {
+func (s *sender) closeStream() error {
 	if s.stream == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeoutCause(
-		ctx,
-		s.engine.cfg.ConfirmTimeout.Duration(),
-		errNotConfirmed,
-	)
-	defer cancel()
 	endStream := s.cancel
-	release := context.AfterFunc(ctx, func() { endStream(context.Cause(ctx)) })
+	timeout := time.AfterFunc(
+		s.engine.cfg.ConfirmTimeout.Duration(),
+		func() { endStream(errNotConfirmed) },
+	)
 	_, err := s.stream.CloseAndRecv()
-	release()
-	if err != nil && ctx.Err() != nil {
-		err = context.Cause(ctx)
-	}
+	timeout.Stop()
+	err = s.streamError(err)
 	s.abort(err)
 	return err
 }
@@ -197,7 +208,7 @@ func (s *sender) abort(cause error) {
 	if s.cancel != nil {
 		s.cancel(cause)
 	}
-	s.stream, s.cancel = nil, nil
+	s.stream, s.cancel, s.cause = nil, nil, nil
 }
 
 // permanentCodes are the gRPC codes that retrying cannot fix.

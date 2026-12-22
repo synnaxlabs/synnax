@@ -12,6 +12,7 @@ package text_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -2945,7 +2946,7 @@ var _ = Describe("Text", func() {
 			Entry("of a func with an input and a trigger",
 				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
 				"scale(2, count_ch)"),
-			Entry("of a builtin", "", "len(count_ch)"),
+			Entry("of a builtin", "", "len(str(count_ch))"),
 		)
 
 		It("Should keep the first trigger for the node before a call", func(
@@ -12109,6 +12110,171 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
 		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
 	})
+
+	Describe("A parameter in the body that a variable declares", func() {
+		const callees = `
+			func double(x f64) f64 {
+				return x * 2.0
+			}
+			stage set(value f64, out chan f64) {
+				value -> out
+			}
+			stage open() {
+				1.0 -> valve_b
+			}
+		`
+		// inEachBody returns an entry for each kind of body that can hold line.
+		inEachBody := func(description, line string, args ...any) []TableEntry {
+			return lo.Map([][2]string{
+				{"a stage", "w := stage {\n%s\n}"},
+				{"a sequence", "w := sequence {\nstage s {\n%s\n}\n}"},
+				{"a body in a body", "w := sequence {\nv := stage {\n%s\n}\n}"},
+			}, func(body [2]string, _ int) TableEntry {
+				return Entry(
+					description+" in "+body[0],
+					append([]any{fmt.Sprintf(body[1], line)}, args...)...,
+				)
+			})
+		}
+		// inputsOf returns the value of input on each node that scope holds.
+		inputsOf := func(inter ir.IR, scope ir.Scope, input string) []any {
+			return lo.FilterMap(
+				nodesOf(inter, scope),
+				func(n ir.Node, _ int) (any, bool) {
+					param, ok := n.Inputs.Get(input)
+					return param.Value, ok
+				},
+			)
+		}
+
+		DescribeTable("Should use the channel of each call",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(c chan f64) {
+						`+body+`
+					}
+					start => m(valve)
+					abort_cmd => m(tank_pt)
+				`)
+				for key, channel := range map[string]map[uint32]string{
+					"$m_0": {103: "valve"},
+					"$m_1": {106: "tank_pt"},
+				} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, "channel")).
+						To(ContainElement(BeKeyOf(channel)))
+					used := types.NewChannels()
+					for _, n := range nodesOf(inter, scope) {
+						maps.Copy(used.Read, n.Channels.Read)
+						maps.Copy(used.Write, n.Channels.Write)
+					}
+					delete(used.Write, 104)
+					Expect(lo.Assign(used.Read, used.Write)).To(Equal(channel))
+				}
+			},
+			inEachBody("a write", "5.0 -> c"),
+			inEachBody("a read", "c -> valve_b"),
+			inEachBody("a read in an expression", "c + 1.0 -> valve_b"),
+			inEachBody("an argument of a call", "set(5.0, c)"),
+		)
+
+		DescribeTable("Should use the value of each call",
+			func(ctx SpecContext, body, input string) {
+				inter := analyze(ctx, callees+`
+					sequence m(l f64) {
+						`+body+`
+					}
+					start => m(3.0)
+					abort_cmd => m(4.0)
+				`)
+				for key, value := range map[string]float64{"$m_0": 3, "$m_1": 4} {
+					scope := findTopLevelScope(inter, key)
+					Expect(inputsOf(inter, scope, input)).To(Equal([]any{value}))
+					Expect(inputsOf(inter, scope, "channel")).
+						To(Equal([]any{uint32(103)}))
+					for _, n := range nodesOf(inter, scope) {
+						Expect(n.Channels.Read).To(BeEmpty())
+					}
+				}
+			},
+			inEachBody("a read", "l -> valve", "value"),
+			inEachBody("an expression", "l + 0.0 -> valve", "l"),
+			inEachBody("an argument of a function", "double(l) -> valve", "x"),
+			inEachBody("an argument of a call", "set(l, valve)", "value"),
+		)
+
+		DescribeTable("Should go to the stage that the call passes",
+			func(ctx SpecContext, body string) {
+				inter := analyze(ctx, callees+`
+					sequence m(t stage) {
+						`+body+`
+					}
+					sequence main() {
+						e := stage {
+							1.0 -> valve
+						}
+						stage run {
+							m(e)
+						}
+					}
+					start => main()
+					abort_cmd => m(open())
+				`)
+				for key, target := range map[string]string{
+					"$main_0": "$e_0", "$m_1": "$t_0",
+				} {
+					holder := findTopLevelScope(inter, key)
+					Expect(holder.Transitions).To(HaveLen(1))
+					Expect(holder.Transitions[0].Target.Variant).
+						To(Equal(ir.StepTarget{Key: target}))
+					Expect(keysOf(inter, holder)).
+						To(ContainElement(holder.Transitions[0].On.Node))
+				}
+			},
+			inEachBody("a go to", "tank_pt > 500 => t"),
+		)
+	})
+
+	DescribeTable("Should use the arguments of each call of a stage that takes itself",
+		func(ctx SpecContext, line, call string) {
+			inter := analyze(ctx, `
+				stage hold(value f64, t stage) {
+					`+line+` -> valve
+					tank_pt > 500 => t
+				}
+				stage open() {
+					1.0 -> valve_b
+				}
+				sequence main() {
+					x f64 := 1.0
+					stage change {
+						x = 2.0
+					}
+					stage run {
+						`+call+`
+					}
+				}
+				start => main()
+			`)
+			sources := lo.FilterMap(
+				inter.Edges,
+				func(e ir.Edge, _ int) (ir.Node, bool) {
+					target := findNodeByKey(inter.Nodes, e.Target.Node)
+					channel, ok := target.Inputs.Get("channel")
+					return findNodeByKey(inter.Nodes, e.Source.Node), ok &&
+						target.Type == "write" && channel.Value == uint32(103)
+				},
+			)
+			held := lo.CountBy(sources, func(n ir.Node) bool {
+				return MustBeOk(lo.First(n.Inputs)).Value == 7.0
+			})
+			Expect(sources).To(HaveLen(2))
+			Expect(held).To(Equal(1))
+		},
+		Entry("a constant in a variable", "value", "hold(x, hold(7.0, open()))"),
+		Entry("a variable in a constant", "value + 0.0",
+			"hold(7.0, hold(x, open()))"),
+	)
 
 	Describe("A stage or sequence as a parameter", func() {
 		const watch = `

@@ -144,6 +144,26 @@ var _ = Describe("Replace", func() {
 		Expect(exists(ctx, to.Key())).To(BeTrue())
 	})
 
+	It("Should move the holders without a delete, except the ones to keep", func(
+		ctx SpecContext,
+	) {
+		from, to := create(ctx), create(ctx)
+		moved, kept := display(ctx, from.Key()), display(ctx, from.Key())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Retarget(
+				ctx,
+				map[channel.Key]channel.Key{from.Key(): to.Key()},
+				displaysOnly,
+				gorp.RetargetKeep(func(h gorp.Target) bool {
+					return h == gorp.NewTarget("display", kept)
+				}),
+			)
+		})).To(Succeed())
+		Expect(displayed(ctx, moved)).To(Equal(to.Key()))
+		Expect(displayed(ctx, kept)).To(Equal(from.Key()))
+		Expect(exists(ctx, from.Key())).To(BeTrue())
+	})
+
 	It("Should leave the deleted key in a holder through a reference that only "+
 		"does not accept", func(ctx SpecContext) {
 		from, to := create(ctx), create(ctx)

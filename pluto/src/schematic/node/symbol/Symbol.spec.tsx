@@ -838,9 +838,7 @@ describe("Symbol node", () => {
     const stale = await findByRole("img", { name: "Stale" });
     const unknown = await findByRole("img", { name: "Unknown" });
     expect(unknown.parentElement).toBe(stale.parentElement);
-    expect(stale.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
+    expect(stale.closest(".pluto-drag-handle > .pluto-badge-corner")).not.toBeNull();
   });
 
   it("should show the unknown indicator for a local value that names no entry", async () => {

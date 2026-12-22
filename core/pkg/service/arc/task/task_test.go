@@ -25,13 +25,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -46,6 +49,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -71,14 +75,17 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// testRack is the rack that each task in these specs runs on.
+const testRack rack.Key = 1
 
 // graphNodeSpec describes a graph node along with its function type and configuration
 // parameter values, which live in the graph's Inputs map keyed by node key.
@@ -295,10 +302,7 @@ var _ = Describe("Task", func() {
 		}}, cfgs...)...))
 	}
 
-	newGraphFactory := func(
-		g graph.Graph,
-		cfgs ...arctask.FactoryConfig,
-	) driver.Factory {
+	newGraphFactory := func(g graph.Graph) driver.Factory {
 		GinkgoHelper()
 		return newFactoryWith(
 			func(
@@ -322,7 +326,6 @@ var _ = Describe("Task", func() {
 					Program: &module,
 				}, nil
 			},
-			cfgs...,
 		)
 	}
 
@@ -369,22 +372,32 @@ var _ = Describe("Task", func() {
 		return cfgMap
 	}
 
-	// startText stores a task named name, runs prog in it, and stops it on cleanup.
-	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+	// startWith stores a task named name, starts it with factory, and stops it on
+	// cleanup.
+	startWith := func(
+		ctx context.Context,
+		factory driver.Factory,
+		name string,
+	) task.Task {
 		GinkgoHelper()
 		svcTask := task.Task{
 			Key:    uuid.New(),
 			Name:   name,
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
-		t := MustSucceed(
-			newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-		)
+		t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 		return svcTask
+	}
+
+	// startText stores a task named name, runs prog in it, and stops it on cleanup.
+	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+		GinkgoHelper()
+		return startWith(ctx, newTextFactory(ctx, prog), name)
 	}
 
 	newTask := func(ctx context.Context, factory driver.Factory) driver.Task {
@@ -393,6 +406,7 @@ var _ = Describe("Task", func() {
 			Key:    uuid.New(),
 			Name:   "test-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
@@ -591,6 +605,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -611,6 +626,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -629,6 +645,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-zero-period",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -655,6 +672,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-invalid-config",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -684,6 +702,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-module-not-found",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -725,6 +744,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-lookups-changed",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -750,6 +770,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-config-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -781,6 +802,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-start-ack",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -820,6 +842,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -850,6 +873,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart:   true,
 						ArcKey:      uuid.New(),
@@ -878,6 +902,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-cmd",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -909,6 +934,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-silent-stop",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -948,6 +974,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-invalid-config",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 				}
 				createTask(ctx, svcTask)
@@ -979,6 +1006,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-module-not-found",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1010,6 +1038,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-boot-auto-start-failure",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -1044,6 +1073,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-silent-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1073,6 +1103,7 @@ var _ = Describe("Task", func() {
 				Key:  uuid.New(),
 				Name: "test-boot-auto-start",
 				Type: arctask.Type,
+				Rack: new(testRack),
 				Config: configToMap(arctask.Config{
 					AutoStart: true,
 					ArcKey:    uuid.New(),
@@ -1278,6 +1309,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bad-node",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1337,6 +1369,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-write-storage-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1462,12 +1495,13 @@ var _ = Describe("Task", func() {
 			ctx SpecContext,
 			program string,
 			names map[string]channel.Channel,
-		) task.Task {
+		) {
 			GinkgoHelper()
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-shared-index",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1485,7 +1519,6 @@ var _ = Describe("Task", func() {
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
 			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
-			return svcTask
 		}
 		// writeSrc writes value to src at stamp.
 		writeSrc := func(
@@ -1660,6 +1693,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1693,6 +1727,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bytes-flow",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1731,6 +1766,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -1778,6 +1814,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-canceled",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -2018,6 +2055,404 @@ var _ = Describe("Task", func() {
 		},
 	)
 
+	Describe("Time of a calculation", func() {
+		// reading is what an Arc that a time channel fired read in one cycle.
+		type reading struct {
+			value uint8
+			stamp telem.TimeStamp
+		}
+		type inputs struct{ index, data channel.Channel }
+		var (
+			a, b inputs
+			// besideA is on the index of a.
+			besideA channel.Channel
+			creator calctestutil.Creator
+		)
+		create := func(
+			ctx context.Context,
+			name, expression string,
+			ops ...calculation.Operation,
+		) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name + "_" + uuid.New().String()[:8],
+				Expression: expression,
+				Operations: ops,
+			}))
+		}
+		// textOf returns the name of ch as Arc reads it, in quotes when it needs them.
+		textOf := func(ch channel.Channel) string {
+			return parser.ChannelText(ch.Name, func(string) bool { return false })
+		}
+		timeOf := func(ctx context.Context, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			return create(ctx, "temp_f_time", "return time.of("+textOf(ch)+")")
+		}
+		// createTimed creates a calculation of a, and the calculation of its time.
+		createTimed := func(
+			ctx context.Context,
+			name string,
+		) (value, stamp channel.Channel) {
+			GinkgoHelper()
+			value = create(ctx, name, "return "+a.data.Name+" * 2")
+			return value, timeOf(ctx, value)
+		}
+		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
+			out := make([]telem.TimeStamp, n)
+			for i := range out {
+				out[i] = start.Add(telem.TimeSpan(i) * 100 * telem.Millisecond)
+			}
+			return out
+		}
+		// write writes the samples of a, besideA, and b from position from on to w, in
+		// a frame for each of sizes. The value of a sample is its position plus 1, and
+		// a sample of b is 1 ms before that of a.
+		write := func(
+			w *framer.Writer,
+			stamps []telem.TimeStamp,
+			from int,
+			sizes ...int,
+		) {
+			GinkgoHelper()
+			for _, n := range sizes {
+				var (
+					values  = make([]uint8, n)
+					earlier = make([]telem.TimeStamp, n)
+				)
+				for i := range n {
+					values[i] = uint8(from + i + 1)
+					earlier[i] = stamps[from+i].Add(-telem.Millisecond)
+				}
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{
+						a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+						besideA.Key(),
+					},
+					[]telem.Series{
+						telem.NewSeries(stamps[from : from+n]), telem.NewSeries(values),
+						telem.NewSeries(earlier), telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				from += n
+			}
+		}
+		openWriter := func(ctx context.Context, start telem.TimeStamp) *framer.Writer {
+			GinkgoHelper()
+			return MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys: []channel.Key{
+					a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+					besideA.Key(),
+				},
+				Start:            start.Add(-telem.Second),
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+			}))
+		}
+		// expectSameSample starts t and expects each reading of kept and keptTime that
+		// it writes to be of one sample of a, up to the last one written.
+		expectSameSample := func(
+			ctx context.Context,
+			t driver.Task,
+			kept, keptTime *channel.Channel,
+		) {
+			GinkgoHelper()
+			responses, stop := openTestStreamer(
+				ctx,
+				channel.Keys{kept.Key(), keptTime.Key()},
+				10,
+			)
+			defer stop()
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			stamps := stampsFrom(telem.Now(), 6)
+			w := openWriter(ctx, stamps[0])
+			var got []reading
+			receive := func(last telem.TimeStamp) {
+				GinkgoHelper()
+				for len(got) == 0 || got[len(got)-1].stamp != last {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					values := res.Frame.Get(kept.Key()).Series
+					times := res.Frame.Get(keptTime.Key()).Series
+					Expect(values).To(HaveLen(1))
+					Expect(times).To(HaveLen(1))
+					Expect(values[0].Len()).To(Equal(times[0].Len()))
+					for i := range int(values[0].Len()) {
+						got = append(got, reading{
+							value: values[0].ValueAt[uint8](i),
+							stamp: times[0].ValueAt[telem.TimeStamp](i),
+						})
+					}
+				}
+			}
+			write(w, stamps, 0, 1)
+			receive(stamps[0])
+			write(w, stamps, 1, 1)
+			receive(stamps[1])
+			write(w, stamps, 2, 1)
+			receive(stamps[2])
+			Expect(got).To(Equal([]reading{
+				{value: 2, stamp: stamps[0]},
+				{value: 4, stamp: stamps[1]},
+				{value: 6, stamp: stamps[2]},
+			}))
+			// One frame of several samples: the Arc sees the newest of both.
+			write(w, stamps, 3, 3)
+			receive(stamps[5])
+			Expect(got[len(got)-1]).To(Equal(reading{value: 12, stamp: stamps[5]}))
+			for _, r := range got[3:] {
+				Expect(r.value).To(Equal(uint8(2*slices.Index(stamps, r.stamp) + 2)))
+			}
+		}
+
+		BeforeEach(func(ctx SpecContext) {
+			creator = calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			a.index, a.data = createIndexed(ctx, "temp_a")
+			b.index, b.data = createIndexed(ctx, "temp_b")
+			besideA = channel.Channel{
+				Name:       "beside_a_" + uuid.New().String()[:8],
+				LocalIndex: a.index.LocalKey,
+				DataType:   telem.Uint8T,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &besideA)
+			})).To(Succeed())
+		})
+
+		keepText := func(value, stamp channel.Channel, kept, keptTime string) arc.Text {
+			return arc.Text{Raw: fmt.Sprintf(`
+				func keep() {
+				    %[3]s = %[1]s
+				    %[4]s = %[2]s
+				}
+
+				%[2]s -> keep()
+			`, textOf(value), stamp.Name, kept, keptTime)}
+		}
+
+		DescribeTable("Should fire an Arc that reads the value of the same sample",
+			func(ctx SpecContext, name string) {
+				value, stamp := createTimed(ctx, name)
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+				expectSameSample(
+					ctx,
+					newTask(ctx, newTextFactory(
+						ctx,
+						keepText(value, stamp, kept.Name, keptTime.Name),
+					)),
+					kept,
+					keptTime,
+				)
+			},
+			Entry("of a calculation with a bare name", "temp_f"),
+			Entry("of a calculation with a name in quotes", "temp f"),
+		)
+
+		It("Should fire a graph that reads the value of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			nodes, configs := buildGraphNodes(
+				graphNodeSpec{
+					key: "on",
+					typ: "on",
+					cfg: map[string]any{"channel": stamp.Key()},
+				},
+				graphNodeSpec{key: "call", typ: "keep"},
+			)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newGraphFactory(graph.Graph{
+					Functions: ir.Functions{{
+						Key: "keep",
+						Inputs: arctypes.Params{{
+							Name: ir.DefaultInputParam,
+							Type: arctypes.TimeStamp(),
+						}},
+						Body: ir.Body{Raw: fmt.Sprintf(
+							"{\n\t%s = %s\n\t%s = %s\n}",
+							kept.Name,
+							value.Name,
+							keptTime.Name,
+							stamp.Name,
+						)},
+					}},
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "call", Param: ir.DefaultInputParam},
+					}},
+				})),
+				kept,
+				keptTime,
+			)
+		})
+
+		It("Should fire such an Arc in a store with a channel named time", func(
+			ctx SpecContext,
+		) {
+			named := channel.Channel{
+				Name:     "time",
+				Virtual:  true,
+				DataType: telem.TimestampT,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &named)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
+				})).To(Succeed())
+			})
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		// stampsIn returns the samples of key in fr.
+		stampsIn := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+			for _, s := range fr.Get(key).Series {
+				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			return out
+		}
+		// timeIn returns the stamps of the samples of key in fr, from the time series
+		// of their clock.
+		timeIn := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+			GinkgoHelper()
+			for _, s := range fr.Get(key).Series {
+				bounds := s.AlignmentBounds()
+				found := false
+				for _, t := range fr.Get(channel.Key(s.Clock)).Series {
+					if t.DataType != telem.TimestampT || t.Clock != s.Clock ||
+						bounds.Lower < t.Alignment ||
+						bounds.Upper > t.AlignmentBounds().Upper {
+						continue
+					}
+					from := int(bounds.Lower - t.Alignment)
+					out = append(
+						out,
+						t.Unmarshal[telem.TimeStamp]()[from:from+int(s.Len())]...,
+					)
+					found = true
+					break
+				}
+				Expect(found).To(BeTrue(), "no time for a series of %d", key)
+			}
+			return out
+		}
+
+		// An average gives a value at the end of each live frame, and a calculation of
+		// two clocks can wait live for a sample that history has, so live is not always
+		// equal to history.
+		DescribeTable(
+			"Should give the stamps of the samples of a calculation, live and in history",
+			func(
+				ctx SpecContext,
+				create func(ctx context.Context) channel.Channel,
+				sameInHistory bool,
+			) {
+				value := create(ctx)
+				stamp := timeOf(ctx, value)
+				responses, stop := openTestStreamer(
+					ctx,
+					channel.Keys{value.Key(), stamp.Key()},
+					20,
+				)
+				defer stop()
+				// A whole second starts the windows of an average.
+				start := telem.Now().Add(telem.Second)
+				start -= start % telem.SecondTS
+				stamps := stampsFrom(start, 40)
+				w := openWriter(ctx, start)
+				write(w, stamps, 0, slices.Repeat([]int{1, 3}, 10)...)
+				var live, liveTime []telem.TimeStamp
+				for len(live) == 0 || live[len(live)-1] != stamps[len(stamps)-1] {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					// Both come in one frame, or an Arc could read an old value.
+					got := stampsIn(res.Frame, stamp.Key())
+					Expect(
+						res.Frame.Get(value.Key()).Len(),
+					).To(BeEquivalentTo(len(got)))
+					live = append(live, got...)
+					liveTime = append(liveTime, timeIn(res.Frame, value.Key())...)
+				}
+				Expect(live).To(Equal(liveTime))
+
+				iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+					Keys:   []channel.Key{value.Key(), stamp.Key()},
+					Bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
+				}))
+				defer func() { Expect(iter.Close()).To(Succeed()) }()
+				var history, historyTime []telem.TimeStamp
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					fr := iter.Value()
+					history = append(history, stampsIn(fr, stamp.Key())...)
+					historyTime = append(historyTime, timeIn(fr, value.Key())...)
+				}
+				Expect(history).To(Equal(historyTime))
+				Expect(history).ToNot(BeEmpty())
+				if sameInHistory {
+					Expect(live).To(Equal(history))
+				}
+			},
+			Entry("of one input", func(ctx context.Context) channel.Channel {
+				return create(ctx, "temp_f", "return "+a.data.Name+" * 2")
+			}, true),
+			Entry("of two inputs on one clock", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.data.Name+" + "+besideA.Name,
+				)
+			}, true),
+			Entry("of two inputs on two clocks", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.data.Name+" + "+b.data.Name,
+				)
+			}, false),
+			Entry("of an average", func(ctx context.Context) channel.Channel {
+				return create(
+					ctx,
+					"temp_f",
+					"return "+a.data.Name,
+					calculation.Operation{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(telem.Second)},
+					}},
+				)
+			}, false),
+			Entry("of a calculation of a calculation", func(
+				ctx context.Context,
+			) channel.Channel {
+				inner := create(ctx, "inner", "return "+a.data.Name+" * 2")
+				return create(ctx, "temp_f", "return "+inner.Name+" + 1")
+			}, true),
+		)
+	})
+
 	Describe("User function named like a module member", func() {
 		It("Should run the user function and the module member", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "user_set_trig", telem.Uint8T)
@@ -2135,6 +2570,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-exit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2405,6 +2841,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-status",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2555,6 +2992,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2595,6 +3033,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-none",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2653,6 +3092,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-blocked-writes",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -3179,6 +3619,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-blocked-restart",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -3325,6 +3766,7 @@ var _ = Describe("Task", func() {
 				heldCh, below := holdIndexed(ctx, "Schematic 2", 100)
 				key, t, fail := startFailing(ctx, blockedCh, heldCh)
 				message := func() string {
+					GinkgoHelper()
 					return MustSucceed(retrieveStatus(ctx, key)).Message
 				}
 				Eventually(message).Should(Equal("Writes blocked"))
@@ -4123,6 +4565,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-status-report",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -4236,6 +4679,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "performance-task",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: performance,
@@ -4362,6 +4806,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-forward",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -4492,7 +4937,7 @@ var _ = Describe("Task", func() {
 			)
 
 			It(
-				"Should stop on a stamp that falls below the last one",
+				"Should leave out a stamp that falls below the last one, with a warning",
 				func(ctx SpecContext) {
 					stamp := telem.Now()
 					t, svcTask, idx, out := forward(
@@ -4510,13 +4955,407 @@ var _ = Describe("Task", func() {
 								svcTask.ResourceID(),
 							)).
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
-						g.Expect(stat.Details.Running).To(BeFalse())
-						g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Details.Running).To(BeTrue())
+						g.Expect(stat.Message).To(Equal("Core left out samples"))
+						g.Expect(stat.Description).
+							To(ContainSubstring(out.Name + " (1)"))
 					}).Should(Succeed())
-					Expect(t.Stop(ctx)).To(MatchError(validate.ErrValidation))
+					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2}))
 					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))
+				},
+			)
+		})
+
+		Describe("Samples that the Core refuses for their time", func() {
+			// sample is one sample of a sensor.
+			type sample struct {
+				stamp telem.TimeStamp
+				value uint8
+			}
+			// openSensors opens a writer of sensors and their indexes from start. Each
+			// call of the returned function writes one frame with a sample of each.
+			openSensors := func(
+				ctx SpecContext,
+				start telem.TimeStamp,
+				sensors ...channel.Channel,
+			) func(...sample) {
+				GinkgoHelper()
+				keys := make(channel.Keys, 0, 2*len(sensors))
+				for _, s := range sensors {
+					keys = append(keys, s.Index(), s.Key())
+				}
+				w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          start,
+					ControlSubject: testSubject,
+				}))
+				return func(samples ...sample) {
+					GinkgoHelper()
+					series := make([]telem.Series, 0, 2*len(samples))
+					for _, s := range samples {
+						series = append(
+							series,
+							telem.NewSeriesV(s.stamp),
+							telem.NewSeriesV(s.value),
+						)
+					}
+					Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+				}
+			}
+			// streamValves streams valves. The returned function waits until valve gets
+			// value.
+			streamValves := func(
+				ctx SpecContext,
+				valves ...channel.Channel,
+			) func(valve channel.Channel, value uint8) {
+				GinkgoHelper()
+				responses, closeStreamer := openTestStreamer(
+					ctx, channel.KeysFromChannels(valves), 4,
+				)
+				DeferCleanup(closeStreamer)
+				return func(valve channel.Channel, value uint8) {
+					GinkgoHelper()
+					Eventually(responses).Should(Receive(WithTransform(
+						func(res framer.StreamerResponse) (values []uint8) {
+							for _, s := range res.Frame.Get(valve.Key()).Series {
+								values = append(values, s.Unmarshal[uint8]()...)
+							}
+							return values
+						},
+						ContainElement(value),
+					)))
+				}
+			}
+			retrieveStatus := func(ctx SpecContext, t task.Task) (stat task.Status) {
+				GinkgoHelper()
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			running := func(ctx SpecContext, t task.Task) bool {
+				GinkgoHelper()
+				return retrieveStatus(ctx, t).Details.Running
+			}
+			// matchWarning matches when the status of t is a warning, and t goes on.
+			matchWarning := func(ctx SpecContext, t task.Task) func(Gomega) {
+				return func(g Gomega) {
+					stat := retrieveStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}
+			}
+
+			// asText and asBlocks return an automation that sends each sample of first
+			// and second to valve.
+			asText := func(
+				ctx context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				return newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n",
+					first.Name, valve.Name, second.Name, valve.Name,
+				)})
+			}
+			asBlocks := func(
+				_ context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				node := func(key, typ string, ch channel.Channel) graphNodeSpec {
+					return graphNodeSpec{
+						key: key, typ: typ, cfg: map[string]any{"channel": ch.Key()},
+					}
+				}
+				edge := func(source, target string) graph.Edge {
+					return graph.Edge{
+						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: target, Param: ir.DefaultInputParam},
+					}
+				}
+				nodes, inputs := buildGraphNodes(
+					node("first", "on", first), node("first_write", "write", valve),
+					node("second", "on", second), node("second_write", "write", valve),
+				)
+				return newGraphFactory(graph.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{
+						edge("first", "first_write"), edge("second", "second_write"),
+					},
+				})
+			}
+
+			DescribeTable("Should go on, and send the next sample", func(
+				ctx SpecContext,
+				automation func(
+					ctx context.Context,
+					first, second, valve channel.Channel,
+				) driver.Factory,
+			) {
+				valveIdx, valve := createIndexed(ctx, "refused_valve")
+				_, first := createIndexed(ctx, "refused_first")
+				_, second := createIndexed(ctx, "refused_second")
+				receive := streamValves(ctx, valve)
+				t := startWith(
+					ctx,
+					automation(ctx, first, second, valve),
+					"test-refused",
+				)
+				stamp := telem.Now()
+				older := stamp.Add(-2 * telem.Millisecond)
+				later := stamp.Add(10 * telem.Second)
+				writeFirst := openSensors(ctx, stamp, first)
+				writeSecond := openSensors(ctx, older, second)
+				writeFirst(sample{stamp, 1})
+				receive(valve, 1)
+				writeSecond(sample{older, 2})
+				writeSecond(sample{later, 3})
+				receive(valve, 3)
+				Eventually(matchWarning(ctx, t)).Should(Succeed())
+				Eventually(func(g Gomega) {
+					values, stamps := readStored(ctx, valveIdx, valve)
+					g.Expect(values).To(Equal([]uint8{1, 3}))
+					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, later}))
+				}).Should(Succeed())
+			},
+				Entry("of an automation in text", asText),
+				Entry("of an automation in blocks", asBlocks),
+			)
+
+			DescribeTable(
+				"Should store and send the samples after a click that is newer than one",
+				func(ctx SpecContext, age telem.TimeSpan, stored []uint8) {
+					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, sensor := createIndexed(ctx, "refused_sensor")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"authority 100\n%s -> %s\n", sensor.Name, valve.Name,
+					)}, "test-refused-click")
+					click := telem.Now()
+					before := click.Add(-telem.Second)
+					later := click.Add(10 * telem.Second)
+					write := openSensors(ctx, before, sensor)
+					write(sample{before, 1})
+					receive(valve, 1)
+					keys := channel.Keys{valveIdx.Key(), valve.Key()}
+					person := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:        keys,
+						Start:       click,
+						Authorities: []control.Authority{200},
+						ControlSubject: control.Subject{
+							Key:  "click",
+							Name: "Schematic",
+						},
+					}))
+					Expect(person.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(click),
+						telem.NewSeriesV[uint8](9),
+					}))).To(BeTrue())
+					receive(valve, 9)
+					Expect(person.Close()).To(Succeed())
+					write(sample{click.Add(-age), 2})
+					write(sample{later, 3})
+					receive(valve, 3)
+					write(sample{later.Add(telem.Second), 4})
+					receive(valve, 4)
+					Expect(running(ctx, t)).To(BeTrue())
+					Eventually(func(g Gomega) {
+						values, _ := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal(stored))
+					}).Should(Succeed())
+				},
+				Entry(
+					"at the stamp of the click",
+					telem.TimeSpanZero, []uint8{1, 9, 3, 4},
+				),
+				Entry(
+					"in the gap before the click",
+					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
+				),
+			)
+
+			It(
+				"Should count the samples in one warning a second",
+				func(ctx SpecContext) {
+					_, valve := createIndexed(ctx, "refused_valve")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)}, "test-refused-count")
+					stamp := telem.Now()
+					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					receive(valve, 1)
+					var (
+						older  = stamp.Add(-telem.Second)
+						write  = openSensors(ctx, older, second)
+						start  = time.Now()
+						warned = make(set.Set[string])
+					)
+					for i := range 50 {
+						write(sample{older + telem.TimeStamp(i), 2})
+					}
+					Eventually(func() string {
+						stat := retrieveStatus(ctx, t)
+						if stat.Variant == status.VariantWarning {
+							warned.Add(stat.Description)
+						}
+						return stat.Description
+					}, 10*time.Second, 5*time.Millisecond).
+						Should(ContainSubstring(valve.Name + " (50)"))
+					most := int(time.Since(start)/time.Second) + 2
+					Expect(len(warned)).To(BeNumerically("<=", most))
+				},
+			)
+
+			It(
+				"Should store and send the newest sample of a cycle that also has a late "+
+					"one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, before := createIndexed(ctx, "refused_before")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n%s -> %s\n",
+						before.Name, valve.Name,
+						first.Name, valve.Name,
+						second.Name, valve.Name,
+					)}, "test-refused-newest")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					newer := stamp.Add(2 * telem.Millisecond)
+					openSensors(ctx, stamp, before)(sample{stamp, 1})
+					receive(valve, 1)
+					// One frame gives the Arc both samples in one cycle, which it sends
+					// in the order of their time.
+					writeBoth := openSensors(ctx, older, first, second)
+					writeBoth(sample{newer, 2}, sample{older, 3})
+					receive(valve, 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{1, 2}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, newer}))
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and send the commands of the other valves of a cycle",
+				func(ctx SpecContext) {
+					var indexes, sensors, valves [3]channel.Channel
+					names := make([]string, 0, 2*len(valves)+2)
+					for i := range valves {
+						indexes[i], valves[i] = createIndexed(ctx, "refused_valve")
+						_, sensors[i] = createIndexed(ctx, "refused_sensor")
+						names = append(names, sensors[i].Name, valves[i].Name)
+					}
+					_, first := createIndexed(ctx, "refused_first")
+					names = append(names, first.Name, valves[1].Name)
+					receive := streamValves(ctx, valves[:]...)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						strings.Repeat("%s -> %s\n", 4), lo.ToAnySlice(names)...,
+					)}, "test-refused-cycle")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					writeFirst := openSensors(ctx, stamp, first)
+					// One frame gives the Arc all three samples in one cycle.
+					writeAll := openSensors(ctx, older, sensors[:]...)
+					writeFirst(sample{stamp, 1})
+					receive(valves[1], 1)
+					writeAll(sample{stamp, 2}, sample{older, 3}, sample{stamp, 4})
+					receive(valves[0], 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						for i, want := range []uint8{2, 1, 4} {
+							values, _ := readStored(ctx, indexes[i], valves[i])
+							g.Expect(values).To(Equal([]uint8{want}))
+						}
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and not send a command that is old, send the next one, and "+
+					"keep the old one in the warning after a late one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "old_valve")
+					_, sensor := createIndexed(ctx, "old_sensor")
+					_, repeat := createIndexed(ctx, "old_repeat")
+					receive := streamValves(ctx, valve)
+					click := telem.Now()
+					person := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{valveIdx.Key(), valve.Key()},
+						Start:          click,
+						ControlSubject: testSubject,
+					}))
+					Expect(person.Write(frame.NewMulti(
+						channel.Keys{valveIdx.Key(), valve.Key()},
+						[]telem.Series{
+							telem.NewSeriesV(click),
+							telem.NewSeriesV[uint8](1),
+						},
+					))).To(BeTrue())
+					Expect(person.Close()).To(Succeed())
+					receive(valve, 1)
+					t := startWith(ctx, newTextFactory(
+						ctx,
+						arc.Text{Raw: fmt.Sprintf(
+							"%s -> %s\n%s -> %s\n",
+							sensor.Name, valve.Name,
+							repeat.Name, valve.Name,
+						)},
+						arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+					), "test-old")
+					old := click.Add(-2 * telem.Second)
+					next := click.Add(telem.Millisecond)
+					write := openSensors(ctx, old, sensor)
+					write(sample{old, 2})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(SatisfyAll(
+							ContainSubstring(
+								"since the start, but did not send them on: "+
+									valve.Name+" (1).",
+							),
+							ContainSubstring("on the clock `"+valveIdx.Name+
+								"`, 2s before the other command"),
+						))
+					}).Should(Succeed())
+					write(sample{next, 3})
+					receive(valve, 3)
+					// The Arc moves a time equal to its last one 1 ns ahead, so only
+					// a lower one is late.
+					below := next - 1
+					openSensors(ctx, below, repeat)(sample{below, 4})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(MatchRegexp(
+							`did not send them on: %[1]s \(1\)\..* The Core left out `+
+								`samples of these channels since the start: %[1]s \(1\)\.`,
+							valve.Name,
+						))
+					}).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{2, 1, 3}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{old, click, next}))
+					}).Should(Succeed())
 				},
 			)
 		})
@@ -5477,6 +6316,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-batch-capacity",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -5509,6 +6349,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-tick-limit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -5685,6 +6526,133 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should warn once and go on when a channel becomes a float", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "retype_input", telem.Int64T)
+			output := createVirtualCh(ctx, "retype_output", telem.Int64T)
+			prog := arc.Text{
+				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+					Replace(`
+					func count() i64 {
+						n i64 $= 0
+						if IN > 1 {
+							n = n + 1
+						}
+						return n
+					}
+					IN -> count() -> OUT
+				`),
+			}
+			svcTask := startText(ctx, prog, "test-retype")
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			// count writes one sample to input and returns the count that comes back.
+			count := func(series telem.Series) int64 {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				Expect(w.Write(frame.NewUnary(input.Key(), series))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				return got.Series[0].ValueAt[int64](0)
+			}
+			current := func(g Gomega) task.Status {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			Expect(count(telem.NewSeriesV[int64](2))).To(BeEquivalentTo(1))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, input.Key(), telem.Float32T)
+			})).To(Succeed())
+			// A restart would set the count back to zero.
+			Expect(count(telem.NewSeriesV[float32](2.5))).To(BeEquivalentTo(2))
+			var warned task.Status
+			Eventually(func(g Gomega) {
+				warned = current(g)
+				g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+				g.Expect(warned.Message).To(Equal("Channel data type changed"))
+				g.Expect(warned.Description).To(Equal(fmt.Sprintf(
+					"The channel %s (%d) now holds float32 samples, but the "+
+						"automation reads them as int64 and drops their fractions. "+
+						"Deploy the automation to read the new type.",
+					input.Name,
+					input.Key(),
+				)))
+				g.Expect(warned.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+			Expect(count(telem.NewSeriesV[float32](3.5))).To(BeEquivalentTo(3))
+			Consistently(func(g Gomega) telem.TimeStamp {
+				return current(g).Time
+			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
+		})
+
+		It("Should keep its data types and warn again after a stop and a start", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "restart_input", telem.Int64T)
+			output := createVirtualCh(ctx, "restart_output", telem.Int64T)
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-retype-restart",
+				Type:   arctask.Type,
+				Rack:   new(testRack),
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			factory := newTextFactory(ctx, arc.Text{
+				Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+			})
+			t := MustSucceed(factory.ConfigureTask(ctx, svcTask, driver.NoCommand))
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				return errors.Combine(
+					w.ChangeDataType(ctx, input.Key(), telem.Float32T),
+					w.ChangeDataType(ctx, output.Key(), telem.Float64T),
+				)
+			})).To(Succeed())
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			for range 2 {
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					input.Key(), telem.NewSeriesV[float32](2.5),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				Expect(got.Series[0].DataType).To(Equal(telem.Int64T))
+				Expect(got.Series[0].ValueAt[int64](0)).To(BeEquivalentTo(2))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Channel data type changed"))
+				}).Should(Succeed())
+				Expect(w.Close()).To(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+			}
+		})
+
 		It("Should read config param channel value correctly", func(ctx SpecContext) {
 			inputCh := createVirtualCh(ctx, "cfg_read_input", telem.Uint8T)
 			maxCh := createVirtualCh(ctx, "cfg_read_max", telem.Float32T)
@@ -5790,6 +6758,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-div-recover",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -5883,6 +6852,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-error-log",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6280,6 +7250,7 @@ START => main()
 				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				time.Sleep(20 * time.Millisecond)
 				write := func(keys []channel.Key) {
+					GinkgoHelper()
 					series := make([]telem.Series, len(keys))
 					for i := range series {
 						series[i] = telem.NewSeriesV[uint8](1)
@@ -6396,6 +7367,7 @@ START => main()
 				Key:    uuid.New(),
 				Name:   "test-convert-flow",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -6548,6 +7520,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-retyped-read",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6616,6 +7589,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-body-write",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6667,6 +7641,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-body-partial",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)

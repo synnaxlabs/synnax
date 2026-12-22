@@ -203,7 +203,7 @@ func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 // openFactory opens a factory with cfg, and runs it until the spec ends.
 func openFactory(cfg sift.FactoryConfig) *sift.Factory {
 	GinkgoHelper()
-	f := MustOpen(sift.OpenFactory(cfg))
+	f := MustOpen(sift.OpenFactory(GinkgoT().Context(), cfg))
 	StartRun(f.Run)
 	return f
 }
@@ -291,7 +291,7 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: cfg,

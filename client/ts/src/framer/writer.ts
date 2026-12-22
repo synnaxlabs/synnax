@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
-import { control, disposable, errors, TimeSpan, TimeStamp, zod } from "@synnaxlabs/x";
+import {
+  control,
+  type destructor,
+  disposable,
+  errors,
+  TimeSpan,
+  TimeStamp,
+  zod,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -238,6 +246,24 @@ export type AuthorityParams = z.input<typeof authorityParamsZ>;
 
 interface Response extends z.infer<typeof resZ> {}
 
+type EndHandler = (err: Error) => void;
+
+// A handler that throws stops neither the writer nor the other handlers.
+const callEndHandler = (handler: EndHandler, err: Error): void => {
+  try {
+    handler(err);
+  } catch (e) {
+    console.error(e);
+  }
+};
+
+// A call that waits for the answer to its command.
+interface Waiting {
+  command: WriterCommand;
+  resolve: (res: Response) => void;
+  reject: (err: Error) => void;
+}
+
 /**
  * Writes telemetry to a set of channels in time order. Open one with
  * `client.openWriter`, never directly. Prefer the client's write method unless the
@@ -248,8 +274,9 @@ interface Response extends z.infer<typeof resZ> {}
  * failure surfaces on a later call: once the writer holds an error, every later write
  * and commit throws it, and the writer must be opened again. `commit` blocks until the
  * cluster has the frames written since the last commit, and may be called repeatedly.
- * Declare it with `await using`, or close it in a `finally` block, to release
- * resources; close throws any accumulated error.
+ * `onEnd` reports the error with no call. Declare the writer with `await using`, or
+ * close it in a `finally` block, to release resources; close throws any accumulated
+ * error.
  */
 export class Writer {
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -259,11 +286,19 @@ export class Writer {
 
   private readonly stream: Stream<typeof reqZ, typeof resZ>;
   private readonly adapter: WriteAdapter;
-  private closeErr: Error | null = null;
+  // The calls that wait, in the order of their requests. The Core answers in order.
+  private waiting: Waiting[] = [];
+  private readonly endHandlers = new Set<EndHandler>();
+  // Resolves once the stream gives no more replies.
+  private readonly reads: Promise<void>;
+  // Why the writer takes no more calls, or null while it is open.
+  private endErr: Error | null = null;
+  private closing = false;
 
   private constructor(stream: Stream<typeof reqZ, typeof resZ>, adapter: WriteAdapter) {
     this.stream = stream;
     this.adapter = adapter;
+    this.reads = this.read();
   }
 
   static async _open(
@@ -341,11 +376,7 @@ export class Writer {
       channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
-    if (this.closeErr != null) throw this.closeErr;
-    if (this.stream.received()) {
-      await this.closeInternal(null);
-      throw new WriterClosedError();
-    }
+    if (this.endErr != null) throw this.endErr;
     const frame = await this.adapter.adapt(channelsOrData, series);
     try {
       await this.stream.send({
@@ -353,10 +384,7 @@ export class Writer {
         frame: frame.toPayload(),
       });
     } catch (err) {
-      if (!EOF.matches(err)) throw errors.fromUnknown(err);
-      // An EOF means the Core closed the stream, and receive reports why.
-      await this.closeInternal(null);
-      throw new WriterClosedError();
+      throw await this.sendError(err);
     }
   }
 
@@ -364,7 +392,7 @@ export class Writer {
     value: AuthorityParams[0],
     authority?: AuthorityParams[1],
   ): Promise<void> {
-    if (this.closeErr != null) throw this.closeErr;
+    if (this.endErr != null) throw this.endErr;
     const parsed = zod.parse(authorityParamsZ, [value, authority], {
       label: "authority params",
     });
@@ -400,13 +428,25 @@ export class Writer {
    * @throws {ValidationError} if the Core rejects the commit.
    */
   async commitResult(): Promise<CommitResult> {
-    if (this.closeErr != null) throw this.closeErr;
-    if (this.stream.received()) {
-      await this.closeInternal(null);
-      throw new WriterClosedError();
-    }
+    if (this.endErr != null) throw this.endErr;
     const res = await this.execute({ command: WriterCommand.Commit });
     return { end: res.end, authorized: res.authorized, moved: res.moved ?? [] };
+  }
+
+  /**
+   * Calls the handler once when the writer ends and nobody closed it: the Core refused
+   * a request or ended the stream, or the connection dropped. The handler gets the
+   * error that later calls throw. When the writer ended before, the call is immediate.
+   * @returns a function that removes the handler.
+   */
+  onEnd(handler: EndHandler): destructor.Destructor {
+    if (this.closing) return () => {};
+    if (this.endErr != null) {
+      callEndHandler(handler, this.endErr);
+      return () => {};
+    }
+    this.endHandlers.add(handler);
+    return () => this.endHandlers.delete(handler);
   }
 
   /**
@@ -415,50 +455,64 @@ export class Writer {
    * `finally` block. Closing a closed writer raises the same error again, or nothing.
    */
   async close(): Promise<void> {
-    if (WriterClosedError.matches(this.closeErr)) return;
-    await this.closeInternal(null);
-  }
-
-  private async closeInternal(err: Error | null): Promise<null> {
-    if (this.closeErr != null) throw this.closeErr;
-    this.closeErr = err;
+    this.closing = true;
     this.stream.closeSend();
-    while (true) {
-      if (this.closeErr != null) {
-        if (WriterClosedError.matches(this.closeErr)) return null;
-        throw this.closeErr;
-      }
-      try {
-        const res = await this.stream.receive();
-        this.closeErr = errors.decode(res?.err);
-      } catch (err) {
-        const e = errors.fromUnknown(err);
-        this.closeErr = EOF.matches(e) ? new WriterClosedError() : e;
-      }
-    }
+    const err = this.endErr ?? (await this.waitForEnd());
+    if (!WriterClosedError.matches(err)) throw err;
   }
 
   private async execute(req: WriteRequest): Promise<Response> {
-    try {
-      await this.stream.send(req);
-    } catch (err) {
-      const e = errors.fromUnknown(err);
-      // An EOF means the Core closed the stream, and receive reports why.
-      if (!EOF.matches(e)) await this.closeInternal(e);
-      await this.closeInternal(null);
-      throw new WriterClosedError();
-    }
+    return await new Promise((resolve, reject) => {
+      const call: Waiting = { command: req.command, resolve, reject };
+      this.waiting.push(call);
+      this.stream.send(req).catch(async (err: unknown) => {
+        // The request never left, so the end of the stream does not interrupt it.
+        this.waiting = this.waiting.filter((other) => other !== call);
+        const e = await this.sendError(err);
+        this.end(e);
+        reject(e);
+      });
+    });
+  }
+
+  // Reads each reply until the stream ends or the Core reports an error, so no call
+  // reads the stream itself.
+  private async read(): Promise<void> {
     while (true) {
       let res: Response;
       try {
         res = await this.stream.receive();
       } catch (err) {
-        await this.closeInternal(errors.fromUnknown(err));
-        continue;
+        const e = errors.fromUnknown(err);
+        // A stream that ends with no error ends the writer as a close does.
+        const isClose = EOF.matches(e) && this.waiting.length === 0;
+        return this.end(isClose ? new WriterClosedError() : e);
       }
-      const resErr = errors.decode(res?.err);
-      if (resErr != null) await this.closeInternal(resErr);
-      if (res?.command == req.command) return res;
+      const err = errors.decode(res.err);
+      if (err != null) return this.end(err);
+      const i = this.waiting.findIndex(({ command }) => command === res.command);
+      if (i >= 0) this.waiting.splice(i, 1)[0].resolve(res);
     }
+  }
+
+  // A send that throws EOF does not know why the stream ended. The last reply does.
+  private async sendError(err: unknown): Promise<Error> {
+    if (this.endErr != null) return this.endErr;
+    return EOF.matches(err) ? await this.waitForEnd() : errors.fromUnknown(err);
+  }
+
+  private async waitForEnd(): Promise<Error> {
+    await this.reads;
+    return this.endErr ?? new WriterClosedError();
+  }
+
+  private end(err: Error): void {
+    if (this.endErr != null) return;
+    this.endErr = err;
+    this.stream.closeSend();
+    this.waiting.splice(0).forEach(({ reject }) => reject(err));
+    const handlers = this.closing ? [] : [...this.endHandlers];
+    this.endHandlers.clear();
+    handlers.forEach((handler) => callEndHandler(handler, err));
   }
 }

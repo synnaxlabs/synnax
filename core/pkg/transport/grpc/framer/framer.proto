@@ -68,6 +68,12 @@ message WriterConfig {
   // data_types names the data type that the writer writes for a channel, by key. A
   // channel with no entry takes its data type at the open.
   map<uint32, string> data_types = 13;
+  // skips_late keeps the writer open when the time of a write does not fit. The Core
+  // then leaves out the samples that do not fit, and stores and streams the rest. It
+  // also stores and does not stream each sample that is more than 1 s older than the
+  // last one of another control subject on its channel. The response names both in
+  // late.
+  bool skips_late = 14;
 }
 
 // TimeGroup is a group of channels that take one time.
@@ -96,10 +102,13 @@ message WriterResponse {
   // with time_groups, clocks holds the clock of each group instead, in the order of the
   // groups. Groups that share an index share a clock.
   repeated uint32 clocks = 7;
+  // late holds, for a writer with skips_late, the samples that a write did not stream
+  // for their time. A clock can have more than one entry.
+  repeated LateSamples late = 8;
   // moved holds, in the reply to a commit only, the samples of each channel that the
   // Core stored later than their stamps since the last reply that held any. A Core
   // without this field sends no value, and refuses such samples.
-  repeated MovedSamples moved = 8;
+  repeated MovedSamples moved = 9;
 }
 
 // MovedSamples counts the samples of a channel that the Core stored later than their
@@ -109,6 +118,22 @@ message MovedSamples {
   uint64 count = 2;
   // largest is the largest move of one sample, in nanoseconds.
   int64 largest = 3;
+}
+
+// LateSamples describes samples of one clock that a write did not stream for their time.
+message LateSamples {
+  uint32 clock = 1;
+  // keys are the data channels of the samples.
+  repeated uint32 keys = 2;
+  // samples is the number of samples of each channel.
+  int64 samples = 3;
+  // stamp is the last late stamp, and last the one that it had to come after, or the
+  // time of the last command of another subject when outcome is 1.
+  int64 stamp = 4;
+  int64 last = 5;
+  // outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
+  // that are not streamed since they are old, and are stored when the writer persists.
+  int32 outcome = 6;
 }
 
 message StreamerRequest {

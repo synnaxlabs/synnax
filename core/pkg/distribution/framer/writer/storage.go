@@ -88,7 +88,7 @@ func (s *Service) newStorage(
 	if err == nil {
 		if picked, err = pickedClocks(ws, shared); err != nil && shared != nil {
 			unlock := lockEntries(ws)
-			err = errors.Join(err, closeShared(ctx, ws, shared, nil))
+			err = errors.Join(err, s.controls.closeShared(ctx, ws, shared, nil))
 			unlock()
 		}
 	}
@@ -110,7 +110,7 @@ func (s *Service) newStorage(
 	if err == nil {
 		join(ws)
 	} else if shared != nil {
-		err = errors.Join(err, closeShared(ctx, ws, shared, nil))
+		err = errors.Join(err, s.controls.closeShared(ctx, ws, shared, nil))
 	}
 	unlock()
 	s.controls.notify(transfers)
@@ -405,10 +405,14 @@ func (s *Service) openShared(
 		Start:      cfg.Start,
 		Inheriting: true,
 		Streamed:   cfg.Mode.stream(),
+		SkipsLate:  *cfg.SkipsLate,
 		Holder:     cfg.ControlSubject,
 		Types:      types,
 		Movable:    s.movable,
 	})
+	if err != nil {
+		s.controls.left.Add(1)
+	}
 	for _, c := range ws {
 		c.entry.mu.Lock()
 		if err == nil {
@@ -427,12 +431,13 @@ func (s *Service) openShared(
 func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
 	for _, c := range ws {
 		wCfg := cesium.WriterConfig{
-			Start:    cfg.Start,
-			Bounded:  cfg.Mode == ModePersistOnly,
-			Unstored: cfg.Mode == ModeStreamOnly,
-			Streamed: cfg.Mode.stream(),
-			Holder:   cfg.ControlSubject,
-			Types:    c.types,
+			Start:     cfg.Start,
+			Bounded:   cfg.Mode == ModePersistOnly,
+			Unstored:  cfg.Mode == ModeStreamOnly,
+			Streamed:  cfg.Mode.stream(),
+			SkipsLate: *cfg.SkipsLate,
+			Holder:    cfg.ControlSubject,
+			Types:     c.types,
 		}
 		wCfg.Groups = []cesium.Group{s.controls.storageGroup(cfg, c)}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)
@@ -451,7 +456,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 // durable, also those that a handoff of a whole clock gave to it, and syncs the writer
 // that a handoff of a whole clock took records of the session to. The caller holds the
 // entries' locks, so the claims of w are free once the session leaves.
-func closeShared(
+func (cs *controls) closeShared(
 	ctx context.Context,
 	ws []*clockWriter,
 	w *cesium.Writer,
@@ -480,6 +485,7 @@ func closeShared(
 		c.entry.coverMoved(ctx, c.member)
 		err = errors.Join(err, c.entry.leave(c.member, closeErr))
 	}
+	cs.left.Add(1)
 	return err
 }
 

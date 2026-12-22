@@ -39,6 +39,9 @@ type (
 	// MovedSamples counts the samples of a channel that the Core stored at a later
 	// time.
 	MovedSamples = writer.MovedSamples
+	// Late describes samples of one clock that a write did not stream for their time.
+	// Re-exported from [writer.Late].
+	Late = writer.Late
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
@@ -65,6 +68,9 @@ const (
 	// ModePersistOnly persists written frames and does not stream them. Re-exported
 	// from [writer.ModePersistOnly].
 	ModePersistOnly = writer.ModePersistOnly
+	// LateOutcomeOld is for samples that are not streamed, since they are older than a
+	// command of another subject. Re-exported from [writer.LateOutcomeOld].
+	LateOutcomeOld = writer.LateOutcomeOld
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly
@@ -161,10 +167,15 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	if w.closeErr != nil {
 		return res, w.closeErr
 	}
+	var ok bool
 	select {
-	case res = <-w.responses.Outlet():
+	case res, ok = <-w.responses.Outlet():
 		if res.Err != nil {
 			return Response{}, w.close(res.Err)
+		}
+		if ok {
+			// The response names late samples of an earlier write.
+			return w.exec(req, sync)
 		}
 	case w.requests.Inlet() <- req:
 		if !sync {

@@ -16,6 +16,7 @@ import {
 import {
   type CrudeSeries,
   DataType,
+  errors,
   id,
   Series,
   sleep,
@@ -27,6 +28,7 @@ import { describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { MockWriterStream } from "@/framer/testutil";
 import {
   NotFoundError,
   SamplesDroppedError,
@@ -692,23 +694,11 @@ describe("Writer", () => {
         const sent: Array<Record<string, any>> = [];
         // The names of each request for the channels in no group.
         const topLevel: string[][] = [];
-        const openStream = () => {
-          let pending = 0;
-          return {
-            send: (req: Record<string, any>) => {
-              sent.push(req);
-              if (req.command !== framer.WriterCommand.Write) pending++;
-            },
-            closeSend: () => {},
-            received: () => false,
-            receive: async () => {
-              if (pending === 0) throw new EOF();
-              pending--;
-              const { command } = sent[sent.length - 1];
-              return { command, end: TimeStamp.ZERO, authorized: true, clocks: [8, 9] };
-            },
-          };
-        };
+        const openStream = () =>
+          new MockWriterStream((req) => {
+            sent.push(req);
+            return { clocks: [8, 9] };
+          });
         const transport = {
           withCodec: () => transport,
           stream: async () => openStream(),
@@ -884,50 +874,44 @@ describe("Writer", () => {
         dataType: DataType.TIMESTAMP,
         isIndex: true,
       });
-      // A transport whose stream the spec can end as the Core would.
+      // A writer whose stream answers only the open, and ends as the spec says.
       const openEndable = async () => {
-        const state = {
-          ended: false,
-          queued: false,
-          sendClosed: false,
-          socketClosed: false,
-          error: new EOF() as Error,
-        };
-        const stream = {
-          send: () => {
-            if (state.socketClosed) throw new EOF();
-          },
-          closeSend: () => {
-            state.sendClosed = true;
-          },
-          received: () => state.queued,
-          receive: async () => {
-            if (state.ended || state.queued || state.sendClosed) throw state.error;
-            return {
-              command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
-              authorized: true,
-            };
-          },
-        };
+        const stream = new MockWriterStream(({ command }) =>
+          command === framer.WriterCommand.Open ? {} : null,
+        );
         const transport = { withCodec: () => transport, stream: async () => stream };
         const writer = await framer.Writer._open(
           async () => [time.payload],
           transport as unknown as WebSocketClient,
           { channels: [time.key] },
         );
-        return { writer, state };
+        return { writer, stream };
       };
+      const write = async (writer: framer.Writer) =>
+        await writer.write(time.key, TimeStamp.seconds(1));
+      // Lets the writer read what the stream holds.
+      const settle = async () => await new Promise((resolve) => setTimeout(resolve));
 
       test("should throw EOF when the Core ends the stream during a commit", async () => {
-        const { writer, state } = await openEndable();
-        state.ended = true;
-        await expect(writer.commitResult()).rejects.toThrow(EOF);
+        const { writer, stream } = await openEndable();
+        const commit = writer.commitResult();
+        await settle();
+        stream.end(new EOF());
+        await expect(commit).rejects.toThrow(EOF);
+      });
+
+      test("should throw the Core's error from a commit that waits when the stream ends", async () => {
+        const { writer, stream } = await openEndable();
+        const commit = writer.commitResult();
+        await settle();
+        stream.end(new ValidationError("invalid frame"));
+        await expect(commit).rejects.toThrow(ValidationError);
       });
 
       test("should throw WriterClosedError when the Core ended the stream before", async () => {
-        const { writer, state } = await openEndable();
-        state.queued = true;
+        const { writer, stream } = await openEndable();
+        stream.end(new EOF());
+        await settle();
         await expect(writer.commitResult()).rejects.toThrow(framer.WriterClosedError);
       });
 
@@ -938,30 +922,149 @@ describe("Writer", () => {
       });
 
       test("should throw WriterClosedError from the first write after the Core ended the stream", async () => {
-        const { writer, state } = await openEndable();
-        state.queued = true;
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          framer.WriterClosedError,
-        );
+        const { writer, stream } = await openEndable();
+        stream.end(new EOF());
+        await settle();
+        await expect(write(writer)).rejects.toThrow(framer.WriterClosedError);
         await writer.close();
       });
 
       test("should throw WriterClosedError from a write whose send finds the socket closed", async () => {
-        const { writer, state } = await openEndable();
-        state.socketClosed = true;
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          framer.WriterClosedError,
-        );
+        const { writer, stream } = await openEndable();
+        stream.socketClosed = true;
+        const failed = expect(write(writer)).rejects.toThrow(framer.WriterClosedError);
+        await settle();
+        stream.end(new EOF());
+        await failed;
         await writer.close();
       });
 
       test("should throw the Core's error from a write whose send finds the socket closed", async () => {
-        const { writer, state } = await openEndable();
-        state.socketClosed = true;
-        state.error = new ValidationError("invalid frame");
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          ValidationError,
+        const { writer, stream } = await openEndable();
+        stream.socketClosed = true;
+        const failed = expect(write(writer)).rejects.toThrow(ValidationError);
+        await settle();
+        stream.end(new ValidationError("invalid frame"));
+        await failed;
+      });
+
+      test("should go on after a reply that no call waits for", async () => {
+        const { writer, stream } = await openEndable();
+        stream.reply({ command: framer.WriterCommand.Write });
+        await settle();
+        await write(writer);
+        const commit = writer.commitResult();
+        await settle();
+        stream.reply({ command: framer.WriterCommand.Write });
+        stream.reply({ command: framer.WriterCommand.Commit });
+        await expect(commit).resolves.toMatchObject({ authorized: true });
+        await writer.close();
+      });
+
+      test("should give each of two commits at once its own answer", async () => {
+        const { writer, stream } = await openEndable();
+        const calls = Promise.all([
+          write(writer),
+          writer.commit(),
+          write(writer),
+          writer.commit(),
+        ]);
+        await settle();
+        const ends = [TimeStamp.seconds(1), TimeStamp.seconds(2)];
+        ends.forEach((end) =>
+          stream.reply({ command: framer.WriterCommand.Commit, end }),
         );
+        const [, first, , second] = await calls;
+        expect([first, second]).toEqual(ends);
+        await writer.close();
+      });
+
+      describe("onEnd", () => {
+        test("should hear an error reply once with no call after it", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          stream.reply({
+            command: framer.WriterCommand.Write,
+            err: errors.encode(new ValidationError("invalid frame")),
+          });
+          await settle();
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).toHaveBeenCalledTimes(1);
+          expect(onEnd.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+          await expect(write(writer)).rejects.toThrow(ValidationError);
+          await expect(writer.close()).rejects.toThrow(ValidationError);
+          await expect(writer.close()).rejects.toThrow(ValidationError);
+          expect(onEnd).toHaveBeenCalledTimes(1);
+        });
+
+        test("should hear WriterClosedError when the Core ends the stream", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd.mock.calls).toEqual([[expect.any(framer.WriterClosedError)]]);
+        });
+
+        test("should hear once of an end that a commit also throws", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          const failed = expect(writer.commit()).rejects.toThrow(ValidationError);
+          await settle();
+          stream.reply({
+            command: framer.WriterCommand.Commit,
+            err: errors.encode(new ValidationError("invalid frame")),
+          });
+          await failed;
+          expect(onEnd.mock.calls).toEqual([[expect.any(ValidationError)]]);
+          await expect(writer.commit()).rejects.toThrow(ValidationError);
+        });
+
+        test("should hear of the end when another handler throws", async () => {
+          const { writer, stream } = await openEndable();
+          const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+          const thrown = new Error("handler failed");
+          const onEnd = vi.fn();
+          writer.onEnd(() => {
+            throw thrown;
+          });
+          writer.onEnd(onEnd);
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).toHaveBeenCalledTimes(1);
+          expect(logged).toHaveBeenCalledWith(thrown);
+          logged.mockRestore();
+        });
+
+        test("should hear at once that the writer ended before", async () => {
+          const { writer, stream } = await openEndable();
+          stream.end(new ValidationError("invalid frame"));
+          await settle();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          expect(onEnd.mock.calls).toEqual([[expect.any(ValidationError)]]);
+        });
+
+        test("should hear nothing when the caller closes the writer", async () => {
+          const { writer } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          await writer.close();
+          writer.onEnd(onEnd);
+          expect(onEnd).not.toHaveBeenCalled();
+        });
+
+        test("should hear nothing once it stops listening", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd)();
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -974,29 +1077,15 @@ describe("Writer", () => {
       });
 
       test("should throw the error the Core closed the writer with", async () => {
-        const state = { opened: false };
-        const stream = {
-          send: () => {
-            if (state.opened) throw new EOF();
-          },
-          closeSend: () => {},
-          received: () => false,
-          receive: async () => {
-            if (state.opened) throw new ValidationError("invalid frame");
-            state.opened = true;
-            return {
-              command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
-              authorized: true,
-            };
-          },
-        };
+        const stream = new MockWriterStream();
         const transport = { withCodec: () => transport, stream: async () => stream };
         const writer = await framer.Writer._open(
           async () => [time.payload],
           transport as unknown as WebSocketClient,
           { channels: [time.key] },
         );
+        stream.socketClosed = true;
+        stream.end(new ValidationError("invalid frame"));
         await expect(writer.setAuthority(10)).rejects.toThrow(ValidationError);
         await expect(writer.close()).rejects.toThrow(ValidationError);
       });

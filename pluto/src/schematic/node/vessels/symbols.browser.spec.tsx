@@ -457,7 +457,8 @@ describe("Vessel symbols", () => {
         { x: 50, y: 10 },
         {
           fillColor: { type: "fixed", value: "#ff0000" },
-          label: { text: "Tank", orientation: "center" },
+          label: { text: "Tank" },
+          places: { items: [{ item: "label", side: "center" }] },
         },
       );
       const label = container.querySelector<HTMLElement>(

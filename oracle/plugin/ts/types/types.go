@@ -871,7 +871,7 @@ func lessThanRefines(t resolution.Type, table *resolution.Table) string {
 		name := FieldName(f.Name)
 		fmt.Fprintf(
 			&b,
-			".refine((v) => v.%s < v.%s, { path: [%q], message: %s })",
+			".refine((v) => v.%s < v.%s, { path: [%q], error: %s })",
 			name, FieldName(lt.Field), name, strconv.Quote(message),
 		)
 	}
@@ -896,7 +896,7 @@ func samplesPerReadRefine(t resolution.Type) string {
 	sampleRate, streamRate := FieldName(rule.SampleRate), FieldName(rule.StreamRate)
 	return fmt.Sprintf(
 		".refine((v) => v.%s <= 0 || Math.floor(v.%s / v.%s) * "+
-			"Math.max(%s.length, 1) <= %d, { path: [%q], message: %s })",
+			"Math.max(%s.length, 1) <= %d, { path: [%q], error: %s })",
 		streamRate, sampleRate, streamRate, items, rule.Max, sampleRate,
 		strconv.Quote(rule.Message()),
 	)

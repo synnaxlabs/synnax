@@ -74,13 +74,12 @@ var _ = Describe("History", func() {
 			openWriter := func(
 				ctx context.Context,
 				key cesium.ChannelKey,
-				start telem.TimeStamp,
 			) *cesium.Writer {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{key},
 					Clock:    key,
-					Start:    start,
+					Start:    10 * telem.SecondTS,
 					Types:    testutil.Types(index(key)),
 				}))
 				DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
@@ -113,7 +112,7 @@ var _ = Describe("History", func() {
 						index(key),
 					)).To(Succeed())
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					Expect(changes).ToNot(Receive())
 				},
@@ -123,7 +122,7 @@ var _ = Describe("History", func() {
 				"Should not signal a commit that extends the last domain",
 				func(ctx SpecContext) {
 					key := GenerateChannelKey()
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					changes := observeHistory(db)
 					writeAndCommit(ctx, w, key, 12, 13)
@@ -158,6 +157,45 @@ var _ = Describe("History", func() {
 			)
 
 			It(
+				"Should signal a commit on each of its channels that has newer data",
+				func(ctx SpecContext) {
+					idxKey := GenerateChannelKey()
+					dataKey := GenerateChannelKey()
+					newKey := GenerateChannelKey()
+					types := append(
+						withIndex(idxKey, dataKey, telem.Int64T),
+						testutil.Channel{
+							Key: newKey, Index: idxKey, DataType: telem.Int64T,
+						},
+					)
+					Expect(write(ctx, db, 20*telem.SecondTS, telem.MultiFrame(
+						[]cesium.ChannelKey{idxKey, dataKey},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(20, 21),
+							telem.NewSeriesV[int64](1, 2),
+						},
+					), types...)).To(Succeed())
+					changes := observeHistory(db)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+						[]cesium.ChannelKey{idxKey, dataKey, newKey},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11),
+							telem.NewSeriesV[int64](3, 4),
+							telem.NewSeriesV[int64](5, 6),
+						},
+					), types...)).To(Succeed())
+					var first, second cesium.HistoryChange
+					Expect(changes).To(Receive(&first))
+					Expect(changes).To(Receive(&second))
+					Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
+						historyChange(idxKey, 10*telem.SecondTS, 11*telem.SecondTS+1),
+						historyChange(dataKey, 10*telem.SecondTS, 11*telem.SecondTS+1),
+					))
+					Expect(changes).ToNot(Receive())
+				},
+			)
+
+			It(
 				"Should pass the context of the commit and the delete to the handler",
 				func(ctx SpecContext) {
 					key := GenerateChannelKey()
@@ -183,7 +221,7 @@ var _ = Describe("History", func() {
 						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
 					)).To(Succeed())
 					Expect(tags).To(Receive(Equal("delete")))
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(
 						context.WithValue(ctx, historyTag{}, "commit"),
 						w, key, 10, 11,
@@ -204,7 +242,7 @@ var _ = Describe("History", func() {
 						index(key),
 					)).To(Succeed())
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					writeAndCommit(ctx, w, key, 10, 11)
 					Expect(changes).To(Receive(Equal(
 						historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
@@ -221,7 +259,7 @@ var _ = Describe("History", func() {
 				func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					changes := observeHistory(db)
-					w := openWriter(ctx, key, 10*telem.SecondTS)
+					w := openWriter(ctx, key)
 					// Five timestamps fill the 40 byte file, so this commit rolls over.
 					writeAndCommit(ctx, w, key, 10, 11, 12, 13, 14)
 					writeAndCommit(ctx, w, key, 15, 16)

@@ -297,6 +297,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				node.Framer,
 				data,
 				telem.TimeStamp(at)*telem.SecondTS+500*telem.MillisecondTS,
+				telem.TimeStampMax,
 			))
 			Expect(d.DataType).To(Equal(telem.Float64T))
 			Expect(d.Len()).To(Equal(t.Len()))

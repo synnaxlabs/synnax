@@ -341,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+std::vector<stl::channels::Truncation> State::take_truncations() {
+    return this->channel->take_truncations();
+}
+
 void State::set_reserved(const x::telem::Timestamp last) {
     this->channel->set_reserved(last);
 }
@@ -572,6 +576,18 @@ stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 
+std::optional<stl::channels::Time> Node::time_of(
+    const types::ChannelKey key,
+    const size_t i,
+    const stl::channels::ReserveStamps &reserve
+) const {
+    return this->state.channel->time_of(key, i, reserve);
+}
+
+void Node::set_reserve_stamps(const stl::channels::ReserveStamps &reserve) const {
+    this->state.channel->set_reserve_stamps(reserve);
+}
+
 x::errors::Error Node::write_series(
     const types::ChannelKey key,
     const Series &data,
@@ -586,6 +602,11 @@ x::errors::Error Node::take_write_error() const {
 
 std::string Node::channel_text(const types::ChannelKey key) const {
     return this->state.channel->channel_text(key);
+}
+
+x::errors::Error
+Node::conversion_error(const types::ChannelKey key, const x::telem::Series &ser) const {
+    return this->state.channel->conversion_error(key, ser);
 }
 
 const Series &Node::input_time(const size_t param_index) const {

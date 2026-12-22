@@ -10,7 +10,7 @@
 import { connection } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,7 +63,9 @@ describe("Video.Base", () => {
           paused={paused}
           onPausedChange={setPaused}
           {...props}
-        />
+        >
+          <Video.Sign />
+        </Video.Base>
       );
     };
     render(<Host />, { wrapper: Wrapper });
@@ -81,19 +83,17 @@ describe("Video.Base", () => {
     fireEvent.keyUp(document.body, { key, code: `Key${key.toUpperCase()}` });
   };
 
-  it("should say what it waits for, then that the picture is live", async () => {
+  it("should say what it waits for, and nothing once the picture is live", async () => {
     await mount();
     expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
     await show();
-    expect(await screen.findByText("Live")).toBeTruthy();
-    expect(screen.queryByText("Waiting for a keyframe")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("figure").textContent).toBe(""));
   });
 
   it("should say how long no picture has come", async () => {
     await mount();
     await show(TimeSpan.minutes(3));
     expect(await screen.findByText(/^No new picture for 3min( \d+s)?$/)).toBeTruthy();
-    expect(screen.queryByText("Live")).toBeNull();
   });
 
   it("should stop calling a picture live after two seconds", async () => {
@@ -114,7 +114,7 @@ describe("Video.Base", () => {
     };
     await mount({ paused: true }, status);
     await show(TimeSpan.minutes(10).add(TimeSpan.hours(2)));
-    expect(await screen.findByText("Paused, 2h ago")).toBeTruthy();
+    expect(await screen.findByText("Paused 2h ago")).toBeTruthy();
   });
 
   it("should hold its source while it is not visible", async () => {
@@ -135,10 +135,10 @@ describe("Video.Base", () => {
     await mount();
     await show();
     press("h");
-    expect(await screen.findByText(/^Paused, .* ago$/)).toBeTruthy();
+    expect(await screen.findByText(/^Paused .* ago$/)).toBeTruthy();
     expect(source.held).toBe(true);
     press("h");
-    expect(await screen.findByText("Live")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/^Paused/)).toBeNull());
     expect(source.held).toBe(false);
   });
 

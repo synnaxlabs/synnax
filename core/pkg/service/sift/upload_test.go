@@ -129,6 +129,7 @@ var _ = Describe("Upload", func() {
 	}
 
 	statusOf := func(ctx context.Context, key status.Key) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(func() (sift.UploadStatus, error) {
 			return uploadStatus(ctx, key)
 		}).WithTimeout(10 * time.Second)
@@ -806,7 +807,7 @@ var _ = Describe("Upload", func() {
 		idle := func(ctx context.Context) *sift.Factory {
 			GinkgoHelper()
 			Expect(dt.Stop(ctx)).To(Succeed())
-			idle := MustOpen(sift.OpenFactory(factoryConfig()))
+			idle := MustOpen(sift.OpenFactory(ctx, factoryConfig()))
 			f = idle
 			return idle
 		}
