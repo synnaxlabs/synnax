@@ -302,12 +302,10 @@ export class Value
   private get groupEdge(): number {
     const { base } = this.internal.theme.sizes;
     const range = this.state.group?.range;
+    const sign = Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET);
     if (range != null && range.lower >= 0)
-      return Math.max(
-        Math.round(base * 1.5),
-        Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET),
-      );
-    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2));
+      return Math.max(Math.round(base * 1.5), sign);
+    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2), sign);
   }
 
   private get defaultGroupWidth(): number {
