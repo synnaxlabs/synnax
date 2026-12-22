@@ -728,14 +728,11 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(2 * telem.Second)).To(BeTrue())
 				Expect(iter.Value().Count()).To(BeZero())
-				var back []telem.TimeStamp
+				var back []float32
 				for iter.Prev(2 * telem.Second) {
-					back = append(
-						stamps(stampsOf(iter.Value(), calc.Key()).Series),
-						back...,
-					)
+					back = append(values(iter.Value().Get(calc.Key()).Series), back...)
 				}
-				Expect(back).To(Equal(stampsAt(1, 2, 3, 4, 5, 6)))
+				Expect(back).To(Equal([]float32{11, 22, 33, 34, 35, 36}))
 				Expect(iter.Close()).To(Succeed())
 			})
 
