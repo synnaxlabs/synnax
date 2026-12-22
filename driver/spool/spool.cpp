@@ -776,6 +776,15 @@ bool is_bad(const x::errors::Error &err) {
 }
 
 namespace {
+/// @returns the time group of each channel of header, by key.
+std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header) {
+    std::unordered_map<std::uint32_t, std::uint32_t> out;
+    for (std::size_t g = 0; g < header.time_groups.size(); g++)
+        for (const auto key: header.time_groups[g])
+            out.emplace(key, static_cast<std::uint32_t>(g));
+    return out;
+}
+
 std::set<std::uint32_t> index_channels(const Header &header) {
     std::set<std::uint32_t> indexes;
     for (std::size_t i = 0; i < header.channels.size(); i++)
@@ -940,14 +949,6 @@ x::telem::Frame place_times(
         for (const auto index: indexes[time.group])
             if (!out.contains(index)) out.emplace(index, time.series.shallow_copy());
     }
-    return out;
-}
-
-std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header) {
-    std::unordered_map<std::uint32_t, std::uint32_t> out;
-    for (std::size_t g = 0; g < header.time_groups.size(); g++)
-        for (const auto key: header.time_groups[g])
-            out.emplace(key, static_cast<std::uint32_t>(g));
     return out;
 }
 
