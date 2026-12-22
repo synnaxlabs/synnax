@@ -702,10 +702,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		)
 		Eventually(gate.waiting).Should(Receive())
 		if parted {
-			Eventually(func() error {
-				_, _, err := checkpoint.Read(disk, 2)
-				return err
-			}).Should(Succeed())
+			(&heads{logs: logs}).await(2)
 			_, head := MustSucceed2(checkpoint.Read(disk, 2))
 			for _, ch := range head.Channels {
 				Expect(ch.Len()).To(BeZero())

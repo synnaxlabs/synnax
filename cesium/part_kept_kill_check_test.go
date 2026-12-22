@@ -117,7 +117,8 @@ func (r *partFailRun) unreadSwitch(ctx context.Context, during func()) {
 	r.nudge(ctx)
 	Expect(r.newest()).To(Equal(before))
 	close(gate.release)
-	Eventually(r.newest).Should(Equal(before + 2))
+	r.taken.await(before + 2)
+	Expect(r.newest()).To(Equal(before + 2))
 	Eventually(r.events).Should(ContainElement(
 		ContainSubstring(cesium.ErrPartReadFailed.Error()),
 	))

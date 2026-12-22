@@ -27,6 +27,8 @@
 #include <variant>
 #include <vector>
 
+#include "absl/log/log.h"
+
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -61,6 +63,46 @@ const x::telem::TimeSpan STATE_PERIOD = x::telem::SECOND;
 /// @brief STATE_RETRY is the time from a failed poll to the next one. It is long,
 /// because a poll that times out holds up the reads of its port.
 const x::telem::TimeSpan STATE_RETRY = 10 * x::telem::SECOND;
+
+/// @brief STARVED_LOG_PERIOD is the shortest time between two warnings that the Driver
+/// did not read an adapter in time.
+constexpr std::chrono::seconds STARVED_LOG_PERIOD{10};
+
+/// @brief StarvedLog warns when the reads of the adapter at path came too late, at most
+/// once in STARVED_LOG_PERIOD, and gives the final count when it ends.
+class StarvedLog {
+    const std::string &path;
+    const transport::Clock &now;
+    std::size_t count = 0;
+    std::size_t logged = 0;
+    std::optional<std::chrono::steady_clock::time_point> last;
+
+    void warn() {
+        LOG(WARNING) << "[can] the Driver did not read gs_usb adapter " << this->path
+                     << " in time, so frames may be lost (count since it opened: "
+                     << this->count << ")";
+        this->logged = this->count;
+    }
+
+public:
+    StarvedLog(const std::string &path, const transport::Clock &now):
+        path(path), now(now) {}
+
+    ~StarvedLog() {
+        if (this->count > this->logged) this->warn();
+    }
+
+    StarvedLog(const StarvedLog &) = delete;
+    StarvedLog &operator=(const StarvedLog &) = delete;
+
+    void add() {
+        this->count++;
+        const auto at = this->now();
+        if (this->last.has_value() && at - *this->last < STARVED_LOG_PERIOD) return;
+        this->warn();
+        this->last = at;
+    }
+};
 
 /// @brief Channel is one CAN controller of an adapter, as its reader sees it.
 struct Channel {
@@ -119,6 +161,7 @@ struct Channel {
 /// channels, until the device fails or the host lets go of it.
 class Adapter {
     std::unique_ptr<Device> device;
+    const transport::Clock now;
     std::atomic<bool> stopping = false;
     std::thread reader;
     /// @brief modes_mu keeps the start, the changes of mode of the channels, and the
@@ -128,19 +171,21 @@ class Adapter {
 
     void listen() {
         std::array<std::uint8_t, MAX_TRANSFER> buffer{};
+        StarvedLog starved(this->path, this->now);
         while (!this->stopping) {
-            const auto [size, read_err] = this->device->read(buffer, READ_TIMEOUT);
-            const auto now = x::telem::Timestamp::now();
+            const auto [read, read_err] = this->device->read(buffer, READ_TIMEOUT);
+            const auto received = x::telem::Timestamp::now();
             if (read_err) {
                 this->fail(read_err);
                 return;
             }
-            const auto transfer = parse_transfer(std::span(buffer).first(size));
+            if (read.starved) starved.add();
+            const auto transfer = parse_transfer(std::span(buffer).first(read.size));
             if (!transfer.has_value()) continue;
             {
                 std::lock_guard lock(this->mu);
                 if (transfer->channel >= this->channels.size()) continue;
-                this->channels[transfer->channel].take(*transfer, now);
+                this->channels[transfer->channel].take(*transfer, received);
             }
             this->changed.notify_all();
         }
@@ -151,9 +196,9 @@ class Adapter {
     x::errors::Error drain() {
         std::array<std::uint8_t, MAX_TRANSFER> buffer{};
         for (std::size_t i = 0; i < DRAIN_LIMIT; i++) {
-            const auto [size, err] = this->device->read(buffer, DRAIN_TIMEOUT);
+            const auto [read, err] = this->device->read(buffer, DRAIN_TIMEOUT);
             if (err) return err;
-            if (size == 0) break;
+            if (read.size == 0) break;
         }
         return x::errors::NIL;
     }
@@ -201,9 +246,13 @@ public:
     Adapter(
         std::unique_ptr<Device> device,
         std::string path,
-        const std::size_t channels
+        const std::size_t channels,
+        transport::Clock now
     ):
-        device(std::move(device)), path(std::move(path)), channels(channels) {}
+        device(std::move(device)),
+        now(std::move(now)),
+        path(std::move(path)),
+        channels(channels) {}
 
     ~Adapter() {
         this->device->on_remove_request(nullptr);
@@ -283,11 +332,13 @@ class Adapters {
 
 public:
     const std::shared_ptr<Host> host;
+    const transport::Clock now;
     /// @brief mu keeps the open and the close of an adapter apart, since a device opens
     /// only once.
     std::mutex mu;
 
-    explicit Adapters(std::shared_ptr<Host> host): host(std::move(host)) {}
+    Adapters(std::shared_ptr<Host> host, transport::Clock now):
+        host(std::move(host)), now(std::move(now)) {}
 
     /// @returns the adapter at path if a port has it open, else nullptr.
     std::shared_ptr<Adapter> find(const std::string &path) {
@@ -306,7 +357,12 @@ public:
         if (err) return {nullptr, err};
         const auto [channels, count_err] = count_channels(*device);
         if (count_err) return {nullptr, count_err};
-        auto adapter = std::make_shared<Adapter>(std::move(device), path, channels);
+        auto adapter = std::make_shared<Adapter>(
+            std::move(device),
+            path,
+            channels,
+            this->now
+        );
         if (const auto start_err = adapter->start()) return {nullptr, start_err};
         this->open_adapters[path] = adapter;
         return {adapter, x::errors::NIL};
@@ -602,7 +658,7 @@ public:
 }
 
 Backend::Backend(std::shared_ptr<Host> host, transport::Clock now):
-    adapters(std::make_shared<Adapters>(std::move(host))), now(std::move(now)) {}
+    adapters(std::make_shared<Adapters>(std::move(host), now)), now(std::move(now)) {}
 
 Listing Backend::list() {
     Listing all;

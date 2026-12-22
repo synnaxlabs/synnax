@@ -382,7 +382,7 @@ var _ = Describe("Check: the join node", func() {
 				Load: func(
 					_ context.Context,
 					input int,
-					_ telem.TimeStamp,
+					_, _ telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
 					loaded = append(loaded, input)
 					return telem.NewSeriesV(1.0, 2.0, 3.0), stampsAt(0, 0, 10, 20), nil
@@ -412,15 +412,21 @@ var _ = Describe("Check: the join node", func() {
 		"Should load at the first stamp of the primary, and keep each output "+
 			"from it on",
 		func(pushedBefore, pushedWith, stored []int, want []float64) {
-			var at []telem.TimeStamp
+			var (
+				at, ends []telem.TimeStamp
+				end      = telem.TimeStampMax
+			)
+			if pushed := slices.Concat(pushedBefore, pushedWith); len(pushed) > 0 {
+				end = ms(pushed[0])
+			}
 			g := MustSucceed(newCheckGraph(
 				liveHost(join.Config{
 					Load: func(
 						_ context.Context,
 						_ int,
-						first telem.TimeStamp,
+						first, before telem.TimeStamp,
 					) (telem.Series, telem.Series, error) {
-						at = append(at, first)
+						at, ends = append(at, first), append(ends, before)
 						return valuesOf(stored), stampsAt(0, stored...), nil
 					},
 				}),
@@ -440,6 +446,7 @@ var _ = Describe("Check: the join node", func() {
 			g.push(0, valuesOf(span(20, 60, 10)), stampsAt(0, span(20, 60, 10)...))
 			g.next()
 			Expect(at).To(Equal([]telem.TimeStamp{ms(20)}))
+			Expect(ends).To(Equal([]telem.TimeStamp{end}))
 			Expect(g.errs).To(BeEmpty())
 			values, time := g.output(1)
 			Expect(values.Unmarshal[float64]()).To(Equal(want))
@@ -469,7 +476,9 @@ var _ = Describe("Check: the join node", func() {
 	It("Should report a failed load, and still join the inputs", func() {
 		g := MustSucceed(newCheckGraph(
 			liveHost(join.Config{
-				Load: func(context.Context, int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+				Load: func(
+					context.Context, int, telem.TimeStamp, telem.TimeStamp,
+				) (telem.Series, telem.Series, error) {
 					return telem.Series{}, telem.Series{}, query.ErrNotFound
 				},
 			}),
@@ -497,7 +506,7 @@ var _ = Describe("Check: the join node", func() {
 				Load: func(
 					_ context.Context,
 					input int,
-					_ telem.TimeStamp,
+					_, _ telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
 					loads = append(loads, input)
 					return valuesOf([]int{15, 16}), stampsAt(0, 15, 16), nil
@@ -552,7 +561,9 @@ var _ = Describe("Check: the join node", func() {
 				MustSucceed(join.NewHost(join.Config{
 					From:  ms(1),
 					Until: func() telem.TimeStamp { return until },
-					Load: func(context.Context, int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+					Load: func(
+						context.Context, int, telem.TimeStamp, telem.TimeStamp,
+					) (telem.Series, telem.Series, error) {
 						return telem.Series{}, telem.Series{}, query.ErrNotFound
 					},
 				})),

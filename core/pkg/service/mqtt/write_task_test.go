@@ -589,6 +589,42 @@ var _ = Describe("Write task", func() {
 			})
 		})
 
+		It("Should send each command in the type it had at the start after a type "+
+			"change",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Int32T)
+				t, _ := start(ctx, writeConfig(dev, fieldTarget(
+					ctx, "plant/type", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+				)))
+				old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				changeDataType(ctx, ch, telem.Float64T)
+				Eventually(func(g Gomega) {
+					g.Expect(old.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+					)).To(BeTrue())
+					g.Expect(payloads("plant/type")).To(ContainElement(`{"v":5}`))
+				}).Should(Succeed())
+				Expect(old.Close()).To(Succeed())
+				command(ctx, ch, telem.NewSeriesV(7.0, 2.5), func(g Gomega) {
+					g.Expect(payloads("plant/type")).To(ContainElement(`{"v":7}`))
+					stat := taskStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).
+						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands$`))
+					g.Expect(stat.Description).To(HavePrefix(
+						"Command for target plant/type: channel " + ch.Name + ": ",
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				})
+				Expect(payloads("plant/type")).
+					To(HaveEach(BeElementOf(`{"v":5}`, `{"v":7}`)))
+			},
+		)
+
 		It("Should clear the warning of a dropped command with no new command",
 			func(ctx SpecContext) {
 				factory = newShortHoldFactory()

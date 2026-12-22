@@ -36,6 +36,10 @@ Each field sends the commands of a channel, a fixed value, or its
   but never one that the task dropped.
 - **On a period** -> the target sends the frame each period, with the last command of
   each field. After a stall, it sends one frame, not one for each missed period.
+- **While the bus is closed** -> the task tries each new command for up to 5 seconds,
+  then drops it, with or without a period. When the bus opens again, a target with a
+  period goes on with the last command that it took. See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 - **First commands** -> the target sends nothing until each field has a command or a
   default. If a target with no period cannot send its first frame, or another target
   fails in a write with a command for it, the task drops each command that waits for
