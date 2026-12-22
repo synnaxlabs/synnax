@@ -97,7 +97,7 @@ line.
 ## Components and front matter
 
 - Every page starts with the `mdxOverrides` boilerplate:
-  `import { mdxOverrides } from "@/components/mdxOverrides"; export const components = mdxOverrides;`
+  `import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides"; export const components = mdxOverrides;`
 - A `<Divider.Divider x />` goes before every h2.
 - Import components by path. There is no `@/components` barrel. Do not use `client:load`
   or `client:only`.

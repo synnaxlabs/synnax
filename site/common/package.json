@@ -32,6 +32,7 @@
     "./image": "./src/image/index.ts",
     "./integration": "./src/integration.ts",
     "./integrations/*": "./src/integrations/*",
+    "./mdxOverrides": "./src/mdxOverrides.ts",
     "./media/Image.astro": "./src/media/Image.astro",
     "./media/Lightbox.astro": "./src/media/Lightbox.astro",
     "./media/Media": "./src/media/Media.tsx",

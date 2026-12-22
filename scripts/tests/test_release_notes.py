@@ -49,7 +49,7 @@ class TestRender:
             'import { Hero } from "@synnaxlabs/site-common/hero";\n'
             'import { Video } from "@synnaxlabs/site-common/media/Media";\n'
             'import { Divider } from "@synnaxlabs/lyra/divider";\n'
-            'import { mdxOverrides } from "@/components/mdxOverrides";\n\n'
+            'import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";\n\n'
             "export const components = mdxOverrides;\n\n"
             "### Change any symbol\n\nPick a new symbol.\n\n"
             "<Divider.Divider x />\n\n"
