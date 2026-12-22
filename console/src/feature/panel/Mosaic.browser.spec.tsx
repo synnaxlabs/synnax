@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import {
-  NotFoundError,
   lineplot,
+  NotFoundError,
   panel,
   type Synnax as Client,
 } from "@synnaxlabs/client";
