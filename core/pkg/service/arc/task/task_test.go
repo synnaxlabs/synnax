@@ -2079,7 +2079,7 @@ var _ = Describe("Task", func() {
 				)
 				for i := range n {
 					values[i] = uint8(from + i + 1)
-					earlier[i] = stamps[from+i].Sub(telem.Millisecond)
+					earlier[i] = stamps[from+i].Add(-telem.Millisecond)
 				}
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
@@ -2102,7 +2102,7 @@ var _ = Describe("Task", func() {
 					a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
 					besideA.Key(),
 				},
-				Start:            start.Sub(telem.Second),
+				Start:            start.Add(-telem.Second),
 				ControlSubject:   testSubject,
 				EnableAutoCommit: new(true),
 				Sync:             new(true),
