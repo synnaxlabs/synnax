@@ -39,6 +39,10 @@ var _ = Describe("Check: a stage variable with the name of a channel", func() {
 				v1.Source{Text: text, Form: v1.FormProgram},
 			))
 			Expect(res.Text).To(Equal(want))
+			// An upgrade reports each name that it kept or that a variable took.
+			for _, ref := range res.References {
+				Expect(ref.Kept || ref.Captured).To(BeFalse(), "%+v", ref)
+			}
 		},
 		Entry(
 			"a named sequence",
