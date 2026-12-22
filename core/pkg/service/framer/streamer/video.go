@@ -39,7 +39,9 @@ type videoQueue struct {
 	missedRequested bool
 	backlog         int
 	now             func() telem.TimeStamp
-	queue           []queuedResponse
+	// at is the time of the last receive or send. The stage reads now once for each.
+	at    telem.TimeStamp
+	queue []queuedResponse
 	// counted is the number of queued responses that videoOnly is false for. At
 	// backlog, the stage takes no more, so the relay drops.
 	counted int
@@ -132,11 +134,13 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case out <- next:
+				q.at = q.now()
 				q.pop()
 			case res, ok := <-in:
 				if !ok {
 					return q.drain(ctx)
 				}
+				q.at = q.now()
 				q.receive(res)
 			}
 		}
@@ -156,7 +160,7 @@ func (q *videoQueue) drain(ctx context.Context) error {
 func (q *videoQueue) push(res Response) {
 	q.enqueue(queuedResponse{
 		Response:  res,
-		at:        q.now(),
+		at:        q.at,
 		videoOnly: videoOnly(res.Frame),
 	})
 }
@@ -251,14 +255,13 @@ func (q *videoQueue) dropLate(fr frame.Frame, isNew bool) {
 func (q *videoQueue) late(key channel.Key, added telem.Size) (keep int, late bool) {
 	keep = len(q.queue)
 	size := added
-	now := q.now()
 	for i, r := range slices.Backward(q.queue) {
 		n := sizeOf(r.Frame, key)
 		if n == 0 {
 			continue
 		}
 		size += n
-		if (added > 0 && size > maxVideoSize) || r.at.Span(now) > maxVideoAge {
+		if (added > 0 && size > maxVideoSize) || r.at.Span(q.at) > maxVideoAge {
 			return keep, true
 		}
 		if keep == len(q.queue) && hasKeyframe(r.Frame, key) {

@@ -873,6 +873,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			outlet        confluence.Outlet[streamer.Response]
 			// now is the time of the streamer, and reads counts its reads of the time.
 			now, reads *atomic.Int64
+			// steps counts the frames written and the responses received. The streamer
+			// reads the time once for each.
+			steps *atomic.Int64
 		}
 
 		open := func(ctx SpecContext, cfg streamer.Config) session {
@@ -889,6 +892,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				number: chs[1].Key(),
 				now:    new(atomic.Int64),
 				reads:  new(atomic.Int64),
+				steps:  new(atomic.Int64),
 			}
 			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
 				DB:          node.DB,
@@ -908,6 +912,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.inlet, s.outlet = confluencetestutil.Attach(seg)
 			seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(s.outlet.Outlet()).Should(Receive())
+			// The streamer takes the open ack, then sends it.
+			s.steps.Add(2)
 			s.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
 				Keys:           cfg.Keys,
@@ -929,18 +935,18 @@ var _ = Describe("Streamer", Ordered, func() {
 		write := func(s session, fr frame.Frame) {
 			GinkgoHelper()
 			Expect(s.w.Write(clocked(fr))).To(BeTrue())
+			s.steps.Add(1)
 		}
 		// Some specs wait for hundreds of responses, one at a time.
 		const polling = 100 * time.Microsecond
 		// queueFrame writes fr, and waits until the streamer, which nobody reads, takes
-		// it.
+		// it and each frame before it.
 		queueFrame := func(s session, fr frame.Frame) {
 			GinkgoHelper()
-			before := s.reads.Load()
 			write(s, fr)
 			Eventually(s.reads.Load).
 				WithPolling(polling).
-				Should(BeNumerically(">", before))
+				Should(BeNumerically(">=", s.steps.Load()))
 		}
 		// queue does the same for samples of the video channel.
 		queue := func(s session, samples ...[]byte) {
@@ -952,6 +958,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(s.outlet.Outlet()).
 				WithPolling(polling).
 				Should(Receive(&res))
+			s.steps.Add(1)
 			return res
 		}
 		// samples returns the video samples of the next response.
@@ -1015,15 +1022,29 @@ var _ = Describe("Streamer", Ordered, func() {
 			for range 1000 {
 				write(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](1)))
 			}
-			// The streamer reads the time once for each response that it takes.
-			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 1))
+			// Two of the reads are for the open ack.
+			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 2))
 			Consistently(s.reads.Load, 50*time.Millisecond).
-				Should(BeEquivalentTo(backlog + 1))
+				Should(BeEquivalentTo(backlog + 2))
 			closeStream(s)
 		},
 			Entry("one response by default", streamer.Config{}, 1),
 			Entry("the backlog that it opens with", streamer.Config{Backlog: 20}, 20),
 		)
+
+		It("Should read the time once for each frame it takes or sends", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{})
+			queue(s, key(1))
+			queue(s, delta(2))
+			queue(s, key(3), delta(4))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			Expect(samples(s)).To(Equal([][]byte{key(3), delta(4)}))
+			closeStream(s)
+			Expect(s.reads.Load()).To(Equal(s.steps.Load()))
+		})
 
 		It("Should hold more video than the response limit for a slow reader", func(
 			ctx SpecContext,
