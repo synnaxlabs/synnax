@@ -145,6 +145,9 @@ type pacedModule struct {
 	from telem.TimeStamp
 	// taken is the last stamp up to which the module's inputs are complete.
 	taken telem.TimeStamp
+	// started is true when timeKeys has the first output of the current pass on the
+	// clock of the module itself, or when the module has no such clock.
+	started bool
 }
 
 // stops returns how long the module waits past a stamp to find that an input stopped,
@@ -600,15 +603,16 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 		if fr.Count() == 0 {
 			return nil
 		}
-		return signal.SendUnderContext(ctx, p.Out.Inlet(), paced{
+		res := paced{
 			Response: Response{
 				Variant: ResponseVariantData,
 				Command: req.Command,
 				Frame:   fr,
 			},
-			alignments: p.timeKeys.Alignments(fr),
-			hidden:     p.hidden,
-		})
+			hidden: p.hidden,
+		}
+		res.alignments, res.visits = p.timeKeys.Alignments(fr)
+		return signal.SendUnderContext(ctx, p.Out.Inlet(), res)
 	}
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
 	p.storedStamps = framer.Frame{}
@@ -1058,7 +1062,8 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 	}
 	p.pending = framer.Frame{}
 	for i := range p.modules {
-		p.modules[i].from = start
+		m := &p.modules[i]
+		m.from, m.started = start, m.Clock != compiler.OwnClock(m.Channel.Key())
 	}
 	from := start
 	for i := len(p.modules) - 1; i >= 0; i-- {
@@ -1292,6 +1297,8 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 			if fr, _, err = c.Next(ctx, now, fr); err != nil {
 				return framer.Frame{}, err
 			}
+			m.started = m.started ||
+				p.timeKeys.Start(uint32(m.Clock), fr, from, p.pass.start)
 			if kept {
 				out.Append(c, fr, from)
 			}

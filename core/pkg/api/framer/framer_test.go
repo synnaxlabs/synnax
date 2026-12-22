@@ -2534,23 +2534,19 @@ var _ = Describe("Framer", func() {
 		})
 
 		Describe("Calculations with no primary input", func() {
-			var (
-				calc   channel.Channel
-				reader freighter.Context
-			)
+			var other, calc channel.Channel
 			BeforeEach(func(ctx SpecContext) {
-				other := writeOther(ctx)
+				other = writeOther(ctx)
 				calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					Expression: fmt.Sprintf("return %s + %s", data.Name, other.Name),
 				}))
-				reader = granted(ctx, false, other, calc)
 			})
 
 			It("Should read the time of the calculation for a subject that may not "+
-				"read the index of its inputs", func() {
-				fr := read(reader, apiframer.ReadRequest{
+				"read the index of its inputs", func(ctx SpecContext) {
+				fr := read(granted(ctx, false, other, calc), apiframer.ReadRequest{
 					Keys: channel.Keys{calc.Key()},
 				})
 				Expect(fr.KeysSlice()).ToNot(ContainElement(index.Key()))
@@ -2566,7 +2562,8 @@ var _ = Describe("Framer", func() {
 			})
 
 			It("Should accept a read of the calculation that includes timestamps",
-				func() {
+				func(ctx SpecContext) {
+					reader := granted(ctx, false, other, calc)
 					Expect(MustSucceed(apiSvc.Read(reader, apiframer.ReadRequest{
 						Keys:               channel.Keys{calc.Key()},
 						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},

@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
@@ -25,6 +26,8 @@ type paced struct {
 	// alignments holds the alignments of each raw series of the frame, or nil for a
 	// series that has its own. It is nil when every series does.
 	alignments []telem.Alignments
+	// visits holds the visits of each raw series that has alignments.
+	visits [][]calculator.Visit
 	// hidden holds the clocks of the series that the read takes with no time. The last
 	// segment that needs the times of samples leaves them out.
 	hidden channel.Keys
