@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -191,6 +192,9 @@ type Module struct {
 	// JoinInputs holds the channel of each input of the module's join node, in input
 	// order, or nothing when the module has no join node.
 	JoinInputs []channel.Channel
+	// JoinTimes holds the position in JoinInputs of each input that takes the stamps of
+	// its channel as its samples.
+	JoinTimes set.Set[int]
 	// Clock is the clock that the time of Channel starts on: that of Primary, or with
 	// no Primary what OwnClock returns. It is zero when the inputs pair by arrival, or
 	// when Primary is on a clock that storage picks.
@@ -314,6 +318,8 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 type input struct {
 	channel channel.Channel
 	param   types.Param
+	// times is true when the input takes the stamps of the channel, not its samples.
+	times bool
 }
 
 // inputsOf returns the channels that the calculation of cfg, which result analyzes,
@@ -359,7 +365,7 @@ func inputsOf(
 // primary.
 func joinOf(cfg Config, inputs []input) *symbol.Symbol {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
-	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
+	if channelCount(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
 		return nil
 	}
 	var (
@@ -370,6 +376,13 @@ func joinOf(cfg Config, inputs []input) *symbol.Symbol {
 		dataTypes[i], arrival[i] = in.param.Type, !clocked(in)
 	}
 	return stljoin.Symbol(dataTypes, arrival, primaryOf(cfg, inputs))
+}
+
+// channelCount returns the number of channels that inputs read.
+func channelCount(inputs []input) int {
+	return len(
+		lo.UniqBy(inputs, func(in input) channel.Key { return in.channel.Key() }),
+	)
 }
 
 // clockedInput returns true when in has stamps that can time a calculation: it is
@@ -410,7 +423,7 @@ func timingOf(
 	at := 0
 	if join != nil {
 		at = primaryOf(cfg, inputs)
-	} else if len(inputs) != 1 {
+	} else if channelCount(inputs) != 1 {
 		return 0, 0, false
 	}
 	if at == arcjoin.Automatic {
@@ -427,16 +440,19 @@ func timingOf(
 }
 
 // addReads adds an input to the calculation function of g for each of inputs, fed by a
-// node that reads its channel. When join is not nil, a join node of that symbol sits
-// between the read nodes and the function.
+// node that reads its channel, or its stamps for an input of times. When join is not
+// nil, a join node of that symbol sits between the read nodes and the function.
 func addReads(g *arc.Graph, inputs []input, join *symbol.Symbol) {
 	if join != nil {
 		addNode(g, joinKey, join.Name, nil)
 	}
 	for i, in := range inputs {
 		g.Functions[0].Inputs = append(g.Functions[0].Inputs, in.param)
-		key := fmt.Sprintf("read_%d", in.channel.Key())
-		addNode(g, key, "on", xmsgpack.EncodedJSON{"channel": in.channel.Key()})
+		key, typ := fmt.Sprintf("read_%d", in.channel.Key()), "on"
+		if in.times {
+			key, typ = in.param.Name, timeOfNode
+		}
+		addNode(g, key, typ, xmsgpack.EncodedJSON{"channel": in.channel.Key()})
 		source := ir.Handle{Node: key, Param: ir.DefaultOutputParam}
 		if join != nil {
 			addEdge(
@@ -501,6 +517,12 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
+	lowering, err := lowerTimeOf(ctx, cfg, result, inputs)
+	if err != nil {
+		return Module{}, err
+	}
+	g.Functions[0].Body.Raw = parser.WrapBlock(lowering.expression)
+	inputs = lowering.inputs
 	join := joinOf(cfg, inputs)
 	addReads(&g, inputs, join)
 	var extra []*symbol.Symbol
@@ -531,6 +553,14 @@ func compileAnalyzed(
 		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
 			return in.channel
 		})
+		for i, in := range inputs {
+			if in.times {
+				if mod.JoinTimes == nil {
+					mod.JoinTimes = make(set.Set[int])
+				}
+				mod.JoinTimes.Add(i)
+			}
+		}
 	}
 	return mod, nil
 }

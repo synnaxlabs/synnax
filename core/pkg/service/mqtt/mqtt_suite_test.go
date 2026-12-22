@@ -64,6 +64,7 @@ var (
 	db             *gorp.DB
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
+	calcSvc        *calculation.Service
 	channelSvc     *channel.Service
 	framerSvc      *framer.Service
 	statusSvc      *status.Service
@@ -143,7 +144,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groups,
 	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
 		Framer:  core.Framer,
@@ -162,6 +163,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},

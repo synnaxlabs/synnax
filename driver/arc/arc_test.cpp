@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
@@ -31,6 +32,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/arc/proto.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
@@ -43,6 +45,7 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
@@ -1532,6 +1535,118 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
+}
+
+/// @brief it should warn, and go on with the old types, when a channel that it reads
+/// changes from an integer to a float. A stop and a start should do the same, and read
+/// no types again.
+TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto io = create_io_channels(
+        client,
+        "type_level",
+        "type_level_out",
+        x::telem::INT64_T
+    );
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("type_compare_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func level() i64 {\n\tif " + io.input_ch.name +
+                   " > 2 {\n\t\treturn 30\n\t}\n\treturn 10\n}\n" + io.input_ch.name +
+                   " -> level() -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_type_compare_test",
+        arc_prog
+    );
+    const auto now = x::telem::Timestamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        stamped(io.input_idx, io.input_ch, now, static_cast<std::int64_t>(1))
+    );
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now + x::telem::MILLISECOND,
+        2.5f,
+        x::telem::Alignment(1, 1)
+    ));
+    auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        mock_writer,
+        pipeline::testutil::simple_streamer_factory(
+            {io.input_idx.key, io.input_ch.key},
+            input_frames
+        )
+    );
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto written = [&] {
+        std::vector<std::int64_t> out;
+        for (const auto &fr: mock_writer->writes->snapshot())
+            for (const auto &[key, s]: fr)
+                if (key == io.output_ch.key)
+                    for (std::size_t i = 0; i < s.size(); i++)
+                        out.push_back(s.at<std::int64_t>(static_cast<int>(i)));
+        return out;
+    };
+    ASSERT_EVENTUALLY_EQ(written().size(), 2);
+    EXPECT_EQ(written(), (std::vector<std::int64_t>{10, 10}));
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Channel data type changed");
+    EXPECT_EQ(
+        warning->description,
+        "The channel " + io.input_ch.name + " (" + std::to_string(io.input_ch.key) +
+            ") now holds float32 samples, but the automation reads them as int64 and "
+            "drops their fractions. Deploy the automation to read the new type."
+    );
+
+    task->stop("test_restart", true);
+    auto retyped_in = io.input_ch;
+    retyped_in.data_type = x::telem::FLOAT32_T;
+    auto retyped_out = io.output_ch;
+    retyped_out.data_type = x::telem::FLOAT64_T;
+    const synnax::channel::RetrieveResponse retyped{
+        .channels = {io.input_idx, retyped_in, io.output_idx, retyped_out}
+    };
+    const auto res = ASSERT_NIL_P(retyped.to_proto());
+    client->channels = synnax::channel::Client(
+        std::make_shared<freighter::testutil::UnaryClient<
+            ::grpc::channel::RetrieveRequest,
+            ::api::channel::pb::RetrieveResponse>>(
+            std::vector(8, res),
+            std::vector<x::errors::Error>(8)
+        ),
+        nullptr
+    );
+    mock_writer->writes->clear();
+    ctx->clear();
+    input_frames->clear();
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now + x::telem::SECOND,
+        2.5f,
+        x::telem::Alignment(2, 0)
+    ));
+    task->start("test_start_again");
+    ASSERT_EVENTUALLY_EQ(written().size(), 1);
+    EXPECT_EQ(written(), (std::vector<std::int64_t>{10}));
+    EXPECT_EQ(mock_writer->config.data_types.at(io.output_ch.key), x::telem::INT64_T);
+    const auto again = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->message, "Channel data type changed");
 }
 
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
@@ -3531,6 +3646,92 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
     );
 }
 
+/// @brief it should start an Arc that writes the calculated channel of the time of a
+/// calculation, and stream live the stamps that it writes.
+TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto create_virtual = [&](const std::string &name,
+                                    const x::telem::DataType &data_type) {
+        return ASSERT_NIL_P(
+            client->channels.create(make_unique_channel_name(name), data_type, true)
+        );
+    };
+    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
+    const auto value = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f"),
+        "return " + base.name + " * 2"
+    ));
+    const auto value_time = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f_time"),
+        "return time.of(" + value.name + ")"
+    ));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("written_time_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = feed.name + " -> " + value_time.name + "\n"}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_written_time_test",
+        arc_prog
+    );
+
+    x::sync::List<std::int64_t> streamed;
+    auto live = ASSERT_NIL_P(client->telem.open_streamer(
+        synnax::framer::StreamerConfig{.channels = {value_time.key}}
+    ));
+    std::thread reader([&] {
+        while (true) {
+            const auto [fr, err] = live.read();
+            if (err) return;
+            for (const auto &[key, series]: fr)
+                if (key == value_time.key)
+                    for (const auto stamp: series.values<std::int64_t>())
+                        streamed.push_back(stamp);
+        }
+    });
+    x::defer::defer stop_reader([&] {
+        live.close_send();
+        reader.join();
+        EXPECT_NIL(live.close());
+    });
+
+    const auto now = x::telem::Timestamp::now();
+    const std::vector<std::int64_t> stamps{
+        now.nanoseconds(),
+        (now + x::telem::MILLISECOND).nanoseconds(),
+    };
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    for (std::uint32_t i = 0; i < stamps.size(); i++) {
+        x::telem::Series series{x::telem::Timestamp(stamps[i])};
+        series.alignment = x::telem::Alignment(1, i);
+        input_frames->emplace_back(feed.key, std::move(series));
+    }
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        writers,
+        pipeline::testutil::simple_streamer_factory({feed.key}, input_frames)
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    ASSERT_EVENTUALLY_GE(streamed.size(), stamps.size());
+    EXPECT_TRUE(std::ranges::equal(streamed.snapshot(), stamps));
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
 TEST(ArcTests, testReadOnlyNoWriteChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
@@ -5432,6 +5633,110 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
     this->publish_timed(b, b_time, {10}, {stamps[0] - x::telem::MILLISECOND});
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
     this->expect_written(out, out_time, {{13, stamps[2].nanoseconds()}});
+}
+
+/// @brief it should give an Arc that the time of a calculation fires the value of the
+/// same sample, for a base on a clock of the Core and for one that a local task
+/// publishes with the time of its group.
+TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
+    constexpr std::uint64_t WRITER = 9;
+    using Publish = std::function<
+        void(const std::vector<double> &, const std::vector<x::telem::Timestamp> &)>;
+    // A quoted calculation has a space in its name.
+    const auto check = [&](const bool quoted,
+                           const synnax::channel::Channel &base,
+                           const std::vector<synnax::channel::Key> &inputs,
+                           const Publish &publish) {
+        const auto value = this->create_calculated(
+            quoted ? "temp f" : "temp_f",
+            base.name + " * 2"
+        );
+        const auto read = quoted ? "'" + value.name + "'" : value.name;
+        const auto stamp = this->create_calculated(
+            "temp_f_time",
+            "time.of(" + read + ")"
+        );
+        const auto kept = this->create_channel("kept", x::telem::FLOAT64_T);
+        const auto kept_time = this->create_channel("kept_time", x::telem::TIMESTAMP_T);
+        const auto task = this->create_task(
+            "func keep() {\n    " + kept.name + " = " + read + "\n    " +
+                kept_time.name + " = " + stamp.name + "\n}\n\n" + stamp.name +
+                " -> keep()",
+            inputs
+        );
+        this->start(*task);
+        x::defer::defer stop([&] { task->stop("test_stop", true); });
+        const auto now = x::telem::Timestamp::now();
+        std::vector<x::telem::Timestamp> stamps;
+        std::vector<Written> expected;
+        for (int i = 0; i < 6; i++) {
+            stamps.push_back(now + x::telem::MILLISECOND * i);
+            expected.emplace_back(2.0 * (i + 1), stamps.back().nanoseconds());
+        }
+        for (std::size_t i = 0; i < 3; i++) {
+            publish({static_cast<double>(i + 1)}, {stamps[i]});
+            this->expect_written(
+                kept,
+                kept_time,
+                {expected.begin(),
+                 expected.begin() + static_cast<std::ptrdiff_t>(i) + 1}
+            );
+        }
+        // One frame of several samples: the Arc sees the newest of both.
+        publish({4, 5, 6}, {stamps[3], stamps[4], stamps[5]});
+        ASSERT_EVENTUALLY_TRUE([&] {
+            const auto got = this->written(kept, kept_time);
+            return !got.empty() && got.back() == expected.back();
+        }());
+        for (const auto &got: this->written(kept, kept_time))
+            EXPECT_TRUE(std::ranges::contains(expected, got))
+                << got.first << " at " << got.second;
+    };
+    const auto publish_local = [&](const synnax::channel::Channel &base) -> Publish {
+        auto origin = std::make_shared<const bypass::Origin>(
+            WRITER,
+            std::vector<std::vector<synnax::channel::Key>>{{base.key}}
+        );
+        this->bus->open_writer(origin);
+        return [this, origin, key = base.key](
+                   const std::vector<double> &values,
+                   const std::vector<x::telem::Timestamp> &stamps
+               ) {
+            x::telem::Frame frame(key, x::telem::Series(values));
+            frame.emplace_time(0, x::telem::Series(stamps));
+            this->bus->publish(frame, *origin);
+        };
+    };
+    {
+        SCOPED_TRACE("from the Core");
+        const auto [base, index] = this->create_indexed("temp_a");
+        std::uint32_t alignment = 0;
+        check(
+            false,
+            base,
+            {base.key, index.key},
+            [&](const auto &values, const auto &stamps) {
+                this->publish_timed(base, index, values, stamps, alignment);
+                alignment += static_cast<std::uint32_t>(values.size());
+            }
+        );
+    }
+    {
+        SCOPED_TRACE("from a local task, on an index");
+        const auto [base, index] = this->create_indexed("temp_b");
+        check(true, base, {base.key, index.key}, publish_local(base));
+        this->bus->close_writer(WRITER);
+    }
+    {
+        SCOPED_TRACE("from a local task, with no index");
+        const auto base = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("temp_c"),
+            x::telem::FLOAT64_T,
+            false
+        ));
+        check(false, base, {base.key}, publish_local(base));
+        this->bus->close_writer(WRITER);
+    }
 }
 
 /// @brief it should hold the stored sample of an input that wrote its last one before

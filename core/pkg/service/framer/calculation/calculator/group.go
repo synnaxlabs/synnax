@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -145,10 +146,11 @@ func (c *Calculator) reportMissing(ctx context.Context, report Report) {
 		)
 	}
 	if report(ctx, c.Channel().Key(), c.expression(), Status{
-		Name:        c.Channel().Name,
-		Variant:     status.VariantWarning,
-		Message:     "Input has no value",
-		Description: strings.Join(sentences, " "),
+		Name:    c.Channel().Name,
+		Variant: status.VariantWarning,
+		Message: "Input has no value",
+		// The samples and the stamps of one channel are two inputs.
+		Description: strings.Join(lo.Uniq(sentences), " "),
 	}) {
 		c.missing = slices.Clone(missing)
 	}
