@@ -1008,6 +1008,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		)
 		plot := createPlot(ctx, tempFTime.Key(), doubledTime.Key())
 		streamOf := func(name string, channels ...any) task.Task {
+			GinkgoHelper()
 			t := task.Task{
 				Name:   name,
 				Type:   sift.StreamTaskType,
