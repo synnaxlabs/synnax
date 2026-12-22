@@ -116,7 +116,7 @@ var _ = Describe("Load", func() {
 		"Should give one state of a clock and its key while their writer and "+
 			"a writer of other keys commit",
 		func(ctx SpecContext, others, n int) {
-			s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
+			s := MustSucceed(state.Open(config(&appended{}), head(1<<40, 1<<30)))
 			run(s)
 			var (
 				stop    atomic.Bool
@@ -157,7 +157,7 @@ var _ = Describe("Load", func() {
 		}
 		cfg := config(&appended{})
 		cfg.Executor = execute
-		s := MustSucceed(state.Open(cfg, &state.Snapshot{}))
+		s := MustSucceed(state.Open(cfg, head(1<<40, 1<<30)))
 		run(s)
 		var (
 			stop    atomic.Bool
@@ -193,7 +193,7 @@ var _ = Describe("Load", func() {
 	It("Should give one state of a clock and its key while they come and go", func(
 		ctx SpecContext,
 	) {
-		s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
+		s := MustSucceed(state.Open(config(&appended{}), head(1<<40, 1<<30)))
 		run(s)
 		var (
 			stop    atomic.Bool
