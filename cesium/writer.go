@@ -218,8 +218,10 @@ func (w *Writer) SetNewestOnly(clock ChannelKey, only bool) {
 	w.guard.check()
 	w.lock.Lock()
 	defer w.lock.Unlock()
-	if g := w.group(clock); g != nil {
-		g.newestOnly = only
+	for _, g := range w.groups {
+		if g.named() == clock {
+			g.newestOnly = only
+		}
 	}
 }
 

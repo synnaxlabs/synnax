@@ -898,6 +898,43 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 			})
 
+		DescribeTable("Should refuse a frame of a moved key before its newest sample",
+			func(ctx SpecContext, before bool) {
+				w := open(
+					ctx,
+					cesium.WriterConfig{SkipsLate: true, Inheriting: true},
+					d1, d2,
+				)
+				declared, moved := w.Clocks()[0], firstLeased+1
+				w.SetNewestOnly(declared, before)
+				step(ctx, w, d1, d2)
+				Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).To(Equal(moved))
+				if !before {
+					w.SetNewestOnly(declared, true)
+				}
+				mustCommit(ctx, w)
+				gap := next
+				next++
+				other := open(ctx, cesium.WriterConfig{Inheriting: true}, d1)
+				Expect(db.Handoff(ctx, moved, w, other)).To(Succeed())
+				newest := next
+				step(ctx, other, d1)
+				mustCommit(ctx, other)
+				Expect(db.Handoff(ctx, moved, other, w)).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
+				Expect(w.Write(ctx, frameAt(declared, gap, d1), nil)).Error().
+					To(WithTransform(func(err error) []telem.TimeStamp {
+						late, _ := errors.AsType[cesium.LateError](err)
+						return []telem.TimeStamp{late.Stamp, late.Last}
+					}, Equal([]telem.TimeStamp{
+						gap * telem.SecondTS, newest * telem.SecondTS,
+					})))
+				Expect(w.Close(ctx)).To(Succeed())
+			},
+			Entry("when the switch is on before the move", true),
+			Entry("when the switch is on after the move", false),
+		)
+
 		It("Should return the stamps of each clock of a frame, and name the clock of "+
 			"each series", func(ctx SpecContext) {
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)

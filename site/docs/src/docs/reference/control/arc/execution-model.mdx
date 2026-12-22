@@ -173,10 +173,12 @@ depends on the channel:
   history shows the commands in the order in which they arrived. When two read tasks
   drive one channel, this moves a timestamp by up to about the time between two sends of
   a task, which is 200 ms at the default stream rate of 5 Hz. A higher stream rate makes
-  it smaller. A command more than 1 s older than the newest sample goes no earlier than
-  1 s before the time of the Core. A channel is a command when a schematic writes it, or
-  when a hardware write task sends it to a device, directly or through calculations.
-  MQTT, Kafka, HTTP, and WebSocket tasks do not count.
+  it smaller, and so does one read task for both sensors. A command more than 1 s older
+  than the newest sample goes no earlier than 1 s before the time of the Core, so a
+  command from a clock that is an hour behind moves by about an hour. A channel is a
+  command when a schematic writes it, or when a hardware write task sends it to a
+  device, directly or through calculations. MQTT, Kafka, HTTP, and WebSocket tasks do
+  not count.
 - **Any other channel** -> the Core never changes the timestamp of data, so it does not
   store the sample. The automation shows the warning "Samples not in the history", with
   each channel, its count, and the cause. The same applies when the automation also
