@@ -4393,7 +4393,7 @@ var _ = Describe("Task", func() {
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Details.Running).To(BeTrue())
-						g.Expect(stat.Message).To(Equal("Samples not stored or sent"))
+						g.Expect(stat.Message).To(Equal("Core left out samples"))
 						g.Expect(stat.Description).
 							To(ContainSubstring(out.Name + " (1)"))
 					}).Should(Succeed())
