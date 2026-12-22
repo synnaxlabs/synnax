@@ -294,6 +294,7 @@ class FakeAPI:
         self.newest = {r["path"].split("/")[-1]: r["id"] for r in runs}
         self.pull: dict[str, Any] = {}
         self.queued: set[int] = set()
+        self.suites = True
         # The exit status of a call, by a pattern of its path.
         self.errors: dict[str, int] = {}
         self.calls: list[tuple[str, ...]] = []
@@ -322,6 +323,8 @@ class FakeAPI:
         return lines(self.runs)
 
     def node(self, id: int) -> dict[str, Any]:
+        if not self.suites:
+            return {}
         checks = [
             {
                 "name": j["name"],
@@ -391,7 +394,7 @@ class TestSweep:
 
     def test_should_read_the_jobs_of_a_run_without_a_check_suite(self) -> None:
         api = FakeAPI(run(1))
-        api.node = lambda id: {}  # type: ignore[method-assign]
+        api.suites = False
         assert sweep(api, REPO, [pull(7)], NOW) == ([1], [])
 
     def test_should_wait_while_the_outage_goes_on(self) -> None:
@@ -512,16 +515,16 @@ class TestSweep:
 class TestWorkflows:
     """Tests that the names in the script match the workflows."""
 
-    def load(self, name: str) -> dict[str, Any]:
+    def load(self, name: str) -> dict[Any, Any]:
         path = Path(__file__).resolve().parents[2] / "workflows" / name
-        workflow: dict[str, Any] = yaml.safe_load(path.read_text())
+        workflow: dict[Any, Any] = yaml.safe_load(path.read_text())
         return workflow
 
     @pytest.mark.parametrize("name", WORKFLOWS)
     def test_should_know_the_event_and_the_cancellation(self, name: str) -> None:
         workflow = self.load(name)
         # YAML 1.1 reads the key `on` as true.
-        assert WORKFLOWS[name].event in workflow[True]  # type: ignore[index]
+        assert WORKFLOWS[name].event in workflow[True]
         cancels = str(workflow.get("concurrency", {}).get("cancel-in-progress", False))
         assert WORKFLOWS[name].cancels == (cancels != "False")
 
