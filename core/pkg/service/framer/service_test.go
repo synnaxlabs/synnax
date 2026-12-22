@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -483,6 +484,45 @@ var _ = Describe("Service", func() {
 				HaveField("Alignment", read.Get(fast.Key()).Series[0].Alignment),
 			))
 		})
+	})
+
+	Describe("OnHistoryChange", func() {
+		It("Should report a write before the newest samples until it disconnects",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx)
+				writeAt := func(second telem.TimeStamp) {
+					GinkgoHelper()
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Start:          second * telem.SecondTS,
+						Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+						ControlSubject: testSubject,
+					}))
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{idxCh.Key(), dataCh.Key()},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(second, second+1),
+							telem.NewSeriesV[float32](1, 2),
+						},
+					))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				var changes []framer.HistoryChange
+				disconnect := framerSvc.OnHistoryChange(
+					func(_ context.Context, c framer.HistoryChange) {
+						changes = append(changes, c)
+					},
+				)
+				writeAt(20)
+				Expect(changes).To(BeEmpty())
+				writeAt(10)
+				disconnect()
+				writeAt(5)
+				tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
+				Expect(changes).To(ConsistOf(
+					framer.HistoryChange{Key: idxCh.Key(), TimeRange: tr},
+					framer.HistoryChange{Key: dataCh.Key(), TimeRange: tr},
+				))
+			})
 	})
 
 	Describe("DeleteTimeRange", func() {

@@ -259,8 +259,8 @@ jobs:
           exec 9> /tmp/agent-sandbox.lock
           flock 9
           if ! command -v bwrap > /dev/null || ! command -v socat > /dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq bubblewrap socat
+            .github/scripts/apt_lock_retry.sh sudo apt-get update -qq
+            .github/scripts/apt_lock_retry.sh sudo apt-get install -y -qq bubblewrap socat
           fi
           restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)
           if [ "$restricted" = 1 ]; then
