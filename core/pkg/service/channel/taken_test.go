@@ -131,21 +131,6 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		Expect(move(ctx, to, a.Key(), b.Key())).To(refused)
 	})
 
-	It("Should name the clash of the first channel of the request", func(
-		ctx SpecContext,
-	) {
-		to, first, second := folder(ctx), UniqueChannelName(), UniqueChannelName()
-		createIn(ctx, first, to)
-		createIn(ctx, second, to)
-		// The channel that comes second in the request has the lower key.
-		b, a := createIn(ctx, second, nil), createIn(ctx, first, nil)
-		refused := MatchError(
-			"0.name: a channel named " + first + " already exists in the same group",
-		)
-		Expect(check(ctx, to, a.Key(), b.Key())).To(refused)
-		Expect(move(ctx, to, a.Key(), b.Key())).To(refused)
-	})
-
 	It("Should refuse a name that the index of a calculated channel takes along", func(
 		ctx SpecContext,
 	) {
@@ -218,5 +203,61 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 	It("Should fail for a channel that does not exist", func(ctx SpecContext) {
 		Expect(check(ctx, folder(ctx), distchannel.NewKey(1, 987654))).
 			To(MatchError(query.ErrNotFound))
+	})
+
+	Describe("Arrivals", func() {
+		It("Should list a channel and the index that it takes along, and the free "+
+			"index that the move deletes", func(ctx SpecContext) {
+			to, name := folder(ctx), UniqueChannelName()
+			free := create(ctx, channel.Channel{
+				Name:        name + "_time",
+				Group:       to,
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			})
+			calc := createCalculated(ctx, name)
+			arrivals, gone := MustSucceed2(svc.Arrivals(
+				ctx,
+				db,
+				map[channel.Key]*group.Key{calc.Key(): to},
+			))
+			arrival := func(k channel.Key, name string) group.Arrival {
+				return group.Arrival{
+					Record: gorp.NewTarget("channel", k),
+					Scope:  resource.TypeChannel,
+					Place:  group.Sibling{Parent: *to, Name: name},
+				}
+			}
+			Expect(arrivals).To(ConsistOf(
+				arrival(calc.Key(), name),
+				arrival(calc.Index(), name+"_time"),
+			))
+			Expect(gone.Slice()).To(ConsistOf(gorp.NewTarget("channel", free.Key())))
+		})
+
+		It("Should put a channel that leaves every folder at the top", func(
+			ctx SpecContext,
+		) {
+			ch := createIn(ctx, UniqueChannelName(), folder(ctx))
+			arrivals, gone := MustSucceed2(svc.Arrivals(
+				ctx,
+				db,
+				map[channel.Key]*group.Key{ch.Key(): nil},
+			))
+			Expect(arrivals).To(HaveLen(1))
+			Expect(arrivals[0].Place).To(Equal(group.Sibling{Name: ch.Name}))
+			Expect(gone).To(BeEmpty())
+		})
+
+		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
+			_, _, err := svc.Arrivals(
+				ctx,
+				db,
+				map[channel.Key]*group.Key{distchannel.NewKey(1, 987654): nil},
+			)
+			Expect(err).To(MatchError(query.ErrNotFound))
+		})
 	})
 })

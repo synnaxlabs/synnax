@@ -1454,12 +1454,10 @@ func (s *Service) CheckRename(
 	if name == normalizeName(c.Name) {
 		return nil
 	}
-	place := siblingOf(c.Group, name)
-	holder, found, err := s.indexes.sibling.Holder(ctx, snap, place)
-	if err != nil || !found {
-		return err
-	}
-	return checkHolder(place, holder, allowed)
+	c.Name = name
+	return clashError(s.cfg.Group.CheckArrivals(
+		ctx, snap, []group.Arrival{arrivalOf(c)}, nil, allowed,
+	))
 }
 
 // checkChainedRenames returns the clash of a rename of a channel to the name that

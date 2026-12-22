@@ -15,11 +15,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -155,5 +157,93 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 
 	It("Should fail for a group that does not exist", func(ctx SpecContext) {
 		Expect(check(ctx, nil, uuid.New())).To(MatchError(query.ErrNotFound))
+	})
+
+	Describe("CheckArrivals", func() {
+		// arriving returns the arrival of g at name in parent.
+		arriving := func(g group.Key, name string, parent group.Key) group.Arrival {
+			GinkgoHelper()
+			arrivals := group.ArrivalsOf(group.Group{
+				Key:    g,
+				Name:   name,
+				Scope:  resource.TypeChannel,
+				Parent: new(group.ResourceID(parent)),
+			})
+			Expect(arrivals).To(HaveLen(1))
+			return arrivals[0]
+		}
+		isClash := func(name string, holder gorp.Target) types.GomegaMatcher {
+			return MatchError(func(err error) bool {
+				clash, ok := errors.AsType[gorp.UniqueError](err)
+				if !ok {
+					return false
+				}
+				place, ok := clash.Value.(group.Sibling)
+				return ok && place.Name == name && clash.Holder == holder
+			}, "a clash with the holder")
+		}
+
+		It("Should return the clash with the record that holds the place", func(
+			ctx SpecContext,
+		) {
+			name, parent := unique(), folder(ctx, unique(), nil)
+			holder := folder(ctx, name, &parent)
+			Expect(svc.CheckArrivals(
+				ctx,
+				db,
+				[]group.Arrival{arriving(uuid.New(), name, parent)},
+				nil,
+				nil,
+			)).To(isClash(name, gorp.NewTarget("group", holder)))
+		})
+
+		It("Should return the clash of a record and a group at one place", func(
+			ctx SpecContext,
+		) {
+			name, parent := unique(), folder(ctx, unique(), nil)
+			first := arriving(uuid.New(), name, parent)
+			second := group.Arrival{
+				Record: gorp.Target{Table: "channel", Key: "1"},
+				Scope:  first.Scope,
+				Place:  first.Place,
+			}
+			Expect(svc.CheckArrivals(
+				ctx, db, []group.Arrival{first, second}, nil, nil,
+			)).To(isClash(name, first.Record))
+		})
+
+		It("Should pass over a holder that the change deletes", func(ctx SpecContext) {
+			name, parent := unique(), folder(ctx, unique(), nil)
+			holder := folder(ctx, name, &parent)
+			Expect(svc.CheckArrivals(
+				ctx,
+				db,
+				[]group.Arrival{arriving(uuid.New(), name, parent)},
+				set.New(gorp.NewTarget("group", holder)),
+				nil,
+			)).To(Succeed())
+		})
+	})
+
+	Describe("ArrivalsOf", func() {
+		It("Should put a group with no parent at the top", func() {
+			g := group.Group{
+				Key: uuid.New(), Name: unique(), Scope: resource.TypeChannel,
+			}
+			Expect(group.ArrivalsOf(g)).To(Equal([]group.Arrival{{
+				Record: gorp.NewTarget("group", g.Key),
+				Scope:  resource.TypeChannel,
+				Place:  group.Sibling{Name: g.Name},
+			}}))
+		})
+
+		It("Should leave out a group whose parent is not a group", func() {
+			Expect(group.ArrivalsOf(group.Group{
+				Key:    uuid.New(),
+				Name:   unique(),
+				Scope:  resource.TypeProject,
+				Parent: &resource.ID{Type: resource.TypeProject, Key: "1"},
+			})).To(BeEmpty())
+		})
 	})
 })

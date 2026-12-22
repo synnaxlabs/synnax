@@ -153,19 +153,7 @@ func (s *Service) CheckRename(
 	if g.Name == stored {
 		return nil
 	}
-	index, ok := s.siblings[g.Scope]
-	if !ok {
-		return nil
-	}
-	place, ok := siblingOf(g)
-	if !ok {
-		return nil
-	}
-	holder, found, err := index.Holder(ctx, snap, place)
-	if err != nil || !found {
-		return err
-	}
-	return checkHolder(g.Scope, place, holder, allowed)
+	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(g), nil, allowed))
 }
 
 // CheckMove returns the error that Writer.SetParent of the groups keys to the group
@@ -186,56 +174,13 @@ func (s *Service) CheckMove(
 		Exec(ctx, snap); err != nil {
 		return err
 	}
-	arrived := make(map[Sibling]gorp.Target, len(moving))
-	for _, g := range moving {
-		index, ok := s.siblings[g.Scope]
-		if !ok {
-			continue
-		}
-		g.Parent = nil
+	for i := range moving {
+		moving[i].Parent = nil
 		if parent != nil {
-			g.Parent = new(ResourceID(*parent))
-		}
-		place, ok := siblingOf(g)
-		if !ok {
-			continue
-		}
-		self := gorp.NewTarget(tableName, g.Key)
-		holder, found := arrived[place]
-		if !found {
-			arrived[place] = self
-			var err error
-			if holder, found, err = index.Holder(ctx, snap, place); err != nil {
-				return err
-			}
-		}
-		if !found || holder == self {
-			continue
-		}
-		if err := checkHolder(g.Scope, place, holder, allowed); err != nil {
-			return err
+			moving[i].Parent = new(ResourceID(*parent))
 		}
 	}
-	return nil
-}
-
-// checkHolder returns the error of a write of a group of scope to place, which holder
-// holds, or nil when allowed refuses holder. A nil allowed accepts each record.
-func checkHolder(
-	scope resource.Type,
-	place Sibling,
-	holder gorp.Target,
-	allowed func(resource.ID) (bool, error),
-) error {
-	if allowed != nil {
-		id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
-		if ok, err := allowed(id); err != nil || !ok {
-			return err
-		}
-	}
-	return SiblingError(gorp.UniqueError{
-		Space:  SiblingSpace(scope),
-		Holder: holder,
-		Value:  place,
-	})
+	return SiblingError(
+		s.CheckArrivals(ctx, snap, ArrivalsOf(moving...), nil, allowed),
+	)
 }
