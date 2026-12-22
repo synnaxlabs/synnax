@@ -191,7 +191,7 @@ func (r Read) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("path", r.Path)
 	if r.Path != "" {
-		v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must start with / and hold only ASCII characters, with no space, quote, or #")
+		v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must start with / and hold only ASCII characters, with no space, double quote, or #")
 	}
 	v.NonZero("channel", r.Channel)
 	return v.Error()

@@ -36,7 +36,7 @@ const readZSchema = z.object({
     .min(1, "Path is required")
     .refine((v) => /^\/[!$-~]*$/u.test(v), {
       error:
-        "Path must start with / and hold only ASCII characters, with no space, quote, or #",
+        "Path must start with / and hold only ASCII characters, with no space, double quote, or #",
       when: zod.filled,
     }),
   /** channel is the channel that holds the frames of the stream. */

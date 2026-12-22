@@ -54,7 +54,7 @@ Read struct {
             is the path of one stream of the camera, with its query, such as
             /Streaming/Channels/101.
         """
-        @validate pattern  "^/[!$-~]*$" "Path must start with / and hold only ASCII characters, with no space, quote, or #"
+        @validate pattern  "^/[!$-~]*$" "Path must start with / and hold only ASCII characters, with no space, double quote, or #"
         @validate required
     }
     channel channel.Key {
