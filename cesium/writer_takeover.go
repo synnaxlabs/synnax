@@ -53,39 +53,73 @@ func (db *DB) Takeover(
 			"a writer does not take over its own keys",
 		), ErrHandoffRefused)
 	}
+	for {
+		var found bool
+		err := retryMove(ctx, from, to, func() (old, next *logWriter, err error) {
+			if err = to.check(); err != nil {
+				return nil, nil, err
+			}
+			if err = from.check(); err != nil {
+				return nil, nil, errors.Mark(err, ErrHandoffRefused)
+			}
+			old, next, err = crossing(from, to, keys)
+			if found = old != nil; !found {
+				return nil, nil, err
+			}
+			return old, next, db.takeover(ctx, from, to, old, next, keys)
+		})
+		if err != nil || !found {
+			return err
+		}
+	}
+}
+
+// crossing returns a group of from that claims one of keys and the group of to that
+// writes and does not claim it, or nil when there is no such key. It returns an error
+// that wraps errors.ErrUnsupported when one of the two groups of a key has TimeOf, and
+// a validation error when they share a clock or one of them stores no samples. The
+// caller holds the locks of both writers.
+func crossing(
+	from, to *Writer,
+	keys []ChannelKey,
+) (old, next *logWriter, err error) {
 	for _, old := range from.groups {
 		for _, next := range to.groups {
-			if old.clock == next.clock || !sharesKey(old, next, keys) {
+			key, ok := sharedKey(old, next, keys)
+			if !ok {
 				continue
 			}
-			if old.unstored || next.unstored {
-				return errors.Wrap(
+			// Two groups with TimeOf of one source also share a clock.
+			if err = timeOfHandoff(old, next, key); err != nil {
+				return nil, nil, err
+			}
+			if old.clock == next.clock || old.unstored || next.unstored {
+				return nil, nil, errors.Wrap(
 					validate.ErrValidation,
-					"a takeover needs two writers that store samples",
+					"a takeover needs two writers that store samples on two clocks",
 				)
 			}
-			if err := retryMove(ctx, from, to, old, next, func() error {
-				return db.takeover(ctx, from, to, old, next, keys)
-			}); err != nil {
-				return err
+			if moved, _ := old.movable(next, keys); len(moved) > 0 {
+				return old, next, nil
 			}
 		}
 	}
-	return nil
+	return nil, nil, nil
 }
 
-// sharesKey reports whether a and b both write one of keys.
-func sharesKey(a, b *logWriter, keys []ChannelKey) bool {
+// sharedKey returns the first of keys that a and b both write, and whether there is
+// one.
+func sharedKey(a, b *logWriter, keys []ChannelKey) (ChannelKey, bool) {
 	for _, k := range keys {
 		if k == a.clock || k == b.clock {
 			continue
 		}
 		_, inA := a.byKey[k]
 		if _, inB := b.byKey[k]; inA && inB {
-			return true
+			return k, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 // takeover moves keys from old, a group of from, to next, a group of to on another
@@ -100,24 +134,11 @@ func (db *DB) takeover(
 	old, next *logWriter,
 	keys []ChannelKey,
 ) error {
-	defer lockBoth(from, to)()
-	if err := to.check(); err != nil {
-		return err
-	}
-	if err := from.check(); err != nil {
-		return errors.Mark(err, ErrHandoffRefused)
-	}
 	moved, _ := old.movable(next, keys)
-	if len(moved) == 0 {
-		return nil
-	}
 	for _, g := range []*logWriter{old, next} {
 		if g.flight != nil {
 			return flightError{done: g.flight.done}
 		}
-	}
-	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
-		return err
 	}
 	if _, err := old.commitVisible(ctx, nil); err != nil {
 		return errors.Mark(from.fail(err), ErrHandoffRefused)
