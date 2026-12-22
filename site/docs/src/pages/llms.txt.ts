@@ -12,7 +12,7 @@ import type { APIRoute } from "astro";
 
 import type { Nav } from "@/components/nav";
 import { REFERENCE_PAGES } from "@/pages/_nav";
-import { type Page, PAGES, POSTS } from "@/util/pages";
+import { type Page, PAGES } from "@/util/pages";
 
 export const prerender = true;
 
@@ -73,7 +73,6 @@ export const GET: APIRoute = ({ site }) => {
     ...REFERENCE_PAGES.filter(({ children }) => children != null).map(
       (node): [string, Entry[]] => [node.name, entries(node.children ?? [])],
     ),
-    ["Blog", POSTS.map((page) => ({ page }))],
   ];
   const listed = new Set(
     sections.flatMap(([, list]) => list.map(({ page }) => page.route)),
@@ -84,6 +83,7 @@ export const GET: APIRoute = ({ site }) => {
   const optional = [
     ...(releases == null ? [] : [item({ page: releases })]),
     "- [Website](https://www.synnaxlabs.com): Product overview and the free download.",
+    "- [Blog](https://www.synnaxlabs.com/blog): Articles from the Synnax team.",
   ];
   const body = [
     ...sections

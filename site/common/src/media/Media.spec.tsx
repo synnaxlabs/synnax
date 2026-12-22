@@ -10,7 +10,7 @@
 // @vitest-environment jsdom
 
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Media } from ".";
 import { CDN } from "./cdn";
@@ -39,6 +39,15 @@ describe("Media", () => {
           `${CDN.ROOT}/${ID}/${VERSION}-dark.mp4#t=0.001`,
         ],
         [null, `${CDN.ROOT}/${ID}/${VERSION}-light.mp4#t=0.001`],
+      ]);
+    });
+
+    it("should offer only the dark version on a dark site", () => {
+      vi.stubEnv("COLOR_SCHEME", "dark");
+      show(renderToString(<Media.Video id={ID} label="A video" />));
+      vi.unstubAllEnvs();
+      expect(sources()).toEqual([
+        [null, `${CDN.ROOT}/${ID}/${VERSION}-dark.mp4#t=0.001`],
       ]);
     });
 

@@ -16,10 +16,7 @@ describe("crawl", () => {
   describe("docFiles", () => {
     it("should list the docs pages relative to src/docs", () => {
       expect(docFiles()).toEqual(
-        expect.arrayContaining([
-          "reference/channels/create.mdx",
-          "blog/introducing-arc/index.mdx",
-        ]),
+        expect.arrayContaining(["reference/channels/create.mdx"]),
       );
     });
 
@@ -54,11 +51,7 @@ describe("crawl", () => {
   describe("enumerateRoutes", () => {
     it("should hold the routes of docs pages and Astro pages", () => {
       expect(enumerateRoutes()).toEqual(
-        expect.arrayContaining([
-          "/reference/channels/create",
-          "/blog/introducing-arc/",
-          "/privacy-policy",
-        ]),
+        expect.arrayContaining(["/reference/channels/create", "/privacy-policy"]),
       );
     });
 

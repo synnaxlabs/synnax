@@ -1,0 +1,180 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+---
+
+<svg viewBox="0 0 800 200" style={{ width: "100%", maxWidth: 700 }}>
+    <defs>
+        <filter id="blog-arc-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur1" />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur2" />
+            <feMerge>
+                <feMergeNode in="blur1" />
+                <feMergeNode in="blur2" />
+                <feMergeNode in="SourceGraphic" />
+            </feMerge>
+        </filter>
+        <filter id="blog-arc-outer" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="16" />
+        </filter>
+        <linearGradient id="blog-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#3774D0" stop-opacity="0" />
+            <stop offset="15%" stop-color="#3774D0" stop-opacity="1" />
+            <stop offset="50%" stop-color="#7EB4FF" stop-opacity="1" />
+            <stop offset="85%" stop-color="#3774D0" stop-opacity="1" />
+            <stop offset="100%" stop-color="#3774D0" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="blog-arc-core" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#fff" stop-opacity="0" />
+            <stop offset="20%" stop-color="#fff" stop-opacity="0.9" />
+            <stop offset="50%" stop-color="#fff" stop-opacity="1" />
+            <stop offset="80%" stop-color="#fff" stop-opacity="0.9" />
+            <stop offset="100%" stop-color="#fff" stop-opacity="0" />
+        </linearGradient>
+    </defs>
+    <polyline
+        points="0,100 80,95 140,108 200,85 260,115 320,78 380,120 440,75 500,118 560,82 620,112 680,90 720,105 800,100"
+        fill="none"
+        stroke="#3774D0"
+        stroke-width="4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        opacity="0.15"
+        filter="url(#blog-arc-outer)"
+    />
+    <polyline
+        class="blog-arc-main"
+        points="0,100 80,95 140,108 200,85 260,115 320,78 380,120 440,75 500,118 560,82 620,112 680,90 720,105 800,100"
+        fill="none"
+        stroke="url(#blog-arc-grad)"
+        stroke-width="2.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        filter="url(#blog-arc-glow)"
+    />
+    <polyline
+        class="blog-arc-core"
+        points="0,100 80,95 140,108 200,85 260,115 320,78 380,120 440,75 500,118 560,82 620,112 680,90 720,105 800,100"
+        fill="none"
+        stroke="url(#blog-arc-core)"
+        stroke-width="1.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+    />
+    <polyline
+        class="blog-arc-branch"
+        points="260,115 280,135 310,128 340,145"
+        fill="none"
+        stroke="#3774D0"
+        stroke-width="1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        filter="url(#blog-arc-glow)"
+    />
+    <polyline
+        class="blog-arc-branch-2"
+        points="500,118 515,95 540,90 555,70"
+        fill="none"
+        stroke="#3774D0"
+        stroke-width="1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        filter="url(#blog-arc-glow)"
+    />
+    <polyline
+        class="blog-arc-branch-3"
+        points="380,120 395,140 420,148"
+        fill="none"
+        stroke="#3774D0"
+        stroke-width="1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        filter="url(#blog-arc-glow)"
+    />
+</svg>
+
+<style>
+    .blog-arc-main {
+        animation: blog-arc-flicker 3s ease-in-out infinite;
+    }
+
+    .blog-arc-core {
+        animation: blog-arc-flicker 3s ease-in-out infinite 0.1s;
+    }
+
+    .blog-arc-branch {
+        animation: blog-arc-branch-flicker 2s ease-in-out infinite;
+    }
+
+    .blog-arc-branch-2 {
+        animation: blog-arc-branch-flicker 2s ease-in-out infinite 0.7s;
+    }
+
+    .blog-arc-branch-3 {
+        animation: blog-arc-branch-flicker 2s ease-in-out infinite 1.4s;
+    }
+
+    @keyframes blog-arc-flicker {
+        0%,
+        100% {
+            opacity: 0.7;
+        }
+
+        10% {
+            opacity: 1;
+        }
+
+        12% {
+            opacity: 0.5;
+        }
+
+        14% {
+            opacity: 0.95;
+        }
+
+        50% {
+            opacity: 0.85;
+        }
+
+        70% {
+            opacity: 1;
+        }
+
+        72% {
+            opacity: 0.6;
+        }
+
+        74% {
+            opacity: 0.9;
+        }
+    }
+
+    @keyframes blog-arc-branch-flicker {
+        0%,
+        100% {
+            opacity: 0;
+        }
+
+        20% {
+            opacity: 0.5;
+        }
+
+        25% {
+            opacity: 0.1;
+        }
+
+        30% {
+            opacity: 0.4;
+        }
+
+        60% {
+            opacity: 0;
+        }
+    }
+</style>
