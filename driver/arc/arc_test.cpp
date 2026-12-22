@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/arc/proto.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
