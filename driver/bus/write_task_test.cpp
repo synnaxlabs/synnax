@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -36,6 +37,7 @@
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/write_task.h"
+#include "driver/pipeline/control.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -112,6 +114,25 @@ public:
         if (this->wire->err) return this->wire->err;
         this->wire->writes.emplace_back(data.begin(), data.end());
         return x::errors::NIL;
+    }
+};
+
+/// @brief Drops passes each write of a pipeline to a sink, and records a drop.
+class Drops final : public pipeline::Sink {
+    bus::Sink &sink;
+
+public:
+    /// @brief dropped_any is true once the pipeline dropped a command.
+    std::atomic<bool> dropped_any = false;
+
+    explicit Drops(bus::Sink &sink): sink(sink) {}
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        return this->sink.write(frame);
+    }
+
+    void dropped(const std::vector<synnax::channel::Key> & /*channels*/) override {
+        this->dropped_any = true;
     }
 };
 
@@ -230,8 +251,9 @@ TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
     task.stop("", false);
 }
 
-/// @brief it should drop and name a command of a target with a period that the device
-/// did not take within the command age, and not send it once the device opens.
+/// @brief it should have the control pipeline drop a command of a target with a period
+/// that the device did not take within the command age, and not send it once the
+/// device opens.
 TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     const auto heater = command(1, "heater");
     auto field = testutil::text_field("heater");
@@ -262,36 +284,36 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
             .max_backoff = x::telem::MILLISECOND,
         }
     );
+    Sink sink(
+        [conn] { return std::pair{conn, x::errors::NIL}; },
+        ASSERT_NIL_P(Sender::create({target}, {ic}, {{heater.key, heater}}, {}, false)),
+        {heater}
+    );
     auto commands = std::make_shared<std::vector<x::telem::Frame>>();
     commands->emplace_back(heater.key, x::telem::Series(1.0));
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    common::WriteTask task(
-        synnax::task::Task{.key = x::uuid::create(), .name = "heater"},
-        ctx,
+    const auto drops = std::make_shared<Drops>(sink);
+    pipeline::Control control(
+        pipeline::testutil::simple_streamer_factory({heater.key}, commands),
+        synnax::framer::StreamerConfig{.channels = {heater.key}},
+        drops,
         x::breaker::Config{
             .name = "heater",
             .base_interval = x::telem::MILLISECOND,
             .max_retries = x::breaker::RETRY_INFINITELY,
             .scale = 1,
         },
-        std::make_unique<Sink>(
-            [conn] { return std::pair{conn, x::errors::NIL}; },
-            ASSERT_NIL_P(
-                Sender::create({target}, {ic}, {{heater.key, heater}}, {}, false)
-            ),
-            std::vector{heater}
-        ),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({heater.key}, commands),
+        "",
         common::MAX_COMMAND_AGE,
         clock.now()
     );
     x::breaker::Breaker cancel;
-    ASSERT_TRUE(task.start("start", cancel));
-    EXPECT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    ASSERT_NIL(sink.start("", cancel));
+    ASSERT_TRUE(control.start());
+    EXPECT_EVENTUALLY_TRUE(drops->dropped_any.load());
     on->store(true);
-    ASSERT_EVENTUALLY_TRUE(opened->load());
-    task.stop("", false);
+    EXPECT_EVENTUALLY_TRUE(opened->load());
+    control.stop();
+    ASSERT_NIL(sink.stop());
     ASSERT_FALSE(wire->writes.empty());
     for (const auto &write: wire->writes)
         EXPECT_EQ(write, "0\n");
@@ -320,7 +342,10 @@ TEST(Sink, RefusesOnlyTheChannelOfTheRefusedCommand) {
         transport::Connection::Config{
             .open = []
             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-                return {nullptr, transport::UNREACHABLE_ERROR};
+                return {
+                    std::make_unique<Port>(std::make_shared<Wire>()),
+                    x::errors::NIL
+                };
             },
         }
     );
