@@ -67,12 +67,12 @@ var _ = Describe("Check: a command at a time that fits", func() {
 		stamp telem.TimeStamp,
 		value int64,
 	) {
-		_, err := w.Write(ctx, telem.MultiFrame(
+		_, _, err := w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{clock, data},
 			[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV(value)},
-		))
+		), nil)
 		if err == nil {
-			err = w.Commit(ctx)
+			_, _, err = w.Commit(ctx, nil)
 		}
 		if err != nil {
 			fmt.Printf("__%s at %d ns refused: %.150s\n", who, stamp, err)
