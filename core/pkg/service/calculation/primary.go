@@ -195,28 +195,23 @@ func readBack(
 
 // partsOf returns the samples of ch in fr with their stamps, a part for each series.
 func partsOf(fr framer.Frame, ch channel.Channel) []stljoin.Part {
-	var parts []stljoin.Part
-	for _, data := range fr.Get(ch.Key()).Series {
-		if data.Len() == 0 {
+	var (
+		parts []stljoin.Part
+		times = fr.Times()
+	)
+	for i, data := range fr.RawSeries() {
+		if fr.RawKeyAt(i) != ch.Key() || fr.ShouldExcludeRaw(i) || data.Len() == 0 {
 			continue
 		}
+		time := times[i]
 		if ch.IsIndex {
-			parts = append(parts, stljoin.Part{Data: data, Time: data})
+			time = data
+		}
+		if time.Len() < data.Len() {
 			continue
 		}
-		bounds := data.AlignmentBounds()
-		for _, time := range fr.Get(channel.Key(data.Clock)).Series {
-			held := time.AlignmentBounds()
-			if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
-				continue
-			}
-			from := int64(bounds.Lower - held.Lower)
-			density := int64(telem.TimestampT.Density())
-			time.Data = time.Data[from*density : (from+data.Len())*density]
-			time.Alignment, time.Clock = data.Alignment, data.Clock
-			parts = append(parts, stljoin.Part{Data: data, Time: time})
-			break
-		}
+		time.Alignment, time.Clock = data.Alignment, data.Clock
+		parts = append(parts, stljoin.Part{Data: data, Time: time})
 	}
 	return parts
 }
