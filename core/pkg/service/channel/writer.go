@@ -328,7 +328,7 @@ func (w Writer) Replace(
 	if err := w.svc.checkDeletion(ctx, w.tx, from, false); err != nil {
 		return err
 	}
-	if err := w.retarget(ctx, moves, only); err != nil {
+	if err := w.Retarget(ctx, moves, only); err != nil {
 		return err
 	}
 	return w.delete(ctx, from, nil)

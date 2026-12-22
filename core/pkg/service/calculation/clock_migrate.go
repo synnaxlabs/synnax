@@ -23,17 +23,29 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// textReferences are the references to a channel whose holders also name it in text
-// that a person types, which no retarget changes.
+// textReferences are the references of the holders that name a channel in text or in a
+// graph. The migration of that text moves or reports them, so ClockMigration does
+// neither.
 var textReferences = set.New(
 	gorp.ReferenceID{Table: string(resource.TypeArc), Name: "reads"},
 	gorp.ReferenceID{Table: string(resource.TypeArc), Name: "writes"},
+	gorp.ReferenceID{Table: string(resource.TypeArc), Name: "write_inputs"},
 	gorp.ReferenceID{Table: string(resource.TypeCalculation), Name: "reads"},
+	gorp.ReferenceID{Table: string(resource.TypeCalculation), Name: "primary"},
 )
+
+// HolderName returns the words that name the record of holder to a person, as snap
+// holds it.
+type HolderName func(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	holder gorp.Target,
+) (string, error)
 
 // ClockMigration returns the migration that removes the index that a v0.62 Core gave
 // each calculated channel, its virtual <name>_time channel, and clears the index of
@@ -41,15 +53,22 @@ var textReferences = set.New(
 // movable accepts, moves onto the clock of the calculation: the index of the stored
 // channel at the end of its chain of primary inputs. A calculation with no such clock
 // moves no record. Every other record keeps the removed channel or loses it by the
-// delete rule of its reference. An index that a record refuses to lose stays, and times
-// no output. One warning status lists each record that keeps, loses, or is deleted with
-// a removed channel, each record whose text can name one, and each index that stays
-// with every record that holds it. ClockMigration reads the tables of every record that
-// holds a channel, so it runs after they open, and after PrimaryMigration.
+// delete rule of its reference. An index that a record refuses to lose stays for that
+// record alone, and times no output. An index that also times a channel that no
+// calculation writes stays with every record that holds it. One warning status lists,
+// by the words of name, each record that keeps, loses, or is deleted with a removed
+// channel, and each index that stays with every record that stays on it.
+// ClockMigration does not move or list the text of an Arc or a calculation, so it runs
+// after the migration that does. It reads the tables of every record that holds a
+// channel, so it runs after they open, and after PrimaryMigration.
 func (s *Service) ClockMigration(
 	statuses *status.Service,
+	name HolderName,
 	movable func(gorp.ReferenceID) bool,
 ) gorp.Migration {
+	moved := func(id gorp.ReferenceID) bool {
+		return !textReferences.Contains(id) && movable(id)
+	}
 	return migrate.New(
 		"v63_retire_calculation_indexes",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -75,18 +94,18 @@ func (s *Service) ClockMigration(
 					return err
 				}
 				if refusals := refusalsOf(effects, r.outputs); len(refusals) > 0 {
-					report.refused = append(report.refused, refusedIndex{
-						index:    r.index.Name,
-						refusals: refusals,
-						others: slices.Concat(
-							effects.Weak,
-							effects.Detaches,
-							effects.Cascades,
-						),
-					})
+					kept := refusedIndex{index: r.index.Name, refusals: refusals}
+					if shared(refusals) {
+						r.clock = 0
+					}
+					kept.others = staying(r, effects, moved)
+					report.refused = append(report.refused, kept)
+					if err = s.moveOthers(ctx, tx, r, refusals, moved); err != nil {
+						return err
+					}
 					continue
 				}
-				report.add(r, effects, movable)
+				report.add(r, effects, moved)
 				if r.clock == 0 {
 					if err = w.Delete(ctx, r.index.Key(), false); err != nil {
 						return err
@@ -95,12 +114,12 @@ func (s *Service) ClockMigration(
 				}
 				moves[r.index.Key()] = r.clock
 			}
-			if err = w.Replace(ctx, moves, movable); err != nil {
+			if err = w.Replace(ctx, moves, moved); err != nil {
 				return err
 			}
-			warning, ok := report.status()
-			if !ok {
-				return nil
+			warning, ok, err := report.status(ctx, tx, name)
+			if err != nil || !ok {
+				return err
 			}
 			return statuses.NewWriter(tx).Set(ctx, &warning)
 		},
@@ -259,6 +278,52 @@ func refusalsOf(
 	return out
 }
 
+// shared reports whether a channel is one of refusals: a channel that no calculation
+// writes and that the index times, so something else can write the index.
+func shared(refusals []gorp.DeleteEffect) bool {
+	return slices.ContainsFunc(refusals, func(e gorp.DeleteEffect) bool {
+		return e.Holder.Table == string(resource.TypeChannel)
+	})
+}
+
+// staying returns each effect of effects, other than a refusal, whose holder stays on
+// the index of r.
+func staying(
+	r retiredIndex,
+	effects gorp.DeleteEffects,
+	moved func(gorp.ReferenceID) bool,
+) []gorp.DeleteEffect {
+	all := slices.Concat(effects.Weak, effects.Detaches, effects.Cascades)
+	return slices.DeleteFunc(all, func(e gorp.DeleteEffect) bool {
+		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+		return textReferences.Contains(id) || r.clock != 0 && moved(id)
+	})
+}
+
+// moveOthers moves each record that holds the index of r onto its clock, through the
+// references that moved accepts, except the records in refusals.
+func (s *Service) moveOthers(
+	ctx context.Context,
+	tx gorp.Tx,
+	r retiredIndex,
+	refusals []gorp.DeleteEffect,
+	moved func(gorp.ReferenceID) bool,
+) error {
+	if r.clock == 0 {
+		return nil
+	}
+	refuse := make(set.Set[gorp.Target], len(refusals))
+	for _, e := range refusals {
+		refuse.Add(e.Holder)
+	}
+	return s.channels.NewWriter(tx).Retarget(
+		ctx,
+		map[channel.Key]channel.Key{r.index.Key(): r.clock},
+		moved,
+		gorp.RetargetKeep(refuse.Contains),
+	)
+}
+
 // refusedIndex is an index that stays because the records in refusals refuse its
 // delete.
 type refusedIndex struct {
@@ -268,99 +333,101 @@ type refusedIndex struct {
 	others []gorp.DeleteEffect
 }
 
+// heldIndex is a holder of the index named index, through the reference of effect.
+type heldIndex struct {
+	effect gorp.DeleteEffect
+	index  string
+}
+
 // retireReport collects the records that the warning of ClockMigration lists.
 type retireReport struct {
 	// kept hold a removed index through a weak reference that did not move.
-	kept []string
+	kept []heldIndex
 	// lost lose a removed index by the delete rule of their reference.
-	lost []string
+	lost []heldIndex
 	// deleted are deleted with a removed index.
-	deleted []string
-	// text moved, but their text can still name a removed index.
-	text []string
+	deleted []heldIndex
 	// refused are the indexes that stay.
 	refused []refusedIndex
 }
 
 // add records each holder in effects, the plan of the delete of r, that the migration
-// does not move through movable.
+// does not move through moved.
 func (rep *retireReport) add(
 	r retiredIndex,
 	effects gorp.DeleteEffects,
-	movable func(gorp.ReferenceID) bool,
+	moved func(gorp.ReferenceID) bool,
 ) {
 	for _, list := range []struct {
 		effects []gorp.DeleteEffect
-		into    *[]string
+		into    *[]heldIndex
 	}{
 		{effects.Weak, &rep.kept},
 		{effects.Detaches, &rep.lost},
 		{effects.Cascades, &rep.deleted},
 	} {
-		for _, e := range list.effects {
-			id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
-			moved := r.clock != 0 && movable(id)
-			switch {
-			case !moved:
-				*list.into = append(*list.into, holderText(e, r.index.Name))
-			case textReferences.Contains(id):
-				rep.text = append(rep.text, holderText(e, r.index.Name))
-			}
-		}
+		of := gorp.DeleteEffects{Weak: list.effects}
+		*list.into = append(*list.into, held(staying(r, of, moved), r.index.Name)...)
 	}
 }
 
-// holderText returns the text that names the holder of e, which holds the index named
-// index.
-func holderText(e gorp.DeleteEffect, index string) string {
-	return fmt.Sprintf(
-		"%s %s (%s, `%s`)",
-		e.Holder.Table,
-		e.Holder.Key,
-		e.Reference,
-		index,
-	)
-}
-
-// holderTexts returns the holderText of each effect in effects.
-func holderTexts(effects []gorp.DeleteEffect, index string) []string {
-	out := make([]string, len(effects))
+// held returns each of effects as a holder of index.
+func held(effects []gorp.DeleteEffect, index string) []heldIndex {
+	out := make([]heldIndex, len(effects))
 	for i, e := range effects {
-		out[i] = holderText(e, index)
+		out[i] = heldIndex{effect: e, index: index}
 	}
 	return out
 }
 
-// status returns the warning that lists the records of rep, and false when rep lists
-// none.
-func (rep *retireReport) status() (Status, bool) {
+// status returns the warning that lists the records of rep by the words of name, and
+// false when rep lists none.
+func (rep *retireReport) status(
+	ctx context.Context,
+	tx gorp.Tx,
+	name HolderName,
+) (Status, bool, error) {
 	var parts []string
-	sentence := func(lead string, holders []string) {
-		if len(holders) > 0 {
-			parts = append(parts, lead+strings.Join(holders, ", ")+".")
+	sentence := func(lead string, holders []heldIndex) error {
+		if len(holders) == 0 {
+			return nil
+		}
+		texts := make([]string, len(holders))
+		for i, h := range holders {
+			words, err := name(ctx, tx, h.effect.Holder)
+			if err != nil {
+				return err
+			}
+			place := strings.ReplaceAll(h.effect.Reference, "_", " ")
+			texts[i] = fmt.Sprintf("%s (%s, `%s`)", words, place, h.index)
+		}
+		parts = append(parts, lead+strings.Join(texts, ", ")+".")
+		return nil
+	}
+	if err := errors.Join(
+		sentence("These records keep the deleted channel: ", rep.kept),
+		sentence("These records lost the deleted channel: ", rep.lost),
+		sentence("These records were deleted with the channel: ", rep.deleted),
+	); err != nil {
+		return Status{}, false, err
+	}
+	for _, r := range rep.refused {
+		if err := errors.Join(
+			sentence(
+				fmt.Sprintf("The upgrade kept `%s`, but the calculation no longer "+
+					"writes to it. These records refuse its delete: ", r.index),
+				held(r.refusals, r.index),
+			),
+			sentence(
+				fmt.Sprintf("These records also stay on `%s`: ", r.index),
+				held(r.others, r.index),
+			),
+		); err != nil {
+			return Status{}, false, err
 		}
 	}
-	sentence("These records keep the deleted channel: ", rep.kept)
-	sentence("These records lost the deleted channel: ", rep.lost)
-	sentence("These records were deleted with the channel: ", rep.deleted)
-	sentence(
-		"These records now use the channel that times their calculation. If their "+
-			"text names the deleted channel, change the text: ",
-		rep.text,
-	)
-	for _, r := range rep.refused {
-		sentence(
-			fmt.Sprintf("The upgrade kept `%s`, but the calculation no longer writes "+
-				"to it. These records refuse its delete: ", r.index),
-			holderTexts(r.refusals, r.index),
-		)
-		sentence(
-			fmt.Sprintf("These records also stay on `%s`: ", r.index),
-			holderTexts(r.others, r.index),
-		)
-	}
 	if len(parts) == 0 {
-		return Status{}, false
+		return Status{}, false, nil
 	}
 	return Status{
 		Name:    "Calculated channels",
@@ -370,5 +437,5 @@ func (rep *retireReport) status() (Status, bool) {
 			"channel. A calculated channel now takes the timestamps of its primary " +
 			"input. " + strings.Join(parts, " "),
 		Time: telem.Now(),
-	}, true
+	}, true, nil
 }

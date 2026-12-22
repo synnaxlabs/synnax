@@ -359,7 +359,7 @@ func (w Writer) heal(
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
 	}
-	if err = w.retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
+	if err = w.Retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
 	dead := make([]Key, 0, len(moves))
@@ -371,9 +371,12 @@ func (w Writer) heal(
 		Exec(ctx, w.tx)
 }
 
-// retarget moves the holders of each channel in moves, through the references that only
-// accepts, onto the channel that moves maps it to, with opts.
-func (w Writer) retarget(
+// Retarget moves the holders of each channel in moves, through the references that only
+// accepts, onto the channel that moves maps it to, with opts. It deletes no channel,
+// and
+// a holder that does not move stays as it is. Retarget returns an error when only
+// accepts a reference that cannot move its holders.
+func (w Writer) Retarget(
 	ctx context.Context,
 	moves map[Key]Key,
 	only func(gorp.ReferenceID) bool,

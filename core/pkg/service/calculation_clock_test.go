@@ -17,6 +17,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -50,6 +53,7 @@ import (
 var _ = Describe("Calculation clock upgrade", func() {
 	const (
 		pathStep    = "v63_channel_paths"
+		timeStep    = "v63_calculation_time_names"
 		primaryStep = "v63_pick_calculation_primaries_by_path"
 		retireStep  = "v63_retire_calculation_indexes"
 	)
@@ -79,11 +83,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(c.layer.Close(ctx)).To(Succeed())
 		Expect(c.node.Close()).To(Succeed())
 	}
-	// restart stops the old Core, replaces the applied steps with what edit returns for
+	// reopen replaces the applied steps of the stopped Core with what edit returns for
 	// them, and starts the Core again.
-	restart := func(ctx SpecContext, edit func([]string) []string) core {
+	reopen := func(ctx SpecContext, edit func([]string) []string) core {
 		GinkgoHelper()
-		stop(ctx, old)
 		record := []byte("gorp.migration.Composition")
 		b, closer := MustSucceed2(store.KV.Get(record))
 		var applied []string
@@ -91,7 +94,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(closer.Close()).To(Succeed())
 		Expect(store.KV.Set(ctx, record, MustSucceed(json.Marshal(edit(applied))))).
 			To(Succeed())
-		c := start(ctx)
+		return start(ctx)
+	}
+	// restart stops the old Core, and reopens it with edit until the end of the spec.
+	restart := func(ctx SpecContext, edit func([]string) []string) core {
+		GinkgoHelper()
+		stop(ctx, old)
+		c := reopen(ctx, edit)
 		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
 		return c
 	}
@@ -251,10 +260,21 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Exec(ctx, c.node.DB)).To(Succeed())
 		return ch
 	}
-	// holder returns the text by which the warning names the record with key in table,
-	// which holds the channel named name through ref.
-	holder := func(table resource.Type, key gorp.Target, ref, name string) string {
-		return string(table) + " " + key.Key + " (" + ref + ", `" + name + "`)"
+	// holder returns the text by which the warning names the record of type noun named
+	// record, which holds the channel named name through ref.
+	holder := func(noun resource.Type, record, ref, name string) string {
+		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
+	}
+	// kept returns the warnings about text and node inputs that keep a time channel.
+	kept := func(c core, ctx SpecContext) []status.Status[any] {
+		GinkgoHelper()
+		var statuses []status.Status[any]
+		Expect(c.layer.Status.NewRetrieve[any]().
+			Entries(&statuses).
+			Exec(ctx, c.node.DB)).To(Succeed())
+		return lo.Filter(statuses, func(s status.Status[any], _ int) bool {
+			return s.Message == "Kept a deleted time channel"
+		})
 	}
 	warnings := func(c core, ctx SpecContext) []status.Status[any] {
 		GinkgoHelper()
@@ -351,7 +371,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 				Set(ctx, &sch)
 		})
 
-		l := upgrade(ctx)
+		l := upgrade(ctx, timeStep)
 
 		clock := temperature.Index()
 		Expect(exists(l, ctx, tempFTime.Key())).To(BeFalse())
@@ -378,7 +398,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			return src.Graph.Inputs[node]
 		}
 		Expect(input(readArc, "source")).
-			To(HaveKeyWithValue("channel", BeNumerically("==", clock)))
+			To(HaveKeyWithValue("channel", BeNumerically("==", tempFTime.Key())))
 		Expect(input(writeArc, "sink")).
 			To(HaveKeyWithValue("channel", BeNumerically("==", tempFTime.Key())))
 		var rec drift.Record
@@ -408,39 +428,324 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Variant).To(Equal(status.VariantWarning))
 		Expect(ws[0].Message).
 			To(Equal("Deleted the time channels of calculated channels"))
-		kept := ws[0].Description
-		Expect(kept).To(ContainSubstring("These records keep the deleted channel: "))
-		arcKey := gorp.NewTarget(string(resource.TypeArc), writeArc.Base().Key)
-		Expect(kept).To(ContainSubstring(
-			holder(resource.TypeArc, arcKey, "write_inputs", "temp_f_time"),
-		))
-		driftKey := gorp.NewTarget(arc.DriftTable, tsk.Key)
+		listed := ws[0].Description
+		Expect(listed).To(ContainSubstring("These records keep the deleted channel: "))
 		for _, ref := range []string{"reads", "writes"} {
-			Expect(kept).To(ContainSubstring(
-				holder(arc.DriftTable, driftKey, ref, "temp_f_time"),
+			Expect(listed).To(ContainSubstring(
+				holder(resource.TypeTask, "deployed", ref, "temp_f_time"),
 			))
 		}
-		// No retarget changes text, so each moved Arc read is listed for a check.
-		Expect(kept).To(ContainSubstring(holder(
-			resource.TypeArc,
-			gorp.NewTarget(string(resource.TypeArc), readArc.Base().Key),
-			"reads",
-			"temp_f_time",
-		)))
-		schKey := gorp.NewTarget(string(resource.TypeSchematic), sch.Key)
-		Expect(kept).To(ContainSubstring(
-			string(resource.TypeSchematic) + " " + schKey.Key + " (",
+		Expect(listed).To(ContainSubstring(
+			holder(resource.TypeSchematic, "pid", "command channel", "temp_f_time"),
 		))
-		Expect(kept).ToNot(ContainSubstring(
-			gorp.NewTarget(string(resource.TypeLineplot), plot.Key).Key,
-		))
-		Expect(kept).ToNot(ContainSubstring(
-			gorp.NewTarget(string(resource.TypeLog), lg.Key).Key,
+		Expect(listed).ToNot(ContainSubstring("arc "))
+		Expect(listed).ToNot(ContainSubstring("log "))
+		Expect(kept(l, ctx)).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Name", "source"),
+				HaveField("Description", ContainSubstring(
+					"Arc \"source\" uses `temp_f_time` in input \"channel\" of a node "+
+						"of type \"on\".",
+				)),
+			),
+			SatisfyAll(
+				HaveField("Name", "sink"),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("of a node of type \"write\"."),
+					ContainSubstring("because the Arc writes to \"temp_f_time\"."),
+				)),
+			),
 		))
 	})
 
-	It("Should keep a time channel that a record refuses to lose and retire the "+
-		"others", func(ctx SpecContext) {
+	// createOldArc creates an Arc of src with no channel lists, as a v0.62 Core did.
+	createOldArc := func(ctx SpecContext, src arc.Source) arc.Key {
+		GinkgoHelper()
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name:   "automation",
+			Source: src,
+		}}}
+		write(ctx, func(tx gorp.Tx) error {
+			if err := old.layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			b := a.Base()
+			b.Reads, b.Writes = nil, nil
+			a.SetBase(b)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
+		})
+		return a.Base().Key
+	}
+	textSource := func(raw string) arc.Source {
+		return arc.Source{Variant: arc.TextSource{
+			Text: text.Text{Doc: text.Create(raw)},
+		}}
+	}
+	const hold = "func hold(t i64 ns) i64 ns {\n\treturn t\n}\n"
+
+	bodySource := func(body string) arc.Source {
+		return arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+			Functions: ir.Functions{{
+				Key: "stamp",
+				Outputs: arctypes.Params{{
+					Name: ir.DefaultOutputParam,
+					Type: arctypes.I64(),
+				}},
+				Body: ir.Body{Raw: body},
+			}},
+			Nodes:  graph.Nodes{{Key: "node"}},
+			Inputs: map[string]msgpack.EncodedJSON{"node": {"type": "stamp"}},
+		}}}
+	}
+	// textOf returns the text of the Arc with key, or the body of its graph function.
+	textOf := func(c core, ctx SpecContext, k arc.Key) string {
+		GinkgoHelper()
+		return sourceOf(ctx, c.node, k)
+	}
+	// setCalculation stores the calculation of output with what edit changes, which no
+	// writer checks.
+	setCalculation := func(
+		ctx SpecContext,
+		output channel.Channel,
+		edit func(*calculation.Calculation),
+	) {
+		GinkgoHelper()
+		c := calculationOf(ctx, old.node, old.layer.Calculation, output.Key())
+		edit(&c)
+		write(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx).
+				Set(ctx, &c)
+		})
+	}
+
+	DescribeTable(
+		"Should report an Arc that only reads the time channel, with the clock "+
+			"to use",
+		func(ctx SpecContext, src arc.Source, at string) {
+			temperature := stored(ctx, "temperature")
+			primary := temperature.Key()
+			tempF, tempFTime := calculated(
+				ctx,
+				"temp_f",
+				"return temperature * 1.8 + 32",
+				&primary,
+			)
+			// The time channel of a chain of such calculations has the same clock.
+			second := tempF.Key()
+			calculated(ctx, "doubled", "return temp_f * 2", &second)
+			key := createOldArc(ctx, src)
+			before := textOf(old, ctx, key)
+
+			l := upgrade(ctx, timeStep)
+
+			Expect(textOf(l, ctx, key)).To(Equal(before))
+			Expect(exists(l, ctx, tempFTime.Key())).To(BeFalse())
+			ws := kept(l, ctx)
+			Expect(ws).To(HaveLen(1))
+			Expect(ws[0].Description).To(SatisfyAll(
+				ContainSubstring(at),
+				ContainSubstring("because the upgrade changes no text."),
+				ContainSubstring("sample of the input, use `temperature_time`."),
+			))
+			Expect(warnings(l, ctx)).To(BeEmpty())
+		},
+		Entry(
+			"in its text",
+			textSource(hold+"temp_f_time -> hold()"),
+			"`temp_f_time` at line 4, column 1.",
+		),
+		Entry(
+			"in its text, of a chain",
+			textSource(hold+"doubled_time -> hold()"),
+			"`doubled_time` at line 4, column 1.",
+		),
+		Entry(
+			"in the body of a graph function",
+			bodySource("{ return i64(temp_f_time) }"),
+			"`temp_f_time` at line 1, column 14 of function \"stamp\".",
+		),
+	)
+
+	It("Should report the path of a clock in a folder", func(ctx SpecContext) {
+		plant := createFolder(ctx, "plant", nil)
+		storedIn(ctx, plant, "temperature")
+		tempF, _ := calculated(ctx, "temp_f", "return plant.temperature * 2", nil)
+		setCalculation(ctx, tempF, func(c *calculation.Calculation) {
+			c.Expression, c.Reads, c.Primary = "return temperature * 2", nil, nil
+		})
+		stamp, _ := calculated(ctx, "stamp", "return i64(temp_f_time)", nil)
+		setCalculation(ctx, stamp, func(c *calculation.Calculation) { c.Reads = nil })
+		key := createOldArc(ctx, textSource(hold+"temp_f_time -> hold()"))
+
+		l := upgrade(ctx, timeStep, pathStep, primaryStep)
+
+		Expect(textOf(l, ctx, key)).To(Equal(hold + "temp_f_time -> hold()"))
+		c := calculationOf(ctx, l.node, l.layer.Calculation, stamp.Key())
+		Expect(c.Expression).To(Equal("return i64(temp_f_time)"))
+		Expect(kept(l, ctx)).To(ConsistOf(
+			HaveField("Name", "automation"),
+			HaveField("Name", "stamp"),
+		))
+		Expect(kept(l, ctx)).To(HaveEach(HaveField("Description", ContainSubstring(
+			"sample of the input, use `plant.temperature_time`.",
+		))))
+		Expect(warnings(l, ctx)).To(BeEmpty())
+	})
+
+	It(
+		"Should report a calculation that reads the time channel",
+		func(ctx SpecContext) {
+			temperature := stored(ctx, "temperature")
+			primary := temperature.Key()
+			_, tempFTime := calculated(
+				ctx,
+				"temp_f",
+				"return temperature * 1.8 + 32",
+				&primary,
+			)
+			read := tempFTime.Key()
+			stamp, _ := calculated(
+				ctx,
+				"stamp",
+				"return i64(temp_f_time) + i64(temp_f)",
+				&read,
+			)
+			setCalculation(
+				ctx,
+				stamp,
+				func(c *calculation.Calculation) { c.Reads = nil },
+			)
+
+			l := upgrade(ctx, timeStep)
+
+			c := calculationOf(ctx, l.node, l.layer.Calculation, stamp.Key())
+			Expect(c.Expression).To(Equal("return i64(temp_f_time) + i64(temp_f)"))
+			ws := kept(l, ctx)
+			Expect(ws).To(HaveLen(1))
+			Expect(ws[0].Name).To(Equal("stamp"))
+			Expect(ws[0].Description).To(SatisfyAll(
+				HavePrefix(
+					"Calculated channel \"stamp\" uses `temp_f_time` at line 1, ",
+				),
+				ContainSubstring("To act on each new value, use `temp_f`."),
+				ContainSubstring("sample of the input, use `temperature_time`."),
+			))
+			Expect(warnings(l, ctx)).To(BeEmpty())
+		},
+	)
+
+	DescribeTable("Should keep an Arc that could act in another way on the clock, and "+
+		"report the place", func(ctx SpecContext, src arc.Source, want, at, why string) {
+		temperature := stored(ctx, "temperature")
+		stored(ctx, "pressure")
+		primary := temperature.Key()
+		calculated(ctx, "temp_f", "return temperature * 1.8 + 32", &primary)
+		calculated(ctx, "sum", "return temperature + pressure", &primary)
+		average, _ := calculated(ctx, "average", "return temperature", &primary)
+		setCalculation(ctx, average, func(c *calculation.Calculation) {
+			c.Operations = []calculation.Operation{{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: new(telem.Second)},
+			}}}
+		})
+		key := createOldArc(ctx, src)
+
+		l := upgrade(ctx, timeStep)
+
+		Expect(textOf(l, ctx, key)).To(Equal(want))
+		ws := kept(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Name).To(Equal("automation"))
+		Expect(ws[0].Variant).To(Equal(status.VariantWarning))
+		Expect(ws[0].Description).To(SatisfyAll(
+			ContainSubstring("Arc \"automation\" uses "),
+			ContainSubstring(at),
+			ContainSubstring(why),
+		))
+		Expect(ws[0].Description).ToNot(ContainSubstring(key.String()))
+		Expect(warnings(l, ctx)).To(BeEmpty())
+	},
+		Entry(
+			"when the calculation reads two channels",
+			textSource(hold+"sum_time -> hold()"),
+			hold+"sum_time -> hold()",
+			"`sum_time` at line 4, column 1.",
+			"calculated channel \"sum\" reads 2 channels",
+		),
+		Entry(
+			"when the calculation is an average",
+			textSource(hold+"average_time -> hold()"),
+			hold+"average_time -> hold()",
+			"`average_time` at line 4, column 1.",
+			"calculated channel \"average\" has an operation",
+		),
+		Entry(
+			"when the Arc also reads the calculated channel",
+			textSource(
+				"func f(t i64 ns) f32 {\n\treturn temp_f\n}\ntemp_f_time -> f()",
+			),
+			"func f(t i64 ns) f32 {\n\treturn temp_f\n}\ntemp_f_time -> f()",
+			"`temp_f_time` at line 4, column 1.",
+			"the Arc also reads calculated channel \"temp_f\"",
+		),
+		Entry(
+			"when the Arc writes to the time channel",
+			textSource("temperature_time -> temp_f_time"),
+			"temperature_time -> temp_f_time",
+			"`temp_f_time` at line 1, column 21.",
+			"the Arc writes to \"temp_f_time\"",
+		),
+		Entry(
+			"when the text does not parse",
+			textSource("temp_f_time -> -> hold()"),
+			"temp_f_time -> -> hold()",
+			"`temp_f_time` at line 1, column 1.",
+			"the text does not compile",
+		),
+		Entry(
+			"when a graph function writes to the time channel",
+			bodySource("{\n\ttemp_f_time = 5ns\n\treturn 1\n}"),
+			"{\n\ttemp_f_time = 5ns\n\treturn 1\n}",
+			"of function \"stamp\".",
+			"the Arc writes to \"temp_f_time\"",
+		),
+	)
+
+	It("Should name each task that starts a kept Arc by itself", func(
+		ctx SpecContext,
+	) {
+		stored(ctx, "temperature")
+		stored(ctx, "pressure")
+		calculated(ctx, "sum", "return temperature + pressure", nil)
+		key := createOldArc(ctx, textSource(hold+"sum_time -> hold()"))
+		write(ctx, func(tx gorp.Tx) error {
+			w := old.layer.Task.NewWriter(tx)
+			for name, starts := range map[string]bool{"first": true, "second": false} {
+				if err := w.Create(ctx, &task.Task{
+					Name: name,
+					Type: "arc",
+					Config: msgpack.EncodedJSON{
+						"arc_key":    key.String(),
+						"auto_start": starts,
+					},
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+
+		l := upgrade(ctx, timeStep)
+
+		ws := kept(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"These tasks start it without a person: `first`.",
+		))
+	})
+
+	It("Should keep a time channel only for the task that refuses to lose it", func(
+		ctx SpecContext,
+	) {
 		temperature := stored(ctx, "temperature")
 		primary := temperature.Key()
 		tempF, tempFTime := calculated(
@@ -449,13 +754,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"return temperature * 1.8 + 32",
 			&primary,
 		)
-		doubled, doubledTime := calculated(
+		_, doubledTime := calculated(
 			ctx,
 			"doubled",
 			"return temperature * 2",
 			&primary,
 		)
-		plot := createPlot(ctx, doubledTime.Key())
+		plot := createPlot(ctx, tempFTime.Key(), doubledTime.Key())
 		// A Sift stream refuses the delete of each channel it streams.
 		stream := task.Task{
 			Name: "stream",
@@ -468,29 +773,71 @@ var _ = Describe("Calculation clock upgrade", func() {
 		write(ctx, func(tx gorp.Tx) error {
 			return old.layer.Task.NewWriter(tx).Create(ctx, &stream)
 		})
+		arcKey := createOldArc(ctx, arc.Source{Variant: arc.GraphSource{
+			Graph: graph.Graph{
+				Nodes: graph.Nodes{{Key: "both"}, {Key: "sink"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"both": {"type": "on", "channel": float64(doubledTime.Key())},
+					"sink": {"type": "write", "channel": float64(doubledTime.Key())},
+				},
+			},
+		}})
+		check := func(c core) {
+			GinkgoHelper()
+			Expect(retrieveChannel(c, ctx, tempFTime.Key()).IsIndex).To(BeTrue())
+			Expect(retrieveChannel(c, ctx, tempF.Key()).LocalIndex).To(BeZero())
+			Expect(exists(c, ctx, doubledTime.Key())).To(BeFalse())
+			Expect(retrievePlot(c, ctx, plot.Key).Channels.Y1).
+				To(Equal([]channel.Key{temperature.Index()}))
+			ws := warnings(c, ctx)
+			Expect(ws).To(HaveLen(1))
+			Expect(ws[0].Description).To(ContainSubstring(
+				"The upgrade kept `temp_f_time`, but the calculation no longer writes " +
+					"to it. These records refuse its delete: " +
+					holder(
+						resource.TypeTask,
+						"stream",
+						"channels",
+						"temp_f_time",
+					) + ".",
+			))
+			Expect(ws[0].Description).ToNot(ContainSubstring("also stay on"))
+			// The Arc keeps both inputs, since one writes.
+			Expect(kept(c, ctx)).To(HaveLen(2))
+			var a arc.Arc
+			Expect(c.layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(arcKey)).
+				Entry(&a).
+				Exec(ctx, c.node.DB)).To(Succeed())
+			src, ok := a.Base().Source.Variant.(arc.GraphSource)
+			Expect(ok).To(BeTrue())
+			for _, node := range []string{"both", "sink"} {
+				Expect(src.Graph.Inputs[node]).To(
+					HaveKeyWithValue("channel", BeNumerically("==", doubledTime.Key())),
+				)
+			}
+		}
 
-		l := upgrade(ctx)
+		stop(ctx, old)
+		first := reopen(ctx, func(applied []string) []string {
+			return lo.Without(applied, timeStep, retireStep)
+		})
+		check(first)
+		stop(ctx, first)
+		second := start(ctx)
+		DeferCleanup(func(ctx SpecContext) { stop(ctx, second) })
+		check(second)
 
-		Expect(retrieveChannel(l, ctx, tempFTime.Key()).IsIndex).To(BeTrue())
-		Expect(retrieveChannel(l, ctx, tempF.Key()).LocalIndex).To(BeZero())
-		Expect(exists(l, ctx, doubledTime.Key())).To(BeFalse())
-		Expect(retrieveChannel(l, ctx, doubled.Key()).LocalIndex).To(BeZero())
-		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
-			To(Equal([]channel.Key{temperature.Index()}))
-		ws := warnings(l, ctx)
-		Expect(ws).To(HaveLen(1))
-		Expect(ws[0].Description).To(ContainSubstring(
-			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
-				"it. These records refuse its delete: ",
-		))
-		Expect(ws[0].Description).ToNot(ContainSubstring("also stay on"))
-		table := sift.StreamConfig{}.CustomTypeName()
-		Expect(ws[0].Description).To(ContainSubstring(holder(
-			resource.Type(table),
-			gorp.NewTarget(table, stream.Key),
-			"channels",
-			"temp_f_time",
-		)))
+		// Once the task is gone, nothing holds the channel.
+		Expect(second.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := second.layer.Task.NewWriter(tx).
+				Delete(ctx, stream.Key, false); err != nil {
+				return err
+			}
+			return second.layer.Channel.NewWriter(tx).
+				Delete(ctx, tempFTime.Key(), false)
+		})).To(Succeed())
+		Expect(exists(second, ctx, tempFTime.Key())).To(BeFalse())
 	})
 
 	It("Should keep a time channel that also times a channel that no calculation "+
@@ -528,18 +875,9 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Description).To(ContainSubstring(
 			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
 				"it. These records refuse its delete: " +
-				holder(
-					resource.TypeChannel,
-					gorp.NewTarget(string(resource.TypeChannel), shared.Key()),
-					"index",
-					"temp_f_time",
-				) + ". These records also stay on `temp_f_time`: " +
-				holder(
-					resource.TypeLineplot,
-					gorp.NewTarget(string(resource.TypeLineplot), plot.Key),
-					"channels",
-					"temp_f_time",
-				) + ".",
+				holder(resource.TypeChannel, "shared", "index", "temp_f_time") +
+				". These records also stay on `temp_f_time`: " +
+				holder(resource.TypeLineplot, "plot", "channels", "temp_f_time") + ".",
 		))
 	})
 
@@ -829,10 +1167,9 @@ var _ = Describe("Calculation clock upgrade", func() {
 			To(Equal([]channel.Key{fromVirtualTime.Key(), constantTime.Key()}))
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
-		plotKey := gorp.NewTarget(string(resource.TypeLineplot), plot.Key)
 		for _, name := range []string{"from_virtual_time", "constant_time"} {
 			Expect(ws[0].Description).To(ContainSubstring(
-				holder(resource.TypeLineplot, plotKey, "channels", name),
+				holder(resource.TypeLineplot, "plot", "channels", name),
 			))
 		}
 	})

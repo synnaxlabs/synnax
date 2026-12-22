@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1696,10 +1697,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
+			newTimeNameMigration(l.Arc, l.Status),
 			newPathMigration(l.Status),
 			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(
 				l.Status,
+				holderName(l.Resource, l.TaskHolders),
 				movable(cfg.Distribution.DB, policies),
 			),
 		),
@@ -2011,6 +2014,30 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			}
 			return slices.Contains(typedDevices, resource.Type(table))
 		},
+	}
+}
+
+// holderName returns the function that names the record of a holder by its type and
+// name, or by its type alone when it has no name.
+func holderName(
+	res *resource.Service,
+	holders *taskconfig.Holders,
+) calculation.HolderName {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		holder gorp.Target,
+	) (string, error) {
+		id := holders.RecordOf(holder)
+		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		if !res.Provides(id.Type) {
+			return noun, nil
+		}
+		names, err := res.Names(ctx, snap, []resource.ID{id})
+		if err != nil || names[0] == "" {
+			return noun, err
+		}
+		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
 }
 
