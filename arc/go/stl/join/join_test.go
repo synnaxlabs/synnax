@@ -398,7 +398,8 @@ var _ = Describe("Join", func() {
 			seconds, _, waiting := drain(ctx, p, n, elapsed)
 			Expect(seconds[len(seconds)-1]).To(Equal(3.0))
 			Expect(waiting.woke).To(BeTrue())
-			Expect(waiting.deadline).To(Equal(elapsed + arcjoin.Stop))
+			// An input has stopped once it is quiet for longer than Stop.
+			Expect(waiting.deadline).To(Equal(elapsed + arcjoin.Stop + 1))
 			seconds, clocks, last := drain(ctx, p, n, waiting.deadline)
 			Expect(seconds).To(Equal(every(3.25, 5.25)))
 			Expect(clocks).To(HaveEach(own))
