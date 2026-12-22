@@ -73,6 +73,16 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 }
 
+// DataTypes returns the data types of the stored samples of the channel key in tr,
+// with no repeats. It returns no types for a channel with no stored samples in tr.
+func (s *Service) DataTypes(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]telem.DataType, error) {
+	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
+}
+
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
 // user and that has no channel record. A clock with a record stays, also when ts holds
 // no channel for it. It deletes nothing when the lookup of the clocks or of their
@@ -110,21 +120,46 @@ func unrecorded(
 	}), nil
 }
 
-// dropRolledBack deletes the storage channels of a create whose commit failed. Their
-// keys are fresh, so no other channel holds them, and a key with no storage channel is
-// skipped. A failed delete logs its error, and the next start reports the channels as
-// kept data.
-func (s *Service) dropRolledBack(stored []cesium.Channel) {
-	keys := lo.Map(stored, func(c cesium.Channel, _ int) cesium.ChannelKey {
-		return c.Key
-	})
-	if err := s.cfg.TS.Delete(keys); err != nil {
-		s.cfg.L.Error(
-			"failed to delete the storage of channels whose create rolled back",
-			zap.Error(err),
-		)
+// syncRecordedClocks gives storage the key of each index channel in the table, so no
+// writer takes one as the clock of a group with no index. recordedMu orders the calls,
+// so the last read of the table wins. A failed read logs its error and leaves the set
+// as it was.
+func (s *Service) syncRecordedClocks(ctx context.Context) {
+	s.recordedMu.Lock()
+	defer s.recordedMu.Unlock()
+	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
+		s.cfg.L.Error("failed to read the index channels for storage", zap.Error(err))
 	}
 }
+
+// setRecordedClocks gives ts the storage key of each index channel in the table of db.
+// A failed read leaves the set of ts as it was.
+func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
+	var indexes []Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
+			return c.IsIndex, nil
+		})), &indexes).
+		Exec(ctx, db); err != nil {
+		return err
+	}
+	ts.SetRecordedClocks(recordedClocks(indexes))
+	return nil
+}
+
+// recordedClocks returns the storage key of each index channel of channels.
+func recordedClocks(channels []Channel) []cesium.ChannelKey {
+	keys := make([]cesium.ChannelKey, 0, len(channels))
+	for _, c := range channels {
+		if recordsClock(c) {
+			keys = append(keys, cesium.ChannelKey(c.Key()))
+		}
+	}
+	return keys
+}
+
+// recordsClock reports whether c is an index channel that storage holds.
+func recordsClock(c Channel) bool { return c.IsIndex && !c.Virtual && !c.Key().Free() }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the

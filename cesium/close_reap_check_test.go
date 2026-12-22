@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -55,8 +56,13 @@ func (f reapRemoveFS) Remove(name string) error {
 // reapSegs returns the names of the segment files of key in fs.
 func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
 	GinkgoHelper()
+	// The orphan pass of an Open removes the directory of a key that keeps no data.
+	dir := strconv.Itoa(int(key))
+	if !MustSucceed(fs.Exists(dir)) {
+		return nil
+	}
 	var out []string
-	for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
+	for _, info := range MustSucceed(fs.List(dir)) {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			out = append(out, info.Name())
 		}
@@ -94,7 +100,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			gone := GenerateChannelKey()
 			hold := removeHoldFS{
 				FS:      e.mem,
-				name:    strconv.Itoa(int(gone)) + "/channel",
+				name:    strconv.Itoa(int(gone)),
 				err:     xerrors.New("the held removal failed"),
 				held:    new(atomic.Bool),
 				entered: make(chan struct{}, 1),
@@ -118,19 +124,34 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			runCtx, e.cancelRun = context.WithCancel(ctx)
 			e.stop = GoRun(runCtx, e.db.Run)
 			keys := []cesium.ChannelKey{e.idx, e.data}
-			Expect(e.db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: gone, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.other, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.data, Index: e.idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			types := testutil.Types(
+				testutil.Channel{Key: gone, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{
+					Key:      e.other,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				testutil.Channel{Key: e.idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: e.data, Index: e.idx, DataType: telem.Int64T},
+			)
+			held := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{gone},
+				Clock:    gone,
+				Start:    telem.SecondTS,
+				Types:    types,
+			}))
+			MustSucceed2(held.Write(
+				ctx, telem.UnaryFrame(gone, telem.NewSeriesSecondsTSV(1)), nil,
+			))
+			MustSucceed2(held.Commit(ctx, nil))
+			Expect(held.Close(ctx)).To(Succeed())
 			Expect(e.db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
 			Eventually(hold.entered).Should(Receive())
 			e.clean = MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{e.other},
 				Clock:    e.other,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			for _, s := range []telem.TimeStamp{1, 2} {
 				MustSucceed2(e.clean.Write(
@@ -143,6 +164,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Channels: keys,
 				Clock:    e.idx,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(e.faulted.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1),

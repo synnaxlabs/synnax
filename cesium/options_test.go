@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -121,20 +122,20 @@ var _ = Describe("Log delete reserve", func() {
 		stop := StartRun(db.Run)
 		const clock cesium.ChannelKey = 1
 		keys := []cesium.ChannelKey{clock}
-		channels := []cesium.Channel{
+		channels := []testutil.Channel{
 			{Key: clock, IsIndex: true, DataType: telem.TimestampT},
 		}
 		for key := cesium.ChannelKey(2); key <= 100; key++ {
 			keys = append(keys, key)
-			channels = append(channels, cesium.Channel{
+			channels = append(channels, testutil.Channel{
 				Key:      key,
 				Index:    clock,
 				DataType: telem.Int64T,
 			})
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    testutil.Types(channels...),
 			Clock:    clock,
 			Start:    telem.SecondTS,
 		}))

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -58,6 +59,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		cancel    context.CancelFunc
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 		logs      *observer.ObservedLogs
 	)
 	BeforeEach(
@@ -87,18 +89,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Eventually(ran).Should(Receive(&runErr))
 		return xerrors.Join(runErr, db.Close(ctx))
 	}
-	create := func(ctx context.Context) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: data, Index: idx, DataType: telem.Int64T,
-			},
-		)).To(Succeed())
-	}
 	BeforeEach(func(ctx SpecContext) {
 		faults = syncFaults{}
 		mem = xfs.NewMem()
@@ -106,7 +96,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		create(ctx)
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 	// write opens a writer at the first of seconds, writes a sample of each key at each
 	// of them, commits, and returns the first error of its write, commit, and Sync. It
@@ -119,6 +109,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			stamps[i], values[i] = s*telem.SecondTS, int64(s)
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    stamps[0],
@@ -170,6 +161,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		) {
 			Expect(write(ctx, 10, 11, 12)).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    20 * telem.SecondTS,
@@ -229,6 +221,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	openAt := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    start * telem.SecondTS,
@@ -322,6 +315,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			want = append(want, int64(last))
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      types,
 				Channels:   keys,
 				Clock:      idx,
 				Start:      (last + 1) * telem.SecondTS,
@@ -408,6 +402,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.SyncDue()).To(Receive())
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      types,
 				Channels:   keys[1:],
 				Clock:      idx,
 				Start:      14 * telem.SecondTS,
@@ -458,6 +453,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	It("Should fail a Sync that waits for stamps when a Close beside it takes back "+
 		"the commits that the Sync was to make durable", func(ctx SpecContext) {
 		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:   types,
 			Groups:  []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
 			Start:   10 * telem.SecondTS,
 			Bounded: true,
@@ -465,6 +461,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: types,
 			Groups: []cesium.Group{{
 				Index: idx,
 				Keys:  []cesium.ChannelKey{data},
@@ -511,11 +508,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	It("Should fail a Sync that waits for stamps when a Handoff beside it takes back "+
 		"the commits that the Sync was to make durable", func(ctx SpecContext) {
 		other := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types[other] = telem.Int64T
 		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:   types,
 			Groups:  []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
 			Start:   10 * telem.SecondTS,
 			Bounded: true,
@@ -523,6 +518,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: types,
 			Groups: []cesium.Group{{
 				Index: idx,
 				Keys:  []cesium.ChannelKey{data, other},
@@ -542,6 +538,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Start: 10 * telem.SecondTS,
 		}))
 		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:      types,
 			Groups:     []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{data}}},
 			Start:      12 * telem.SecondTS,
 			Inheriting: true,
@@ -590,6 +587,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, seconds(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      types,
 				Channels:   keys[1:],
 				Clock:      idx,
 				Start:      11 * telem.SecondTS,
@@ -690,6 +688,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	It("Should refuse the handoff of a channel when the sync of the writer fails, and "+
 		"let the next writer claim it after the close", func(ctx SpecContext) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
@@ -700,6 +699,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:      types,
 			Channels:   keys[1:],
 			Clock:      idx,
 			Start:      11 * telem.SecondTS,
@@ -744,7 +744,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				disk = MustSucceed(fault.New(fault.Config{}))
 				mem = disk
 				open(ctx)
-				create(ctx)
 			})
 			// losePower opens the database on what the disk holds after a power loss.
 			losePower := func(ctx context.Context) {
@@ -858,6 +857,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			// OpenWriter, which the owner may write before OpenWriter returns.
 			faults.markSyncs.Store(true)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
@@ -990,6 +990,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: types,
 					Groups: []cesium.Group{{
 						Index:     idx,
 						Keys:      []cesium.ChannelKey{key},
@@ -1045,10 +1046,11 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 
 	It("Should sync the groups after one whose sync fails", func(ctx SpecContext) {
 		idx2, data2 := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx2, data2, telem.Int64T)
+		types[idx2], types[data2] = telem.TimestampT, telem.Int64T
 		open := func(groups ...cesium.Group) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  types,
 				Groups: groups,
 				Start:  10 * telem.SecondTS,
 			}))
@@ -1106,6 +1108,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			},
 		))
 		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: []cesium.ChannelKey{idx},
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
@@ -1117,6 +1120,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		))
 		MustSucceed2(clock.Commit(ctx, nil))
 		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: []cesium.ChannelKey{data},
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,

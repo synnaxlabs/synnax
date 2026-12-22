@@ -11,12 +11,14 @@ package cesium_test
 
 import (
 	"context"
+	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -28,6 +30,7 @@ var _ = Describe("Writer groups", func() {
 	var (
 		db          *cesium.DB
 		index, data cesium.ChannelKey
+		dataTypes   map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { db = nil })
@@ -36,7 +39,7 @@ var _ = Describe("Writer groups", func() {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 		index, data = GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, index, data, telem.Int64T)
+		dataTypes = testutil.Types(withIndex(index, data, telem.Int64T)...)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		DeferCleanup(func() { db = nil })
@@ -45,6 +48,7 @@ var _ = Describe("Writer groups", func() {
 	group := func(keys ...cesium.ChannelKey) cesium.WriterConfig {
 		return cesium.WriterConfig{
 			Groups: []cesium.Group{{Index: index, Keys: keys}},
+			Types:  dataTypes,
 			Start:  10 * telem.SecondTS,
 		}
 	}
@@ -219,7 +223,10 @@ var _ = Describe("Writer groups", func() {
 		var index2, data2 cesium.ChannelKey
 		BeforeEach(func(ctx SpecContext) {
 			index2, data2 = GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, index2, data2, telem.Int64T)
+			maps.Copy(
+				dataTypes,
+				testutil.Types(withIndex(index2, data2, telem.Int64T)...),
+			)
 		})
 		both := func() cesium.WriterConfig {
 			cfg := group(index, data)
@@ -320,6 +327,7 @@ var _ = Describe("Writer groups", func() {
 		) {
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: both().Groups[1:],
+				Types:  dataTypes,
 				Start:  10 * telem.SecondTS,
 			}))
 			cfg := both()
@@ -344,6 +352,7 @@ var _ = Describe("Writer groups", func() {
 		) {
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: both().Groups[1:],
+				Types:  dataTypes,
 				Start:  10 * telem.SecondTS,
 			}))
 			Expect(db.OpenWriter(ctx, both())).Error().To(heldFrom10())
@@ -361,6 +370,7 @@ var _ = Describe("Writer groups", func() {
 					Groups: []cesium.Group{
 						{Index: index, Keys: []cesium.ChannelKey{index}},
 					},
+					Types: dataTypes,
 					Start: 10 * telem.SecondTS,
 				}))
 				mustWrite(ctx, clock, telem.UnaryFrame(
@@ -393,6 +403,7 @@ var _ = Describe("Writer groups", func() {
 					groupOf(clock, index, data),
 					groupOf(clock2, index2, data2),
 				},
+				Types: dataTypes,
 				Start: 10 * telem.SecondTS,
 			}))
 			mustWrite(ctx, w, telem.MultiFrame(
@@ -454,6 +465,7 @@ var _ = Describe("Writer groups", func() {
 		) {
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: both().Groups[1:],
+				Types:  dataTypes,
 				Start:  20 * telem.SecondTS,
 			}))
 			cfg := both()

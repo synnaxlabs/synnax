@@ -21,6 +21,7 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -413,6 +414,12 @@ TEST(ArcTests, testCalcDoubling) {
     ASSERT_TRUE(output_fr.contains(io.output_ch.key));
     auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
+    EXPECT_EQ(
+        mock_writer->config.data_types,
+        (std::unordered_map<synnax::channel::Key, x::telem::DataType>{
+            {io.output_ch.key, x::telem::FLOAT32_T},
+        })
+    );
 }
 
 /// @brief it should take the RT core at start and return it at stop, so a task built

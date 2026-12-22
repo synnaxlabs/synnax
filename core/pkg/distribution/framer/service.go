@@ -187,11 +187,11 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the writer and deleter services use to
-// look up the records of channels that Cesium does not store. It must be called before
-// opening writers on such channels or deleting time ranges of channels that are not
-// free.
+// SetChannelResolver injects the resolver that the iterator, writer, and deleter
+// services use to look up the records of channels. It must be called before opening
+// iterators or writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)
 }

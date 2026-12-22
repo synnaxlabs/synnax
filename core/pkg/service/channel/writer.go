@@ -160,6 +160,12 @@ func (w Writer) apply(
 	if err != nil {
 		return nil, err
 	}
+	typed := next.DataType != prev.DataType
+	if typed {
+		if err = w.checkDataType(ctx, prev, next.DataType); err != nil {
+			return nil, err
+		}
+	}
 	if err = w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
@@ -199,11 +205,90 @@ func (w Writer) apply(
 		}
 	}
 	var computed []Action
-	if next.DataType != prev.DataType {
+	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
+	if typed {
+		if err = w.dataTypeChanged(ctx, key, next.DataType); err != nil {
+			return nil, err
+		}
+	}
 	return computed, nil
+}
+
+// checkDataType checks that the data type of prev may change to dt, as checkTypeChange
+// does. The data type of a calculated channel follows its calculation.
+func (w Writer) checkDataType(
+	ctx context.Context,
+	prev Channel,
+	dt telem.DataType,
+) error {
+	if err := w.checkTypeChange(prev, dt); err != nil {
+		return err
+	}
+	if w.svc.cfg.Outputs == nil {
+		return nil
+	}
+	outputs, err := w.svc.cfg.Outputs(ctx, w.tx)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(outputs, prev.Key()) {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of calculated channel %q, which its "+
+				"calculation sets",
+			prev.Name,
+		), "data_type")
+	}
+	return nil
+}
+
+// checkTypeChange returns a path error on the data type, wrapping
+// validate.ErrValidation, when the data type of c cannot change to dt: c is an index
+// channel or a built-in channel, dt is not a known data type, or validateVideo refuses
+// c with dt.
+func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
+	var err error
+	switch {
+	case c.IsIndex:
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of index channel %q",
+			c.Name,
+		)
+	case w.svc.IsBuiltin(c.Key()):
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of built-in channel %q",
+			c.Name,
+		)
+	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
+		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
+	default:
+		c.DataType = dt
+		return validateVideo(c)
+	}
+	return validate.PathedError(err, "data_type")
+}
+
+// setsDataType reports whether acts hold a set of the data type path.
+func setsDataType(acts []Action) bool {
+	return slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{"data_type"})
+	})
+}
+
+// dataTypeChanged runs the DataTypeChanged hook of the Service for the channel with
+// key, which now has the data type dt.
+func (w Writer) dataTypeChanged(
+	ctx context.Context, key Key, dt telem.DataType,
+) error {
+	if f := w.svc.cfg.DataTypeChanged; f != nil {
+		return f(ctx, w.tx, key, dt)
+	}
+	return nil
 }
 
 // checkGroup checks that next, an edit of prev, sits in a group that holds channels,
@@ -271,23 +356,20 @@ func (w Writer) CreateMany(
 	return w.create(ctx, channels, o)
 }
 
-// ChangeDataType persists dataType to the existing virtual channel with the given key
-// and attaches a set of the data type. It is the write path of the calculation graph,
-// which derives the data type of each calculation output. It returns an error wrapping
-// validate.ErrValidation when the channel stores its samples, since its storage fixes
-// its data type.
+// ChangeDataType persists dataType to the existing channel with the given key and
+// attaches a set of the data type. It is the write path of the calculation graph, which
+// derives the data type of each calculation output, so unlike Apply it does not refuse
+// a calculated channel. It returns an error wrapping validate.ErrValidation for an
+// index channel, a built-in channel, an unknown data type, or a stored channel that
+// would become a video channel.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
-			if !c.Virtual {
-				return nil, errors.Wrapf(
-					validate.ErrValidation,
-					"cannot change the data type of channel %q, which stores its samples",
-					c.Name,
-				)
+			if err := w.checkTypeChange(*c, dataType); err != nil {
+				return nil, err
 			}
 			c.DataType = dataType
 			if err := c.Validate(); err != nil {
@@ -299,10 +381,7 @@ func (w Writer) ChangeDataType(
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, dataTypeAction(dataType))
-	if f := w.svc.cfg.DataTypeChanged; f != nil {
-		return f(ctx, w.tx, key, dataType)
-	}
-	return nil
+	return w.dataTypeChanged(ctx, key, dataType)
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless
@@ -957,6 +1036,9 @@ func (w Writer) allocateAndWrite(
 			externalCreatedKeys = append(externalCreatedKeys, ch.Key())
 		}
 	}
+	if err := w.validateStored(ctx, toCreate); err != nil {
+		return err
+	}
 	// A data channel's index must exist before the data channel is written.
 	slices.SortStableFunc(toCreate, indexesFirst)
 	if err := w.svc.table.NewCreate().
@@ -967,26 +1049,87 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels), requested)
 	}
-	stored := channel.ToStorage(allocated)
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
-			return err
-		}
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(externalCreatedKeys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
+	madeIndex := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
+			if madeIndex {
+				w.svc.syncRecordedClocks(context.Background())
+			}
 			return
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
 		w.svc.mu.Unlock()
-		w.svc.dropRolledBack(stored)
 	})
 	return nil
+}
+
+// validateStored refuses a channel of toCreate that has storage and the wrong shape for
+// it: no data type, an index that does not store timestamps, a data channel with no
+// index, or an index that is not an index channel. The table refuses an index that does
+// not exist.
+func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
+	byKey := make(map[Key]Channel, len(toCreate))
+	for _, ch := range toCreate {
+		byKey[ch.Key()] = ch
+	}
+	var outside Keys
+	for _, ch := range toCreate {
+		if ch.Free() || ch.Virtual {
+			continue
+		}
+		if err := validateStoredShape(ch); err != nil {
+			return err
+		}
+		if _, ok := byKey[ch.Index()]; !ch.IsIndex && !ok {
+			outside = append(outside, ch.Index())
+		}
+	}
+	var indexes []Channel
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](outside...)).
+		SkipMissingKeys(), &indexes).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, index := range indexes {
+		byKey[index.Key()] = index
+	}
+	for _, ch := range toCreate {
+		if ch.Free() || ch.Virtual || ch.IsIndex {
+			continue
+		}
+		if index, ok := byKey[ch.Index()]; ok && !index.IsIndex {
+			return validate.PathedError(channel.Error{
+				Key: index.Key(),
+				Err: errors.Wrap(validate.ErrValidation, "not an index"),
+			}, "index")
+		}
+	}
+	return nil
+}
+
+// validateStoredShape refuses a channel with storage that has no data type, that is an
+// index with a type other than timestamp, or that is a data channel with no index.
+func validateStoredShape(ch Channel) error {
+	v := validate.New()
+	v.NotEmptyString("data_type", ch.DataType)
+	if ch.IsIndex {
+		v.Ternary(
+			"data_type",
+			ch.DataType != telem.TimestampT,
+			"index channel must be of type timestamp",
+		)
+	} else {
+		v.Ternary("index", ch.LocalIndex == 0, "non-indexed channel must have an index")
+	}
+	return v.Error()
 }
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
@@ -1179,13 +1322,17 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var claimed Keys
+	var (
+		claimed      Keys
+		droppedIndex bool
+	)
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
+			droppedIndex = droppedIndex || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1220,6 +1367,9 @@ func (w Writer) delete(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
+		if droppedIndex {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
 			w.svc.drops.push(pending, release)

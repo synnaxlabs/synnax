@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -147,7 +148,6 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
-		createWithIndex(ctx, db, clock, data, telem.Int64T)
 		// session writes and commits seconds, and arms c before its writer closes.
 		// The close syncs the segment files, then logs the commit.
 		session := func(arm bool, seconds ...telem.TimeStamp) {
@@ -159,6 +159,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    clock,
+				Types:    testutil.Types(withIndex(clock, data, telem.Int64T)...),
 				Start:    seconds[0] * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -175,6 +176,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    clock,
+				Types:    testutil.Types(withIndex(clock, data, telem.Int64T)...),
 				Start:    telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

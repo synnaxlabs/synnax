@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,6 +49,10 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 			Channels: []cesium.ChannelKey{clock, data},
 			Clock:    clock,
 			Start:    start * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Uint8T},
+			),
 		}))
 	}
 	write := func(ctx SpecContext, w *cesium.Writer, stamps ...telem.TimeStamp) {
@@ -76,6 +81,10 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 			Clock:    clock,
 			Start:    o.missed[0] * telem.SecondTS,
 			Bounded:  true,
+			Types: testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Uint8T},
+			),
 		}))
 		write(ctx, w, o.missed...)
 		commit(ctx, w)
@@ -110,7 +119,6 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 		fs := xfs.NewMem()
 		db = openDBOnFS(ctx, fs, opts...)
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, clock, data, telem.Uint8T)
 		live := openLive(ctx, o.before[0])
 		write(ctx, live, o.before...)
 		commit(ctx, live)

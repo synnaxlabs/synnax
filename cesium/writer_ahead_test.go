@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -50,6 +51,7 @@ var _ = Describe("Samples written before their stamps", func() {
 		index   cesium.ChannelKey
 		data    cesium.ChannelKey
 		text    cesium.ChannelKey
+		types   map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs, reports = xfs.NewMem(), nil
@@ -64,12 +66,11 @@ var _ = Describe("Samples written before their stamps", func() {
 			}),
 		)
 		index, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-			cesium.Channel{Key: text, Index: index, DataType: telem.StringT},
-		)).To(Succeed())
+		types = testutil.Types(
+			testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: index, DataType: telem.Float64T},
+			testutil.Channel{Key: text, Index: index, DataType: telem.StringT},
+		)
 	})
 
 	DescribeTable(
@@ -96,6 +97,7 @@ var _ = Describe("Samples written before their stamps", func() {
 						return iw.Sync(ctx)
 					},
 				}},
+				Types: types,
 				Start: stamps[0],
 			}))
 			var closeErr error
@@ -117,6 +119,7 @@ var _ = Describe("Samples written before their stamps", func() {
 					iw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Start:    stamps[0],
 						Channels: []cesium.ChannelKey{index},
+						Types:    types,
 						Clock:    index,
 					}))
 				case indexWrite:
@@ -220,14 +223,11 @@ var _ = Describe("Early samples at the entry limit", func() {
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		)
 		index, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-		)).To(Succeed())
+		types := testutil.Types(withIndex(index, data, telem.Float64T)...)
 		const frameSamples = 4096
 		dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
+			Types:  types,
 			Start:  telem.SecondTS,
 		}))
 		var values []float64
@@ -266,6 +266,7 @@ var _ = Describe("Early samples at the entry limit", func() {
 		iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Start:    telem.SecondTS,
 			Channels: []cesium.ChannelKey{index},
+			Types:    types,
 			Clock:    index,
 		}))
 		MustSucceed2(iw.Write(

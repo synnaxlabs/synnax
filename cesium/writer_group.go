@@ -1008,7 +1008,7 @@ func (w *idxWriter) Close(ctx context.Context) error {
 	return err
 }
 
-func invalidDataTypeError(ch Channel, received telem.DataType) error {
+func invalidDataTypeError(ch channel.Channel, received telem.DataType) error {
 	return channel.Wrap(ch.Key, errors.Wrapf(
 		validate.ErrValidation,
 		"invalid data type, expected %s, got %s",
@@ -1017,7 +1017,7 @@ func invalidDataTypeError(ch Channel, received telem.DataType) error {
 	))
 }
 
-func oneSeriesPerChannelError(ch Channel) error {
+func oneSeriesPerChannelError(ch channel.Channel) error {
 	return channel.Wrap(ch.Key, errors.Wrap(
 		validate.ErrValidation,
 		"frame must have exactly one series per channel, found more than one for "+
@@ -1026,7 +1026,7 @@ func oneSeriesPerChannelError(ch Channel) error {
 }
 
 func sameLengthForAllSeriesError(
-	ch Channel,
+	ch channel.Channel,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {

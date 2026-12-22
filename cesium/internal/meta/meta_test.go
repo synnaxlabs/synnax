@@ -39,7 +39,7 @@ var _ = Describe("Meta", func() {
 				Specify("Corrupted meta.json", func() {
 					key := GenerateChannelKey()
 					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-					Expect(meta.Write(
+					Expect(writeMeta(
 						subFs,
 						channel.Channel{
 							Key:      key,
@@ -73,7 +73,7 @@ var _ = Describe("Meta", func() {
 						Virtual:  true,
 						DataType: telem.Int64T,
 					}
-					Expect(meta.Write(subFs, other, json.Codec)).To(Succeed())
+					Expect(writeMeta(subFs, other, json.Codec)).To(Succeed())
 					Expect(meta.Load(subFs, key, json.Codec)).
 						Error().
 						To(SatisfyAll(
@@ -160,7 +160,7 @@ var _ = Describe("Meta", func() {
 					func(ch channel.Channel, badField string) {
 						key := GenerateChannelKey()
 						subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-						Expect(meta.Write(
+						Expect(writeMeta(
 							subFs,
 							channel.Channel{
 								Key:      key,
@@ -208,54 +208,15 @@ var _ = Describe("Meta", func() {
 					),
 				)
 			})
-
-			Describe("Write", func() {
-				It("Should return an encode error and write no meta file", func() {
-					key := GenerateChannelKey()
-					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-					Expect(meta.Write(
-						subFs,
-						channel.Channel{
-							Key:      key,
-							Virtual:  true,
-							DataType: telem.Int64T,
-						},
-						encodeFailCodec{Codec: json.Codec},
-					)).To(MatchError(errEncode))
-					Expect(subFs.Exists(meta.File)).To(BeFalse())
-				})
-
-				It("Should replace the metadata file that a directory holds", func() {
-					key := GenerateChannelKey()
-					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-					old := channel.Channel{Key: key, Index: 1, DataType: telem.Float32T}
-					Expect(meta.Write(subFs, old, json.Codec)).To(Succeed())
-					written := channel.Channel{
-						Key:      key,
-						Index:    1,
-						DataType: telem.Int64T,
-					}
-					Expect(meta.Write(subFs, written, json.Codec)).To(Succeed())
-					Expect(meta.Read(subFs, json.Codec)).
-						To(HaveField("DataType", telem.Int64T))
-				})
-
-				It("Should refuse an invalid channel and write no meta file", func() {
-					subFs := MustSucceed(fs.Sub("1"))
-					Expect(meta.Write(
-						subFs,
-						channel.Channel{Key: 1},
-						json.Codec,
-					)).To(MatchError(ContainSubstring("data_type")))
-					Expect(subFs.Exists(meta.File)).To(BeFalse())
-				})
-			})
 		})
 	}
 })
 
-var errEncode = errors.New("encode failed")
-
-type encodeFailCodec struct{ encoding.Codec }
-
-func (encodeFailCodec) Encode(any) ([]byte, error) { return nil, errEncode }
+// writeMeta encodes ch with codec into the metadata file of fsys.
+func writeMeta(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
+	data, err := codec.Encode(ch)
+	if err != nil {
+		return err
+	}
+	return fs.WriteFile(fsys, meta.File, data)
+}
