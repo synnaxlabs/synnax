@@ -285,6 +285,33 @@ var _ = Describe("A channel with no index", func() {
 		},
 	)
 
+	It("Should give an output for each sample of two channels of one session", func(
+		ctx SpecContext,
+	) {
+		pair := []channel.Channel{
+			{Name: "no_index_pair_a", DataType: telem.Float32T},
+			{Name: "no_index_pair_b", DataType: telem.Float32T},
+		}
+		for i := range pair {
+			channeltestutil.Create(ctx, node.DB, channelSvc, &pair[i])
+		}
+		write(ctx, stampsAt(1, 2, 3, 4), []float32{1, 2, 3, 4}, pair...)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "no_index_pair_sum",
+			Expression: "return no_index_pair_a + no_index_pair_b * 10",
+		}))
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, telem.TimeSpanMax)
+		Expect(
+			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+		).To(Equal([]float32{11, 22, 33, 44}))
+		Expect(
+			merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
+		).To(Equal(stampsAt(1, 2, 3, 4)))
+	})
+
 	It("Should give each stamp once to a calculation joined on its own input", func(
 		ctx SpecContext,
 	) {
