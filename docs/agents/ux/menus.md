@@ -44,9 +44,10 @@
   range name has the range actions, and a channel or a line has the channel actions.
   Rejected: a range group and a channel group under headings in one menu. Each heading
   style read as an item or as a disabled item.
-- A divider separates groups of actions, never single items. Delete and Reload Console
-  are the exception: each one is a group of its own. Every Console menu ends with Reload
-  Console, except the schematic canvas menu, which ends with its mode items.
+- A divider separates groups of actions, never single items. Delete, Reload Console, and
+  Log out are the exceptions: each one is a group of its own. Every Console context menu
+  ends with Reload Console, except the schematic canvas menu, which ends with its mode
+  items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
