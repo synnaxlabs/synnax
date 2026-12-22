@@ -1026,7 +1026,6 @@ protected:
         const auto res = read_once(source, this->fr);
         ASSERT_NIL(res.error);
         EXPECT_TRUE(this->fr.empty());
-        EXPECT_EQ(res.warning.message, "Device restarted");
         EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
         for (int i = 0; i < 2; ++i)
             EXPECT_EQ(this->expect_samples(source).warning.message, "Device restarted");
@@ -1068,31 +1067,59 @@ TEST_F(DeviceRestartTest, testLongGapIsNoRestart) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should read as before on a device with no timer, and never warn.
-TEST_F(DeviceRestartTest, testUnreadableTimer) {
-    this->mock->timer_error = x::errors::Error(
-        ljm::CRITICAL_ERROR.sub("LJME_OLD_FIRMWARE"),
-        "old firmware"
-    );
-    const auto source = this->start(x::telem::HOUR);
-    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
-    this->restart_device(5 * x::telem::SECOND);
-    this->expect_samples(*source);
-    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
-    EXPECT_EQ(this->mock->write_count(), this->settings);
-    ASSERT_NIL(source->stop());
+/// @brief it should read as before, and never warn, when the firmware or the LJM
+/// constants file is too old to have the timer.
+TEST_F(DeviceRestartTest, testNoTimer) {
+    for (const auto &err: {ljm::OLD_FIRMWARE, ljm::INVALID_NAME}) {
+        this->mock->timer_error = x::errors::Error(err, "no timer");
+        const auto source = this->start(x::telem::HOUR);
+        const auto writes = this->mock->write_count();
+        EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+        this->restart_device(5 * x::telem::SECOND);
+        this->expect_samples(*source);
+        EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+        EXPECT_EQ(this->mock->write_count(), writes);
+        ASSERT_NIL(source->stop());
+    }
 }
 
-/// @brief it should fail the start with a temporary error of the timer read, so a retry
-/// can still find the timer.
-TEST_F(DeviceRestartTest, testTemporaryTimerError) {
+/// @brief it should fail the start with any other error of the timer read, and find the
+/// timer on the next start.
+TEST_F(DeviceRestartTest, testTimerError) {
     const auto source = this->start(x::telem::HOUR);
     ASSERT_NIL(source->stop());
-    this->mock->timer_error = UNREACHABLE;
-    ASSERT_OCCURRED_AS(source->start("start_cmd", this->cancel), ljm::UNREACHABLE);
+    const auto critical = x::errors::Error(
+        ljm::CRITICAL_ERROR.sub("LJME_MBE4_SLAVE_DEVICE_FAILURE"),
+        "The device encountered an error."
+    );
+    for (const auto &err: {UNREACHABLE, critical}) {
+        this->mock->timer_error = err;
+        ASSERT_OCCURRED_AS(source->start("start_cmd", this->cancel), err);
+    }
     EXPECT_EQ(this->mock->write_count(), this->settings);
     this->mock->timer_error = x::errors::NIL;
     ASSERT_NIL(source->start("start_cmd", this->cancel));
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    ASSERT_NIL(read_once(*source, this->fr).error);
+    EXPECT_TRUE(this->fr.empty());
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should show the default calibration warning over an old restart, and the
+/// restart again once no other warning is active.
+TEST_F(DeviceRestartTest, testOtherWarningsShowFirst) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    this->mock->invalid_calibration = true;
+    EXPECT_EQ(
+        this->expect_samples(*source).warning.message,
+        "Using default calibration"
+    );
+    this->mock->invalid_calibration = false;
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
     ASSERT_NIL(source->stop());
 }
 

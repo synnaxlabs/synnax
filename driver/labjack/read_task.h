@@ -669,7 +669,7 @@ const common::Warning DEFAULT_CALIBRATION_WARNING{
 };
 
 /// @brief the warning a source reports from a restart of the device until the task
-/// stops.
+/// stops, while it has no other warning.
 const common::Warning DEVICE_RESTARTED_WARNING{
     .message = "Device restarted",
     .description = "The device restarted, for example after a power loss, and lost its "
@@ -725,18 +725,28 @@ class UnarySource final : public common::Source {
     }
 
     /// @brief reads the device timer, and finds out whether the device has it.
-    /// @returns an error only when a retry can clear it.
+    /// @returns an error unless the firmware or the LJM constants file is too old to
+    /// have the timer.
     x::errors::Error read_timer(const device::Device &d) {
         double ticks = 0;
         const auto sent = this->clock.steady();
         const auto err = d.e_read_name(device::TIMER_REGISTER, &ticks);
-        if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) return err;
+        if (err && !err.matches(ljm::OLD_FIRMWARE) && !err.matches(ljm::INVALID_NAME))
+            return err;
         if (err && this->timer_readable)
             LOG(WARNING) << "[labjack] cannot detect restarts of device "
                          << this->cfg.serial << ": " << err;
         this->timer_readable = !err;
         if (this->timer_readable) this->check_restart(ticks, sent);
         return x::errors::NIL;
+    }
+
+    /// @brief returns warning, or the lasting warning of the device when it is empty.
+    [[nodiscard]] common::Warning or_device_warning(common::Warning warning) const {
+        if (!warning.empty()) return warning;
+        if (this->dev->calibration_invalid()) return DEFAULT_CALIBRATION_WARNING;
+        if (this->restarted) return DEVICE_RESTARTED_WARNING;
+        return {};
     }
 
     /// @brief acquires the device and applies the channel settings. A device that lost
@@ -825,11 +835,12 @@ public:
             const auto end = x::telem::Timestamp::now();
             if (this->timer_readable &&
                 this->check_restart(this->values.back(), sent)) {
-                res.error = this->cfg.apply(this->dev);
-                if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
-                    this->dev.reset();
-                res.warning = DEVICE_RESTARTED_WARNING;
                 fr.clear();
+                res.error = this->cfg.apply(this->dev);
+                if (!res.error)
+                    res.warning = this->or_device_warning(res.warning);
+                else if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
+                    this->dev.reset();
                 return res;
             }
             if (res.error = this->cfg.convert_thermocouples(
@@ -847,10 +858,7 @@ public:
                 for (auto &t: *fr.times)
                     t.series.write(x::telem::Timestamp(end - (end - start) / 2));
         }
-        if (res.warning.empty() && this->restarted)
-            res.warning = DEVICE_RESTARTED_WARNING;
-        if (res.warning.empty() && this->dev->calibration_invalid())
-            res.warning = DEFAULT_CALIBRATION_WARNING;
+        res.warning = this->or_device_warning(res.warning);
         if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
