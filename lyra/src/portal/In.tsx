@@ -20,6 +20,7 @@ import { createPortal } from "react-dom";
 import { context } from "@/context";
 import { useContext } from "@/portal/Context";
 import { createDetachedElement } from "@/portal/detached";
+import { keepScroll } from "@/portal/scroll";
 
 export interface InProps {
   /**
@@ -59,11 +60,21 @@ export const useAttached = (): boolean => {
  * {@link Context}. The content stays mounted at the In's position in the React tree for
  * the In's whole lifetime, while {@link Out} parts with the same key host it in the
  * DOM. Because the element is moved rather than recreated when its host changes, the
- * content keeps its state (DOM, WebGL contexts) across moves.
+ * content keeps its state (DOM, scroll offsets, WebGL contexts) across moves.
  */
 export const In = ({ itemKey, children }: InProps): ReactElement => {
   const registry = useContext("Portal.In");
   const [el] = useState(createDetachedElement);
+  useLayoutEffect(() => {
+    const { restore, stop } = keepScroll(el);
+    const unsubscribe = registry.subscribeHosted(() => {
+      if (el.isConnected) restore();
+    }, itemKey);
+    return () => {
+      unsubscribe();
+      stop();
+    };
+  }, [registry, itemKey, el]);
   useLayoutEffect(() => {
     registry.register(itemKey, el);
     return () => {
