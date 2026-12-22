@@ -449,7 +449,7 @@ var _ = Describe("Live lead vectors", func() {
 })
 
 // numberOf returns the number of an output that counts the sample of each clock.
-func numberOf(counted map[uint32]uint64) telem.Alignment {
+func numberOf(counted map[uint32]uint64, clocks ...uint32) telem.Alignment {
 	const prime = 1099511628211
 	hash, sum, leading := uint64(14695981039346656037), uint64(0), uint64(0)
 	for _, clock := range slices.Sorted(maps.Keys(counted)) {
@@ -457,6 +457,11 @@ func numberOf(counted map[uint32]uint64) telem.Alignment {
 		hash = ((hash^uint64(clock))*prime ^ number>>32) * prime
 		sum += number % (1 << 32)
 		leading |= number >> 63 << 63
+	}
+	if len(counted) > 1 {
+		for _, clock := range clocks {
+			hash = (hash ^ uint64(clock)) * prime
+		}
 	}
 	mix := func(h uint64) uint64 {
 		h = (h ^ h>>30) * 0xbf58476d1ce4e5b9
@@ -512,15 +517,22 @@ func leadReference(
 		if slices.Contains(o.Samples, -1) {
 			continue
 		}
-		// newest holds the input with the newest sample on each clock.
-		newest := map[uint32]int{}
+		// newest holds the newest sample on each clock, and of those at one stamp the
+		// one with the lowest number.
+		type held struct {
+			stamp  telem.TimeStamp
+			number telem.Alignment
+		}
+		newest, clocks := map[uint32]held{}, make([]uint32, len(inputs))
 		for i, in := range inputs {
-			clock := in.clocks[o.Samples[i]]
-			k, ok := newest[clock]
-			if !ok ||
-				in.stamps[o.Samples[i]] > inputs[k].stamps[o.Samples[k]] {
-				newest[clock] = i
+			k := o.Samples[i]
+			h := held{stamp: in.stamps[k], number: in.numbers[k]}
+			other, ok := newest[in.clocks[k]]
+			if !ok || h.stamp > other.stamp ||
+				h.stamp == other.stamp && h.number < other.number {
+				newest[in.clocks[k]] = h
 			}
+			clocks[i] = in.clocks[k]
 		}
 		n := uint64(len(inputs))
 		if len(newest) == 1 && n > 1 {
@@ -537,13 +549,15 @@ func leadReference(
 			if in.stamps[k] != t {
 				continue
 			}
-			o.Number = numberOf(map[uint32]uint64{in.clocks[k]: uint64(in.numbers[k])})
+			o.Number = numberOf(map[uint32]uint64{
+				in.clocks[k]: uint64(newest[in.clocks[k]].number),
+			})
 		} else {
 			counted := map[uint32]uint64{}
-			for clock, i := range newest {
-				counted[clock] = uint64(inputs[i].numbers[o.Samples[i]])
+			for clock, h := range newest {
+				counted[clock] = uint64(h.number)
 			}
-			o.Number = numberOf(counted)
+			o.Number = numberOf(counted, clocks...)
 		}
 		out = append(out, o)
 	}
@@ -675,7 +689,15 @@ var _ = Describe("Join with no primary", func() {
 					// The input can also have the stamps of the other on a clock of
 					// its own, as a calculation that the other leads does.
 					alone := r.IntN(2) == 0
+					// The input can also give each repeat of a stamp 1 ns after the one
+					// before, as a calculation that names the other as primary does.
+					apart := r.IntN(2) == 0
+					last := telem.TimeStampMin
 					for k, t := range other.stamps {
+						if apart {
+							t = max(t, last+1)
+						}
+						last = t
 						if misses && k > 0 && r.IntN(4) == 0 {
 							continue
 						}
@@ -701,13 +723,31 @@ var _ = Describe("Join with no primary", func() {
 					from := r.IntN(len(in.stamps))
 					for k := from; k < min(len(in.stamps), from+1+r.IntN(80)); k++ {
 						in.clocks[k] = 9
-						in.numbers[k] = telem.NewAlignment(4, uint32(k))
+					}
+				}
+			}
+			// Clock 9 counts the stamps of all inputs, so each of its numbers has one.
+			all := leadStamps(inputs)
+			for _, in := range inputs {
+				for k, clock := range in.clocks {
+					if clock == 9 {
+						at, _ := slices.BinarySearch(all, in.stamps[k])
+						in.numbers[k] = telem.NewAlignment(4, uint32(at))
 					}
 				}
 			}
 			want := leadReference(inputs)
 			if len(want) == 0 {
 				return
+			}
+			// The numbers of a domain rise, so each of them names one stamp.
+			newest := map[uint32]telem.Alignment{}
+			for k, o := range want {
+				domain := o.Number.DomainIndex()
+				if n, ok := newest[domain]; ok {
+					Expect(o.Number).To(BeNumerically(">", n), "output %d", k)
+				}
+				newest[domain] = o.Number
 			}
 			// A stream joins one stamp at a time, and a read in large chunks in
 			// stretches.

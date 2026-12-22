@@ -12,7 +12,6 @@ package join
 import (
 	"math"
 	"math/bits"
-	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/x/telem"
@@ -379,12 +378,11 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 	number := j.number(place)
 	// The number of an output steps by the steps of the samples that it counts.
 	var step telem.Alignment
-	for i, in := range j.inputs {
-		if i == place || place < 0 && slices.Contains(j.auto.newest, i) {
-			step += in.alignments[in.first] - in.alignments[in.first-1]
-		}
+	for _, i := range j.auto.newest {
+		in := j.inputs[i]
+		step += in.alignments[in.first] - in.alignments[in.first-1]
 	}
-	if !j.whole && step != 1 ||
+	if !j.whole && step != 1 || j.countedChanges() ||
 		uint64(number.SampleIndex())+uint64(step)*uint64(n-1) > math.MaxUint32 {
 		j.emitHeld(number, stamps[0], out)
 		return 1
@@ -408,6 +406,24 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 	run.Time.TimeRange.End = after(stamps[n-1])
 	j.last, j.joined = number+telem.Alignment(n-1)*step, true
 	return n
+}
+
+// countedChanges reports whether two inputs on a counted clock hold samples of other
+// alignments at one stamp, or step by other alignments. The input that the number of
+// an output counts can then change from one output to the next.
+func (j *Join) countedChanges() bool {
+	for i, in := range j.inputs {
+		at, found := j.auto.newestOn(j.auto.inputs[i].held.clock)
+		if !found {
+			continue
+		}
+		counted := j.inputs[j.auto.newest[at]]
+		if in.alignments[in.first-1] != counted.alignments[counted.first-1] ||
+			in.alignments[in.first] != counted.alignments[counted.first] {
+			return true
+		}
+	}
+	return false
 }
 
 // even returns how many alignments of a, from the first, are in one domain and rise by
