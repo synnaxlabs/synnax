@@ -32,6 +32,25 @@ describeUseCreate("log useCreate", {
   selectsProject: true,
 });
 
+describe("log useCreate timestamp precision", () => {
+  it("should show milliseconds in a new log, unless the caller sets a precision", async () => {
+    const harness = await createProjectHarness(client, await createProject(client));
+    const { result } = renderHook(() => Log.useCreate(), { wrapper: harness.wrapper });
+    const byDefault = uuid.create();
+    const given = uuid.create();
+    await act(async () => {
+      result.current({ key: byDefault });
+      result.current({ key: given, timestampPrecision: 0 });
+    });
+    const precisionOf = async (key: string) =>
+      (await client.logs.retrieve(key)).timestampPrecision;
+    await waitFor(async () => {
+      expect(await precisionOf(byDefault)).toBe(3);
+      expect(await precisionOf(given)).toBe(0);
+    });
+  });
+});
+
 describe("log useCreate session seeding", () => {
   it("seeds the log session state for the created key", async () => {
     const harness = await createProjectHarness(client, await createProject(client));
