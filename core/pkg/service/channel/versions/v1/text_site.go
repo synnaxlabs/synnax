@@ -93,7 +93,7 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 }
 
-// reportKept is Report for a name with no dash, in the text of the noun named holder.
+// reportKept is Report for a site with no Dash, in the text of the noun named holder.
 func (s TextSite) reportKept(noun, holder, at string) (message, description string) {
 	why, fix := "the text does not parse, or its names do not bind",
 		"Edit the text so that it reads the channel."

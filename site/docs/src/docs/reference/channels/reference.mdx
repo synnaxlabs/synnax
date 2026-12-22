@@ -213,8 +213,9 @@ The Core stores each name in Unicode Normalization Form C (NFC), so two names th
 differ only in their Unicode form are the same name.
 
 In Arc and in the expression of a calculated channel, put a name in single quotes when
-it is not only letters, digits, and underscores, or when it starts with a digit:
-`'PT-01'`.
+it is not an [identifier](/reference/control/arc/reference/syntax#identifiers): when it
+holds more than letters, digits, and underscores, starts with a digit, or is a keyword
+such as `next`. For example, `'PT-01'`.
 
 <Divider.Divider x />
 

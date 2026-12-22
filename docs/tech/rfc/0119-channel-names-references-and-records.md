@@ -722,11 +722,12 @@ except that a frame record still reads an all-digit key as a key unless the writ
 a channel by that name. A write whose digits can mean two channels fails, and a one-shot
 write reads digits below the lowest key, 1048576, as a name. A string with no `.` names
 only the root channel of that name, where `main` matched the name in any folder. Every
-Core follows the name rule (§4.1), so one that had name validation off now refuses a `.`
-and invalid UTF-8 in a new channel name. The release notes also say that the upgrade
-writes `_` for a dash in a local name, and that every client and Driver upgrades with
-the Core. A release that holds Phase 4 and not Phase 31 also notes that it refuses a
-second channel with a taken name anywhere in the Core, with or without the flag.
+Core follows the name rule (§4.1), so one that had name validation off now refuses a
+`.`, an invisible character, and invalid UTF-8 in a new channel name. The release notes
+also say that the upgrade writes `_` for a dash in a local name, and that every client
+and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31 also
+notes that it refuses a second channel with a taken name anywhere in the Core, also when
+the Core had name validation off.
 
 ### 4.10 Amendments to prior RFCs
 
