@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import pre from "@synnaxlabs/site-common/code/Block.astro";
-import Details from "@synnaxlabs/site-common/details/Details.astro";
-import table from "@synnaxlabs/site-common/table/Table.astro";
-import { Text } from "@synnaxlabs/site-common/text";
+import pre from "./code/Block.astro";
+import Details from "./details/Details.astro";
+import table from "./table/Table.astro";
+import { Text } from "./text";
 
 export const mdxOverrides = {
   pre,

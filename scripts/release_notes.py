@@ -45,7 +45,7 @@ _DIVIDER = "<Divider.Divider x />"
 _HEAD = """import { Hero } from "@synnaxlabs/site-common/hero";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 
 export const components = mdxOverrides;"""
 
