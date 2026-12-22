@@ -206,6 +206,23 @@
   on and off. The stale and unknown badges show lost data. A part that never takes the
   user's color, such as a lamp, may rest in gray.
 
+## Items around a symbol
+
+- The name, the readout, and the control chip of a symbol share one layout, its places.
+  Each side of the body, and the center of a body that can hold a name, has an ordered
+  list of items. The items on a side stack or sit side by side, and line up at its
+  start, center, or end. An item can sit off its place by a nudge.
+- A node stores only what a person moved. An item with no place takes its start side: a
+  name above, a control chip below, and a readout away from the actuator. A side with no
+  layout stacks above and below the body, sits side by side beside it, and centers.
+- Places turn and mirror with a body that turns. Text stays level, unless its label is
+  vertical. A name that nobody moved stays above. A body that stays still, such as a
+  tank, a box, or a gauge, keeps its places on the sides of the screen.
+- Items grow away from the body, so a long name or a live number never covers it.
+- The stale and unknown badges sit on the top right corner of the body. They take no
+  room, so a badge that comes or goes moves nothing, and a click on one goes to the
+  symbol.
+
 ## Readouts
 
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
@@ -263,8 +280,7 @@
   with other values for it, the form stores an exact match, so each entry shows its own
   name.
 - A readout starts on the side of the body away from the actuator, and it turns with the
-  symbol. A person drags it to another side, as a label, and it then stays on that side.
-  A drop on the start side lets it turn with the symbol again.
+  symbol. A person drags it to another side, as a label.
 - The readout of a valve's state and of a rate shows by default. Every other readout
   hides by default, because the motion or the fill of the symbol shows its state. Show
   readout on the Telemetry tab changes it. A node stores a choice only when it differs
@@ -307,9 +323,9 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol moves the label of a symbol with a default name inside a bubble, and
-  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
-  above the node.
+  Change symbol to a bubble moves a default name inside it and keeps a written name
+  above. A label inside a node that cannot hold it, such as a tank's changed to a valve,
+  draws above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 

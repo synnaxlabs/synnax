@@ -414,9 +414,9 @@ describe("Category", () => {
         readout,
       });
       it("should paste a hidden readout onto a symbol that hides it by default", () => {
-        const source = builtin("valve", { hidden: true, orientation: "left" });
+        const source = builtin("valve", { hidden: true });
         const pasted = Category.paste(source, builtin("pump"), ["telemetry"]);
-        expect(readoutOf(pasted)).toEqual({ orientation: "left" });
+        expect(readoutOf(pasted)).toEqual({});
       });
 
       it("should show the readout of a light when the source shows its own", () => {

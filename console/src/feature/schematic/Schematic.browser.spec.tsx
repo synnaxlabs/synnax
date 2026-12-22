@@ -1954,10 +1954,7 @@ describe("Schematic tab content", () => {
           key: "b",
           name: "Lower tank",
           position: { x: 0, y },
-          config: PSchematic.Node.createConfig({
-            variant: "tank",
-            label: { orientation: "top" },
-          }),
+          config: PSchematic.Node.createConfig({ variant: "tank" }),
         });
       const top = schematic.nodeZ.parse({
         key: "a",
