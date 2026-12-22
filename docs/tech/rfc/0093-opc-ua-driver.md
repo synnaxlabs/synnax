@@ -354,6 +354,11 @@ HTTP write tasks keep their own 10 s window, because they send in the background
 window starts at the first failure, after up to 10 s behind a slow request. A bus target
 with a period sends its newest values at each period.
 
+An EtherCAT write puts each command in the output image, and one slave can be out of OP
+while the others run. So the engine ages the commands of each slave by itself. When a
+slave does not take a command within 5 s, the output in the image goes back to the
+latest value that the slave took, and "Dropped command" names the channel.
+
 The limit ends where the Driver hands a command to the operating system. When a link
 goes silent with no error, such as with a pulled cable, the system keeps what the Driver
 wrote and delivers it when the link returns:

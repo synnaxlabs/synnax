@@ -24,6 +24,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/loop/loop.h"
 
+#include "driver/common/common.h"
 #include "driver/ethercat/engine/clock.h"
 #include "driver/ethercat/engine/engine.h"
 #include "driver/ethercat/engine/phase_lock.h"
@@ -408,9 +409,16 @@ void Engine::run() {
     // The cycle_err that this thread stored last.
     x::errors::Error stored_err;
     uint64_t send_failures = 0;
-    // The send time of each frame in flight, oldest first.
-    std::vector<x::telem::Timestamp> in_flight;
+    struct Frame {
+        x::telem::Timestamp sent_at;
+        /// @brief the write_version of the outputs in the frame.
+        uint64_t version;
+    };
+    // The frames in flight, oldest first.
+    std::vector<Frame> in_flight;
     in_flight.reserve(master::MAX_FRAMES_IN_FLIGHT + 1);
+    // Whether the latest frame passed every slave.
+    bool full = false;
     // Whether a frame is left to take before the next wait.
     bool taking = false;
     // The newest DC time of the frames taken since the last wait. The timer shifts
@@ -440,7 +448,7 @@ void Engine::run() {
         };
 
     const auto send = [&] {
-        in_flight.push_back(this->config.host_clock.now());
+        in_flight.push_back({this->config.host_clock.now(), this->active_version});
         if (auto err = this->master->send(); err) {
             if (send_failures++ == 0)
                 LOG(WARNING) << "[ethercat] send failed on " << this->iface << ": "
@@ -457,7 +465,7 @@ void Engine::run() {
         rt.emplace(this->config.rt_manager->allocate({.enabled = true}));
         rt->apply();
     }
-    this->write_outputs(false);
+    this->write_outputs(false, full);
     send();
     while (true) {
         if (this->schedule_version.load(std::memory_order_acquire) != version) {
@@ -521,11 +529,11 @@ void Engine::run() {
         const auto &err = this->master->receive();
         if (err.matches(errors::FRAME_IN_FLIGHT)) {
             taking = false;
-            this->write_outputs(false);
+            this->write_outputs(false, full);
             send();
             continue;
         }
-        const auto frame_sent_at = in_flight.front();
+        const auto [frame_sent_at, frame_version] = in_flight.front();
         in_flight.erase(in_flight.begin());
         taking = !in_flight.empty();
         // The slaves latched these inputs when the frame passed them.
@@ -567,6 +575,9 @@ void Engine::run() {
                 dropped = &cycle_dropped;
             }
         }
+        full = !err;
+        if (full || dropped != nullptr)
+            this->passed_version.store(frame_version, std::memory_order_release);
         // After the slaves reach OP, a short frame carries the DC time only when it
         // passes a reference clock in OP. SOEM repeats the last DC time otherwise.
         const auto &ref = this->image.reference_clock;
@@ -616,7 +627,7 @@ void Engine::run() {
         }
 
         if (taking) continue;
-        this->write_outputs(false);
+        this->write_outputs(false, full);
         send();
     }
     const auto take_in_flight = [&] {
@@ -637,7 +648,7 @@ void Engine::run() {
     // once.
     take_in_flight();
     // Sends the stop values of the last writer to close before the slaves leave OP.
-    this->write_outputs(true);
+    this->write_outputs(true, full);
     send();
     const auto last_err = take_in_flight();
     if (last_err && !shortfall(last_err))
@@ -653,6 +664,7 @@ void Engine::supervise() {
     std::vector<slave::Health> last;
     Outage published;
     while (this->bus.running()) {
+        const auto passed = this->passed_version.load(std::memory_order_acquire);
         auto health = this->master->check(this->bus);
         for (const auto &[pos, left]: this->left_out)
             health.push_back({.position = pos, .refusal = left.refusal});
@@ -722,6 +734,7 @@ void Engine::supervise() {
                 output->update(next);
             published = std::move(next);
         }
+        this->settle_commands(passed);
         {
             std::lock_guard health_lock(this->health_mu);
             this->slave_health = health;
@@ -746,6 +759,11 @@ x::errors::Error Engine::start_locked(
             std::lock_guard lock(this->write_mu);
             this->write_staging.assign(image.outputs.size(), 0);
             this->write_active.assign(image.outputs.size(), 0);
+            this->write_taken.assign(image.outputs.size(), 0);
+            this->write_unconfirmed.assign(image.outputs.size(), 0);
+            this->unconfirmed_version = this->write_version;
+            this->unconfirmed_at = this->config.host_clock.steady();
+            this->next_drop.reset();
         }
         this->publish_schedule_locked(mhz);
         this->starting.store(true, std::memory_order_release);
@@ -1139,12 +1157,90 @@ void Engine::reschedule_locked() {
     );
 }
 
-void Engine::write_outputs(const bool wait) {
+void Engine::write_outputs(const bool wait, const bool full) {
     std::unique_lock lock(this->write_mu, std::try_to_lock);
     if (!lock.owns_lock() && wait) lock.lock();
-    if (lock.owns_lock()) this->write_active = this->write_staging;
+    if (lock.owns_lock()) {
+        if (this->next_drop && !full)
+            if (const auto now = this->config.host_clock.steady();
+                now >= *this->next_drop)
+                this->drop_commands_locked(now);
+        this->write_active = this->write_staging;
+        this->active_version = this->write_version;
+    }
     const auto outputs = this->image.outputs;
     std::memcpy(outputs.data(), this->write_active.data(), this->write_active.size());
+}
+
+void Engine::drop_commands_locked(const hs_clock::time_point now) {
+    this->next_drop.reset();
+    for (const auto &output: this->outputs)
+        for (size_t i = 0; i < output->commands.size(); ++i) {
+            auto &command = output->commands[i];
+            if (!command.at ||
+                !output->slaves[command.slave].out.load(std::memory_order_relaxed))
+                continue;
+            const auto drop_at = *command.at + common::MAX_COMMAND_AGE.chrono();
+            if (now < drop_at) {
+                this->next_drop = std::min(this->next_drop.value_or(drop_at), drop_at);
+                continue;
+            }
+            const auto &offset = output->offsets[i];
+            const auto bits = output->entries[i].bit_length;
+            const auto *taken = this->write_taken.data() + offset.byte;
+            for (auto *image: {&this->write_staging, &this->write_unconfirmed})
+                telem::copy_pdo(image->data() + offset.byte, taken, offset.bit, bits);
+            command.at.reset();
+            command.dropped = true;
+            output->drops_changed = true;
+        }
+}
+
+void Engine::settle_commands(const uint64_t passed) {
+    std::vector<std::shared_ptr<Output>> changed;
+    {
+        std::lock_guard lock(this->write_mu);
+        const auto now = this->config.host_clock.steady();
+        // A slave that stays in OP has its outputs, even when another fault keeps each
+        // cycle from proving it.
+        const bool confirmed = passed >= this->unconfirmed_version ||
+                               now - this->unconfirmed_at >=
+                                   common::MAX_COMMAND_AGE.chrono();
+        if (confirmed) {
+            for (const auto &output: this->outputs)
+                for (size_t i = 0; i < output->commands.size(); ++i) {
+                    auto &command = output->commands[i];
+                    if (output->slaves[command.slave].out.load(
+                            std::memory_order_relaxed
+                        ))
+                        continue;
+                    const auto &offset = output->offsets[i];
+                    telem::copy_pdo(
+                        this->write_taken.data() + offset.byte,
+                        this->write_unconfirmed.data() + offset.byte,
+                        offset.bit,
+                        output->entries[i].bit_length
+                    );
+                    if (!command.at || command.version > this->unconfirmed_version)
+                        continue;
+                    command.at.reset();
+                    if (std::exchange(command.dropped, false))
+                        output->drops_changed = true;
+                }
+            this->write_unconfirmed = this->write_staging;
+            this->unconfirmed_version = this->write_version;
+            this->unconfirmed_at = now;
+        }
+        this->drop_commands_locked(now);
+        for (const auto &output: this->outputs)
+            if (std::exchange(output->drops_changed, false)) changed.push_back(output);
+    }
+    if (changed.empty()) return;
+    // A writer that closed since then must not get the call.
+    std::lock_guard lock(this->outputs_mu);
+    for (const auto &output: changed)
+        if (output->changed && std::ranges::contains(this->outputs, output))
+            output->changed();
 }
 
 x::errors::Error Engine::cycle_error() const {
@@ -1188,13 +1284,15 @@ void Engine::close_output(const std::shared_ptr<Output> &output) {
         for (size_t i = 0; i < output->entries.size(); ++i) {
             const auto &entry = output->entries[i];
             const auto &offset = output->offsets[i];
-            telem::write_pdo_from_value(
-                this->write_staging.data() + offset.byte,
-                offset.bit,
-                entry.bit_length,
-                entry.data_type,
-                output->stop_values[i]
-            );
+            for (auto *image:
+                 {&this->write_staging, &this->write_taken, &this->write_unconfirmed})
+                telem::write_pdo_from_value(
+                    image->data() + offset.byte,
+                    offset.bit,
+                    entry.bit_length,
+                    entry.data_type,
+                    output->stop_values[i]
+                );
         }
     }
     this->reschedule_locked();
@@ -1403,8 +1501,19 @@ std::pair<std::unique_ptr<Engine::Writer>, x::errors::Error> Engine::open_writer
         .slaves = std::vector<Output::Slave>(slaves.size()),
         .changed = std::move(changed),
     });
+    output->commands.reserve(output->entries.size());
+    for (const auto &entry: output->entries) {
+        const auto slave = std::ranges::find(
+            slaves,
+            entry.slave_position,
+            [](const auto &s) { return s.first; }
+        );
+        output->commands.push_back(
+            {.slave = static_cast<size_t>(slave - slaves.begin())}
+        );
+    }
     {
-        std::scoped_lock lock(this->outputs_mu, this->outage_mu);
+        std::scoped_lock lock(this->write_mu, this->outputs_mu, this->outage_mu);
         for (size_t i = 0; i < slaves.size(); ++i) {
             auto &slave = output->slaves[i];
             std::tie(slave.position, slave.name) = slaves[i];

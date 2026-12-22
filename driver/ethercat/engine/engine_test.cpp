@@ -2966,6 +2966,253 @@ TEST_F(EngineTest, WriterWarnsWhileItsSlaveIsOutOfOP) {
     EXPECT_EQ(changes.load(), 2);
 }
 
+/// @brief runs the engine on the host clock with a jump that a spec adds, so a command
+/// gets old at once while the bus and the supervisor run at their real pace.
+class EngineCommandAgeTest : public EngineTest {
+protected:
+    const std::shared_ptr<std::atomic<int64_t>>
+        jumped = std::make_shared<std::atomic<int64_t>>(0);
+    std::atomic<int> changes{0};
+
+    void SetUp() override {
+        this->master = std::make_shared<testutil::Master>();
+        this->master->add_slave(io_slave(0));
+        this->master->add_slave(io_slave(1));
+        Config cfg;
+        cfg.host_clock = x::loop::HostClock(
+            x::loop::Clock{
+                .now =
+                    [jumped = this->jumped] {
+                        return std::chrono::steady_clock::now() +
+                               std::chrono::nanoseconds(jumped->load());
+                    },
+                .sleep = [](
+                             const x::telem::TimeSpan span
+                         ) { std::this_thread::sleep_for(span.chrono()); },
+            }
+        );
+        this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
+        this->brk.start();
+        this->cancel.start();
+    }
+
+    /// @brief moves the clock of the engine forward by span.
+    void jump(const x::telem::TimeSpan span) const {
+        this->jumped->fetch_add(span.nanoseconds());
+    }
+
+    /// @brief opens a writer of the 16-bit output of each slave, slave 0 first.
+    std::unique_ptr<Engine::Writer> open_writer() {
+        return ASSERT_NIL_P(this->engine->open_writer(
+            {{OUT_I16, int16_t{0}}, {on_slave(OUT_I16, 1), int16_t{-3}}},
+            x::telem::Rate(100),
+            this->engine->begin_start(this->cancel),
+            [this] { ++this->changes; }
+        ));
+    }
+
+    static void
+    command(const Engine::Writer &writer, const size_t entry, const int16_t value) {
+        const auto tx = writer.open_tx();
+        ASSERT_NIL(tx.write(entry, value));
+    }
+
+    /// @returns the 16-bit output that the latest frame holds for the slave.
+    [[nodiscard]] int16_t sent(const uint16_t position) const {
+        return this->master->get_output<int16_t>(position * SLAVE_IMAGE_SIZE);
+    }
+
+    /// @brief waits for enough state checks to show that the slaves in OP took the
+    /// outputs of now.
+    void wait_until_taken() const {
+        const auto checks = this->master->call_count("check");
+        ASSERT_EVENTUALLY_GE(this->master->call_count("check"), checks + 4);
+    }
+
+    /// @brief takes slave 1 off the bus and waits until the engine sees it.
+    void lose_second() const {
+        this->master->set_slave_lost(1, true);
+        ASSERT_EVENTUALLY_TRUE(this->second_lost());
+    }
+
+    /// @brief returns slave 1 to the bus and waits until the engine sees it.
+    void return_second() const {
+        this->master->set_slave_lost(1, false);
+        ASSERT_EVENTUALLY_TRUE(!this->second_lost());
+    }
+};
+
+/// @brief it should not send a command to a slave that returns more than 5 s after the
+/// command, and should leave the outputs of the other slaves as they are.
+TEST_F(EngineCommandAgeTest, SlaveThatReturnsLateDoesNotGetAnOldCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 0, 7);
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 0, 8);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+    EXPECT_EQ(this->sent(0), 8);
+}
+
+/// @brief it should send a command to a slave that returns within 5 s.
+TEST_F(EngineCommandAgeTest, SlaveThatReturnsInTimeGetsTheCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    this->jump(x::telem::SECOND * 2);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 9);
+    this->return_second();
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 9);
+}
+
+/// @brief it should drop a command that came just before the engine saw the slave
+/// leave, since the slave may not have taken it.
+TEST_F(EngineCommandAgeTest, CommandJustBeforeALossIsDropped) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->set_slave_lost(1, true);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_TRUE(this->second_lost());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+}
+
+/// @brief it should drop an old command on time while the supervisor waits for the
+/// recovery of a slave.
+TEST_F(EngineCommandAgeTest, OldCommandIsDroppedWhileTheSupervisorRecovers) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->hold_recover();
+    x::defer::defer release([this] { this->master->release_recover(); });
+    this->master->set_shortfall(2);
+    this->master->set_slave_state(1, slave::State::INIT);
+    this->master->wait_until_recovering();
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 4);
+    const auto receives = this->master->call_count("receive");
+    ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 5);
+    EXPECT_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 2);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+}
+
+/// @brief it should keep a command that a slave took, however old it is when the slave
+/// leaves.
+TEST_F(EngineCommandAgeTest, CommandThatASlaveTookStaysThroughAnOutage) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 10);
+    this->lose_second();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+    EXPECT_TRUE(writer->dropped().empty());
+}
+
+/// @brief it should keep a command of a slave that stayed in OP for 5 s while each
+/// cycle failed for another reason.
+TEST_F(EngineCommandAgeTest, CommandOfASlaveInOPStaysWhenCyclesFail) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->master->inject_receive_error(
+        x::errors::Error(errors::WORKING_COUNTER_ERROR, "short")
+    );
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 6);
+    this->wait_until_taken();
+    this->jump(x::telem::SECOND * 6);
+    this->wait_until_taken();
+    this->lose_second();
+    this->jump(x::telem::SECOND * 10);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 5);
+}
+
+/// @brief it should go back to the value that the slave took, not to an earlier
+/// command that it missed too.
+TEST_F(EngineCommandAgeTest, DropGoesBackPastEachMissedCommand) {
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    this->jump(x::telem::SECOND * 3);
+    command(*writer, 1, 11);
+    this->jump(x::telem::SECOND * 3);
+    this->wait_until_taken();
+    EXPECT_EQ(this->sent(1), 11);
+    this->jump(x::telem::SECOND * 3);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 5);
+}
+
+/// @brief it should name the entry of a dropped command and tell the writer, until the
+/// slave takes a later command.
+TEST_F(EngineCommandAgeTest, WriterNamesADroppedCommandUntilTheSlaveTakesALaterOne) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->lose_second();
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), 1);
+    command(*writer, 1, 9);
+    EXPECT_TRUE(writer->dropped().empty());
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), 2);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    command(*writer, 1, 10);
+    this->wait_until_taken();
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 0);
+    this->return_second();
+    this->wait_until_taken();
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+    EXPECT_EQ(
+        writer->warning(),
+        "Module 1 (Slave1) returned, and the Driver did not send it the dropped "
+        "commands."
+    );
+    const auto before = this->changes.load();
+    command(*writer, 1, 12);
+    ASSERT_EVENTUALLY_TRUE(writer->dropped().empty());
+    ASSERT_EVENTUALLY_EQ(this->changes.load(), before + 1);
+    EXPECT_EQ(this->sent(1), 12);
+}
+
+/// @brief it should go back to the stop value of the closed writer when a new writer
+/// commands a slave that is out.
+TEST_F(EngineCommandAgeTest, DropGoesBackToTheStopValueOfAClosedWriter) {
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
+    auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->lose_second();
+    command(*writer, 1, 9);
+    writer.reset();
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -3);
+    writer = this->open_writer();
+    command(*writer, 1, 11);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 11);
+    this->jump(x::telem::SECOND * 10);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), -3);
+}
+
 /// @brief it should not tell a writer that another slave left OP.
 TEST_F(EngineTest, WriterIgnoresAnotherSlaveOutOfOP) {
     this->master->add_slave(io_slave(1));

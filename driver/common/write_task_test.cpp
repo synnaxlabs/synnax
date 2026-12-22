@@ -1705,6 +1705,7 @@ TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
 class HoldingSink final : public Sink {
     std::mutex mu;
     Warning held;
+    std::vector<synnax::channel::Key> dropped_channels;
 
 public:
     /// @brief the frames the sink wrote.
@@ -1758,6 +1759,20 @@ public:
         if (!this->running) ++this->stopped_reads;
         std::lock_guard lock(this->mu);
         return this->held;
+    }
+
+    std::vector<synnax::channel::Key> held_drops() override {
+        std::lock_guard lock(this->mu);
+        return this->dropped_channels;
+    }
+
+    /// @brief reports the channels of the commands that the sink dropped by itself.
+    void drop(std::vector<synnax::channel::Key> channels) {
+        {
+            std::lock_guard lock(this->mu);
+            this->dropped_channels = std::move(channels);
+        }
+        this->warning_changed();
     }
 
     /// @brief holds warning, as the hardware thread of a sink does.
@@ -1845,6 +1860,31 @@ TEST(TestCommonWriteTask, ShowsAHeldWarningBesideADroppedCommand) {
     EXPECT_EQ(w.message(), "Dropped command");
     w.sink->hold({});
     ASSERT_NO_FATAL_FAILURE(wait_for(dropped));
+}
+
+/// @brief it should name a command that the sink dropped by itself, through a later
+/// write that the hardware has not taken, until the sink clears it.
+TEST(TestCommonWriteTask, NamesACommandThatTheSinkDropped) {
+    HoldingWrite w({1});
+    w.sink->drop({1});
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.sink->writes->size(), 1);
+    ASSERT_EVENTUALLY_EQ_F(
+        [&] { return w.description(); },
+        std::string(
+            "The hardware did not take the last command on channel 1 within 5 s. "
+            "Check the hardware, then send the command again."
+        )
+    );
+    EXPECT_EQ(w.message(), "Dropped command");
+    w.sink->drop({});
+    // A status can wait out the window of the one before it.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        w.message() != "Dropped command",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
 }
 
 /// @brief it should show a failed write of the commands that the sink held at the

@@ -186,6 +186,9 @@ write tasks, with these limits:
 - A target with a period sends its newest values again at its next period.
 - An NI write task stops with an error after about 17 minutes of failed tries. Start it
   again.
+- An EtherCAT write task drops a command after 5 seconds too, but only for the module
+  that is lost. When the module returns, an output with a dropped command takes the
+  value from before that command. The task does not show "Skipped earlier commands".
 - A command can arrive twice when the connection is lost before the hardware answers.
 - When a cable is pulled, a TCP or WebSocket connection can look healthy for a time. The
   commands of that time can arrive late, with no warning, when the link returns.

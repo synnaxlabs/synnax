@@ -170,6 +170,13 @@ public:
         return unapplied_warning(this->writer->unapplied());
     }
 
+    [[nodiscard]] std::vector<synnax::channel::Key> held_drops() override {
+        std::vector<synnax::channel::Key> channels;
+        for (const auto i: this->writer->dropped())
+            channels.push_back(this->cfg.outputs[i]->command_key);
+        return channels;
+    }
+
     x::errors::Error write(x::telem::Frame &frame) override {
         const auto &commands = this->convert(frame);
         const auto tx = this->writer->open_tx();

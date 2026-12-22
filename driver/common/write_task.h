@@ -295,6 +295,13 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
+    /// @brief returns the channel of each command that the sink dropped by itself after
+    /// write() took it, because the hardware did not take it within MAX_COMMAND_AGE. A
+    /// channel stays until the hardware takes a later command of it. The task names the
+    /// channels in its "Dropped command" warning. Called as held_warning() is, so the
+    /// sink reports a change with warning_changed().
+    [[nodiscard]] virtual std::vector<synnax::channel::Key> held_drops() { return {}; }
+
     /// @brief ends the commands that the sink still holds or sends in the background,
     /// by writing them or dropping them. The task calls it after the last write() and
     /// before stop().
@@ -440,16 +447,20 @@ class WriteTask final : public driver::task::Task {
         /// commands, with the held warning of the internal sink. Requires logged_mu.
         [[nodiscard]] Warning standing_locked() const {
             auto held = this->internal->held_warning();
-            if (this->dropped_names.empty() && this->skipped_names.empty()) return held;
-            auto lost = this->lost_locked();
+            auto dropped = this->dropped_names;
+            for (const auto channel: this->internal->held_drops())
+                this->add_name(dropped, channel);
+            if (dropped.empty() && this->skipped_names.empty()) return held;
+            auto lost = this->lost_locked(dropped);
             if (!held.empty())
                 lost.description += " " + held.message + ": " + held.description;
             return lost;
         }
 
-        /// @returns the warning about the dropped and skipped commands, of which there
-        /// is at least one. Requires logged_mu.
-        [[nodiscard]] Warning lost_locked() const {
+        /// @returns the warning about the skipped commands and those in dropped, of
+        /// which there is at least one. Requires logged_mu.
+        [[nodiscard]] Warning
+        lost_locked(const std::map<synnax::channel::Key, std::string> &dropped) const {
             std::string skips;
             if (!this->skipped_names.empty())
                 skips = "The hardware took the last command on " +
@@ -457,16 +468,16 @@ class WriteTask final : public driver::task::Task {
                         ", but may have missed earlier ones, which came while it was "
                         "away or busy. Check its state, and send them again if you "
                         "need them.";
-            if (this->dropped_names.empty())
+            if (dropped.empty())
                 return {.message = "Skipped earlier commands", .description = skips};
-            const bool one = this->dropped_names.size() == 1;
+            const bool one = dropped.size() == 1;
             auto description = std::format(
                 "The hardware did not take the last {} on {} within {:g} s.",
                 one ? "command" : "commands",
-                join(this->dropped_names),
+                join(dropped),
                 this->p.max_command_age.seconds()
             );
-            if (this->dropped_err)
+            if (!this->dropped_names.empty() && this->dropped_err)
                 description += " " + error_sentence(this->dropped_err);
             description += std::string(" Check the hardware, then send the ") +
                            (one ? "command" : "commands") + " again.";
