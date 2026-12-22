@@ -20,6 +20,7 @@ import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
+import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
@@ -86,6 +87,7 @@ describe("RTSP.Camera.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText(/^Username/, { selector: "input" }), {
       target: { value: "viewer" },
     });
+    expect(await findDialogTriggerByText("No secret")).toBeTruthy();
     pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a camera");
@@ -125,6 +127,34 @@ describe("RTSP.Camera.useConnectModal", () => {
       address: { host: "10.0.0.7", port: 8554 },
       auth,
     });
+  });
+
+  it("should save an edited name, transport, and login with no password", async () => {
+    const camera = await createOnRunningRack({
+      auth: { type: "username", username: "viewer" },
+    });
+    cameras.push(camera.key);
+    const { result } = await renderModalOpener(
+      RTSP.Camera.useConnectModal,
+      [{ deviceKey: camera.key }],
+      { client },
+    );
+    const name = uniqueName("camera");
+    fireEvent.change(await screen.findByDisplayValue(camera.name), {
+      target: { value: name },
+    });
+    fireEvent.change(screen.getByDisplayValue("viewer"), {
+      target: { value: "operator" },
+    });
+    await selectFromDropdown("Plaintext", "TLS");
+    pressSubmit();
+    expect(await result()).toBe(camera.key);
+    const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
+    expect(stored).toMatchObject({
+      name,
+      transport: { type: "tls", serverTrust: { type: "system_roots" } },
+    });
+    expect(stored.auth).toEqual({ type: "username", username: "operator" });
   });
 
   it("should keep the streams that the camera binds", async () => {

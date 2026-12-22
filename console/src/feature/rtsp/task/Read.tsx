@@ -44,7 +44,10 @@ interface ContentProps {
 const Content = ({ device: camera }: ContentProps): ReactElement => {
   const bound = boundChannel(camera, PForm.useFieldValue(path.config.path));
   const name = newChannelName(camera);
-  const [planned] = Task.useChannelPlans([name], (planner) => [planner.claim(name)]);
+  // A deploy adds a read and takes a name, so the name is planned again after it.
+  const [planned] = Task.useChannelPlans([{ name, reads: camera.reads }], (planner) => [
+    planner.claim(name),
+  ]);
   return (
     <PForm.Sections className={CSS.B("rtsp-read")}>
       <PForm.Section title="Stream">
@@ -111,4 +114,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

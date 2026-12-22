@@ -25,7 +25,7 @@ const warnOfPassword = ({ value, issues }: z.core.ParsePayload<string>) => {
     continue: true,
     code: "custom",
     message:
-      "Everyone who can see this task can read the password in the path. Set it on the camera instead.",
+      "Everyone who can see this task can read the password in the path. Set it in the connection of the camera instead.",
     params: { variant: "warning" },
     input: value,
   });

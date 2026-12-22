@@ -29,8 +29,10 @@ import {
   clickDeploy,
   clickFailedDeploy,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 import { createTestClientWithGrants } from "@/testutil";
 
@@ -117,7 +119,13 @@ describe("RTSP read form", async () => {
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
     expect(await screen.findByText(ch.name)).toBeTruthy();
-    await deployAndAwaitTask(client, container, t.key, RTSP.Task.READ_SCHEMAS);
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      t.key,
+      RTSP.Task.READ_SCHEMAS,
+    );
+    expect(deployed.rack).toBe(rack.key);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(stored.reads).toEqual(reads);
     const { name } = camera;
@@ -135,6 +143,36 @@ describe("RTSP read form", async () => {
     expect(await screen.findByText(`${camera.name}_video`)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/^Path/), { target: { value: "/sub" } });
     expect(await screen.findByText(ch.name)).toBeTruthy();
+  });
+
+  it("should number the channel of a new path after a deploy took the name", async () => {
+    const camera = await createCamera(client, rack.key);
+    const t = await createRead({ device: camera.key, path: "/main" });
+    const { container } = await renderRead(t.key);
+    await deployAndAwaitTask(client, container, t.key, RTSP.Task.READ_SCHEMAS);
+    fireEvent.change(screen.getByLabelText(/^Path/), { target: { value: "/sub" } });
+    expect(await screen.findByText(`${camera.name}_video_2`)).toBeTruthy();
+  });
+
+  it("should warn of a password in the path and still deploy", async () => {
+    const camera = await createCamera(client, rack.key);
+    const path = "/live?user=viewer&password=x";
+    const t = await createRead({ device: camera.key, path });
+    const { container } = await renderRead(t.key);
+    await deployAndAwaitTask(client, container, t.key, RTSP.Task.READ_SCHEMAS);
+    expect(await screen.findByText(/can read the password in the path/)).toBeTruthy();
+    const { reads } = await client.rtsp.cameras.retrieve({ key: camera.key });
+    expect(reads.map((r) => r.path)).toEqual([path]);
+  });
+
+  it("should name the device in the redeploy tooltip", async () => {
+    const camera = await createCamera(client, rack.key);
+    const t = await createRead({ device: camera.key, path: "/live" });
+    await renderRead(t.key);
+    await reportTaskRunning(client, t, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
+    );
   });
 
   it("should delete the new channel when the camera refuses the binding", async () => {
