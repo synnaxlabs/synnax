@@ -1444,6 +1444,64 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
+			It(
+				"Should give an output for each sample of two channels with no index in "+
+					"one time group",
+				func(ctx SpecContext) {
+					bases := []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+					}
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+					})).To(Succeed())
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s - %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}))
+					flushChanges(ctx)
+					sOutlet := openStream(calc.Key())
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					a, b := bases[0].Key(), bases[1].Key()
+					w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{a, b},
+						TimeGroups:     []channel.Keys{{a, b}},
+						ControlSubject: testSubject,
+					}))
+					defer func() { Expect(w.Close()).To(Succeed()) }()
+					clock := w.Clocks()[a]
+					Expect(w.Clocks()[b]).To(Equal(clock))
+					for first := telem.TimeStamp(1); first < 7; first += 3 {
+						stamps := telem.NewSeriesSecondsTSV(first, first+1, first+2)
+						v := float32(first)
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{clock, a, b},
+							[]telem.Series{
+								stamps,
+								telem.NewSeriesV(10*v, 10*v+10, 10*v+20),
+								telem.NewSeriesV(v, v+1, v+2),
+							},
+						))).To(BeTrue())
+						var res framer.StreamerResponse
+						Eventually(sOutlet.Outlet()).Should(Receive(&res))
+						Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesDataV(9*v, 9*v+9, 9*v+18),
+						))
+						Expect(res.Frame.TimeOf(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesData(stamps),
+						))
+					}
+				},
+			)
+
 			It("Should give an output for each sample of the first frame", func(
 				ctx SpecContext,
 			) {
