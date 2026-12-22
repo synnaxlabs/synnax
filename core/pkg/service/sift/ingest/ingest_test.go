@@ -119,6 +119,24 @@ func (r *recorder) runRetryErrors() []error {
 	return append([]error(nil), r.runRetries...)
 }
 
+// persist stores series with a writer that streams nothing.
+func persist(
+	ctx context.Context,
+	start telem.TimeStamp,
+	keys channel.Keys,
+	series ...telem.Series,
+) {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           keys,
+		Start:          start,
+		Mode:           framer.WriterModePersistOnly,
+		ControlSubject: testSubject,
+	}))
+	Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
 // at returns the timestamp s seconds after the epoch.
 func at(s int) telem.TimeStamp { return telem.TimeStamp(s) * telem.SecondTS }
 
@@ -318,6 +336,20 @@ var _ = Describe("Engine", func() {
 		Eventually(func() telem.TimeStamp {
 			return rec.last().Through
 		}).Should(BeNumerically(">", start))
+	}
+
+	// liveConfig returns a config with which only the live path sends samples once the
+	// engine is live, since no checkpoint reads from storage. The connection records
+	// what the engine sends.
+	liveConfig := func() (ingest.Config, *sentConn) {
+		sent := &sentConn{
+			ClientConnInterface: conn,
+			sent:                make(map[int][]telem.TimeStamp),
+		}
+		return ingest.Config{
+			Conn:               sent,
+			CheckpointInterval: telem.Hour,
+		}, sent
 	}
 
 	Describe("DefaultConfig", func() {
@@ -525,6 +557,61 @@ var _ = Describe("Engine", func() {
 				point(at(2), float32(2.5)),
 			}))
 		})
+
+		DescribeTable("Should take the stored types of a channel from its own start",
+			func(
+				ctx SpecContext,
+				since func(idx, ch, idle channel.Channel) channel.Key,
+				dropped int,
+			) {
+				idx, idleIdx := createIndex(ctx), createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float32T)
+				idle := createData(ctx, idleIdx, telem.Float32T)
+				writeAs(ctx, idx, ch, 1, telem.NewSeriesV("open"))
+				writeAs(ctx, idx, ch, 3, telem.NewSeriesV[float32](2.5))
+				e := open(ctx, channel.Keys{ch.Key(), idle.Key()}, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Since: map[channel.Key]telem.TimeStamp{
+						since(idx, ch, idle): at(0),
+					},
+				})
+				Expect(e.Dropped()).To(HaveLen(dropped))
+			},
+			Entry("With an earlier start of its index",
+				func(idx, _, _ channel.Channel) channel.Key { return idx.Key() }, 1),
+			Entry("With an earlier start of its own",
+				func(_, ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
+			Entry(
+				"With an earlier start of a channel on another index",
+				func(_, _, idle channel.Channel) channel.Key { return idle.Index() },
+				0,
+			),
+		)
+
+		It("Should take the stored types of a channel from the start of its fill",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				mixed := createData(ctx, idx, telem.Float32T)
+				kept := createData(ctx, idx, telem.Float32T)
+				writeAs(ctx, idx, mixed, 1, telem.NewSeriesV("open"))
+				fills := ingest.NewFills()
+				fills.Track(map[channel.Key]channel.Key{
+					mixed.Key(): idx.Key(),
+					kept.Key():  idx.Key(),
+				})
+				fills.Start(at(0), ingest.Fill{
+					Channel:   idx.Key(),
+					TimeRange: telem.TimeRange{Start: at(1), End: at(2)},
+				})
+				e := open(ctx, channel.Keys{mixed.Key(), kept.Key()}, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Fills:     fills,
+				})
+				Expect(e.Dropped()).To(HaveExactElements(
+					MatchError(ContainSubstring(mixed.Name)),
+				))
+			},
+		)
 
 		It("Should leave out a channel with text and numbers, and send the others",
 			func(ctx SpecContext) {
@@ -1393,20 +1480,6 @@ var _ = Describe("Engine", func() {
 				return open(ctx, keys, ingest.Config{
 					CheckpointInterval: 50 * telem.Millisecond,
 				})
-			}
-
-			// liveConfig returns a config with which only the live path sends samples
-			// once the engine is live, since no checkpoint reads from storage. The
-			// connection records what the engine sends.
-			liveConfig := func() (ingest.Config, *sentConn) {
-				sent := &sentConn{
-					ClientConnInterface: conn,
-					sent:                make(map[int][]telem.TimeStamp),
-				}
-				return ingest.Config{
-					Conn:               sent,
-					CheckpointInterval: telem.Hour,
-				}, sent
 			}
 
 			// openProbe returns a channel whose samples storage never holds, and a
@@ -2656,6 +2729,101 @@ var _ = Describe("Engine", func() {
 					Expect(server.Points("stand", other.Name)).To(HaveLen(2))
 					Expect(server.Invalid()).To(BeEmpty())
 				})
+
+			It("Should send the earlier values of a channel before a later one that "+
+				"fills a gap", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				cfg, sent := liveConfig()
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, cfg)
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				timesOf := func(place int) func() []telem.TimeStamp {
+					return func() []telem.TimeStamp { return sent.times(place) }
+				}
+				// Storage never holds these samples, so one that the engine sends shows
+				// that it is live.
+				keys := channel.Keys{idx.Key(), other.Key()}
+				probe := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          at(1),
+					Mode:           framer.WriterModeStreamOnly,
+					ControlSubject: testSubject,
+				}))
+				ts := at(1)
+				Eventually(func(g Gomega) {
+					ts += telem.MillisecondTS
+					g.Expect(probe.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(ts), telem.NewSeriesV(0.0),
+					}))).To(BeTrue())
+					g.Expect(sent.times(1)).ToNot(BeEmpty())
+				}).Should(Succeed())
+				Expect(probe.Close()).To(Succeed())
+				writeOther := func(s int) {
+					GinkgoHelper()
+					write(
+						ctx,
+						idx,
+						[]telem.TimeStamp{at(s)},
+						map[channel.Key]telem.Series{
+							other.Key(): telem.NewSeriesV(float64(s)),
+						},
+					)
+				}
+				writeOther(100)
+				Eventually(timesOf(1)).Should(ContainElement(at(100)))
+				persist(ctx, at(100), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				persist(
+					ctx,
+					at(101),
+					channel.Keys{idx.Key(), ch.Key()},
+					telem.NewSeriesV(at(101)),
+					telem.NewSeriesV(2.0),
+				)
+				writeOther(102)
+				Eventually(timesOf(1)).Should(ContainElement(at(102)))
+				Expect(sent.times(0)).To(Equal([]telem.TimeStamp{at(100), at(101)}))
+				Expect(stop()).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(100), 1.0),
+					point(at(101), 2.0),
+				}))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send the earlier values of a channel before a later one that a "+
+				"checkpoint finds in storage", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
+					map[channel.Key]telem.Series{
+						other.Key(): telem.NewSeriesV(10.0, 20.0),
+					})
+				Eventually(func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}).Should(HaveLen(2))
+				// No live frame carries these values, so nothing marks the channel.
+				persist(ctx, at(1), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				persist(
+					ctx,
+					at(3),
+					channel.Keys{idx.Key(), ch.Key()},
+					telem.NewSeriesV(at(3)),
+					telem.NewSeriesV(3.0),
+				)
+				Eventually(func() []fake.Point {
+					return server.Points("stand", ch.Name)
+				}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(3), 3.0)}))
+				Expect(stop()).To(Succeed())
+				Expect(server.Points("stand", other.Name)).To(HaveLen(2))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
 
 			It("Should send the values of a channel that go past the stamps of an "+
 				"open writer of its index", func(ctx SpecContext) {

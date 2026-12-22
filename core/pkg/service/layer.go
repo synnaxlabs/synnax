@@ -1797,7 +1797,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	if l.siftFactory, err = sift.OpenFactory(sift.FactoryConfig{
+	if l.siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,

@@ -74,6 +74,16 @@ type UploadDetails struct {
 	Samples uint64 `json:"samples" msgpack:"samples"`
 }
 
+// Fill is a span of data that was stored behind the position of a stream, and that Sift
+// has not confirmed.
+type Fill struct {
+	// Channel is the channel whose data arrived late. An index stands for every channel
+	// of the task on it.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// TimeRange is the span of the late data.
+	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+}
+
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.
 type StreamDetails struct {
 	// Start is the time the task started to send from, so a range that ends at or
@@ -88,4 +98,7 @@ type StreamDetails struct {
 	// values Sift has not confirmed. It is empty while every channel arrives with its
 	// index.
 	Behind []ChannelPosition `json:"behind" msgpack:"behind"`
+	// Fills holds the late data that Sift has not confirmed. It is empty while no data
+	// arrives behind the positions.
+	Fills []Fill `json:"fills" msgpack:"fills"`
 }

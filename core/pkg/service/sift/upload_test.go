@@ -806,7 +806,7 @@ var _ = Describe("Upload", func() {
 		idle := func(ctx context.Context) *sift.Factory {
 			GinkgoHelper()
 			Expect(dt.Stop(ctx)).To(Succeed())
-			idle := MustOpen(sift.OpenFactory(factoryConfig()))
+			idle := MustOpen(sift.OpenFactory(ctx, factoryConfig()))
 			f = idle
 			return idle
 		}
