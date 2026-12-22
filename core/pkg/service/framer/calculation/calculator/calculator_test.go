@@ -34,13 +34,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // saveReport saves every status a Group reports.
@@ -189,44 +189,155 @@ var _ = Describe("Calculator", Ordered, func() {
 	})
 
 	Describe("History", func() {
-		It("Should fail a step that leaves an input with more samples than the join "+
-			"holds, with an error that names its channel", func(ctx SpecContext) {
-			indexes := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
-				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
-			}
-			bases := []channel.Channel{
-				{Name: UniqueChannelName(), DataType: telem.Int64T},
-				{Name: UniqueChannelName(), DataType: telem.Int64T},
-			}
-			createInputs(ctx, &indexes, &bases)
-			c, _ := open(ctx, nil, nil, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-				Primary:    new(bases[0].Key()),
-			}, calculator.Config{
-				Until: func() telem.TimeStamp { return telem.TimeStampMax },
-			})
-			const n = 1<<16 + 1
-			stamps := make([]telem.TimeStamp, n)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(i + 1)
-			}
-			time := telem.NewSeries(stamps)
-			time.Alignment = telem.NewAlignment(1, 0)
-			data := telem.NewSeries(make([]int64, n))
-			data.Alignment = time.Alignment
-			Expect(c.Next(ctx, clocked(frame.NewMulti(
-				[]channel.Key{indexes[1].Key(), bases[1].Key()},
-				[]telem.Series{time, data},
-			)), frame.Frame{})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"channel "+bases[1].Name+" would hold more than 65536 samples",
-				)),
-			))
-		})
+		It(
+			"Should give each calculator of a chain one series of the outputs of the one "+
+				"before it, whatever their alignments step by",
+			func(ctx SpecContext) {
+				indexes := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+				}
+				createInputs(ctx, &indexes, &bases)
+				var (
+					keys = new(calculator.TimeKeys)
+					cfg  = calculator.Config{
+						TimeKeys: keys,
+						Until:    func() telem.TimeStamp { return telem.TimeStampMax },
+					}
+					openChain = func(expression string) (*calculator.Calculator, channel.Channel) {
+						return open(ctx, nil, nil, calctestutil.Calculation{
+							Name:       UniqueChannelName(),
+							DataType:   telem.Int64T,
+							Expression: "return " + expression,
+						}, cfg)
+					}
+				)
+				first, sum := openChain(bases[0].Name + " + " + bases[1].Name)
+				second, less := openChain(sum.Name + " - " + bases[0].Name)
+				third, more := openChain(less.Name + " + " + sum.Name)
+
+				// chunk is a chunk of both inputs, whose stamps are equal.
+				const n, begin = 50, 10
+				chunk := func(from int) frame.Frame {
+					stamps, data := make([]telem.TimeStamp, n), make([]int64, n)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(from+i+1) * telem.SecondTS
+						data[i] = int64(from + i)
+					}
+					fr := frame.Frame{}
+					for i := range bases {
+						time, values := telem.NewSeries(stamps), telem.NewSeries(data)
+						time.Alignment = telem.NewAlignment(1, uint32(from))
+						values.Alignment = time.Alignment
+						fr = fr.Append(indexes[i].Key(), time).
+							Append(bases[i].Key(), values)
+					}
+					return clocked(fr)
+				}
+
+				outputs := []struct {
+					c      *calculator.Calculator
+					ch     channel.Channel
+					scale  int64
+					number uint64
+					// weight counts a sample of the first input as 1 and of the second
+					// as 10.
+					weight uint64
+				}{{first, sum, 2, 2, 11}, {second, less, 1, 3, 12}, {third, more, 3, 5, 23}}
+				weigh := func(clock uint32) uint64 {
+					if channel.Key(clock) == indexes[0].Key() {
+						return 1
+					}
+					return 10
+				}
+				var (
+					seen telem.Alignment
+					// starts holds the alignment of the sample at begin of each output.
+					starts = make([]telem.Alignment, len(outputs))
+				)
+				for from := 0; from < 2*n; from += n {
+					var (
+						fr  = chunk(from)
+						out calculator.Output
+					)
+					for _, o := range outputs {
+						start := len(fr.RawKeys())
+						var err error
+						fr, _, err = o.c.Next(ctx, fr, fr)
+						Expect(err).ToNot(HaveOccurred())
+						out.Append(o.c, fr, start)
+						Expect(fr.Get(o.ch.Key()).Series).To(HaveLen(1))
+					}
+					at := fr.Get(sum.Key()).Series[0].Alignment
+					Expect(at).To(BeNumerically(">", seen))
+					seen = at
+					if from == 0 {
+						for _, o := range outputs {
+							own := uint32(compiler.OwnClock(o.ch.Key()))
+							Expect(keys.Start(own, fr, 0, (n+1)*telem.SecondTS)).
+								To(BeFalse())
+							Expect(keys.Start(own, fr, 0, begin*telem.SecondTS)).
+								To(BeTrue())
+						}
+					}
+					alignments, visits := keys.Alignments(out.Frame())
+					restored := split.Apart(out.Frame(), alignments)
+					for k, o := range outputs {
+						var (
+							values = restored.Get(o.ch.Key()).Series
+							times  = restored.Get(compiler.OwnClock(o.ch.Key())).Series
+						)
+						Expect(values).To(HaveLen(n))
+						Expect(times).To(HaveLen(n))
+						for i, s := range values {
+							Expect(s.Unmarshal[int64]()).
+								To(Equal([]int64{o.scale * int64(from+i)}))
+							stamp := telem.TimeStamp(from+i+1) * telem.SecondTS
+							Expect(times[i].Unmarshal[telem.TimeStamp]()).
+								To(Equal([]telem.TimeStamp{stamp}))
+							Expect(s.TimeRange).To(Equal(stamp.SpanRange(1)))
+							Expect(times[i].Alignment).To(Equal(s.Alignment))
+							if i > 0 {
+								Expect(uint64(s.Alignment - values[i-1].Alignment)).
+									To(Equal(o.number))
+							}
+						}
+						own := uint32(compiler.OwnClock(o.ch.Key()))
+						if from == 0 {
+							starts[k] = values[begin-1].Alignment
+						}
+						for i, key := range out.Frame().RawKeys() {
+							if key == o.ch.Key() || uint32(key) == own {
+								Expect(visits[i]).To(HaveExactElements(
+									calculator.Visit{First: starts[k], Count: n},
+								))
+							}
+						}
+						domain := values[0].Alignment.DomainIndex()
+						Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+						if from > 0 {
+							keys.Forget()
+							Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+						}
+					}
+				}
+				Expect(
+					keys.Sum(uint32(indexes[1].Key()), 1, weigh),
+				).To(Equal(uint64(10)))
+			},
+		)
 	})
 
 	Describe("Live", func() {
@@ -655,7 +766,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]int64{11, 22, 33},
 			)
 			wait := MustBeOk(g.Wait())
-			Expect(wait).To(Equal(arcjoin.Stop))
+			// An input has stopped once more than Stop passed.
+			Expect(wait).To(Equal(arcjoin.Stop + 1))
 			now = now.Add(wait)
 			of, changed := g.Next(ctx, frame.Frame{}, saveReport)
 			Expect(changed).To(BeTrue())
@@ -2251,8 +2363,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(channel.Key(own).Lease()).To(BeZero())
 				Expect(both.Get(c2.Key()).Series[0].Clock).ToNot(Equal(own))
 
-				out := calc1.AppendWritten(frame.Frame{}, first, len(input.RawKeys()))
-				out = calc2.AppendWritten(out, both, len(first.RawKeys()))
+				var output calculator.Output
+				output.Append(calc1, first, len(input.RawKeys()))
+				output.Append(calc2, both, len(first.RawKeys()))
+				out := output.Frame()
 				Expect(out.Get(clock).Series).To(ConsistOf(MatchSeriesData(stamps)))
 				Expect(out.Get(c1.Key()).Series).
 					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
@@ -2262,6 +2376,22 @@ var _ = Describe("Calculator", Ordered, func() {
 				for _, s := range out.Entries() {
 					Expect(s.Clock).To(Equal(uint32(clock)))
 				}
+
+				By("Holding each time once among many series")
+				for i := range 40 {
+					later := first.ShallowCopy()
+					for j := range later.RawKeys() {
+						s := later.RawSeriesAt(j)
+						s.Alignment += telem.Alignment(10 * (i + 1))
+						later.SetRawSeriesAt(j, s)
+					}
+					for range 2 {
+						output.Append(calc1, later, len(input.RawKeys()))
+					}
+				}
+				out = output.Frame()
+				Expect(out.Get(clock).Series).To(HaveLen(41))
+				Expect(out.Get(c1.Key()).Series).To(HaveLen(81))
 			},
 		)
 
@@ -2382,7 +2512,9 @@ var _ = Describe("Calculator", Ordered, func() {
 					).To(Equal(outputs[i].Clock))
 					from := len(shared.RawKeys())
 					shared, _ = MustSucceed2(reader.Next(ctx, in, shared))
-					output := reader.AppendWritten(frame.Frame{}, shared, from)
+					var written calculator.Output
+					written.Append(reader, shared, from)
+					output := written.Frame()
 					Expect(output.Count()).To(Equal(2))
 					Expect(output.Get(want.clock).Series).
 						To(ConsistOf(MatchSeriesData(want.stamps)))

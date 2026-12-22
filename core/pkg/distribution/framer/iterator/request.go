@@ -65,6 +65,10 @@ type Request struct {
 	// API reads it, from the request that opens an iterator of the service layer, so
 	// this layer ignores it.
 	UntimedKeys channel.Keys `json:"untimed_keys"`
+	// Contiguous is true for a reader that uses the alignments of calculated samples
+	// only to pair the series of one frame with their times. As with UntimedKeys, only
+	// the API reads it.
+	Contiguous bool `json:"contiguous"`
 	// Command is the command to execute on the Iterator.
 	Command Command `json:"command"`
 }

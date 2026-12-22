@@ -120,7 +120,7 @@ var _ = Describe("Text upgrade", func() {
 		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 	})
 
-	It("Should keep a graph body when a sibling function holds the new name, as "+
+	It("Should write the new name in quotes when a sibling function holds it, as "+
 		"v0.62 bound each body with every function of the graph in scope", func(
 		ctx SpecContext,
 	) {
@@ -131,30 +131,32 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
 		})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return Metrics * 2 }"))
-		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
-			"Description",
-			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
-				`function "f" of Arc "graph" still reads the old name at line 1, `+
-				`column 10, because a symbol that the text declares holds one of `+
-				`these names there. Edit the text so that it reads the channel.`,
-		)))
+		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return 'Metrics_2' * 2 }"))
+		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
-	It("Should report a kept reference of an Arc by the name of the Arc", func(
-		ctx SpecContext,
-	) {
+	It("Should report a kept reference of an Arc by the name of the Arc, and of a "+
+		"graph by its function too", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
-		storeArcs(ctx, n, []string{"Metrics_2 := 1.0\nx := Metrics"}, nil)
+		storeArcs(ctx, n, []string{"x := Metrics * 1.0\nMetrics := 2.0"}, nil)
+		storeGraph(ctx, n, ir.Functions{{
+			Key:  "f",
+			Body: ir.Body{Raw: "{\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n}"},
+		}})
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
-			"Description",
-			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
-				`Arc "text" still reads the old name at line 2, column 6, because a `+
-				`symbol that the text declares holds one of these names there. Edit `+
-				`the text so that it reads the channel.`,
-		)))
+		const why = "because a symbol that the text declares later also holds that " +
+			"name. To use the symbol, declare it above that line. To use the channel, " +
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
+		Expect(keptStatuses(ctx, n)).To(ConsistOf(
+			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
+				`"Metrics_2", but the text of Arc "text" still reads the old name at `+
+				`line 1, column 6, `+why),
+			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
+				`"Metrics_2", but the text of function "f" of Arc "graph" still `+
+				`reads the old name at line 2, column 7, `+why),
+		))
 	})
 
 	DescribeTable("Should write the new name into a graph body beside a function "+

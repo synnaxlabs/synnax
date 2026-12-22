@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ const (
 	// frameBufferBytes bounds the size of the same frames. It holds any one frame,
 	// since the library refuses a frame over 8 MiB.
 	frameBufferBytes = 16 << 20
+	// maxDials bounds the connections that one client opens. The library opens one for
+	// each redirect, with no limit of its own.
+	maxDials = 10
 )
 
 // cameras reads the cameras that tasks connect to, with their secrets and certificates.
@@ -137,12 +141,14 @@ func (c connection) open(
 		return nil, nil, err
 	}
 	u.User = c.user
+	guard := &dialGuard{host: c.host}
 	client := &gortsplib.Client{
-		Scheme: u.Scheme,
-		Host:   u.Host,
+		Scheme:      u.Scheme,
+		Host:        u.Host,
+		DialContext: guard.wrap((&net.Dialer{}).DialContext),
 		// With only a config, the client gives the handshake no deadline and cannot
 		// close during it.
-		DialTLSContext: (&tls.Dialer{Config: c.tls}).DialContext,
+		DialTLSContext: guard.wrap((&tls.Dialer{Config: c.tls}).DialContext),
 		Protocol:       new(gortsplib.ProtocolTCP),
 		ReadTimeout:    timeout,
 		WriteTimeout:   timeout,
@@ -157,6 +163,43 @@ func (c connection) open(
 	}
 	context.AfterFunc(ctx, client.Close)
 	return client, u, nil
+}
+
+type dialFunc = func(ctx context.Context, network, address string) (net.Conn, error)
+
+// dialGuard limits the connections of one client. The library follows a redirect to any
+// address and logs in there with the login of the camera.
+type dialGuard struct {
+	// host is the only address that the client connects to.
+	host  string
+	dials int
+}
+
+// wrap returns dial with the limits of g. The client must not call the functions that
+// one guard returns at the same time.
+func (g *dialGuard) wrap(dial dialFunc) dialFunc {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if !strings.EqualFold(address, g.host) {
+			return nil, driver.Failure{
+				Message: "Camera moved the stream",
+				Description: fmt.Sprintf(
+					"The camera at %s sends the task to %s, and Synnax does not send "+
+						"the login of a camera to another address. If you trust the "+
+						"new address, set it on the camera device, then start the "+
+						"task again.",
+					g.host, address,
+				),
+			}
+		}
+		if g.dials++; g.dials > maxDials {
+			return nil, temporary(fmt.Sprintf(
+				"The camera at %s redirects the stream again and again. Check the "+
+					"path of the stream in the manual or the web page of the camera.",
+				g.host,
+			))
+		}
+		return dial(ctx, network, address)
+	}
 }
 
 // stream is a connection to a camera that plays one path.
@@ -273,6 +316,9 @@ func (s *stream) close() {
 // failure returns the driver.Failure for an error of the client of c, which names the
 // host of c but no credentials.
 func (c connection) failure(path string, err error) error {
+	if _, ok := errors.AsType[driver.Failure](err); ok {
+		return err
+	}
 	if status, ok := errors.AsType[liberrors.ErrClientBadStatusCode](err); ok {
 		return c.refusal(path, status)
 	}
@@ -302,7 +348,8 @@ func (c connection) refusal(
 	if refused && c.user == nil {
 		return driver.Failure{
 			Message: "Camera needs a login",
-			Description: "Set the user name and the password on the camera device, " +
+			Description: "The camera needs a login. Set the user name and the " +
+				"password on the camera device, " +
 				"then start the task again.",
 		}
 	}
@@ -347,8 +394,9 @@ func failure(err error) error {
 	case errors.Is(err, errNoVideo):
 		return driver.Failure{
 			Message: "Stream has no H.264 or H.265 video",
-			Description: "Set the video encoding of the stream to H.264 or H.265 in " +
-				"the settings of the camera, then start the task again.",
+			Description: "The stream has no H.264 or H.265 video. Set its video " +
+				"encoding to H.264 or H.265 in the settings of the camera, then " +
+				"start the task again.",
 		}
 	default:
 		return err

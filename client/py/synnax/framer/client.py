@@ -27,6 +27,7 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
+    check_labels_of_write,
 )
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
@@ -411,7 +412,8 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :raises ValidationError: If time is given for a write of more than one channel,
-        or if "time" is the time of no channel in the write.
+        or if "time" is the time of no channel in the write, or if a label reads as
+        a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
@@ -421,6 +423,7 @@ class Client:
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
             timed = {TIME: time, channels: series}
+        check_labels_of_write(self._channels, channels)
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
@@ -621,8 +624,9 @@ class Client:
         :param channels: The channels to stream from. This can be a single channel name,
         a list of channel names, a single channel key, or a list of channel keys.
         :param downsample_factor: The downsample factor to use for the streamer.
-        :param throttle_rate: The throttle rate in Hz to limit the rate of frames sent
-        to the client. Defaults to 0 (no throttling).
+        :param throttle_rate: The highest rate, in Hz, at which the Core sends data to
+        the client. Each send holds at most one frame of written samples and one frame
+        of calculated samples. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.

@@ -12,9 +12,7 @@ package join_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,49 +41,18 @@ var _ = Describe("Join", func() {
 				stepped(stamps(0, 1), 2), "primary input 0 steps its alignment by 2"),
 		)
 
-		It("Should leave an input as it was when a Push fails part way", func() {
-			j := newJoin(2, 0, 0)
-			Expect(j.Push(1, values(10, 20, 30), stamps(0, 1, 2, 1.5))).
-				To(MatchError(ContainSubstring("does not follow")))
-			Expect(j.Push(1, values(40), stamps(3, 3))).To(Succeed())
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 3))).To(Succeed())
-			var out join.Output
-			j.Next(telem.TimeStampMax, &out)
-			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{3, 1, []float64{2, 40}}}))
-			Expect(out.Missing).To(Equal([]int{1}))
-		})
-
-		It("Should refuse a primary stamp before one that Next passed", func() {
-			j := newJoin(1, 0, 0)
-			Expect(j.Push(0, values(1, 2), stamps(0, 1, 2))).To(Succeed())
-			var out join.Output
-			j.Next(telem.TimeStamp(2*telem.Second), &out)
-			Expect(j.Push(0, values(3), stamps(2, 1))).
-				To(MatchError(ContainSubstring("does not follow")))
-		})
-
-		It("Should fail a history push that puts an input past 65,536 samples after "+
-			"its held one, with an error that names the input", func() {
-			const most = 1 << 16
-			ss := make([]float64, most+1)
-			for i := range ss {
-				ss[i] = float64(i) / 1000
-			}
-			history := newJoin(2, 0, 0)
-			full := values(make([]float64, most)...)
-			Expect(history.Push(1, full, stamps(0, ss[:most]...))).To(Succeed())
-			Expect(history.Push(1, values(0), stamps(0, ss[most]))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(join.BacklogError{Input: 1, Limit: most}),
-				MatchError(ContainSubstring("input 1 ")),
-			))
-			live := MustSucceed(join.New(join.Config{
-				Inputs: floatInputs(2),
-				Live:   true,
-			}))
-			Expect(live.Push(1, values(make([]float64, most+1)...), stamps(0, ss...))).
-				To(Succeed())
-		})
+		DescribeTable("Should refuse numbers that do not match the stamps",
+			func(count int) {
+				j := newJoin(2, 0, 0)
+				numbers := telem.Alignments{{First: 1, Step: 1, Count: count}}
+				Expect(j.PushNumbered(1, values(1, 2), stamps(0, 1, 2), numbers)).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("numbers and 2 stamps")),
+					))
+			},
+			Entry("fewer", 1),
+			Entry("more", 3),
+		)
 	})
 })

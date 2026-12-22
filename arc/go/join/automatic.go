@@ -17,6 +17,7 @@ import (
 	"sort"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
@@ -74,8 +75,13 @@ type auto struct {
 	// and window is the most samples that it looks at for that at once.
 	bulk   bool
 	window int
-	to     telem.TimeStamp
-	now    func() telem.TimeStamp
+	// paces holds the pace of each input over a settled stretch, span is the most
+	// samples of an input that the search for one looks at, and single is the number of
+	// stamps to join one at a time before the next search.
+	paces        []pace
+	span, single int
+	to           telem.TimeStamp
+	now          func() telem.TimeStamp
 	// passed is the last stamp that the join passed, and until that of the last call to
 	// Next. Both are before the first stamp there is until then.
 	passed, until telem.TimeStamp
@@ -89,6 +95,8 @@ type auto struct {
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
 	counted []sample
+	// domains holds each domain that the outputs of a whole join have had.
+	domains set.Set[uint32]
 }
 
 // timed is the timing of an input of a join with no primary.
@@ -126,13 +134,16 @@ func (j *Join) automate(cfg Config) error {
 		)
 	}
 	a := &auto{
-		inputs: make([]timed, len(cfg.Inputs)),
-		bulk:   len(cfg.Inputs) > 1,
-		window: window,
-		to:     cfg.To,
-		now:    cfg.Now,
-		passed: math.MinInt64,
-		until:  math.MinInt64,
+		inputs:  make([]timed, len(cfg.Inputs)),
+		bulk:    len(cfg.Inputs) > 1,
+		window:  window,
+		paces:   make([]pace, len(cfg.Inputs)),
+		span:    window,
+		to:      cfg.To,
+		now:     cfg.Now,
+		passed:  math.MinInt64,
+		until:   math.MinInt64,
+		domains: make(set.Set[uint32]),
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
@@ -185,17 +196,6 @@ func (in *timed) stopsAt() telem.TimeStamp {
 	return in.arrived + telem.TimeStamp(limit) + 1
 }
 
-// backlog returns how many samples of in the last call to Next could not reach. With no
-// primary, the samples at or before its stamp that wait for a lead do not count.
-func (j *Join) backlog(in *input) int {
-	pending := in.stamps[in.first:]
-	if j.auto == nil {
-		return len(pending)
-	}
-	n, _ := slices.BinarySearch(pending, j.auto.until+1)
-	return len(pending) - n
-}
-
 // nextAutomatic is Next for a join with no primary.
 func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 	a := j.auto
@@ -218,6 +218,10 @@ func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 			j.passAll(stamp)
 			j.joined = false
 		default:
+			if place, end, ok := j.settled(stamp, until); ok {
+				j.emitSettled(place, end, out)
+				continue
+			}
 			lead, ok := j.lead(stamp)
 			if !ok {
 				j.compact()
@@ -386,10 +390,8 @@ func (j *Join) emitTogether(n int, out *Output) {
 	// The samples past the last sample index of the domain are for the next call.
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
-	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
-		j.startRun(out, alignment, stamps[0])
-	}
-	run := &out.Runs[len(out.Runs)-1]
+	run := j.runAt(out, alignment, stamps[0])
+	j.record(run, telem.AlignmentStretch{First: alignment, Step: 1, Count: n})
 	run.Time.Data = append(
 		run.Time.Data,
 		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
@@ -631,6 +633,20 @@ func (m *median) extend(last telem.TimeStamp, full bool, stamps []telem.TimeStam
 	}
 }
 
+// same reports whether m and other hold the same intervals in the same order.
+func (m *median) same(other *median) bool {
+	if m.n != other.n {
+		return false
+	}
+	for k := range m.n {
+		if m.last[(m.next+intervals-1-k)%intervals] !=
+			other.last[(other.next+intervals-1-k)%intervals] {
+			return false
+		}
+	}
+	return true
+}
+
 // sort puts the intervals in order when they are stale.
 func (m *median) sort() {
 	if !m.stale {
@@ -653,11 +669,18 @@ func (m *median) low() (telem.TimeSpan, bool) {
 
 // of returns the median of the intervals, rounded down, and false for fewer than 2.
 func (m *median) of() (telem.TimeSpan, bool) {
+	lower, upper, ok := m.middles()
+	return middle(lower, upper), ok
+}
+
+// middles returns the two middle intervals, which are the same one when their number is
+// odd, and false for fewer than 2.
+func (m *median) middles() (lower, upper telem.TimeSpan, ok bool) {
 	if m.n < 2 {
-		return 0, false
+		return 0, 0, false
 	}
 	m.sort()
-	return middle(m.sorted[(m.n-1)/2], m.sorted[m.n/2]), true
+	return m.sorted[(m.n-1)/2], m.sorted[m.n/2], true
 }
 
 // at returns what of does once the join passes the samples of in before position k. It

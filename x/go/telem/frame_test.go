@@ -1147,6 +1147,14 @@ var _ = Describe("Frame", func() {
 				telem.NewSeriesV[int32](7, 8, 9),
 			}))
 		})
+
+		It("Should keep the spare capacity of the keys", func() {
+			keys := append(make([]int32, 0, 8), 1, 2, 3)
+			series := make([]telem.Series, 3)
+			reinterpreted := telem.MultiFrame(keys, series).UnsafeReinterpretKeysAs[AltKey]()
+			Expect(reinterpreted.RawKeys()).To(Equal([]AltKey{1, 2, 3}))
+			Expect(cap(reinterpreted.RawKeys())).To(Equal(8))
+		})
 	})
 
 	Describe("ShallowCopy", func() {

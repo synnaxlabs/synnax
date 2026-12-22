@@ -326,9 +326,9 @@ public:
     static std::pair<std::unique_ptr<Join>, x::errors::Error> create(Config cfg);
 
     /// @brief adds stored samples of input i, with their stamps in t. It skips each
-    /// sample whose stamp does not follow the input's last. After a push of the input,
-    /// it adds only the samples before the first pushed one, and none once next passed
-    /// that one. A stored sample never gets an output of its own. The join loads no
+    /// sample whose stamp is before the newest one. After a push of the input, it adds
+    /// only the samples before the first pushed one, and none once next passed that
+    /// one. A stored sample never gets an output of its own. The join loads no
     /// samples for an arrival-timed input, and none for the primary after its first
     /// push.
     x::errors::Error

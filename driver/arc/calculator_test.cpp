@@ -44,7 +44,8 @@ protected:
     [[nodiscard]] synnax::channel::Channel create_base(const std::string &name) const {
         return ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name(name),
-            x::telem::INT64_T
+            x::telem::INT64_T,
+            true
         ));
     }
 
@@ -62,17 +63,13 @@ protected:
     /// data channel and its index.
     [[nodiscard]] std::pair<synnax::channel::Channel, synnax::channel::Channel>
     create_indexed(const std::string &name) const {
-        const auto index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name + "_time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        const auto data = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name),
+        const auto index = create_index_channel(*this->client, name + "_time");
+        const auto data = create_indexed_channel(
+            *this->client,
+            name,
             x::telem::INT64_T,
             index.key
-        ));
+        );
         return {data, index};
     }
 

@@ -41,6 +41,7 @@ type IteratorRequest struct {
 	Stamp         int64                  `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	Keys          []uint32               `protobuf:"varint,5,rep,packed,name=keys,proto3" json:"keys,omitempty"`
 	ChunkSize     int64                  `protobuf:"varint,6,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	Contiguous    bool                   `protobuf:"varint,7,opt,name=contiguous,proto3" json:"contiguous,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -115,6 +116,13 @@ func (x *IteratorRequest) GetChunkSize() int64 {
 		return x.ChunkSize
 	}
 	return 0
+}
+
+func (x *IteratorRequest) GetContiguous() bool {
+	if x != nil {
+		return x.Contiguous
+	}
+	return false
 }
 
 type IteratorResponse struct {
@@ -715,7 +723,7 @@ var File_core_pkg_transport_grpc_framer_framer_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\n" +
-	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\xb7\x01\n" +
+	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\xd7\x01\n" +
 	"\x0fIteratorRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x12\n" +
 	"\x04span\x18\x02 \x01(\x03R\x04span\x12-\n" +
@@ -723,7 +731,10 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
 	"\x04keys\x18\x05 \x03(\rR\x04keys\x12\x1d\n" +
 	"\n" +
-	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\"\xc2\x01\n" +
+	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\x12\x1e\n" +
+	"\n" +
+	"contiguous\x18\a \x01(\bR\n" +
+	"contiguous\"\xc2\x01\n" +
 	"\x10IteratorResponse\x12\x18\n" +
 	"\avariant\x18\x01 \x01(\x05R\avariant\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\x05R\acommand\x12'\n" +

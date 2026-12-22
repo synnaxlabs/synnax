@@ -401,7 +401,13 @@ var _ = Describe("Framer", func() {
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			}))
 			iter := MustSucceed(
-				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.TimeRanges[0], nil),
+				res.OpenIterator(
+					ctx,
+					channel.Keys{data.Key()},
+					res.TimeRanges[0],
+					nil,
+					false,
+				),
 			)
 			Expect(iter.Close()).To(Succeed())
 			Expect(res.Channels).To(HaveLen(1))
@@ -661,7 +667,13 @@ var _ = Describe("Framer", func() {
 			}))
 			Expect(res.Reduction).To(Equal(reduction))
 			iter := MustSucceed(
-				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.TimeRanges[0], nil),
+				res.OpenIterator(
+					ctx,
+					channel.Keys{data.Key()},
+					res.TimeRanges[0],
+					nil,
+					false,
+				),
 			)
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(apiframer.IteratorAutoSpan)).To(BeTrue())
@@ -670,6 +682,20 @@ var _ = Describe("Framer", func() {
 			Expect(series).To(HaveLen(1))
 			Expect(series[0].AlignmentMultiple).To(BeEquivalentTo(2))
 			Expect(series[0]).To(MatchSeriesDataV[float32](1, 3, 5, 7))
+		})
+
+		It("Should pass on the request for contiguous alignments", func(
+			ctx SpecContext,
+		) {
+			for _, body := range []string{`{}`, `{"contiguous":true}`} {
+				var req apiframer.ReadRequest
+				Expect(json.Codec.Decode([]byte(body), &req)).To(Succeed())
+				req.Keys = channel.Keys{data.Key()}
+				req.TimeRanges = []telem.TimeRange{telem.TimeRangeMax}
+				res := MustSucceed(apiSvc.Read(rootCtx(ctx), req))
+				Expect(res.Contiguous).To(Equal(req.Contiguous))
+				Expect(res.Contiguous).To(Equal(body != `{}`))
+			}
 		})
 
 		It("Should return an error when a key has no channel", func(ctx SpecContext) {
@@ -2224,7 +2250,9 @@ var _ = Describe("Framer", func() {
 			GinkgoHelper()
 			req.TimeRanges = []telem.TimeRange{telem.TimeRangeMax}
 			res := MustSucceed(apiSvc.Read(ctx, req))
-			iter := MustSucceed(res.OpenIterator(ctx, req.Keys, res.TimeRanges[0], nil))
+			iter := MustSucceed(
+				res.OpenIterator(ctx, req.Keys, res.TimeRanges[0], nil, false),
+			)
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(apiframer.IteratorAutoSpan)).To(BeTrue())
 			fr := iter.Value()
@@ -2501,6 +2529,46 @@ var _ = Describe("Framer", func() {
 					Expect(MustSucceed(
 						apiSvc.Read(granted(ctx, true, calc), req),
 					).UntimedKeys).To(BeEmpty())
+				},
+			)
+		})
+
+		Describe("Calculations with no primary input", func() {
+			var other, calc channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				other = writeOther(ctx)
+				calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: fmt.Sprintf("return %s + %s", data.Name, other.Name),
+				}))
+			})
+
+			It("Should read the time of the calculation for a subject that may not "+
+				"read the index of its inputs", func(ctx SpecContext) {
+				fr := read(granted(ctx, false, other, calc), apiframer.ReadRequest{
+					Keys: channel.Keys{calc.Key()},
+				})
+				Expect(fr.KeysSlice()).ToNot(ContainElement(index.Key()))
+				Expect(fr.Get(calc.Key()).Series).To(HaveLen(1))
+				Expect(fr.Get(calc.Key()).Series[0]).To(
+					MatchSeriesDataV[float32](4, 6),
+				)
+				stamps := fr.TimeOf(calc.Key())
+				Expect(stamps.Series).To(HaveLen(1))
+				Expect(stamps.Series[0]).To(
+					MatchSeriesDataV(telem.SecondTS, 2*telem.SecondTS),
+				)
+			})
+
+			It("Should accept a read of the calculation that includes timestamps",
+				func(ctx SpecContext) {
+					reader := granted(ctx, false, other, calc)
+					Expect(MustSucceed(apiSvc.Read(reader, apiframer.ReadRequest{
+						Keys:               channel.Keys{calc.Key()},
+						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
+						TimestampsIncluded: true,
+					})).UntimedKeys).To(BeEmpty())
 				},
 			)
 		})

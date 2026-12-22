@@ -282,6 +282,10 @@ type ReadRequest struct {
 	// 0. A CSV or TDMS read takes the oldest Earliest rows of its time column instead.
 	// A read cannot combine it with Latest, Reduction, or more than one range.
 	Earliest uint32 `json:"earliest"`
+	// Contiguous is true for a reader that uses the alignments of calculated samples
+	// only to pair the series of one frame with their times. The read then sends them
+	// in fewer series. CSV and TDMS reads ignore it.
+	Contiguous bool `json:"contiguous"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -324,14 +328,18 @@ type ReadResponse struct {
 	// Earliest is the request's count of oldest samples, or 0 to not limit the read to
 	// them.
 	Earliest uint32
+	// Contiguous is the request's choice of alignments for calculated samples.
+	Contiguous bool
 	// OpenIterator opens an iterator over keys within bounds and under the read's
 	// reduction. The iterator reads with no time the keys of untimed, and the keys
-	// among keys that the read reads with no time. The caller must close it.
+	// among keys that the read reads with no time. contiguous is as in the iterator's
+	// config. The caller must close it.
 	OpenIterator func(
 		ctx context.Context,
 		keys channel.Keys,
 		bounds telem.TimeRange,
 		untimed channel.Keys,
+		contiguous bool,
 	) (*framer.Iterator, error)
 	// Name returns err with each channel error in it naming its channel for the
 	// caller of the read. An encoder runs after the middleware that names errors
@@ -360,11 +368,13 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		Reduction:   req.Reduction,
 		Latest:      req.Latest,
 		Earliest:    req.Earliest,
+		Contiguous:  req.Contiguous,
 		OpenIterator: func(
 			ctx context.Context,
 			keys channel.Keys,
 			bounds telem.TimeRange,
 			untimed channel.Keys,
+			contiguous bool,
 		) (*framer.Iterator, error) {
 			read := keys.Lookup(len(readUntimed))
 			for _, key := range readUntimed {
@@ -378,6 +388,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Bounds:      bounds,
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
+				Contiguous:  contiguous,
 			})
 		},
 		Name: func(ctx context.Context, err error) error {
@@ -889,6 +900,7 @@ func (s *Service) openIterator(
 		UntimedKeys: req.UntimedKeys,
 		ChunkSize:   req.ChunkSize,
 		Reduction:   req.Reduction,
+		Contiguous:  req.Contiguous,
 	})
 	if err != nil {
 		return nil, err

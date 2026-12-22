@@ -163,6 +163,53 @@ var _ = Describe("Join", func() {
 			Expect(join.New(join.Config{Inputs: floatInputs(1), Primary: 1})).Error().
 				To(MatchError(validate.ErrValidation))
 		})
+		DescribeTable("Should refuse Whole for a join that gives no history of its own",
+			func(primary int, live bool) {
+				Expect(join.New(join.Config{
+					Inputs:  floatInputs(2),
+					Primary: primary,
+					Live:    live,
+					Whole:   true,
+				})).Error().To(MatchError(validate.ErrValidation))
+			},
+			Entry("a named primary", 0, false),
+			Entry("a live join", join.Automatic, true),
+		)
+		It("Should tell once what the alignments of each domain count", func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  floatInputs(2),
+				Primary: join.Automatic,
+				Whole:   true,
+			}))
+			push := func(first float64) {
+				for i, clock := range []uint32{7, 5} {
+					at := stamps(
+						telem.NewAlignment(uint32(i+3), uint32(first)),
+						first,
+						first+1,
+					)
+					at.Clock = clock
+					Expect(j.Push(i, values(first, first+1), at)).To(Succeed())
+				}
+			}
+			var out join.Output
+			push(1)
+			j.Next(telem.TimeStampMax, &out)
+			Expect(out.Runs).To(HaveLen(1))
+			Expect(out.Runs[0].Domains).To(Equal([]join.Domain{{
+				Index: out.Runs[0].Numbers[0].First.DomainIndex(),
+				Sources: []join.Source{
+					{Clock: 5, Domain: 4},
+					{Clock: 7, Domain: 3},
+				},
+			}}))
+			out.Reset()
+			push(3)
+			j.Next(telem.TimeStampMax, &out)
+			Expect(out.Runs).To(HaveLen(1))
+			Expect(out.Runs[0].Numbers.Len()).To(Equal(2))
+			Expect(out.Runs[0].Domains).To(BeEmpty())
+		})
 		It("Should refuse an input with no known density", func() {
 			Expect(join.New(join.Config{Inputs: []join.Input{
 				{DataType: telem.Float64T},
@@ -205,17 +252,6 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(0, values(1, 2), stamps(0, 1))).
 				To(MatchError(ContainSubstring("input 0 has 2 samples and 1 stamps")))
 		})
-		DescribeTable(
-			"Should refuse a stamp that does not follow the last one pushed",
-			func(first, second []float64) {
-				j := newJoin(1, 0, 0)
-				Expect(j.Push(0, values(first...), stamps(0, first...))).To(Succeed())
-				Expect(j.Push(0, values(second...), stamps(1, second...))).
-					To(MatchError(ContainSubstring("does not follow")))
-			},
-			Entry("in a later push", []float64{2}, []float64{2}),
-			Entry("in the same push", []float64{1}, []float64{2, 2}),
-		)
 		It("Should skip live samples whose stamps do not follow the last one pushed",
 			func() {
 				j := MustSucceed(join.New(join.Config{
@@ -578,60 +614,33 @@ var _ = Describe("Join", func() {
 			input[i] = float64(i) / 1000
 		}
 
-		It("Should never reach the cap when the read paces as Next asks", func() {
+		It("Should give each primary stamp an output", func() {
 			got, _ := samples(readPaced(newJoin(2, 0, 0), 4096, primary, input))
 			Expect(got).To(HaveLen(11))
 			Expect(got[10]).To(Equal(sample{10, 10, []float64{10, 10}}))
 		})
-
-		It(
-			"Should refuse the input once the read pushes it past the primary's last stamp",
-			func() {
-				j := newJoin(2, 0, 0)
-				Expect(
-					j.Push(0, values(primary...), stamps(0, primary...)),
-				).To(Succeed())
-				var (
-					out join.Output
-					err error
-				)
-				for start := 0; err == nil && start < len(input); start += 4096 {
-					chunk := input[start:min(start+4096, len(input))]
-					err = j.Push(1, values(chunk...), stamps(0, chunk...))
-					newest := min(10, chunk[len(chunk)-1])
-					j.Next(telem.TimeStamp(newest*float64(telem.Second)), &out)
-				}
-				Expect(err).To(MatchError(ContainSubstring(
-					"input 1 would hold more than 65536 samples that the join has not passed",
-				)))
-				got, _ := samples(out)
-				Expect(got).To(HaveLen(11))
-			},
-		)
 	})
 
-	It("Should refuse a history push past the cap, and keep the input as it was",
+	It(
+		"Should hold every sample of an input that a history read has not passed",
 		func() {
 			j := newJoin(2, 0, 0)
-			n := 1 << 16
+			n := 1<<16 + 1
 			vs, ss := make([]float64, n), make([]float64, n)
 			for i := range ss {
 				vs[i], ss[i] = float64(i), float64(i)/1000
 			}
 			Expect(j.Push(1, values(vs...), stamps(0, ss...))).To(Succeed())
-			Expect(j.Push(1, values(1), stamps(0, 66))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"input 1 would hold more than 65536 samples that the join has not "+
-						"passed",
-				)),
-			))
-			Expect(j.Push(0, values(1), stamps(0, 65.535))).To(Succeed())
+			Expect(j.Push(0, values(1, 2), stamps(0, 0, 65.536))).To(Succeed())
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{65.535, 0, []float64{1, 65535}}}))
-		})
+			Expect(got).To(Equal([]sample{
+				{0, 0, []float64{1, 0}},
+				{65.536, 1, []float64{2, 65536}},
+			}))
+		},
+	)
 
 	It("Should hold more than 65,536 unpassed primary samples in history",
 		func() {
@@ -745,13 +754,6 @@ var _ = Describe("Join", func() {
 					)))
 				},
 			)
-			It("Should refuse a loaded stamp of a history join that does not follow "+
-				"the last", func() {
-				j := newJoin(2, 0, 0)
-				Expect(j.Load(1, values(1), stamps(0, 2))).To(Succeed())
-				Expect(j.Load(1, values(2), stamps(0, 2))).
-					To(MatchError(ContainSubstring("does not follow")))
-			})
 			It("Should give no output for the loaded samples of the primary", func() {
 				j := newLive(0)
 				Expect(j.Load(0, storedValues, storedStamps)).To(Succeed())

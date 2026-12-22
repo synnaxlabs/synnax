@@ -53,22 +53,12 @@ protected:
     synnax::task::Task task;
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    synnax::channel::Channel index_channel;
     synnax::modbus::server::Server server;
     synnax::rack::Rack rack;
 
     void SetUp() override {
         this->cancel.start();
         client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        // Create index channel
-        index_channel = synnax::channel::Channel{
-            .name = make_unique_channel_name("time_channel"),
-            .data_type = x::telem::TIMESTAMP_T,
-            .is_index = true,
-            .index = 0
-        };
-        ASSERT_NIL(client->channels.create(index_channel));
 
         // Create rack and device
         rack = ASSERT_NIL_P(client->racks.create("test_rack"));
@@ -411,8 +401,7 @@ TEST_F(ModbusReadTest, testBasicReadTask) {
 
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data_channel"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
@@ -457,11 +446,9 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto data_channel = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("data"),
-        x::telem::UINT8_T,
-        index_channel.key
-    ));
+    auto data_channel = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("data"), x::telem::UINT8_T)
+    );
     const auto dev = ASSERT_NIL_P(
         testutil::create_server(
             *client,
@@ -511,11 +498,9 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto data_channel = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("data"),
-        x::telem::UINT8_T,
-        index_channel.key
-    ));
+    auto data_channel = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("data"), x::telem::UINT8_T)
+    );
     device::ConnectionConfig conn{"127.0.0.1", slave.port()};
     conn.timeout = x::telem::SECOND * 60;
     conn.retries = 3;
@@ -552,8 +537,7 @@ TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
 
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data_channel"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
@@ -598,9 +582,7 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("discrete_input"),
-        x::telem::UINT8_T,
-        index_channel.key,
-        false
+        x::telem::UINT8_T
     ));
 
     // Create task configuration
@@ -631,9 +613,7 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("holding_register"),
-        x::telem::UINT16_T, // Holding registers are 16-bit
-        index_channel.key,
-        false
+        x::telem::UINT16_T // Holding registers are 16-bit
     ));
 
     // Create task configuration
@@ -656,7 +636,6 @@ void expect_pi_from_word_swapped_device(
     const std::shared_ptr<synnax::Synnax> &client,
     const std::shared_ptr<task::MockContext> &ctx,
     const synnax::rack::Rack &rack,
-    const synnax::channel::Channel &index,
     const uint16_t first_register,
     const uint16_t second_register,
     const std::optional<bool> words_swapped
@@ -680,9 +659,7 @@ void expect_pi_from_word_swapped_device(
     );
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("float_register"),
-        x::telem::FLOAT32_T,
-        index.key,
-        false
+        x::telem::FLOAT32_T
     ));
     x::json::json ch = {
         {"type", "holding_register"},
@@ -724,29 +701,13 @@ void expect_pi_from_word_swapped_device(
 TEST_F(ModbusReadTest, ChannelInheritsDeviceWordSwap) {
     // 0x40490FDB is pi as a float32. The device swaps words, so the high word comes
     // first.
-    expect_pi_from_word_swapped_device(
-        client,
-        ctx,
-        rack,
-        index_channel,
-        0x4049,
-        0x0FDB,
-        std::nullopt
-    );
+    expect_pi_from_word_swapped_device(client, ctx, rack, 0x4049, 0x0FDB, std::nullopt);
 }
 
 /// @brief it should decode a channel with an override using the channel's word order,
 /// not the device's.
 TEST_F(ModbusReadTest, ChannelOverridesDeviceWordSwap) {
-    expect_pi_from_word_swapped_device(
-        client,
-        ctx,
-        rack,
-        index_channel,
-        0x0FDB,
-        0x4049,
-        false
-    );
+    expect_pi_from_word_swapped_device(client, ctx, rack, 0x0FDB, 0x4049, false);
 }
 
 /// @brief it should read multiple channel types simultaneously.
@@ -811,11 +772,9 @@ TEST_F(ModbusReadTest, testModbusDriverSetsAutoCommitTrue) {
     auto cfg = create_base_config();
     cfg["data_saving_disabled"] = false;
 
-    auto coil_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("coil"),
-        x::telem::UINT8_T,
-        index_channel.key
-    ));
+    auto coil_ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("coil"), x::telem::UINT8_T)
+    );
     cfg["channels"].push_back(create_channel_config("coil", coil_ch, 0));
 
     auto p = x::json::Parser(cfg);
@@ -845,18 +804,15 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     // Create three UINT8 channels for sequential input registers
     auto input0 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("input_reg_0"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto input1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("input_reg_1"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto input2 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("input_reg_2"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
 
     // Create task configuration with three sequential UINT8 input registers
@@ -894,18 +850,15 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     // Create three UINT8 channels for sequential holding registers
     auto holding0 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("holding_reg_0"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto holding1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("holding_reg_1"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
     auto holding2 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("holding_reg_2"),
-        x::telem::UINT8_T,
-        index_channel.key
+        x::telem::UINT8_T
     ));
 
     // Create task configuration with three sequential UINT8 holding registers
@@ -943,9 +896,7 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("input_reg"),
-        x::telem::UINT8_T,
-        index_channel.key,
-        false
+        x::telem::UINT8_T
     ));
 
     // Create task with auto_start=true
@@ -1007,9 +958,7 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
     // Create data channel
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("input_reg_2"),
-        x::telem::UINT8_T,
-        index_channel.key,
-        false
+        x::telem::UINT8_T
     ));
 
     // Create task with auto_start=false
@@ -1077,9 +1026,7 @@ TEST_F(ModbusReadTest, testHoldsSampleRate) {
 
     const auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("rate_input"),
-        x::telem::UINT16_T,
-        index_channel.key,
-        false
+        x::telem::UINT16_T
     ));
 
     for (const int rate_hz: {25, 50, 100}) {
@@ -1218,18 +1165,12 @@ TEST_F(ModbusReadTest, testStringAndBitRead) {
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto str = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("str"),
-        x::telem::STRING_T,
-        index_channel.key,
-        false
-    ));
-    auto bit = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("bit"),
-        x::telem::UINT8_T,
-        index_channel.key,
-        false
-    ));
+    auto str = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("str"), x::telem::STRING_T)
+    );
+    auto bit = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("bit"), x::telem::UINT8_T)
+    );
     auto cfg = create_base_config();
     cfg["channels"].push_back(
         {{"type", "holding_register_string"},
@@ -1348,7 +1289,6 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
     auto data_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("coil"),
         .data_type = x::telem::UINT8_T,
-        .index = index_channel.key,
     };
     ASSERT_NIL(client->channels.create(data_ch));
     auto cfg = create_base_config();
@@ -1396,7 +1336,6 @@ TEST_F(ModbusReadTest, testClearsFrameOnReadError) {
     auto data_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("coil"),
         .data_type = x::telem::UINT8_T,
-        .index = index_channel.key,
     };
     ASSERT_NIL(client->channels.create(data_ch));
     auto cfg = create_base_config();
@@ -1420,17 +1359,10 @@ std::pair<synnax::channel::Channel, synnax::channel::Channel>
 create_two_indexed(synnax::Synnax &client) {
     std::vector<synnax::channel::Channel> data;
     for (const auto &name: {"coil_a", "coil_b"}) {
-        auto idx = ASSERT_NIL_P(client.channels.create(
-            make_unique_channel_name(std::string(name) + "_time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
-        data.push_back(ASSERT_NIL_P(client.channels.create(
-            make_unique_channel_name(name),
-            x::telem::UINT8_T,
-            idx.key
-        )));
+        const auto idx = create_index_channel(client);
+        data.push_back(
+            create_indexed_channel(client, name, x::telem::UINT8_T, idx.key)
+        );
     }
     return {data[0], data[1]};
 }
@@ -1464,11 +1396,13 @@ TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
     );
 }
 
-/// @brief it should write one time for the group in each frame, and no index series.
+/// @brief it should write one time for the group in each frame, and no index series,
+/// with a stored channel with no index in the group.
 TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
+    slave_cfg.coils[2] = 1;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -1476,13 +1410,16 @@ TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     const auto [a, b] = create_two_indexed(*client);
+    const auto bare = create_stored_channel(*client, x::telem::UINT8_T);
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", a, 0));
     cfg["channels"].push_back(create_channel_config("coil", b, 1));
+    cfg["channels"].push_back(create_channel_config("coil", bare, 2));
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("group_test", cfg, 2));
 
     for (const auto &fr: mock_factory->writes->snapshot()) {
-        ASSERT_EQ(fr.size(), 2);
+        ASSERT_EQ(fr.size(), 3);
+        EXPECT_EQ(fr.at<std::uint8_t>(bare.key, 0), 1);
         ASSERT_NE(fr.times, nullptr);
         ASSERT_EQ(fr.times->size(), 1);
         EXPECT_EQ(fr.times->at(0).group, 0);

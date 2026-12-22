@@ -92,6 +92,30 @@ func numbered(clock uint32, start telem.Alignment, stamps []telem.TimeStamp) lea
 	return in
 }
 
+// pushWhole pushes the samples of in from from to to as input i of j, in a push for
+// each clock.
+func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
+	GinkgoHelper()
+	for from < to {
+		end := from + 1
+		for end < to && in.clocks[end] == in.clocks[from] {
+			end++
+		}
+		vs := make([]float64, end-from)
+		for k := range vs {
+			vs[k] = float64(from + k)
+		}
+		t := telem.NewSeries(in.stamps[from:end])
+		t.Clock = in.clocks[from]
+		var numbers telem.Alignments
+		for _, number := range in.numbers[from:end] {
+			numbers = numbers.Append(telem.AlignmentStretch{First: number, Count: 1})
+		}
+		Expect(j.PushNumbered(i, telem.NewSeries(vs), t, numbers)).To(Succeed())
+		from = end
+	}
+}
+
 // push pushes the samples of in from from to to as input i of j, in a push for each
 // stretch of alignments on one clock.
 func (in leadInput) push(j *join.Join, i, from, to int) {
@@ -138,11 +162,15 @@ func leadOutputs(out join.Output) []leadOutput {
 		for i, v := range run.Values {
 			vs[i] = floats(v)
 		}
+		numbers := slices.Collect(run.Numbers.All())
 		for k, t := range stamps {
 			o := leadOutput{
 				Stamp:   t,
 				Samples: make([]int, len(vs)),
 				Number:  run.Time.Alignment + telem.Alignment(k),
+			}
+			if len(numbers) > 0 {
+				o.Number = numbers[k]
 			}
 			for i := range vs {
 				o.Samples[i] = int(vs[i][k])
@@ -155,19 +183,39 @@ func leadOutputs(out join.Output) []leadOutput {
 
 // readLead reads the outputs of inputs from from to to in chunks of at most size, as a
 // history read does: it gives 17 samples of each input before from, and those up to
-// join.Stop past to.
+// join.Stop past to. It checks that a whole join gives the same outputs in one run.
 func readLead(
 	inputs []leadInput,
 	from, to telem.TimeStamp,
 	size int,
 ) []leadOutput {
 	GinkgoHelper()
+	want := leadOutputs(readRuns(inputs, from, to, size, false))
+	whole := readRuns(inputs, from, to, size, true)
+	Expect(len(whole.Runs)).To(BeNumerically("<=", 1))
+	expectOutputs(leadOutputs(whole), want)
+	return want
+}
+
+// readRuns is readLead for a join that is Whole or not.
+func readRuns(
+	inputs []leadInput,
+	from, to telem.TimeStamp,
+	size int,
+	whole bool,
+) join.Output {
+	GinkgoHelper()
 	j := MustSucceed(join.New(join.Config{
 		Inputs:  floatInputs(len(inputs)),
 		Primary: join.Automatic,
 		From:    from,
 		To:      to,
+		Whole:   whole,
 	}))
+	push := leadInput.push
+	if whole {
+		push = leadInput.pushWhole
+	}
 	next, end := make([]int, len(inputs)), make([]int, len(inputs))
 	for i, in := range inputs {
 		ts := in.stamps
@@ -200,11 +248,11 @@ func readLead(
 		}
 		if input < 0 {
 			j.Next(telem.TimeStampMax, &out)
-			return leadOutputs(out)
+			return out
 		}
 		j.Next(until, &out)
 		to := min(end[input], next[input]+size)
-		inputs[input].push(j, input, next[input], to)
+		push(inputs[input], j, input, next[input], to)
 		next[input] = to
 	}
 }
@@ -503,17 +551,25 @@ func leadReference(
 }
 
 // random returns an input of 50 to 250 samples about step apart: intervals on both
-// sides
-// of the bounds of the rule, on a grid that makes inputs share stamps, with stops on
-// both sides of join.Stop, repeated stamps, and new domains.
+// sides of the bounds of the rule, on a grid that makes inputs share stamps, with stops
+// on both sides of join.Stop, repeated stamps, and new domains. The intervals of some
+// inputs are short and long in turn, as those of a calculation of two inputs out of
+// step
+// are.
 func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 	var (
 		in leadInput
 		t  = telem.TimeStamp(10+r.IntN(20)) * 100 * ms
 		a  = telem.Alignment(r.Uint64())
+		// swing is how much the intervals are below and above step in turn.
+		swing telem.TimeStamp
 	)
+	if r.IntN(3) == 0 {
+		swing = step * telem.TimeStamp(1+r.IntN(4)) / 5
+	}
 	for range 50 + r.IntN(200) {
-		d := step
+		swing = -swing
+		d := step + swing
 		switch r.IntN(14) {
 		case 0:
 			d = telem.TimeStamp(r.Int64N(int64(2*d))) + 1
@@ -549,12 +605,23 @@ var _ = Describe("Join with no primary", func() {
 					// An input on the clock of another, which can miss samples of it.
 					other := inputs[r.IntN(i)]
 					misses := r.IntN(2) == 0
+					// The input can also have the stamps of the other on a clock of
+					// its own, as a calculation that the other leads does.
+					alone := r.IntN(2) == 0
 					for k, t := range other.stamps {
 						if misses && k > 0 && r.IntN(4) == 0 {
 							continue
 						}
 						in := &inputs[i]
 						in.stamps = append(in.stamps, t)
+						if alone {
+							in.clocks = append(in.clocks, uint32(i+1))
+							in.numbers = append(
+								in.numbers,
+								telem.NewAlignment(uint32(i+20), uint32(k)),
+							)
+							continue
+						}
 						in.clocks = append(in.clocks, other.clocks[k])
 						in.numbers = append(in.numbers, other.numbers[k])
 					}
@@ -575,7 +642,10 @@ var _ = Describe("Join with no primary", func() {
 			if len(want) == 0 {
 				return
 			}
+			// A stream joins one stamp at a time, and a read in large chunks in
+			// stretches.
 			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(40)), want)
+			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(400)), want)
 			expectOutputs(streamLead(inputs), want)
 			first, last := want[0].Stamp, want[len(want)-1].Stamp
 			for range 8 {
@@ -583,6 +653,10 @@ var _ = Describe("Join with no primary", func() {
 				to := from + 1 + telem.TimeStamp(r.Int64N(int64(last-from)+1))
 				expectOutputs(
 					readLead(inputs, from, to, 1+r.IntN(40)),
+					between(want, from, to),
+				)
+				expectOutputs(
+					readLead(inputs, from, to, 1+r.IntN(400)),
 					between(want, from, to),
 				)
 			}

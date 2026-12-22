@@ -83,7 +83,8 @@ func CopiedBody[T antlr.ParserRuleContext](
 	if call == nil {
 		name = parser.ExpressionName(expr)
 	}
-	if name.Head == "" {
+	// A quoted name is a channel.
+	if name.Head == "" || name.Quoted {
 		return nil, name, nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -130,7 +131,8 @@ func UsedBody[T antlr.ParserRuleContext](
 	case parser.IExpressionContext:
 		name = parser.ExpressionName(n)
 	}
-	if name.Head == "" {
+	// A quoted name is a channel.
+	if name.Head == "" || name.Quoted {
 		return nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -144,7 +146,8 @@ func UsedBody[T antlr.ParserRuleContext](
 // AnalyzeBodyName checks an item that is the name of a stage or sequence, if it is one.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	n := parser.ExpressionName(ctx.AST)
-	if n.Head == "" {
+	// A quoted name is a channel.
+	if n.Head == "" || n.Quoted {
 		return false
 	}
 	name := parser.GetExpressionText(ctx.AST)
@@ -168,7 +171,7 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		}
 		return true
 	}
-	if ctx.Scope.BodyInput(n.Head) != nil {
+	if ctx.Scope.BodyInput(n) != nil {
 		ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		return true
 	}

@@ -174,12 +174,13 @@ func (t frameIteratorRequestTranslator) Backward(
 		}
 	}
 	return framer.IteratorRequest{
-		Command:   iterator.Command(msg.Command),
-		Span:      telem.TimeSpan(msg.Span),
-		Bounds:    bounds,
-		Stamp:     telem.TimeStamp(msg.Stamp),
-		Keys:      keys,
-		ChunkSize: msg.ChunkSize,
+		Command:    iterator.Command(msg.Command),
+		Span:       telem.TimeSpan(msg.Span),
+		Bounds:     bounds,
+		Stamp:      telem.TimeStamp(msg.Stamp),
+		Keys:       keys,
+		ChunkSize:  msg.ChunkSize,
+		Contiguous: msg.Contiguous,
 	}, nil
 }
 

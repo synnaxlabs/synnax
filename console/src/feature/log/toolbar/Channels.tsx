@@ -53,8 +53,9 @@ const useNewChannelDrop = (
   onDrop: (channel: channel.Key) => void,
 ): Pick<Select.SingleTriggerProps, "canDrop" | "onDrop"> => {
   const present = Log.useChannelKeys();
+  const filterLoggable = Channel.useHaulFilter(Log.UNLOGGABLE_DATA_TYPES);
   const firstNew = (items: Haul.Item[]): Channel.HaulItem | undefined => {
-    const dropped = Channel.filterHaulItems(items);
+    const dropped = filterLoggable(items);
     const [key] = Log.filterNewChannels(
       present,
       dropped.map((item) => item.key),
@@ -208,16 +209,17 @@ const ChannelRow = ({
   );
 };
 
-const SELECT_CHANNEL_INITIAL_QUERY: Channel.ListQuery = {
-  where: { builtin: IS_DEV ? undefined : { eq: false } },
-};
-
-const selectQueryExcluding = (keys: channel.Key[]): Channel.ListQuery =>
-  keys.length === 0
-    ? SELECT_CHANNEL_INITIAL_QUERY
-    : {
-        where: { ...SELECT_CHANNEL_INITIAL_QUERY.where, not: { key: { in: keys } } },
-      };
+const selectQueryExcluding = (keys: channel.Key[]): Channel.ListQuery => ({
+  where: {
+    builtin: IS_DEV ? undefined : { eq: false },
+    not: {
+      or: [
+        { dataType: { in: Log.UNLOGGABLE_DATA_TYPES } },
+        ...(keys.length === 0 ? [] : [{ key: { in: keys } }]),
+      ],
+    },
+  },
+});
 
 const ADD_CHANNEL_TRIGGER_PROPS: Select.SingleTriggerProps = {
   placeholder: "Add channel",

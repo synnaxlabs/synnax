@@ -84,7 +84,11 @@ var _ = Describe("Check: the time of a calculation of several inputs", func() {
 			))
 			Expect(res.UntimedKeys).To(BeEmpty())
 			it := MustSucceed(res.OpenIterator(
-				ctx, channel.Keys{output.Key()}, res.TimeRanges[0], res.UntimedKeys,
+				ctx,
+				channel.Keys{output.Key()},
+				res.TimeRanges[0],
+				res.UntimedKeys,
+				false,
 			))
 			Expect(it.SeekFirst()).To(BeTrue())
 			Expect(it.Next(apiframer.IteratorAutoSpan)).To(BeTrue())

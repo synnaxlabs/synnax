@@ -31,11 +31,13 @@ import (
 )
 
 // timedInput is one input as the timing rule reads it: its clock and its samples, with
-// stamps in milliseconds.
+// stamps in milliseconds. arrivals holds the millisecond at which each sample reaches
+// the Core.
 type timedInput struct {
-	clock  int
-	stamps []float64
-	values []float64
+	clock    int
+	stamps   []float64
+	values   []float64
+	arrivals []float64
 }
 
 // medians returns the median of the last 16 gaps at each sample, or infinity where
@@ -197,6 +199,9 @@ type timingCase struct {
 	breaks *int
 	// reconnect closes the only stream at that millisecond, and opens it again.
 	reconnect float64
+	// behind is true when a sample arrives after a later output, so live gives its
+	// value 1 ns after that output, and history at its own stamp.
+	behind bool
 	// factor is the stride of the reduced reads and of the reduced stream. Defaults to
 	// 7.
 	factor int
@@ -248,6 +253,9 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 					for _, f := range sent {
 						inputs[n].stamps = append(inputs[n].stamps, f.stamps...)
 						inputs[n].values = append(inputs[n].values, f.values...)
+						for range f.stamps {
+							inputs[n].arrivals = append(inputs[n].arrivals, f.at)
+						}
 					}
 				}
 			}
@@ -359,33 +367,40 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				}
 			}
 			s.close()
-			// History fills the outputs from between the two streams of a reconnect.
-			after := len(want)
+			live := liveRule{timingCase: u, inputs: inputs, want: want}
 			if u.reconnect > 0 {
-				after -= len(got) - before
+				// History fills the outputs from between the two streams.
 				Expect(before).To(BeNumerically(">", 0))
-				Expect(after).To(And(
-					BeNumerically(">=", before), BeNumerically("<", len(want)),
-				))
-				Expect(firstDifference(got[:before], want[:before])).
-					To(BeEmpty(), "before the reconnect")
-				Expect(firstDifference(got[before:], want[after:])).
-					To(BeEmpty(), "after the reconnect")
+				Expect(len(got)).To(BeNumerically(">", before))
+				live.expect(got[:before], false, true)
+				live.expect(got[before:], true, false)
+				Expect(got[before].stamp).To(
+					BeNumerically("<=", seconds(u.reconnect+500)),
+				)
 			} else {
 				reduced.close()
-				Expect(firstDifference(got, want)).To(BeEmpty(), "live")
-				Expect(firstDifference(kept, everyNth(want, u.factor))).
+				live.expect(got, false, false)
+				Expect(firstDifference(kept, everyNth(got, u.factor))).
 					To(BeEmpty(), "live with a stride")
-				before = len(got)
 			}
 			stored := c.history(ctx, output, 0, want[len(want)-1].stamp)
 			Expect(firstDifference(stored, want)).To(BeEmpty(), "history")
 			c.expectPagesBack(ctx, output, 0, want)
 			inHistory := c.storedNumbers(ctx, output)
-			Expect(slices.Equal(
-				numbers,
-				slices.Concat(inHistory[:before], inHistory[after:]),
-			)).To(BeTrue(), "the numbers live and in history")
+			Expect(inHistory).To(HaveLen(len(want)))
+			if len(want) <= 20 {
+				AddReportEntry(
+					"the outputs and their numbers",
+					fmt.Sprint(want, inHistory),
+				)
+			}
+			for i, o := range got {
+				if n := live.at(o.stamp); n >= 0 && !u.behind {
+					Expect(numbers[i]).To(
+						Equal(inHistory[n]), "the number at %v s", o.stamp,
+					)
+				}
+			}
 			for i, n := range numbers {
 				if i > 0 && n.DomainIndex() != numbers[i-1].DomainIndex() {
 					breaks++
@@ -403,6 +418,9 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				}
 			}
 			for i, o := range got {
+				if live.at(o.stamp) < 0 {
+					continue
+				}
 				Expect(arrived[i]-sent[o.stamp]).To(
 					BeNumerically("<", 2*time.Second), "the output at %v s", o.stamp,
 				)
@@ -421,7 +439,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 					Variant: telem.LimitReduction{
 						Aggregation: aggregation, PointLimit: uint32(limit),
 					},
-				}), want, limit)
+				}), want, limit, aggregation)
 			}
 		},
 		Entry("two channels of one task at 1 kHz", SpecTimeout(time.Minute), timingCase{
@@ -558,12 +576,24 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				},
 				chain:      "p + offset",
 				expression: "inner - p",
+				behind:     true,
 				inputs:     []int{0, 1},
 				value:      func(in []float64) float64 { return in[1] },
 				count:      13,
 				factor:     2,
 			},
 		),
+		// The numbers go back to the stretch of the first lead when it leads again.
+		Entry("two tasks at 50 Hz, of which the first stops for 2 s and comes back",
+			SpecTimeout(time.Minute), timingCase{
+				tasks: []timedTask{
+					typed("a", 1, slices.Concat(
+						everyMillis(20, 0, 75), everyMillis(20, 3500, 75),
+					)...),
+					typed("b", 1000, everyMillis(20, 7, 250)...),
+				},
+				expression: "a + b", inputs: []int{0, 1}, value: timedSum, count: 253,
+			}),
 		Entry("two valves, of which each moves alone", SpecTimeout(time.Minute),
 			timingCase{
 				tasks: []timedTask{
@@ -597,6 +627,156 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			}),
 	)
 })
+
+// liveRule checks the live outputs of a case. A live calculation waits for no input
+// that does not lead, so an output can hold a value that one frame later is not the
+// newest at its stamp. It gives no output before each input has a sample.
+type liveRule struct {
+	timingCase
+	inputs []timedInput
+	want   []useOutput
+}
+
+// jitter is the most milliseconds by which two frames can change their order.
+const jitter = 10
+
+// at returns the index in want of the output at stamp, or -1.
+func (l liveRule) at(stamp float64) int {
+	n, ok := slices.BinarySearchFunc(l.want, stamp,
+		func(w useOutput, stamp float64) int { return cmp.Compare(w.stamp, stamp) },
+	)
+	if !ok {
+		return -1
+	}
+	return n
+}
+
+// arrival returns when the first sample at stamp reached the Core.
+func (l liveRule) arrival(stamp float64) float64 {
+	first := math.Inf(1)
+	for _, in := range l.inputs {
+		for k, ms := range in.stamps {
+			if seconds(ms) == stamp {
+				first = min(first, in.arrivals[k])
+			}
+		}
+	}
+	return first
+}
+
+// overtaken reports whether a sample with a later stamp arrived before the one at
+// stamp.
+func (l liveRule) overtaken(stamp float64) bool {
+	arrival := l.arrival(stamp)
+	for _, in := range l.inputs {
+		for k, ms := range in.stamps {
+			if seconds(ms) > stamp && in.arrivals[k] < arrival {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bounds returns the least and the most value of an output at stamp: each input holds
+// a sample at or before stamp, and not one older than the newest that had arrived. An
+// input also holds its samples up to known.
+func (l liveRule) bounds(stamp, known float64) (least, most float64) {
+	var (
+		speed   = max(l.speed, 1)
+		arrival = l.arrival(stamp) - jitter*speed
+		held    = make([][2]float64, len(l.inputs))
+	)
+	for i, in := range l.inputs {
+		low, high := 0, 0
+		for k, ms := range in.stamps {
+			at := seconds(ms)
+			if at > stamp {
+				break
+			}
+			high = k
+			if in.arrivals[k] <= arrival || at == stamp || at <= known {
+				low = k
+			}
+		}
+		held[i] = [2]float64{in.values[low], in.values[high]}
+	}
+	least, most = math.Inf(1), math.Inf(-1)
+	values := make([]float64, len(held))
+	for pick := range 1 << len(held) {
+		for i, h := range held {
+			values[i] = h[pick>>i&1]
+		}
+		v := l.value(values)
+		least, most = min(least, v), max(most, v)
+	}
+	return least, most
+}
+
+// expect checks got, the outputs of one stream. resumed is true for a stream that
+// opens while the inputs send, and cut for one that closes while they do.
+func (l liveRule) expect(got []useOutput, resumed, cut bool) {
+	GinkgoHelper()
+	Expect(got).ToNot(BeEmpty())
+	var ready float64
+	for _, in := range l.inputs {
+		ready = max(ready, in.arrivals[0])
+	}
+	// next is the index in want after the last output found, and stamp its stamp. A
+	// calculation can load the samples of the first frames together, so an output there
+	// can hold the value of a sample before it that has no output. known is the last
+	// such stamp.
+	next, stamp, known := 0, 0.0, math.Inf(-1)
+	for i, o := range got {
+		if i > 0 {
+			Expect(o.stamp).To(BeNumerically(">", got[i-1].stamp))
+		}
+		n := l.at(o.stamp)
+		if n < 0 {
+			Expect(l.behind).To(BeTrue(), "an output at %v s, which has none", o.stamp)
+			Expect(i).To(BeNumerically(">", 0))
+			Expect(useStamp(o.stamp)).To(
+				Equal(useStamp(got[i-1].stamp)+1), "the output of a late value",
+			)
+		} else {
+			for _, w := range l.want[next:n] {
+				first := !resumed && l.arrival(w.stamp) <= ready+jitter
+				if first && i > 0 {
+					known = w.stamp
+				}
+				started := !first && (i > 0 || !resumed)
+				if started && (!l.behind || !l.overtaken(w.stamp)) {
+					Fail(
+						fmt.Sprintf(
+							"no output at %v s: output %d is %v, the first are %v",
+							w.stamp,
+							i,
+							o,
+							got[:min(5, len(got))],
+						),
+					)
+				}
+			}
+			next, stamp = n+1, o.stamp
+		}
+		least, most := l.bounds(stamp, known)
+		if o.value < least || o.value > most {
+			Fail(fmt.Sprintf(
+				"%v at %v s, which is not from %v to %v", o.value, o.stamp, least, most,
+			))
+		}
+	}
+	if cut {
+		return
+	}
+	for _, w := range l.want[next:] {
+		Expect(l.behind && l.overtaken(w.stamp)).
+			To(BeTrue(), "no output at %v s", w.stamp)
+	}
+	Expect(
+		got[len(got)-1].value,
+	).To(Equal(l.want[len(l.want)-1].value), "the last value")
+}
 
 // firstDifference describes the first output where got and want differ, or returns "".
 func firstDifference(got, want []useOutput) string {
@@ -683,7 +863,7 @@ func (c *useCore) reducedHistory(
 
 // expectCover asserts that got, which a limit of points reduced from want, has a sample
 // near each output of want, and no value that want does not span.
-func expectCover(got, want []useOutput, limit int) {
+func expectCover(got, want []useOutput, limit int, aggregation telem.Aggregation) {
 	GinkgoHelper()
 	Expect(got).ToNot(BeEmpty())
 	Expect(len(got)).To(BeNumerically("<=", len(want)))
@@ -691,6 +871,9 @@ func expectCover(got, want []useOutput, limit int) {
 	for _, o := range want {
 		least, most = min(least, o.value), max(most, o.value)
 	}
+	// The mean of equal samples can differ from them by rounding.
+	rounding := 1e-12 * max(math.Abs(least), math.Abs(most))
+	least, most = least-rounding, most+rounding
 	// A group of samples gives one or two points, so 4 groups are a clear hole.
 	var (
 		hole = 4 * (len(want) + limit - 1) / limit
@@ -701,7 +884,12 @@ func expectCover(got, want []useOutput, limit int) {
 			BeNumerically(">=", least), BeNumerically("<=", most),
 		))
 		if i > 0 {
-			Expect(o.stamp).To(BeNumerically(">", got[i-1].stamp))
+			// A group of one sample gives its minimum and its maximum at one stamp.
+			order := ">"
+			if aggregation == telem.AggregationMinMax {
+				order = ">="
+			}
+			Expect(o.stamp).To(BeNumerically(order, got[i-1].stamp))
 		}
 		next, _ := slices.BinarySearchFunc(want, o.stamp,
 			func(w useOutput, stamp float64) int { return cmp.Compare(w.stamp, stamp) },

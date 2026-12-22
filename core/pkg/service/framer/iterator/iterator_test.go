@@ -3057,63 +3057,68 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(groupEnds(totals, 20)))
 		})
 
-		It("Should size the groups of a calculation by its busiest index", func(
-			ctx SpecContext,
-		) {
-			slowIndex := &channel.Channel{
-				Name:     "aggregate_slow_time",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, slowIndex)
-			slow := &channel.Channel{
-				Name:       "aggregate_slow",
-				DataType:   telem.Float32T,
-				LocalIndex: slowIndex.LocalKey,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, slow)
-			stamps := make([]telem.TimeStamp, 20)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(5*(i+1)) * telem.SecondTS
-			}
-			keys := []channel.Key{slowIndex.Key(), slow.Key()}
-			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:            5 * telem.SecondTS,
-				Keys:             keys,
-				EnableAutoCommit: new(true),
-				ControlSubject:   testSubject,
-			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeries(make([]float32, 20)),
-			}))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_fast_plus_slow",
-				DataType:   telem.Float32T,
-				Expression: "return aggregate_sensor + aggregate_slow",
-			}))
-			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
-			sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
-				Get(sensorCh.Key())
-			values := make([]float32, 0, v.Len())
-			for i, s := range v.Series {
-				// A stamp with a sample of both inputs steps the number by 2, so the 96
-				// outputs take 115 numbers. The last group holds 15 of them in 2
-				// points.
-				want := sensor.Series[0].Multiple()
-				if i == len(v.Series)-1 {
-					want = 7
+		It(
+			"Should size the groups of a calculation by the indexes that its outputs count",
+			func(
+				ctx SpecContext,
+			) {
+				slowIndex := &channel.Channel{
+					Name:     "aggregate_slow_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
 				}
-				Expect(s.Multiple()).To(Equal(want))
-				values = append(values, s.Unmarshal[float32]()...)
-			}
-			// The calculation gives no output before the first slow sample at 5 s.
-			Expect(values[0]).To(BeEquivalentTo(5))
-			Expect(values[len(values)-1]).To(BeEquivalentTo(100))
-			Expect(len(values)).To(BeNumerically("<", 20))
-			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
-		})
+				channeltestutil.Create(ctx, node.DB, channelSvc, slowIndex)
+				slow := &channel.Channel{
+					Name:       "aggregate_slow",
+					DataType:   telem.Float32T,
+					LocalIndex: slowIndex.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, slow)
+				stamps := make([]telem.TimeStamp, 20)
+				for i := range stamps {
+					stamps[i] = telem.TimeStamp(5*(i+1)) * telem.SecondTS
+				}
+				keys := []channel.Key{slowIndex.Key(), slow.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            5 * telem.SecondTS,
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(stamps),
+					telem.NewSeries(make([]float32, 20)),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "aggregate_fast_plus_slow",
+					DataType:   telem.Float32T,
+					Expression: "return aggregate_sensor + aggregate_slow",
+				}))
+				v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
+				sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
+					Get(sensorCh.Key())
+				values := make([]float32, 0, v.Len())
+				for i, s := range v.Series {
+					// A stamp with a sample of both inputs steps the number by 2, so
+					// the 96 outputs take 115 numbers. A group holds 20 for the 100
+					// samples of one index and 4 for the 20 of the other. The last one
+					// holds 19 of them in
+					// 2 points.
+					want := sensor.Series[0].Multiple() + 2
+					if i == len(v.Series)-1 {
+						want = 9
+					}
+					Expect(s.Multiple()).To(Equal(want))
+					values = append(values, s.Unmarshal[float32]()...)
+				}
+				// The calculation gives no output before the first slow sample at 5 s.
+				Expect(values[0]).To(BeEquivalentTo(5))
+				Expect(values[len(values)-1]).To(BeEquivalentTo(100))
+				Expect(len(values)).To(BeNumerically("<", 20))
+				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(12)))
+			},
+		)
 
 		Describe("Chunks", func() {
 			// Chunks reads from its own Core, whose storage sends a fixed-span read in

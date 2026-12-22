@@ -97,10 +97,9 @@ var _ = Describe("DeclareBodyVariables", func() {
 			To(Equal("hold := stage {\n    1 ->\n}\ntrig => hold"))
 	})
 
-	It("Should keep a name with a dash whole when the config allows it", func() {
-		cfg := parser.Config{AllowDashedNames: true}
+	It("Should keep a declared name with a dash whole", func() {
 		Expect(v4.DeclareBodyVariables(
-			"stage vent-hold {\n    1 -> vent-cmd\n}\ntrig => vent-hold", cfg,
+			"stage vent-hold {\n    1 -> vent-cmd\n}\ntrig => vent-hold",
 		)).To(Equal("vent-hold := stage {\n    1 -> vent-cmd\n}\ntrig => vent-hold"))
 	})
 

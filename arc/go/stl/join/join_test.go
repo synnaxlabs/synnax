@@ -253,6 +253,12 @@ var _ = Describe("Join", func() {
 				))
 			},
 			Entry("history with no Until", join.Config{}, "until"),
+			Entry("Give with no Given", join.Config{
+				Live: true,
+				Give: func(telem.Alignments, []arcjoin.Domain) telem.Alignment {
+					return 0
+				},
+			}, "given"),
 		)
 
 		It("Should take a complete live or history config", func() {
@@ -424,6 +430,59 @@ var _ = Describe("Join", func() {
 			private.ClockOf = func(clock uint32) uint32 { return clock - 100 }
 			Expect(numbers(private, 108, 109)).To(Equal(numbers(live(), 8, 9)))
 			Expect(numbers(live(), 108, 109)).ToNot(Equal(numbers(live(), 8, 9)))
+		})
+
+		It("Should give the outputs of a pass as one series that Give numbers, and "+
+			"take the alignments of an input from Given", func(ctx SpecContext) {
+			numbers := func(cfg join.Config) ([]telem.Series, []telem.Alignment) {
+				GinkgoHelper()
+				cfg.Clock = own
+				p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+				p.push(0, on(8, 1, 2, 3), stamps(5, 1, 2, 3))
+				p.push(1, on(9, 1, 2, 3), stamps(6, 1, 2, 3))
+				var (
+					runs []telem.Series
+					all  []telem.Alignment
+				)
+				for {
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					_, t := p.output(0)
+					if len(runs) > 0 && t.Alignment == runs[len(runs)-1].Alignment {
+						return runs, all
+					}
+					runs = append(runs, t)
+					all = append(all, t.Alignment)
+				}
+			}
+			cut, want := numbers(history())
+			Expect(cut).To(HaveLen(3))
+			var (
+				cfg  = history()
+				gave []telem.Alignment
+			)
+			cfg.Give = func(
+				all telem.Alignments,
+				domains []arcjoin.Domain,
+			) telem.Alignment {
+				gave = slices.AppendSeq(gave, all.All())
+				Expect(domains).To(HaveLen(1))
+				Expect(domains[0].Index).To(Equal(all[0].First.DomainIndex()))
+				return telem.NewAlignment(7, 0)
+			}
+			cfg.Given = func(t telem.Series) telem.Alignments {
+				if t.Clock != 9 {
+					return nil
+				}
+				return telem.Alignments{
+					{First: 6, Count: 1},
+					{First: 16, Step: 1, Count: 2},
+				}
+			}
+			whole, _ := numbers(cfg)
+			Expect(whole).To(HaveLen(1))
+			Expect(whole[0].Alignment).To(Equal(telem.NewAlignment(7, 0)))
+			Expect(whole[0].Len()).To(BeEquivalentTo(3))
+			Expect(gave).To(Equal([]telem.Alignment{want[0], want[1] + 9, want[2] + 9}))
 		})
 
 		It("Should give no output from To on in a history read", func(ctx SpecContext) {

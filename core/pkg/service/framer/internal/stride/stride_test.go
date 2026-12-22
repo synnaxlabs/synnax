@@ -69,8 +69,9 @@ func add(
 
 // kept returns the values of key in fr.
 func kept(fr framer.Frame, key channel.Key) []int64 {
-	var all []int64
-	for _, s := range fr.Get(key).Series {
+	series := fr.Get(key).Series
+	all := make([]int64, 0, len(series))
+	for _, s := range series {
 		all = append(all, unsafe.CastSlice[byte, int64](s.Data)...)
 	}
 	return all
@@ -100,7 +101,7 @@ var _ = Describe("Sampler", func() {
 	})
 
 	It("Should keep the same samples of two channels in two frames", func() {
-		var first, second []int64
+		first, second := make([]int64, 0, 5), make([]int64, 0, 5)
 		for i := range int64(10) {
 			out := steps(i, 1)
 			first = append(

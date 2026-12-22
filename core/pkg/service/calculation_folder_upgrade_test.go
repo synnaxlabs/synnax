@@ -66,7 +66,8 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		// A virtual channel stores no sample, so a sample from before the calculation
 		// reads its inputs is lost.
 		Eventually(func(g Gomega) {
-			series := []telem.Series{telem.NewSeriesV(telem.Now())}
+			series := make([]telem.Series, 0, len(inputs))
+			series = append(series, telem.NewSeriesV(telem.Now()))
 			for i := range inputs[1:] {
 				series = append(series, telem.NewSeriesV(float32(int(1)<<i)))
 			}
@@ -103,6 +104,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 			}
 		}, plant)
 		l := MustOpenContext(layer.Open(ctx, n))
+		StartRun(l.Run)
 		output := chs[2].Key()
 		c := calculationOf(ctx, n, l.Calculation, output)
 		Expect(c.Expression).To(Equal(upgraded))
@@ -154,6 +156,7 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 				}
 			}, plant)
 			l := MustOpenContext(layer.Open(ctx, n))
+			StartRun(l.Run)
 			total := chs[4].Key()
 			Expect(calculationOf(ctx, n, l.Calculation, total).Expression).
 				To(Equal("return plant.sum + plant.c"))

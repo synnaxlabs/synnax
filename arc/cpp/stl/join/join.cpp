@@ -271,8 +271,8 @@ void Join::add(
         size_t next = pos + in.density;
         if (in.density == 0) next = pos + variable_sample(bytes + pos, n_bytes - pos);
         const auto stamp = ts[k];
-        if (added && stamp <= last &&
-            (stamp < last || !this->repeats(in, load, last))) {
+        if (added &&
+            (stamp < last || (stamp == last && !this->repeats(in, load, last)))) {
             in.data.insert(in.data.end(), bytes + kept, bytes + pos);
             pos = next;
             kept = next;
@@ -478,7 +478,9 @@ size_t Join::shared_for(
     const auto len = in.stamps.size() - in.first;
     const auto *next = in.stamps.data() + in.first;
     size_t d = from;
-    while (d < std::min(n, len) && next[d] == stamps[d])
+    // next_stamp takes the last sample of a stamp that the input repeats.
+    while (d < std::min(n, len) && next[d] == stamps[d] &&
+           (d + 1 == len || next[d + 1] != next[d]))
         d++;
     return d;
 }
@@ -550,7 +552,7 @@ void Join::In::bound() {
 
 bool Join::repeats(const In &in, const bool load, const std::int64_t last) const {
     // A stream can repeat the samples that load added.
-    return this->automatic && (load || !in.loaded || last != in.loaded_to);
+    return load || (this->automatic && (!in.loaded || last != in.loaded_to));
 }
 
 bool Join::add_missing(const std::int64_t stamp, Output &out) const {

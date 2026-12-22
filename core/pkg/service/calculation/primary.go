@@ -183,9 +183,8 @@ func readBack(
 	if err := errors.Combine(it.Error(), it.Close()); err != nil {
 		return nil, err
 	}
-	// A read never splits a stretch of equal stamps, which an upgraded root can hold,
-	// and a join skips each of them after the first. When it needs only the last
-	// sample, that one goes alone.
+	// When the read needs only the last sample, that one goes alone, so an older one
+	// that the data type of ch does not hold cannot drop it.
 	if n == 1 && len(parts) > 0 && countTo(parts[0].Time, at) == parts[0].Time.Len() {
 		parts = []stljoin.Part{lastOf(parts[0])}
 	}
