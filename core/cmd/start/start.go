@@ -77,7 +77,6 @@ type CoreConfig struct {
 	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
-	validateChannelNames *bool
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
@@ -198,7 +197,6 @@ func (c CoreConfig) Validate() error {
 	)
 	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
 	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
-	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
 }
@@ -294,10 +292,6 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		disabledIntegrations: override.Slice(
 			c.disabledIntegrations,
 			other.disabledIntegrations,
-		),
-		validateChannelNames: override.Nil(
-			c.validateChannelNames,
-			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
 		weakPasswordHashes: override.Nil(
@@ -679,7 +673,6 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Version:  b.cfg.Version,
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
-		ValidateChannelNames:   b.cfg.validateChannelNames,
 		SecretsKey:             b.secretsKey,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),

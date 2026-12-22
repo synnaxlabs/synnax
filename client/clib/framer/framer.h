@@ -121,12 +121,12 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_auto_index_persist_interval(
     SynnaxError *err
 );
 
-/// @brief sets the time groups: each group holds channels that take one time, the time
-/// of the index channel of the channels, and a write names a group by its position,
-/// from 0. channels holds the keys of every group in order, and group_sizes the number
-/// of keys in each group, so group i takes the next group_sizes[i] keys. The call
-/// replaces the groups that the options hold, and a group_count of 0 clears them. The
-/// setter copies both arrays. A NULL array that the counts need is a validation error.
+/// @brief sets the time groups: each group holds channels that take one time, and a
+/// write names a group by its position, from 0. channels holds the keys of every group
+/// in order, and group_sizes the number of keys in each group, so group i takes the
+/// next group_sizes[i] keys. The call replaces the groups that the options hold, and a
+/// group_count of 0 clears them. The setter copies both arrays. A NULL array that the
+/// counts need is a validation error.
 SYNNAX_EXPORT int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions *options,
     const uint32_t *channels,

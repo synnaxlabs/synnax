@@ -79,20 +79,19 @@ var _ = Describe("Link checks", func() {
 		Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
 		return f, r.Err()
 	}
-	open := func(ctx SpecContext, validateNames bool) {
+	open := func(ctx SpecContext) {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		var cfg channel.ServiceConfig
 		cfg, groupSvc = serviceConfig(ctx, node, node.DB)
-		cfg.ValidateNames = new(validateNames)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	}
 
-	Describe("With the default name rules", Ordered, func() {
+	Describe("Paths of exported links", Ordered, func() {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			open(ctx, true)
+			open(ctx)
 		})
 
 		It("Should read the channels of folders of one name back to their keys",
@@ -221,13 +220,6 @@ var _ = Describe("Link checks", func() {
 			Expect(export(ctx, db, f)).To(MatchJSON(`{"channel": 0, "list": [` +
 				strconv.Quote(a+"."+inA.Name) + `, ` +
 				strconv.Quote(a+"."+toB.Name) + `]}`))
-		})
-	})
-
-	Describe("With channel name validation off", Ordered, func() {
-		BeforeAll(func(ctx SpecContext) {
-			ShouldNotLeakGoroutines()
-			open(ctx, false)
 		})
 
 		It("Should read a top-level channel named by digits only back to its key",

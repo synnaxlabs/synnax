@@ -34,19 +34,20 @@ Effect enum {
 }
 
 Note enum {
-    unreadable_path = "unreadable_path" {
-        @doc value "is a site whose edit Arc cannot read, so the plan does not edit it."
-    }
-    bare_rebind     = "bare_rebind" {
+    bare_rebind  = "bare_rebind" {
         @doc value """
-            is a bare name of a channel at a path Arc cannot read, which can bind
-            another channel at the next compile.
+            is a name without its folder, bare or in quotes, of a channel in a folder
+            that the change deletes or renames, which can bind another channel at the
+            next compile.
         """
     }
-    format_split    = "format_split" {
-        @doc value "is a site whose edit would break the split of its format string."
+    format_split = "format_split" {
+        @doc value """
+            is a site in a raw format string that cannot hold the new text, so the plan
+            does not edit it.
+        """
     }
-    unparsed        = "unparsed" {
+    unparsed     = "unparsed" {
         @doc value "is text that does not parse, which the plan edits by lexer tokens."
     }
 

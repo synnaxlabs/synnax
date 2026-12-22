@@ -335,9 +335,10 @@ the last one, with its partition and offset:
 - **Record stamped ... is not after the last written** -> the value of a timestamp field
   is older than the last one in the index channel.
 
-A field that the task cannot read drops only the fields on its index channel, and the
-other fields of the record still write. The warning clears 5 seconds after the last
-skip.
+A field that the task cannot read drops the fields on its index channel. With no index
+channel, it drops the other stored fields of its message that have none either. Fields
+that different multiplexor values select drop separately. The other fields of the record
+still write. The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>

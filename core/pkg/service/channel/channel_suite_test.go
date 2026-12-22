@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -183,7 +182,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
 		Namespace:  types.Name[channel.Channel](),
-		Migrations: versions.NewMigrations(1, parser.Config{}),
+		Migrations: versions.NewMigrations(1),
 	})).To(Succeed())
 	Expect(
 		gorp.WrapWriter[channel.Key, *channel.Channel](
@@ -197,7 +196,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 // migration before the first one of v0.63, which run when a service opens db.
 func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
 	GinkgoHelper()
-	chain := versions.NewMigrations(1, parser.Config{})
+	chain := versions.NewMigrations(1)
 	upgrade := slices.IndexFunc(chain, func(m gorp.Migration) bool {
 		return strings.HasPrefix(m.Key(), "v63_")
 	})

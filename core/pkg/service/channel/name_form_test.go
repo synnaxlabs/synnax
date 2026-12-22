@@ -39,8 +39,6 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, _ := serviceConfig(ctx, node, node.DB)
-		// A Core started with the old flag, as the Names suite models it.
-		cfg.ValidateNames = new(false)
 		bsvc = MustOpen(channel.OpenService(ctx, cfg))
 	})
 	BeforeEach(func() {
@@ -292,7 +290,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				channel.NewRenameAction(channel.RenamePayload{Name: "brk.apply"}),
 			)
 			return err
-		})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+		})).To(MatchError(ContainSubstring(nameRule)))
 	})
 
 	It("Should wrap a clash of Apply in a validation error", func(ctx SpecContext) {
