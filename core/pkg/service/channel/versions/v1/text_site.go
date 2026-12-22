@@ -87,7 +87,13 @@ func (s TextSite) Report(holder string) (message, description string) {
 				"write the new name in the text.",
 			where, s.Name, at,
 		)
+	default:
+		return s.reportKept(noun, holder, at)
 	}
+}
+
+// reportKept is Report for a name with no dash, in the text of the noun named holder.
+func (s TextSite) reportKept(noun, holder, at string) (message, description string) {
 	why, fix := "the text does not parse, or its names do not bind",
 		"Edit the text so that it reads the channel."
 	switch {
@@ -102,10 +108,10 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	if s.Name == s.NewName {
 		return "Kept a channel name without quotes in text", fmt.Sprintf(
-			"%s uses channel %q without quotes at %s. The upgrade did not add them, "+
-				"because %s. To use the channel, write %s there, or its path when the "+
-				"channel is in a folder.",
-			where, s.Name, at, why, parser.QuotePath(s.Name),
+			"The text of %s %q uses channel %q without quotes at %s. The upgrade did "+
+				"not add them, because %s. To use the channel, write %s there, or its "+
+				"path when the channel is in a folder.",
+			noun, holder, s.Name, at, why, parser.QuotePath(s.Name),
 		)
 	}
 	return "Kept an old channel name in text", fmt.Sprintf(

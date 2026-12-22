@@ -235,13 +235,14 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	for _, id := range names {
 		ref, isChannel := channels[id.start]
 		name, declared := d.locals[id.name]
-		if isChannel {
+		switch {
+		case isChannel:
 			name = parser.QuotePath(id.name)
-		} else if !declared && id.member && !t.parts(ctx, id) {
+		case !declared && id.member && !t.parts(ctx, id):
 			// An imported file does not hold the modules that it imports.
 			name = strings.ReplaceAll(id.name, "-", "_")
-		} else if !declared || !t.declared.Contains(id.name) && !id.member &&
-			t.parts(ctx, id) {
+		case !declared,
+			!t.declared.Contains(id.name) && !id.member && t.parts(ctx, id):
 			continue
 		}
 		written, ok := id.escape(name)

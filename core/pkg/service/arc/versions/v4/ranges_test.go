@@ -38,7 +38,7 @@ var _ = Describe("ParseStored", func() {
 	DescribeTable("Should return the config that a stored text parses with",
 		func(src string, dashed bool) {
 			_, cfg, diag := v4.ParseStored(src)
-			Expect(diag).To(BeNil())
+			Expect(diag).ToNot(HaveOccurred())
 			Expect(cfg).To(Equal(parser.Config{AllowDashedNames: dashed}))
 		},
 		Entry("a subtraction", "func f(a f64, b f64) f64 {\n    return a-b\n}", false),
