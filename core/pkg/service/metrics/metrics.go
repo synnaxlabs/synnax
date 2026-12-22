@@ -35,13 +35,9 @@ type metric struct {
 	ch      channel.Channel
 }
 
-func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []metric {
+func (s *Service) createMetrics(namePrefix string) []metric {
 	makeChannel := func(name string) channel.Channel {
-		return channel.Channel{
-			Name:       namePrefix + name,
-			LocalIndex: idxKey,
-			DataType:   telem.Float32T,
-		}
+		return channel.Channel{Name: namePrefix + name, DataType: telem.Float32T}
 	}
 	metrics := []metric{
 		{
