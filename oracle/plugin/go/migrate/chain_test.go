@@ -726,9 +726,11 @@ Board struct {
 			[]string{
 				"func autoMigrateEntries(ctx context.Context, old v0.Entries) " +
 					"(Entries, error) {\n" +
+					"\tif old == nil {\n\t\treturn nil, nil\n\t}\n" +
 					"\tmigrated := make(map[string]Item, len(old))",
 				"func autoMigrateNamed(ctx context.Context, old v0.Named) " +
 					"(Named, error) {\n" +
+					"\tif old == nil {\n\t\treturn nil, nil\n\t}\n" +
 					"\tmigrated := make(map[uint32]Item, len(old))",
 				"nv, err := MigrateItem(ctx, v)",
 				"\t\t\treturn nil, err",
@@ -1052,6 +1054,90 @@ Board struct {
 				"make(map[string]Item", "make(map[string]Thing", "Entries(old)",
 				"Counts(old)", "Nested(old)", "lo.Map",
 			},
+		),
+		Entry("passes an optional list or map alias to its step without a dereference",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Changed = map<string, Item>
+List = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Changed = map<string, Thing>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Thing struct {
+	name string
+}
+
+Entries = map<string, Item>
+Changed = map<string, Thing>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+}
+`,
+			true,
+			[]string{
+				"entries, err := autoMigrateEntries(ctx, old.Entries)",
+				"changed, err := autoMigrateChanged(ctx, old.Changed)",
+				"list, err := autoMigrateList(ctx, old.List)",
+				"(Entries, error) {\n\tif old == nil {\n\t\treturn nil, nil\n\t}",
+			},
+			[]string{"*old.Entries", "*old.Changed", "*old.List", "*Entries", "*List"},
 		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",

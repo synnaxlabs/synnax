@@ -311,6 +311,9 @@ func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{el
 }
 {{else if eq $fn.Kind "map"}}
 func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}(ctx context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
+	if old == nil {
+		return nil, nil
+	}
 {{- template "preamble" $fn}}
 {{- range $fn.Preamble}}
 	return {{.VarName}}, nil
@@ -1465,7 +1468,8 @@ func (c *collector) classifyField(
 	}
 	varName := naming.LowerFirst(goName)
 	helper := c.requireFunc(resolved)
-	if isOptional {
+	// An optional slice or map is nil when absent, not a pointer.
+	if isOptional && !typemap.Nilable(ref, c.oldTable) {
 		newType := c.resolveNewTypeName(resolved)
 		return classification{needsPreamble: true, usesCtx: true, step: step{
 			Kind: "optionalMigrate", VarName: varName, Accessor: accessor,
