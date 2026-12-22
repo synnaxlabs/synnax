@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
-from threading import Barrier
+from threading import Barrier, Event
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import Mock
@@ -2163,12 +2163,18 @@ _CALC = ChannelPayload(
 
 
 def _read(
-    keys: list[int], frame: sy.Frame, *, read_clock: Callable[[int], None] | None = None
+    keys: list[int],
+    frame: sy.Frame,
+    *,
+    read_clock: Callable[[int], None] | None = None,
+    blocking: bool = True,
 ) -> sy.Frame:
     """Adapts frame as a read of keys over the fixed channels."""
     channels = [c for c in (_A, _B, _D, _CALC) if c.key in keys]
     client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
-    adapter = ReadFrameAdapter(Retriever(client=client), read_clock=read_clock)
+    adapter = ReadFrameAdapter(
+        Retriever(client=client), read_clock=read_clock, blocking=blocking
+    )
     adapter.update(keys)
     return adapter.adapt(frame)
 
@@ -2725,6 +2731,40 @@ class TestFrameTime:
             for asked in [pool.submit(fr.time, 3) for _ in range(2)]:
                 with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
                     asked.result()
+
+    def test_no_access_to_time_on_an_event_loop(self) -> None:
+        """Should not wait for the Core, ask it one time, and name the refusal after
+        its answer."""
+        asked: list[int] = []
+        answer = Event()
+
+        def refuse(clock: int) -> None:
+            asked.append(clock)
+            answer.wait(timeout=5)
+            raise sy.AccessDenied("no access")
+
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0], 0, 1)]),
+            read_clock=refuse,
+            blocking=False,
+        )
+        for _ in range(2):
+            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+                fr.time(3)
+        answer.set()
+
+        def refused() -> bool | None:
+            try:
+                fr.time(3)
+            except sy.AccessDenied:
+                return True
+            except sy.NotFoundError:
+                return None
+            return False
+
+        assert sy.poll(refused, timeout=5, interval=0.01) is True
+        assert asked == [1]
 
     @pytest.mark.parametrize(
         "error", [None, sy.NotFoundError("gone"), freighter.Unreachable()]
