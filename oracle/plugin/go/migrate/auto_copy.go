@@ -1409,16 +1409,13 @@ func (c *collector) classifyNested(
 // keepsGoTypes reports whether both versions denote ref and each type it holds with one
 // Go type.
 func (c *collector) keepsGoTypes(ref resolution.TypeRef) bool {
-	resolved, ok := c.resolveRef(ref)
-	if !ok {
-		return true
-	}
-	if isBuiltinGeneric(resolved) {
-		for _, arg := range ref.TypeArgs {
-			if !c.keepsGoTypes(arg) {
-				return false
-			}
+	for _, arg := range ref.TypeArgs {
+		if !c.keepsGoTypes(arg) {
+			return false
 		}
+	}
+	resolved, ok := c.resolveRef(ref)
+	if !ok || isBuiltinGeneric(resolved) {
 		return true
 	}
 	return !c.isOracleDefined(resolved) || c.isSameType(resolved)

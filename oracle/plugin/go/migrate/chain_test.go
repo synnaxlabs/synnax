@@ -309,6 +309,103 @@ Node struct extends base.Base {
 		Expect(content).To(ContainSubstring("Key: old.Key"))
 	})
 
+	It("Should leave a nested list of a shared generic of a changed type to the "+
+		"hand migration", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write("schemas/synnax/versions/base/v0.oracle", `
+Wrap struct<T extends record> {
+	value T
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/base.oracle", `
+@go output "core/pkg/service/base"
+
+Wrap struct<T extends record> {
+	value T
+}
+`)
+		write("schemas/synnax/versions/node/v0.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		write("schemas/synnax/versions/node/v1.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		chains := MustSucceed(versions.Discover(root))
+		resolver := versions.NewResolver(
+			chains, analyzer.NewStandardFileLoader(root),
+		)
+		table := resolution.NewTable()
+		diag := analyzer.AnalyzeSeeded(
+			`
+import "schemas/synnax/base"
+
+@go output "core/pkg/service/node"
+
+Item struct {
+	name string
+	color string
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+}
+`,
+			"schemas/synnax/node.oracle", "node",
+			analyzer.NewStandardFileLoader(root), table,
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
+			Resolutions: table, RepoRoot: root, Versions: resolver,
+		}))
+		var content string
+		for _, f := range resp.Files {
+			if f.Path == "core/pkg/service/node/versions/v1/migrate.gen.go" {
+				content = string(f.Content)
+			}
+		}
+		Expect(content).ToNot(BeEmpty())
+		Expect(content).To(ContainSubstring("Key: old.Key"))
+		Expect(content).ToNot(ContainSubstring("Groups: old.Groups"))
+	})
+
 	It("Should route a bumped dependency pin through its exported wrapper", func() {
 		root := GinkgoT().TempDir()
 		write := func(rel, content string) {
