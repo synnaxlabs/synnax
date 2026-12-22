@@ -437,14 +437,51 @@ HITL tests cut the network to a remote Driver:
 The rig runs Windows only as the Core, so Windows Driver outages run only in the Windows
 job of `test.integration.yaml`, not in HITL.
 
+### 3.10 Metadata reconciles after an outage
+
+The Driver sends two kinds of metadata to the Core:
+
+- **Events**: Arc status sets, range creates, and range ends. Each one happened at a
+  time, so the outbox keeps it on disk and sends it with that time (§3.4).
+- **State**: Task, device, and rack statuses, device identity, the EtherCAT bus order,
+  and OPC UA certificate records and pins. It says what is true now, so it has no queue.
+  After the Core returns, each path sends the current state again. A path whose write
+  depends on Core records reads them again first.
+
+Most state already works this way. A scan reads its devices from the Core before it
+writes, so it stops at that read during an outage, and the next scan computes each write
+again. The rack status goes out each second. The Core copies "Driver not running" onto
+the statuses of a silent rack, and the state that the Driver sends replaces it.
+
+`task::DeviceStatusCache`, which holds the TCP, WebSocket, serial port, and CAN bus
+statuses, also keeps up to 8 replaced statuses of each device in memory. It sends them
+before the latest one. This does not change.
+
+**Task statuses never wait on the Core.** Today `task::StatusCache::set` writes on the
+thread of its caller, so a task waits for the reply, up to the unary timeout of 60 s.
+Instead, `set` keeps the status and returns, and a thread of the cache writes it at
+once. While the Core is reachable, a newer status does not replace a waiting answer to a
+command. After an outage, only the latest status of each task goes out, stamped at the
+send and with no command key. A stop sends the waiting statuses for at most
+`outage.drain_timeout`.
+
+**An OPC UA certificate pin survives a lost reply.** The scanner creates a certificate
+in the Core, then pins the server to it. When the pin fails, the scanner deletes the
+certificate. The Core refuses to delete a certificate that a server names, so a pin that
+the Core took before its reply was lost stays valid. But a lost create reply, or a
+delete that cannot reach the Core, leaves a certificate that nothing uses, and the next
+scan makes another. Instead, the scanner makes the key and keeps it with the PEM for
+each server until the pin succeeds or is `REJECTED` (§3.8). A create that fails
+validation counts as done when the Core holds that key with the same PEM. The scanner
+deletes the certificate only after a `REJECTED` pin.
+
 ## 4 What this RFC does not cover
 
 - **Running tasks after a restart during an outage**: See principle 2.
 - **Resuming an Arc at its stage after a restart**: Arc state stays in memory
   (`arc/cpp/runtime/scheduler/scheduler.h:241-255`).
-- **Device and task metadata writes** (SY-4281): Task statuses already resend through
-  `task::StatusCache`.
-- **Alerts during an outage**: Statuses reach alert routing after the Core returns.
+- **Alerts during an outage**: Statuses reach alert routing after the Core returns. A
+  task status that a newer one replaced during the outage never does (§7).
 
 ## 5 Prior art
 
@@ -482,6 +519,25 @@ of these phases take their blockers from this table too.
 | 12    | Keep tasks running when the Core is on a new minor         | `driver/rack`, `driver/task`, `driver/bypass/pipeline`, `driver/outbox`                                                      | 4, 5, 7, 9         |
 | 13    | Document Driver behavior during a Core outage              | `site/docs`                                                                                                                  | 12                 |
 | 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
+| 15    | Reuse one certificate when an OPC UA pin fails             | `driver/opcua`                                                                                                               | -                  |
+| 16    | Write task statuses to the Core in the background          | `driver/task`, `driver/rack`                                                                                                 | -                  |
+| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `driver/rack`                                                                                    | 14, 16             |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.
+
+## 7 Resolved decisions
+
+Both are from 2026-12-22 and cover the state of §3.10.
+
+1. **No queue for state**: After the Core returns, each path sends the current state
+   again. Rejected: a queue that replays all metadata writes. A queued write is based on
+   the Core before the outage, so a replay can undo a user's edit or bring back a
+   deleted device. Also rejected: a queue for task status changes only, for the reasons
+   in decision 2.
+2. **Only the latest task status after an outage**: It is stamped at the send. Rejected:
+   a note on it, such as "Had an error during the Core outage", which can come later if
+   users ask for it. Also rejected: each change with its original time. That needs the
+   queue, and under the time rule of the outbox (§3.4) each change loses to the newer
+   "Driver not running" copy unless the Core changes. The accepted cost: an error that
+   starts and clears during an outage shows nowhere in the Core and raises no alert.
