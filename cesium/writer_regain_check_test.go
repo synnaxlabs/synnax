@@ -321,6 +321,9 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 						stop()
 						Expect(db.Close(ctx)).To(Succeed())
 						db, stop = regainDB(ctx, disk, lease)
+						// Only while no writer holds the channel can a backfill with no
+						// bound take it.
+						backfill()
 						writers = []*sharer{open(), open(), open()}
 					}
 				}
