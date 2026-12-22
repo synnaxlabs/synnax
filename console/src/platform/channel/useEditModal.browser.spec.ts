@@ -310,12 +310,13 @@ describe("useEditModal", () => {
     it("should refuse a taken name before a plan opens", async () => {
       const taken = await createChannel();
       const ch = await createChannel();
-      // The calculation makes a rename of its input open a plan.
-      await newCalculatedChannel(client, `return ${ch.name} * 2`, uniqueName("calc"));
+      // A plan of the rename lists the calculation, since its expression names ch.
+      const calc = uniqueName("calc");
+      await newCalculatedChannel(client, `return ${ch.name} * 2`, calc);
       const input = await openName(ch);
       let planned = false;
       const observer = new MutationObserver(() => {
-        planned ||= screen.queryByText(/^Rename channel /) != null;
+        planned ||= screen.queryByText(calc) != null;
       });
       observer.observe(document.body, { childList: true, subtree: true });
       await save(taken.name);
