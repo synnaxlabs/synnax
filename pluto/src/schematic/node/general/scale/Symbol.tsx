@@ -34,7 +34,14 @@ export const Symbol = ({
   selected,
   config,
 }: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
-  const { label, dimensions: dims, orientation, channel, rollingAverage } = config;
+  const {
+    label,
+    places,
+    dimensions: dims,
+    orientation,
+    channel,
+    rollingAverage,
+  } = config;
   const dir = location.direction(orientation);
   // The configured dimensions are the bar's own. The ticks live beside it, so the
   // symbol takes the gutter on top of them.
@@ -72,6 +79,9 @@ export const Symbol = ({
     <Grid.Grid
       editable={selected}
       nodeKey={nodeKey}
+      orientation={orientation}
+      places={places}
+      onPlacesChange={onConfigChange}
       onRotate={handleRotate}
       resizeValue={dims}
       onResize={handleResize}
@@ -82,7 +92,7 @@ export const Symbol = ({
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={stale} />
+      <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <div style={outer} className={CSS.B("symbol-primitive")} />
     </Grid.Grid>

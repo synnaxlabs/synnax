@@ -14,7 +14,6 @@ export {
   frameOf,
   labelInside,
   mounted,
-  placeLabel,
 } from "@/schematic/node/builtins";
 export * from "@/schematic/node/common/border";
 export * from "@/schematic/node/common/control";

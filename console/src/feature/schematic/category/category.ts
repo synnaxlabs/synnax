@@ -38,13 +38,7 @@ export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS
 // A symbol label pastes all but its text onto another symbol. A line label and a symbol
 // label share only their size and whether they show, so only those paste between them.
 const LINE_LABEL = ["hidden", "level"];
-const SYMBOL_LABEL = [
-  ...LINE_LABEL,
-  "orientation",
-  "direction",
-  "maxInlineSize",
-  "align",
-];
+const SYMBOL_LABEL = [...LINE_LABEL, "direction", "maxInlineSize", "align"];
 
 const has = (config: Config, field: string): boolean =>
   !(config.variant === "vacuum" && field === "strokeColor") &&
@@ -231,15 +225,12 @@ const writes = (
     if (from != null && to != null) {
       const lines = Schematic.Edge.isConfig(source) || Schematic.Edge.isConfig(target);
       const keys = lines ? LINE_LABEL : SYMBOL_LABEL;
-      const label = { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) };
-      // A label inside its node moves above a node that cannot hold it.
-      if (!Schematic.Edge.isConfig(target) && label.orientation === "center")
-        label.orientation = Schematic.Node.placeLabel(
-          "center",
-          false,
-          Schematic.Node.insideOf(target),
-        );
-      out.push(["label", label]);
+      out.push([
+        "label",
+        { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
+      ]);
+      if (has(source, "places") && has(target, "places"))
+        out.push(["places", fieldOf(source, "places")]);
     }
   }
   return out;

@@ -31,11 +31,11 @@ const createValve = (): Schematic.ElementConfig => ({
     text: "V-1",
     hidden: false,
     level: "h3",
-    orientation: "bottom",
     direction: "x",
     maxInlineSize: 120,
     align: "center",
   },
+  places: schematic.placesZ.parse({ items: [{ item: "label", side: "bottom" }] }),
 });
 
 const createPipe = (): Schematic.ElementConfig =>
@@ -537,18 +537,20 @@ describe("Category", () => {
         label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { text: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
+        label: { text: "P-1", level: "h3", maxInlineSize: 120 },
+        places: { items: [{ item: "label", side: "bottom" }] },
       });
     });
 
-    it("should keep a label above a valve when a bubble's label inside it pastes", () => {
+    it("should clear the places of a valve when a bubble that stores none pastes", () => {
       const bubble = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { text: "PT-1", orientation: "center" },
+        label: { text: "PT-1" },
       });
       expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
-        label: { text: "V-1", orientation: "top" },
+        label: { text: "V-1" },
+        places: { items: [], sides: [] },
       });
     });
 

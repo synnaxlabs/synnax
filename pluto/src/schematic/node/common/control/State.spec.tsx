@@ -11,7 +11,6 @@ import type { channel } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -25,7 +24,6 @@ interface RenderOptions {
   config?: Control.StateConfig;
   deleted?: boolean;
   registry?: aether.ComponentRegistry;
-  children?: ReactNode;
 }
 
 const renderState = (
@@ -34,7 +32,6 @@ const renderState = (
     config = Control.stateConfigZ.parse({}),
     registry = control.REGISTRY,
     deleted,
-    children,
   }: RenderOptions = {},
 ) =>
   render(
@@ -42,9 +39,7 @@ const renderState = (
       <Haul.Provider>
         <div data-id="node">
           <Grid.Grid nodeKey="node" editable={false}>
-            <Control.State config={config} channels={channels} deleted={deleted}>
-              {children}
-            </Control.State>
+            <Control.State config={config} channels={channels} deleted={deleted} />
           </Grid.Grid>
         </div>
       </Haul.Provider>
@@ -55,14 +50,6 @@ const renderState = (
 describe("Control.State", () => {
   it("should show nothing for the zero channel", () => {
     const { queryAllByRole } = renderState([0]);
-    expect(queryAllByRole("button")).toHaveLength(0);
-  });
-
-  it("should show its children for the zero channel", () => {
-    const { getByText, queryAllByRole } = renderState([0], {
-      children: <span>child</span>,
-    });
-    expect(getByText("child")).toBeTruthy();
     expect(queryAllByRole("button")).toHaveLength(0);
   });
 });
@@ -114,16 +101,6 @@ describe("Control.State deleted", () => {
     });
     expect(queryAllByRole("button")).toHaveLength(0);
     expect(container.querySelector(".pluto-control-state")).toBeNull();
-  });
-
-  it("should still show its children", () => {
-    const { getByText, queryAllByRole } = renderState([7], {
-      registry: STUB_REGISTRY,
-      deleted: true,
-      children: <span>child</span>,
-    });
-    expect(getByText("child")).toBeTruthy();
-    expect(queryAllByRole("button")).toHaveLength(0);
   });
 
   it("should show the chip and the indicator of a channel that exists", () => {
