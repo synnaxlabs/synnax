@@ -111,6 +111,29 @@ var _ = Describe("Fills", func() {
 				fill(index, 10, 15)),
 		)
 
+		It("Should join the two nearest spans of a channel above 1,000", func() {
+			fills.Start(at(0))
+			Expect(fills.Add(fill(free, 1, 2))).To(BeTrue())
+			want := make([]ingest.Fill, 0, 1001)
+			for i := range 1001 {
+				start := 20 * i
+				if i == 501 {
+					// The gap before this span is 5 s, and every other one 10 s or
+					// more.
+					start -= 5
+				}
+				span := fill(index, start, 20*i+10)
+				Expect(fills.Add(span)).To(BeTrue())
+				if i == 501 {
+					want[500].TimeRange.End = span.TimeRange.End
+				} else {
+					want = append(want, span)
+				}
+			}
+			Expect(want).To(HaveLen(1000))
+			Expect(fills.All()).To(Equal(append(want, fill(free, 1, 2))))
+		})
+
 		DescribeTable("Should ignore what the stream does not owe",
 			func(f ingest.Fill) {
 				fills.Start(at(10))

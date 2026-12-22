@@ -24,6 +24,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// maxFills is the most fills of one channel. It bounds the scan of a late commit, which
+// waits for it, and the size of each save.
+const maxFills = 1000
+
 // Fill is a span of stored data that Sift has not confirmed and that no position
 // covers.
 type Fill struct {
@@ -118,7 +122,8 @@ func (f *Fills) Add(fill Fill) (changed bool) {
 }
 
 // All returns every fill that Sift has not confirmed, by channel and then by time.
-// Fills of one channel neither touch nor overlap.
+// Fills of one channel neither touch nor overlap. Above 1,000 of them, the two with the
+// smallest gap are one fill that also holds the gap.
 func (f *Fills) All() []Fill {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -141,8 +146,10 @@ func (f *Fills) all() []Fill {
 }
 
 // insert returns fills with the part of fill from f.start on, and whether that changed
-// them. It joins the spans of a channel that touch or overlap, and leaves out a data
-// channel where its index has the same span. f.mu must be held.
+// them. It joins the spans of a channel that touch or overlap, and the nearest two
+// above maxFills. It leaves out a data channel where its index has the same span. f.mu
+// must be
+// held.
 func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
 	fill.TimeRange.Start = max(fill.TimeRange.Start, f.start)
 	if fill.TimeRange.Start >= fill.TimeRange.End {
@@ -165,7 +172,40 @@ func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
 	fills = slices.DeleteFunc(fills, func(other Fill) bool {
 		return f.covers(fill, other)
 	})
-	return append(fills, fill), true
+	fills = append(fills, fill)
+	if joined, ok := joinNearest(fills, fill.Channel); ok {
+		// The joined span replaces both of its parts.
+		fills, _ = f.insert(fills, joined)
+	}
+	return fills, true
+}
+
+// joinNearest returns one fill over the two fills of the channel with key that have the
+// smallest gap, and false when the channel has at most maxFills. The fills of the
+// channel must neither touch nor overlap.
+func joinNearest(fills []Fill, key channel.Key) (Fill, bool) {
+	if len(fills) <= maxFills {
+		return Fill{}, false
+	}
+	spans := make([]telem.TimeRange, 0, len(fills))
+	for _, fill := range fills {
+		if fill.Channel == key {
+			spans = append(spans, fill.TimeRange)
+		}
+	}
+	if len(spans) <= maxFills {
+		return Fill{}, false
+	}
+	slices.SortFunc(spans, func(a, b telem.TimeRange) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
+	first := 0
+	for i := range len(spans) - 1 {
+		if spans[i+1].Start-spans[i].End < spans[first+1].Start-spans[first].End {
+			first = i
+		}
+	}
+	return Fill{Channel: key, TimeRange: spans[first].Union(spans[first+1])}, true
 }
 
 // covers reports whether a send of outer also sends inner. f.mu must be held.
