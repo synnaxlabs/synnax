@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -39,21 +40,28 @@ import (
 // take the path, and then an Arc adds the channel to its lists, and a calculation to
 // its reads, which their compiles check. A warning status reports each name kept. It
 // also reports each name in a folder whose path the upgrade wrote, when channels in
-// other folders also hold the name. It runs after
-// newRenameReport, so text holds the new names.
+// other folders also hold the name. It runs after newRenameReport, so text holds the
+// new
+// names. A text that still holds the old name of a renamed channel keeps it, since
+// another channel can hold that name now, and newRenameReport reported it.
 func newPathMigration(statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			p, err := newPathPass(ctx, tx)
-			if err != nil || p == nil {
+			if err != nil {
 				return err
 			}
-			w := statuses.NewWriter(tx)
-			if err := p.arcs(ctx, tx, w); err != nil {
-				return err
+			if p != nil {
+				w := statuses.NewWriter(tx)
+				if err := p.arcs(ctx, tx, w); err != nil {
+					return err
+				}
+				if err := p.calculations(ctx, tx, w); err != nil {
+					return err
+				}
 			}
-			return p.calculations(ctx, tx, w)
+			return channelv1.ClearTextSites(ctx, tx)
 		},
 	)
 }
@@ -65,6 +73,9 @@ type pathPass struct {
 	channels []channel.Channel
 	// holders holds the channels that hold each name.
 	holders map[string][]channel.Key
+	// held holds the old names of renamed channels that the text of each resource still
+	// has (channelv1.HeldNames).
+	held map[resource.ID]set.Set[string]
 }
 
 // newPathPass returns the pass over the channels of tx, or nil when no channel is in a
@@ -87,6 +98,9 @@ func newPathPass(
 		return nil, nil
 	}
 	var err error
+	if p.held, err = channelv1.HeldNames(tx); err != nil {
+		return nil, err
+	}
 	p.renames, err = channel.PathRename(ctx, tx, p.channels)
 	return p, err
 }
@@ -105,6 +119,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 	}
 	var changed []arc.Arc
 	for _, a := range arcs {
+		rw.Hold = p.held[a.ResourceID()]
 		updated, err := p.arc(ctx, rw, w, &a)
 		if err != nil {
 			return err
@@ -128,7 +143,15 @@ func (p *pathPass) arc(
 	reads, writes := slices.Clone(b.Reads), slices.Clone(b.Writes)
 	read := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
-		if err := p.reportKept(ctx, w, "Arc", b.Name, src.Function, res); err != nil {
+		if err := p.reportKept(
+			ctx,
+			w,
+			"Arc",
+			b.Name,
+			src.Function,
+			res,
+			rw.Hold,
+		); err != nil {
 			return err
 		}
 		r, wr, err := rw.Held(ctx, src, res)
@@ -181,6 +204,7 @@ func (p *pathPass) calculations(
 	}
 	var changed []calculation.Calculation
 	for _, c := range calcs {
+		rw.Hold = p.held[channel.ResourceID(c.Output)]
 		src := channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation}
 		res, err := rw.Rewrite(ctx, src)
 		if err != nil {
@@ -188,7 +212,7 @@ func (p *pathPass) calculations(
 		}
 		const noun = "calculated channel"
 		name := names[c.Output]
-		if err := p.reportKept(ctx, w, noun, name, "", res); err != nil {
+		if err := p.reportKept(ctx, w, noun, name, "", res, rw.Hold); err != nil {
 			return err
 		}
 		written := p.rewritten(res)
@@ -223,19 +247,20 @@ func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
 
 // reportKept writes a warning status for each reference of a channel in a folder that
 // res kept on its name in the text of the noun named holder, or of its graph function
-// named function.
+// named function. It leaves out each name in held.
 func (p *pathPass) reportKept(
 	ctx context.Context,
 	w status.Writer,
 	noun, holder, function string,
 	res channelv1.Result,
+	held set.Set[string],
 ) error {
 	text := noun
 	if function != "" {
 		text = fmt.Sprintf("function %q of %s", function, noun)
 	}
 	for _, r := range res.References {
-		if !r.Kept {
+		if !r.Kept || held.Contains(r.Name) {
 			continue
 		}
 		key, _ := p.renames.Bound(r.Name)

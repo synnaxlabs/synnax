@@ -255,6 +255,7 @@ func (d *document) resolveSymbolAtPosition(
 		ctx,
 		parser.Name{Head: word, Callee: d.calleeAt(pos)},
 		symbol.WithoutUsageTracking,
+		symbol.AsDeclared,
 	)
 }
 

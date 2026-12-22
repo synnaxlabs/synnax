@@ -16,19 +16,22 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Folder text upgrade", func() {
-	It("Should report a read kept beside a captured read of another channel with "+
-		"its own reason",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should keep and report once a read beside a captured read of another "+
+			"channel, when a built-in in the same folder holds its old name",
+		func(ctx SpecContext, name string) {
 			n := testutil.NewNode(ctx)
-			stand := folder("Stand A")
+			stand := folder(name)
 			// The text passes read "pt" as the user's channel, the higher key, which
 			// the built-in of the name in its folder takes from it. The top-level
 			// folder takes "Metrics" from the channel.
@@ -63,7 +66,16 @@ var _ = Describe("Folder text upgrade", func() {
 					`symbol that it declares holds the name of one of its reads. ` +
 					`Edit the text so that it reads the channel.`,
 			))
-		})
+			again := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
+				return s.Message == "Kept a channel name in text", nil
+			}
+			Expect(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+				Where(gorp.Match(again)).
+				Count(ctx, n.DB)).To(BeZero())
+		},
+		Entry("a folder that a path names bare", "stand"),
+		Entry("a folder that a path names in quotes", "Stand A"),
+	)
 
 	It("Should write in quotes the path of a renamed channel under a folder with a "+
 		"space", func(ctx SpecContext) {

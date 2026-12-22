@@ -27,14 +27,15 @@ import (
 // reads a top-level channel in place of a kept channel in a folder. The text names none
 // of absent.
 func movedGuard(name string, absent ...string) OmegaMatcher {
-	matchers := []OmegaMatcher{
+	matchers := make([]OmegaMatcher, 0, 2+len(absent))
+	matchers = append(matchers,
 		ContainSubstring(
 			"%q now reads a channel that is not in a folder, but it read a channel in "+
 				"a folder before",
 			name,
 		),
 		ContainSubstring("open it in the editor to see the channel and how to fix it"),
-	}
+	)
 	for _, a := range absent {
 		matchers = append(matchers, Not(ContainSubstring(a)))
 	}

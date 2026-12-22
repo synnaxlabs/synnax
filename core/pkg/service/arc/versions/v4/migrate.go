@@ -59,7 +59,7 @@ var BracketMigration = migrate.NewInstrumentedEntry(
 		if !ok {
 			return a, nil
 		}
-		if _, _, diag := ParseStored(src.Text.Materialize().Raw); diag != nil {
+		if _, _, diag := parseStored(src.Text.Materialize().Raw); diag != nil {
 			ins.L.Warn(
 				"left the range() calls of an Arc that does not parse unchanged",
 				zap.Stringer("arc", old.Key),

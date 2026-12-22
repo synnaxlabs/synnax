@@ -23,10 +23,10 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// ParseStored parses src, a text that a v0.62 Core stored, and returns the config that
+// parseStored parses src, a text that a v0.62 Core stored, and returns the config that
 // it parses with: channelv1.StoredConfig, or dashed names when src parses only so,
 // since a channel name with a '-' can stand where a subtraction cannot.
-func ParseStored(src string) (text.Text, parser.Config, *diagnostics.Diagnostics) {
+func parseStored(src string) (text.Text, parser.Config, *diagnostics.Diagnostics) {
 	cfg := channelv1.StoredConfig(src)
 	t, diag := text.Parse(text.Text{Raw: src}, cfg)
 	if diag == nil || cfg.AllowDashedNames {
@@ -57,7 +57,7 @@ func CastRanges(ctx context.Context, src string) string {
 }
 
 func castRanges(ctx context.Context, src string) string {
-	t, cfg, diag := ParseStored(src)
+	t, cfg, diag := parseStored(src)
 	if diag != nil {
 		return src
 	}

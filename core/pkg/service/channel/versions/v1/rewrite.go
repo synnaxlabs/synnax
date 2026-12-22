@@ -204,6 +204,9 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Hold holds each name that a PathRename keeps in every text, since the name no
+	// longer binds the channel that the text read (HeldNames).
+	Hold set.Set[string]
 }
 
 // RewriteAll rewrites the text of each of srcs, the texts of one holder, as Rewrite
@@ -252,7 +255,7 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 // reference and writes the others. It also keeps each reference whose new text the raw
 // format string around it cannot hold. It keeps all references of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
-	return w.rewrite(ctx, src, nil)
+	return w.rewrite(ctx, src, w.Hold)
 }
 
 // rewrite rewrites the text of src as Rewrite does, and for a PathRename keeps each
