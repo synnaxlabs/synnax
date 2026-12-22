@@ -222,16 +222,18 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		Entry("after the first one closed", true),
 	)
 
-	// The last writer wrote both channels. The one before it wrote only one of them, at
-	// a later stamp.
-	It("Should move a sample of two channels past the latest one of the writers that "+
-		"were open at the same time", func(ctx SpecContext) {
-		both := func(ctx context.Context) *cesium.Writer {
+	Context("With a second data channel", func() {
+		openOf := func(
+			ctx context.Context,
+			start telem.TimeStamp,
+			keys ...cesium.ChannelKey,
+		) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels:   []cesium.ChannelKey{clock, data, beside},
+				Channels:   keys,
 				Types:      chTypes,
 				Clock:      clock,
+				Start:      start,
 				Inheriting: true,
 			}))
 		}
@@ -251,14 +253,52 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 			))
 			mustCommit(ctx, w)
 		}
-		first, late := open(ctx, 0), both(ctx)
-		store(ctx, first, 100*s)
-		last := both(ctx)
-		putBoth(ctx, last, 50*s)
-		Expect(last.Close(ctx)).To(Succeed())
-		putBoth(ctx, late, 30*s)
-		Expect(stored(ctx)).To(Equal([]telem.TimeStamp{50 * s, 100 * s, 100*s + 1}))
-		Expect(late.Close(ctx)).To(Succeed())
+
+		// The last writer wrote both channels. The one before it wrote only one of
+		// them, at a later stamp.
+		It("Should move a sample past the latest one of the writers that were open at "+
+			"the same time", func(ctx SpecContext) {
+			first, late := open(ctx, 0), openOf(ctx, 0, clock, data, beside)
+			store(ctx, first, 100*s)
+			last := openOf(ctx, 0, clock, data, beside)
+			putBoth(ctx, last, 50*s)
+			Expect(last.Close(ctx)).To(Succeed())
+			putBoth(ctx, late, 30*s)
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
+				50 * s, 100 * s, 100*s + 1,
+			}))
+			Expect(late.Close(ctx)).To(Succeed())
+		})
+
+		It("Should move no sample when the second channel got its samples at stored "+
+			"stamps", func(ctx SpecContext) {
+			first := open(ctx, 0)
+			put(ctx, first, 100*s)
+			placed := openOf(ctx, 100*s, beside)
+			late := openOf(ctx, 0, clock, data, beside)
+			mustWrite(ctx, placed, telem.UnaryFrame(
+				beside,
+				telem.NewSeriesV[int64](100),
+			))
+			mustCommit(ctx, placed)
+			Expect(placed.Close(ctx)).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
+			putBoth(ctx, late, 30*s)
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{30 * s, 100 * s}))
+			Expect(late.Close(ctx)).To(Succeed())
+		})
+
+		It("Should move no sample when no writer that was open at the same time wrote "+
+			"the second channel", func(ctx SpecContext) {
+			earlier := openOf(ctx, 0, clock, data, beside)
+			putBoth(ctx, earlier, 10*s)
+			Expect(earlier.Close(ctx)).To(Succeed())
+			first, late := open(ctx, 0), openOf(ctx, 0, clock, data, beside)
+			store(ctx, first, 100*s)
+			putBoth(ctx, late, 30*s)
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 30 * s, 100 * s}))
+			Expect(late.Close(ctx)).To(Succeed())
+		})
 	})
 
 	DescribeTable("Should move no sample past a writer that closed before the open, "+
@@ -350,6 +390,6 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		},
 		Entry("when that writer was the last one", true, 30*s, 100*s),
 		Entry("when the last one stored earlier samples on its own stamps", false,
-			50*s, 50*s+1, 100*s),
+			30*s, 50*s, 100*s),
 	)
 })
