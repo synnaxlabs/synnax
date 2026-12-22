@@ -1834,7 +1834,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		})
 
 		It(
-			"Should return the output of a filtered input that grows past its mask",
+			"Should give each output of a filtered input that grows past its mask its stamps",
 			func(ctx SpecContext) {
 				idx := []channel.Channel{{
 					Name:     UniqueChannelName(),
@@ -1850,6 +1850,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
 				}, graph)
+				reader, read := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", out.Name),
+				}, graph)
 				stamps := telem.NewSeriesSecondsTSV(1, 2)
 				input := clocked(frame.NewMulti(
 					[]channel.Key{idx[0].Key(), base[0].Key()},
@@ -1863,11 +1868,14 @@ var _ = Describe("Calculator", Ordered, func() {
 					)
 				}
 				input = input.KeepKeys(set.New(idx[0].Key(), base[0].Key()))
-				output, changed := calculator.Group{calc}.Next(ctx, input, saveReport)
+				output, changed := calculator.Group{calc, reader}.
+					Next(ctx, input, saveReport)
 				Expect(changed).To(BeTrue())
-				Expect(output.Count()).To(Equal(2))
+				Expect(output.Count()).To(Equal(3))
 				Expect(output.Get(out.Key()).Series).
 					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
+				Expect(output.Get(read.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](12, 22)))
 				Expect(output.Get(idx[0].Key()).Series).
 					To(ConsistOf(MatchSeriesData(stamps)))
 				for _, s := range output.Entries() {
