@@ -47,17 +47,19 @@ type IteratorConfig struct {
 	// under the key of the clock. A frame holds stamps once when a series of stamps
 	// that it holds covers them. A reduced point takes the stamp of the samples of the
 	// clock in its group within the bounds, cut at the last seek, so the points of a
-	// group take the same stamp in every channel. Each timed channel must be a data
-	// channel of Channels whose index Channels does not hold.
+	// group take the same stamp in every channel. Each timed channel must be a channel
+	// of Channels.
 	Timed []channel.Key
 }
 
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
 // a delete between two calls shows at the second, and an idle iterator keeps no file
-// that a delete or a compaction frees. On the pointer log, a Delete of a channel of the
-// read makes each later seek, Next, Prev, and chunk read fail with ErrChannelNotFound
-// until Close, also when a create makes the key again.
+// that a delete or a compaction frees. On the pointer log, a channel with no segment at
+// the open reads nothing until the first seek or SetBounds after a write of it. A
+// Delete of a channel of the read that holds a segment makes each later seek, Next,
+// Prev, and chunk read fail with ErrChannelNotFound until Close, also when a create
+// makes the key again.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
@@ -92,6 +94,18 @@ type Iterator struct {
 	// the count of channel deletes of db that the last check saw.
 	db      *DB
 	deletes uint64
+	// pending holds the channels of a read on the pointer log that held no segment at
+	// the open or at the last take. late is the configuration that take opens them
+	// with, bounds the bounds of the read, and timed the timed channels of the read.
+	pending []ChannelKey
+	// untaken is true from an open that left a key whose newest segment only a part
+	// holds to the first take, so the first Next or Prev takes it too. taken holds the
+	// errors of the parts of the last take.
+	untaken bool
+	taken   error
+	late    unary.IteratorConfig
+	bounds  telem.TimeRange
+	timed   set.Set[ChannelKey]
 	// gone is the error of the first channel of the read that a Delete took after the
 	// open. It stops the iterator until Close, also when a create makes the key again.
 	gone error
@@ -118,6 +132,9 @@ func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) boo
 	i.guard.check()
 	if i.err != nil {
 		return false
+	}
+	if i.untaken {
+		i.taken = i.take()
 	}
 	g, err := i.startCall()
 	if err != nil {
@@ -187,8 +204,8 @@ func (i *Iterator) startCall() (*appendGate, error) {
 	return i.enterRead()
 }
 
-// checkChannels sets gone when a Delete took a channel of the read since its open. A
-// create of the key makes another channel, which the read does not read.
+// checkChannels sets gone when a Delete took a channel of the read since its open. The
+// key gets new Reads at its next segment, which the read does not read.
 func (i *Iterator) checkChannels() {
 	deletes := i.db.deletes.Load()
 	if deletes == i.deletes {
@@ -198,7 +215,7 @@ func (i *Iterator) checkChannels() {
 	defer i.db.mu.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
-		if ch, ok := i.db.mu.channels[u.Channel.Key]; !ok || ch.reads != u.Reads() {
+		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {
 			i.gone = channel.Wrap(u.Channel.Key, channel.ErrNotFound)
 			return
 		}
@@ -211,6 +228,9 @@ func (i *Iterator) chunks(
 	prev bool,
 	emit func(Frame) error,
 ) (bool, error) {
+	if i.untaken {
+		i.taken = i.take()
+	}
 	g, err := i.startCall()
 	if err != nil {
 		return false, err
@@ -279,10 +299,11 @@ func (i *Iterator) Valid() bool {
 }
 
 // Error returns the error of the last Next or Prev, or else the ErrChannelNotFound of a
-// deleted channel, or else the first error of a channel's iterator. On the pointer log,
-// if shutdown refuses a seek, Next or Prev, the call returns false and Error and Close
-// report ErrDBClosed. NextChunks and PrevChunks return that error directly. After
-// Close, Error returns ErrIteratorClosed.
+// deleted channel, or else the errors of the parts of channels that the last seek or
+// SetBounds could not read, or else the first error of a channel's iterator. On the
+// pointer log, if shutdown refuses a seek, Next or Prev, the call returns false and
+// Error and Close report ErrDBClosed. NextChunks and PrevChunks return that error
+// directly. After Close, Error returns ErrIteratorClosed.
 func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
@@ -292,6 +313,9 @@ func (i *Iterator) Error() error {
 	}
 	if i.gone != nil {
 		return i.gone
+	}
+	if i.taken != nil {
+		return i.taken
 	}
 	for _, u := range i.internal {
 		if err := u.Error(); err != nil {
@@ -311,6 +335,8 @@ func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	}
 	i.err = nil
 	i.frame = Frame{}
+	i.bounds = bounds
+	i.taken = i.take()
 	i.reset()
 	for _, u := range i.internal {
 		u.SetBounds(bounds)
@@ -334,6 +360,7 @@ func (i *Iterator) Close() error {
 	if err == nil {
 		err = i.gone
 	}
+	err = errors.Join(err, i.taken)
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
@@ -367,6 +394,7 @@ func (i *Iterator) park() {
 // any of them, or false once the iterator is closed. It empties the frame, clears the
 // error of the last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
+	i.taken = i.take()
 	g, err := i.startCall()
 	i.err = err
 	if err != nil {

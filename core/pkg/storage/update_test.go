@@ -19,7 +19,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -60,6 +62,12 @@ func oldIntents(keys ...cesium.ChannelKey) []byte {
 	return append(b, records...)
 }
 
+// live matches a stored key of the time-series engine that is key and has no delete in
+// progress.
+func live(key cesium.ChannelKey) types.GomegaMatcher {
+	return And(HaveField("Key", key), HaveField("Deleted", false))
+}
+
 func readValue(l *storage.Layer) string {
 	GinkgoHelper()
 	value, closer := MustSucceed2(l.KV.Get([]byte("key")))
@@ -86,7 +94,7 @@ var _ = Describe("Update", func() {
 			"0.59.0. Run Core 0.59.0, or fix the cause and run `synnax update retry`."
 	}
 
-	// deleteHeld creates a channel in the time-series engine of dir with no Core open,
+	// deleteHeld writes a channel in the time-series engine of dir with no Core open,
 	// and deletes it while an iterator holds it, so its removal is still open when Run
 	// ends.
 	deleteHeld := func(ctx SpecContext, id uint64) {
@@ -97,7 +105,19 @@ var _ = Describe("Update", func() {
 			cesium.WithIdentity(id),
 		))
 		stop := GoRun(ctx, ts.Run)
-		Expect(ts.CreateChannel(ctx, indexCh)).To(Succeed())
+		w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{indexCh.Key},
+			Types:    testutil.Types(indexCh),
+			Clock:    indexCh.Key,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(indexCh.Key, samples(1, indexCh.Key)),
+			nil,
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
 		i := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{indexCh.Key},
@@ -120,7 +140,7 @@ var _ = Describe("Update", func() {
 			0o644,
 		)).To(Succeed())
 		l := startUpdate(ctx, dir, "0.63.0")
-		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(l.TS.Keys()).To(ContainElement(live(indexCh.Key)))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
 	})
@@ -135,8 +155,7 @@ var _ = Describe("Update", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			deleteHeld(ctx, id)
 			l = startUpdate(ctx, dir, to)
-			Expect(l.TS.RetrieveChannel(ctx, indexCh.Key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(l.TS.Keys()).ToNot(ContainElement(live(indexCh.Key)))
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("a release", "0.63.0", "0.64.0"),

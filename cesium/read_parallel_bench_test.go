@@ -41,8 +41,7 @@ func readParallel(b *testing.B, op string, readers int) {
 	)
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
-	stamps := writeBenchData(b, db, keys, n, 0, false)
+	stamps := writeBenchData(b, db, keys, n, 0, false, benchChannels(keys)...)
 	read := func(r *rand.Rand) {
 		if op == "full" {
 			if got := readAll(b, db, keys); got != 2*n {

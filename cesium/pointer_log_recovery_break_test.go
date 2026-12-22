@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -75,42 +76,6 @@ func brkReadFile(fs xfs.FS, name string) []byte {
 	return b
 }
 
-// brkHookFS calls after once each WriteAt to a file whose name ends with suffix
-// returns.
-type brkHookFS struct {
-	xfs.FS
-	suffix string
-	after  func()
-}
-
-func (f brkHookFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || len(name) < len(f.suffix) ||
-		name[len(name)-len(f.suffix):] != f.suffix {
-		return file, err
-	}
-	return brkHookFile{File: file, after: f.after}, nil
-}
-
-func (f brkHookFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return brkHookFS{FS: sub, suffix: f.suffix, after: f.after}, nil
-}
-
-type brkHookFile struct {
-	xfs.File
-	after func()
-}
-
-func (f brkHookFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.after()
-	return n, err
-}
-
 var _ = Describe("Pointer log recovery breaker", func() {
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, error) {
 		return cesium.Open(
@@ -118,6 +83,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
+			cesium.WithReadsChecked(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
@@ -180,15 +146,30 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		cycle(ctx, fs, nil)
 	})
 
-	DescribeTable("Should open with its channel list through one-time read faults",
+	DescribeTable("Should open with its committed data through one-time read faults",
 		func(ctx SpecContext, runKey uint64) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			chs := []cesium.Channel{
-				{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				{Key: 2, Index: 1, DataType: telem.Int64T},
-			}
+			keys := []cesium.ChannelKey{1, 2}
 			cycle(ctx, disk, func(db *cesium.DB) {
-				Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    1,
+					Start:    10 * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      1,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+					),
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](10, 11, 12),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
 			})
 			// Each first read of a block gets one flipped bit, and a second read of the
 			// same bytes is good, as fault 5a reads.
@@ -196,41 +177,25 @@ var _ = Describe("Pointer log recovery breaker", func() {
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))
 			cycle(ctx, image, func(db *cesium.DB) {
-				got := MustSucceed(db.RetrieveChannels(ctx, 1, 2))
-				for i, ch := range got {
-					Expect(ch.Key).To(Equal(chs[i].Key))
-					Expect(ch.IsIndex).To(Equal(chs[i].IsIndex))
-					Expect(ch.DataType).To(Equal(chs[i].DataType))
-					if !chs[i].IsIndex {
-						Expect(ch.Index).To(Equal(chs[i].Index))
-					}
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+				stamps := make([]telem.TimeStamp, 0, 3)
+				values := make([]int64, 0, 3)
+				for _, s := range fr.Get(1).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
+				for _, s := range fr.Get(2).Series {
+					values = append(values, s.Unmarshal[int64]()...)
+				}
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(values).To(Equal([]int64{10, 11, 12}))
 			})
 		},
 		Entry("run key 0", uint64(0)),
 		Entry("run key 1", uint64(1)),
 		Entry("run key 2", uint64(2)),
 	)
-
-	It("Should open after a crash in the middle of a channel create", func(
-		ctx SpecContext,
-	) {
-		disk := MustSucceed(fault.New(fault.Config{}))
-		var image *fault.FS
-		hooked := brkHookFS{FS: disk, suffix: "channel", after: func() {
-			if image == nil {
-				// The create's names reach the disk, and its bytes do not.
-				image = MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
-			}
-		}}
-		cycle(ctx, hooked, func(db *cesium.DB) {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 1, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
-		})
-		Expect(image).ToNot(BeNil())
-		cycle(ctx, image, nil)
-	})
 
 	It("Should open after a crash that tore the first header of log 1 before its sync",
 		func(ctx SpecContext) {
@@ -257,11 +222,18 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			keys := []cesium.ChannelKey{idx, data}
 			const syncs = 1200
 			cycle(ctx, fs, func(db *cesium.DB) {
-				createWithIndex(ctx, db, idx, data, telem.Int64T)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    1 * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+					),
 				}))
 				for i := range syncs {
 					s := telem.TimeStamp(i + 1)

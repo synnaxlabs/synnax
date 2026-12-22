@@ -202,7 +202,6 @@ var _ = Describe("Telemetry files of another database", func() {
 			dir = newDataDir()
 			cfg.Dirname = dir
 			l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(closeLayer()).To(Succeed())
 			record(ctx, 0)

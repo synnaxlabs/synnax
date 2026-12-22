@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,6 +47,18 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					Channels: []cesium.ChannelKey{index, data},
 					Clock:    index,
 					Start:    start * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Float64T,
+						},
+					),
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{index, data},
@@ -66,7 +79,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				GinkgoHelper()
 				db := mustOpenDBOnFS(ctx, openFS(), opts...)
 				index, data := GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, index, data, telem.Float64T)
 				write(ctx, db, index, data, 10, 1, 2, 3)
 				write(ctx, db, index, data, 20, 4, 5, 6)
 				return db, index, data
@@ -216,7 +228,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				func(ctx SpecContext, limited bool, opts ...cesium.Option) {
 					db, _, data := openDomains(ctx, opts...)
 					index2, data2 := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index2, data2, telem.Float64T)
 					// The sample at 10 s starts both channels at the same instant.
 					write(ctx, db, index2, data2, 10, 0)
 					write(ctx, db, index2, data2, 30, 7, 8, 9)

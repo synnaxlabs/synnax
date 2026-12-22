@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,6 +33,10 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 			Clock:    clock,
 			Start:    at * telem.SecondTS,
 			Bounded:  true,
+			Types: testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Uint8T},
+			),
 		}
 	}
 	write := func(ctx SpecContext, w *cesium.Writer, stamps ...telem.TimeStamp) {
@@ -86,7 +91,6 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		fs := xfs.NewMem()
 		db = openDBOnFS(ctx, fs, opts...)
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, clock, data, telem.Uint8T)
 		body()
 		Expect(stored(ctx)).To(Equal(want))
 		stop()

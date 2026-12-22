@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -60,17 +61,17 @@ var _ = Describe("Writes across a handoff", func() {
 		index, data := cesium.ChannelKey(keys[0]), cesium.ChannelKey(keys[1])
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:         index,
 				IsIndex:     true,
 				DataType:    telem.TimestampT,
-				Concurrency: cesium.Concurrency(concurrency),
+				Concurrency: cesiumtestutil.Concurrency(concurrency),
 			},
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:         data,
 				Index:       index,
 				DataType:    telem.Int64T,
-				Concurrency: cesium.Concurrency(concurrency),
+				Concurrency: cesiumtestutil.Concurrency(concurrency),
 			},
 		)).To(Succeed())
 	}
@@ -261,7 +262,7 @@ var _ = Describe("Writes across a handoff", func() {
 			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
 			createClock(ctx, db, firstKeys, control.ConcurrencyExclusive)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      other,
 				Index:    idx,
 				DataType: telem.Int64T,
@@ -706,19 +707,23 @@ var _ = Describe("Writes across a handoff", func() {
 			fs := newWriteHoldFS(strconv.Itoa(int(xData)))
 			DeferCleanup(fs.free)
 			db := mustOpenDBOnFS(ctx, fs)
-			shared := cesium.Concurrency(control.ConcurrencyShared)
+			shared := cesiumtestutil.Concurrency(control.ConcurrencyShared)
 			Expect(db.CreateChannel(
 				ctx,
 				virtualChannel(v),
-				cesium.Channel{Key: xIdx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
-				cesium.Channel{
+				cesiumtestutil.Channel{
+					Key:      xIdx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
 					Key:         idx,
 					IsIndex:     true,
 					DataType:    telem.TimestampT,
 					Concurrency: shared,
 				},
-				cesium.Channel{
+				cesiumtestutil.Channel{
 					Key:         data,
 					Index:       idx,
 					DataType:    telem.Int64T,
@@ -772,6 +777,18 @@ var _ = Describe("Writes across a handoff", func() {
 				Channels: []cesium.ChannelKey{idx, data},
 				Clock:    idx,
 				Start:    100 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+				),
 			}))
 			MustSucceed2(stored.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},

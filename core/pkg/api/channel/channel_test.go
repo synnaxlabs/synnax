@@ -529,8 +529,11 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			w := MustSucceed(dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{uint32(ch.Key())},
-				Clock:    uint32(ch.Key()),
-				Start:    start,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(ch.Key()): telem.TimestampT,
+				},
+				Clock: uint32(ch.Key()),
+				Start: start,
 			}))
 			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 				uint32(ch.Key()),
@@ -574,10 +577,10 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
 					Exists(ctx, db)).To(BeFalse())
-				Eventually(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(MatchError(cesium.ErrChannelNotFound))
+				Eventually(dist.Storage.TS.Keys).ShouldNot(ContainElement(SatisfyAll(
+					HaveField("Key", uint32(ch.Key())),
+					HaveField("Deleted", BeFalse()),
+				)))
 			},
 		)
 		Describe("Dispatch", func() {

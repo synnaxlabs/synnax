@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -42,7 +43,6 @@ var _ = Describe(
 					)
 					stopRun = StartRun(db.Run)
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, idx, data, telem.Int64T)
 				})
 				at := func(ctx SpecContext, s telem.TimeStamp) []int64 {
 					GinkgoHelper()
@@ -68,6 +68,18 @@ var _ = Describe(
 							Channels: []cesium.ChannelKey{idx, data},
 							Clock:    idx,
 							Start:    10 * telem.SecondTS,
+							Types: testutil.Types(
+								testutil.Channel{
+									Key:      idx,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								testutil.Channel{
+									Key:      data,
+									Index:    idx,
+									DataType: telem.Int64T,
+								},
+							),
 						}))
 						write := func(s telem.TimeStamp, skip func(cesium.ChannelKey) bool) {
 							GinkgoHelper()

@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -74,9 +75,7 @@ var _ = Describe("storage", func() {
 			TSFS:    tsFS,
 		}))
 		StartRun(l.Run)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		write(ctx, l, 1, indexCh.Key)
 		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
 		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())
 		Expect(tsFS.Exists(path.Join("data", "cesium", "1"))).To(BeTrue())
@@ -132,9 +131,7 @@ var _ = Describe("storage", func() {
 			ErrorHandler: func(err error) { errs <- err },
 		}))
 		StartRun(l.Run)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		write(ctx, l, 1, indexCh.Key)
 		tsFS.SetOptions(WithFailRemove())
 		Expect(l.TS.Delete([]cesium.ChannelKey{1})).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
@@ -163,14 +160,14 @@ var _ = Describe("storage", func() {
 		}))
 		StartRun(l.Run)
 		Expect(cleared).ToNot(Receive())
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		// A log switches only when it holds an entry.
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1},
-			Clock:    1,
-			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			),
+			Clock: 1,
+			Start: 10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 			cesium.ChannelKey(1),
@@ -338,14 +335,14 @@ var _ = Describe("storage", func() {
 				LogFileSize:       8 << 20,
 			}, cfg))
 			StartRun(l.Run)
-			Expect(l.TS.CreateChannel(
-				ctx,
-				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-			)).To(Succeed())
+			l.TS.SetRecordedClocks([]cesium.ChannelKey{1})
 			w, err := l.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
-				Start:  10 * telem.SecondTS,
+				Types: testutil.Types(
+					testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+					testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+				),
+				Start: 10 * telem.SecondTS,
 			})
 			if err != nil {
 				return nil, err
@@ -398,15 +395,14 @@ var _ = Describe("storage", func() {
 		}))
 		StartRun(l.Run)
 		keys := []cesium.ChannelKey{1, 2}
-		Expect(l.TS.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
-			Clock:    1,
-			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+			),
+			Clock: 1,
+			Start: 10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
