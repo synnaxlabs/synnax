@@ -40,15 +40,11 @@ import (
 const useOrigin = 100_000 * telem.SecondTS
 
 func useStamp(s float64) telem.TimeStamp {
-	return useOrigin + telem.TimeStamp(
-		math.Round(s*1e6),
-	)*telem.TimeStamp(
-		telem.Microsecond,
-	)
+	return useOrigin + telem.TimeStamp(math.Round(s*1e9))
 }
 
 func useSeconds(t telem.TimeStamp) float64 {
-	return math.Round(float64(t-useOrigin)/float64(telem.Microsecond)) / 1e6
+	return float64(t-useOrigin) / 1e9
 }
 
 // useEvery returns the seconds from from to to, step apart.
@@ -429,18 +425,40 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}
 			}
 			want := u.want(prior, live, from)
-			for len(outputs) < len(want) {
-				take(s.next("%d of %d live outputs", len(outputs), len(want)))
+			// Live, two samples at one stamp give an output each, the second 1 ns after
+			// the first, as each comes in a frame of its own. In history they give one,
+			// that of the second sample.
+			apart := slices.Clone(live)
+			for i := range live[1:] {
+				if live[i+1].at == live[i].at {
+					apart[i+1].at += 1e-9
+				}
+			}
+			streamed := u.want(prior, apart, from)
+			for len(outputs) < len(streamed) {
+				take(s.next("%d of %d live outputs", len(outputs), len(streamed)))
 			}
 			Expect(w.Close()).To(Succeed())
 			s.close()
 			Expect(want).ToNot(BeEmpty())
-			Expect(outputs).To(Equal(want), "live")
-			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
-				To(Equal(want), "history")
+			Expect(firstDifference(outputs, streamed)).To(BeEmpty(), "live")
+			Expect(firstDifference(
+				c.history(ctx, output, from, live[len(live)-1].at),
+				want,
+			)).To(BeEmpty(), "history")
 			c.expectPagesBack(ctx, output, from, want)
+			var kept []telem.Alignment
+			for i, n := range numbers {
+				if i > 0 {
+					Expect(n).To(BeNumerically(">", numbers[i-1]))
+				}
+				if i+1 == len(streamed) ||
+					useStamp(streamed[i+1].stamp) > useStamp(streamed[i].stamp)+1 {
+					kept = append(kept, n)
+				}
+			}
 			all := c.storedNumbers(ctx, output)
-			Expect(slices.Equal(numbers, all[len(all)-len(numbers):])).
+			Expect(slices.Equal(kept, all[len(all)-len(want):])).
 				To(BeTrue(), "the numbers live and in history")
 		},
 		both("a sensor each minute, first in the text", useCase{
