@@ -105,7 +105,7 @@ var _ = Describe("Check: live calculations while others change", func() {
 			StartRun(svc.Run)
 			var (
 				indexes, inputs [2]channel.Channel
-				keys            channel.Keys
+				keys            = make(channel.Keys, 0, 4)
 				streams         [2]confluence.Outlet[framer.StreamerResponse]
 				ends            [2]func()
 				got             = make(map[channel.Key][]float64)
