@@ -317,6 +317,23 @@ var _ = Describe(
 			},
 		)
 
+		It(
+			"Should store a sample in a gap at its own stamp when it also writes a "+
+				"channel that the last writer did not",
+			func(ctx SpecContext) {
+				ahead, behind := open(ctx, clock, data), open(ctx, clock, data, beside)
+				put(ctx, ahead, clock, at(10*s), data)
+				Expect(db.Handoff(ctx, clock, ahead, behind)).To(Succeed())
+				Expect(ahead.Close(ctx)).To(Succeed())
+				put(ctx, behind, clock, at(8*s), data, beside)
+				Expect(movedOf(behind)).To(BeEmpty())
+				Expect(stampsOf(ctx, clock)).To(Equal(at(8*s, 10*s)))
+				Expect(valuesOf(ctx, data)).To(Equal([]int64{8000, 10000}))
+				Expect(valuesOf(ctx, beside)).To(Equal([]int64{8000}))
+				Expect(behind.Close(ctx)).To(Succeed())
+			},
+		)
+
 		It("Should refuse the samples when the last writer only carried one of its "+
 			"channels", func(ctx SpecContext) {
 			first := open(ctx, clock, data, beside)
