@@ -287,8 +287,6 @@ const flexOf = ({
 const nudgeStyle = (nudge: xy.XY): CSSProperties =>
   xy.equals(nudge, xy.ZERO) ? {} : { translate: `${nudge.x}px ${nudge.y}px` };
 
-const ITEM_CLASS = CSS.BE("grid", "movable");
-
 interface PlacedItemProps
   extends xy.XY, Pick<ItemProps, "itemKey" | "fixed">, Pick<SlotProps, "onDrag"> {
   children: ItemElement;
@@ -296,8 +294,8 @@ interface PlacedItemProps
 }
 
 // PlacedItem keeps its element while its props stay the same, so a live value does not
-// draw the item again. The React Compiler skips a component with no JSX, so the fragment
-// stays.
+// draw the item again. The React Compiler skips a component with no JSX, so the
+// fragment stays.
 const PlacedItem = ({
   x,
   y,

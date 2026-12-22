@@ -61,7 +61,7 @@ const ButtonTelemForm = (): ReactElement => {
   );
 };
 
-export const ButtonForm = ({ tab, onTabChange }: FormProps): ReactElement => (
+export const ButtonForm = ({ places, tab, onTabChange }: FormProps): ReactElement => (
   <Properties.Tabs
     tabs={["control", "style", "label"]}
     tab={tab}
@@ -80,10 +80,11 @@ export const ButtonForm = ({ tab, onTabChange }: FormProps): ReactElement => (
         <Base.Section title="Label">
           <Label.Form
             path={path.label}
-            omit={["hidden", "level", "direction"]}
+            omit={["hidden", "level"]}
             multiline
           />
         </Base.Section>
+        {places}
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="control">

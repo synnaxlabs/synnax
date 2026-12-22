@@ -7,93 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select as Base } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Select } from "@/schematic/node/common/orientation/select";
-import { Places } from "@/schematic/node/common/places";
+export type FieldProps = Form.FieldProps<location.Outer>;
 
-interface SymbolOrientation {
-  variant?: string;
-  orientation?: location.Outer;
-  mirrored?: boolean;
-  places?: schematic.Places;
-}
-
-interface FieldExtraProps {
-  hideOuter?: boolean;
-  hideInner?: boolean;
-  showOuterCenter?: boolean;
-  /** The side that the label sits on until a person moves it. */
-  outerStart?: location.Location;
-}
-
-const NO_PLACES: schematic.Places = { items: [], sides: [] };
-
-export type FieldProps = Form.FieldProps<SymbolOrientation> & FieldExtraProps;
-
-export const Field = ({
-  hideOuter,
-  hideInner,
-  showOuterCenter,
-  outerStart = "top",
-  ...rest
-}: FieldProps): ReactElement | null => {
-  if (hideInner && hideOuter) return null;
-  return (
-    <Form.Field label="Layout" padHelpText={false} {...rest}>
-      {({ value, onChange }) => {
-        if (hideOuter)
-          return (
-            <Base.Buttons
-              value={value.orientation ?? "top"}
-              onChange={(orientation: location.Outer) =>
-                onChange({ ...value, orientation })
-              }
-            >
-              <Base.Item itemKey="left" tooltip="Left" aria-label="Left">
-                <Icon.Arrow.Left />
-              </Base.Item>
-              <Base.Item itemKey="top" tooltip="Top" aria-label="Top">
-                <Icon.Arrow.Up />
-              </Base.Item>
-              <Base.Item itemKey="right" tooltip="Right" aria-label="Right">
-                <Icon.Arrow.Right />
-              </Base.Item>
-              <Base.Item itemKey="bottom" tooltip="Bottom" aria-label="Bottom">
-                <Icon.Arrow.Down />
-              </Base.Item>
-            </Base.Buttons>
-          );
-        const placed = { variant: "", places: NO_PLACES, ...value };
-        return (
-          <Select
-            value={{
-              inner: value.orientation ?? "top",
-              outer: Places.sideOf(placed, "label", outerStart, showOuterCenter),
-            }}
-            hideInner={hideInner}
-            showOuterCenter={showOuterCenter}
-            onChange={(v) =>
-              onChange({
-                ...value,
-                orientation: v.inner,
-                places: Places.move(
-                  placed.places,
-                  Places.frameOf(placed),
-                  "label",
-                  v.outer,
-                  outerStart,
-                ),
-              })
-            }
-          />
-        );
-      }}
-    </Form.Field>
-  );
-};
+/** Field picks the way that a symbol faces. */
+export const Field = (props: FieldProps): ReactElement => (
+  <Form.Field label="Orientation" padHelpText={false} {...props}>
+    {({ value, onChange }) => (
+      <Select.Buttons value={value} onChange={onChange}>
+        <Select.Item itemKey="left" tooltip="Left" aria-label="Left">
+          <Icon.Arrow.Left />
+        </Select.Item>
+        <Select.Item itemKey="top" tooltip="Top" aria-label="Top">
+          <Icon.Arrow.Up />
+        </Select.Item>
+        <Select.Item itemKey="right" tooltip="Right" aria-label="Right">
+          <Icon.Arrow.Right />
+        </Select.Item>
+        <Select.Item itemKey="bottom" tooltip="Bottom" aria-label="Bottom">
+          <Icon.Arrow.Down />
+        </Select.Item>
+      </Select.Buttons>
+    )}
+  </Form.Field>
+);
