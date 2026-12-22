@@ -34,7 +34,12 @@ import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
-import { Reader, type ReadFileOptions, type ReadOptions } from "@/framer/reader";
+import {
+  Reader,
+  type ReadFileOptions,
+  type ReadOptions,
+  type ReadShape,
+} from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
@@ -157,7 +162,7 @@ export class Client {
       onRetry: this.cfg.onRetry,
       node: this.cfg.node,
       readRemote: async (tr, keys, reduction) =>
-        await this.read(tr, keys, { reduction }),
+        await this.reader.read(tr, keys, { reduction }),
       retrieveChannels: this.cfg.retrieveChannels,
       openStreamer: async (config) => await this.openStreamer(config),
       readLatest: async (keys, count, tr) =>
@@ -299,7 +304,10 @@ export class Client {
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
-    const fr = await this.reader.read(tr, channels, opts, single);
+    const fr = await this.reader.read(tr, channels, opts, {
+      untimed: single,
+      contiguous: true,
+    });
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -368,7 +376,10 @@ export class Client {
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
-    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, {
+      untimed: single,
+      contiguous: true,
+    });
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -377,11 +388,11 @@ export class Client {
   private async readLatestNFrame(
     channels: channel.Params,
     n: number,
-    tr: TimeRange = TimeRange.MAX,
-    untimed: boolean = false,
+    tr: TimeRange,
+    shape?: ReadShape,
   ): Promise<Frame> {
     if (n <= 0) return new Frame();
-    return await this.reader.read(tr, channels, { latest: n }, untimed);
+    return await this.reader.read(tr, channels, { latest: n }, shape);
   }
 
   /**
