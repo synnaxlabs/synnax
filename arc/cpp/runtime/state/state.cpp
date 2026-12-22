@@ -351,10 +351,24 @@ void State::set_reserved(const x::telem::Timestamp last) {
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    const auto highest = this->channel->flush_into(out, now);
+    this->clear_reads(now);
+    return this->flush_writes(out, now);
+}
+
+x::telem::Timestamp
+State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
+    const auto highest = this->channel->flush_writes(out, now);
     this->series->clear();
     this->strings->clear();
     return highest;
+}
+
+void State::clear_reads(const x::telem::Timestamp now) {
+    this->channel->clear_reads(now);
+}
+
+std::uint64_t State::most_added() const {
+    return this->channel->most_added();
 }
 
 void State::reset() {

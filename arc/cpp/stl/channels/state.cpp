@@ -191,7 +191,7 @@ void State::ingest(const x::telem::Frame &frame) {
     }
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
-        auto &[series, ingested, truncated] = this->reads[key];
+        auto &[series, ingested, added, truncated] = this->reads[key];
         if (!truncated) {
             const auto &from = frame.series->at(i).data_type();
             if (const auto it = this->data_types.find(key);
@@ -219,6 +219,7 @@ void State::ingest(const x::telem::Frame &frame) {
         );
         series.push_back(std::move(buffered));
         ingested++;
+        this->most = std::max(this->most, ++added);
     }
 }
 
@@ -770,7 +771,9 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 
 void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
-    for (const auto &[key, buf]: this->reads) {
+    this->most = 0;
+    for (auto &[key, buf]: this->reads) {
+        buf.added = 0;
         if (buf.series.empty()) continue;
         const auto clock = buf.series.back().data->clock;
         if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
@@ -802,6 +805,11 @@ void State::clear_reads(const x::telem::Timestamp now) {
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     this->clear_reads(now);
+    return this->flush_writes(out, now);
+}
+
+x::telem::Timestamp
+State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
     this->stamp_named();
     const auto highest = this->stamp_indexes(now);
     for (const auto key: this->active_write_keys)
@@ -824,8 +832,10 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 void State::reset() {
     for (auto &buffer: this->reads | std::views::values) {
         buffer.series.clear();
+        buffer.added = 0;
         buffer.truncated = false;
     }
+    this->most = 0;
     this->truncations.clear();
     this->writes.clear();
     this->unstamped.clear();

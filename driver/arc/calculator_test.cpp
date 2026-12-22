@@ -1839,6 +1839,67 @@ TEST(CalculatorJoinTest, HoldsTheLastValueOfAQuietInput) {
     EXPECT_TRUE(heard->missing[0].empty());
 }
 
+/// @brief returns a frame of one sample a second, valued at 1 to 4 for A and at ten
+/// times that for B, with the samples of each input in one series, or in a series each
+/// when its flag is true.
+x::telem::Frame split_frame(const bool split_a, const bool split_b) {
+    x::telem::Frame frame(16);
+    const auto put = [&frame](
+                         const ::arc::types::ChannelKey key,
+                         const ::arc::types::ChannelKey index,
+                         const double scale,
+                         const bool split
+                     ) {
+        if (!split) {
+            const std::vector values{scale, 2 * scale, 3 * scale, 4 * scale};
+            add(frame, key, index, values, {1, 2, 3, 4}, 0);
+            return;
+        }
+        for (int i = 1; i <= 4; i++)
+            add(frame, key, index, {i * scale}, {i * 1.0}, i - 1);
+    };
+    put(A, A_INDEX, 1, split_a);
+    put(B, B_INDEX, 10, split_b);
+    return frame;
+}
+
+/// @brief it should join each sample of a frame that brings some inputs in several
+/// series, with a named primary and with none.
+TEST(CalculatorJoinTest, JoinsEachSeriesOfAFrame) {
+    for (const auto automatic: {false, true})
+        for (const auto &[split_a, split_b]:
+             {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
+            SCOPED_TRACE(
+                "automatic " + std::to_string(automatic) + ", a " +
+                std::to_string(split_a) + ", b " + std::to_string(split_b)
+            );
+            auto heard = std::make_shared<Heard>();
+            auto calculator = load_joined(
+                {join_calculation(B, false, automatic)},
+                heard,
+                nullptr
+            );
+            auto frame = split_frame(split_a, split_b);
+            calculator.compute(frame);
+            EXPECT_EQ(joined_of(frame), std::vector<double>({10, 20, 30, 40}));
+        }
+}
+
+/// @brief it should keep each series of a frame that brings several of one input while
+/// the primary is still to come.
+TEST(CalculatorJoinTest, KeepsEachSeriesOfAnInputThatWaitsForThePrimary) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    x::telem::Frame waits(8);
+    for (int i = 1; i <= 4; i++)
+        add(waits, B, B_INDEX, {i * 10.0}, {i * 1.0}, i);
+    calculator.compute(waits);
+    EXPECT_TRUE(joined_of(waits).empty());
+    auto frame = a_frame({1, 2, 3, 4}, {1, 2, 3, 4}, 0);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>({10, 20, 30, 40}));
+}
+
 /// @brief it should set the missing warning at the fourth compute with an input that
 /// has no value, and clear it at the first output.
 TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
@@ -2085,6 +2146,42 @@ TEST(CalculatorAutomaticTest, GivesTheResultAClockOfItsOwn) {
         }
     }
     EXPECT_EQ(outputs, 40);
+}
+
+/// @brief it should keep each series of a frame that brings several of one input while
+/// the other input is still to come.
+TEST(CalculatorAutomaticTest, KeepsEachSeriesOfAnInputThatWaitsForAnotherOne) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B, false, true)}, heard, nullptr);
+    x::telem::Frame both(4);
+    add(both, A, A_INDEX, {1, 2, 3}, {0.5, 1, 1.5}, 0);
+    add(both, B, B_INDEX, {10, 20, 30}, {0.5, 1, 1.5}, 0);
+    calculator.compute(both);
+    EXPECT_EQ(joined_of(both), std::vector<double>({10, 20, 30}));
+    x::telem::Frame waits(10);
+    for (int i = 4; i <= 8; i++)
+        add(waits, B, B_INDEX, {i * 10.0}, {i * 0.5}, i - 1);
+    calculator.compute(waits);
+    EXPECT_TRUE(joined_of(waits).empty());
+    auto frame = a_frame({4, 5, 6, 7, 8}, {2, 2.5, 3, 3.5, 4}, 3);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>({40, 50, 60, 70, 80}));
+}
+
+/// @brief it should compute each series of a frame that brings several of its one
+/// input.
+TEST(CalculatorSeriesTest, ComputesEachSeriesOfItsInput) {
+    auto calculator = load_local({calculation(BASE, CALC, "neg")});
+    x::telem::Frame frame(8);
+    for (int i = 1; i <= 4; i++)
+        add(frame, BASE, INDEX, {i * 1.0}, {i * 1.0}, i - 1);
+    calculator.compute(frame);
+    std::vector<double> values;
+    for (const auto &[key, series]: frame)
+        if (key == CALC)
+            for (const auto v: series.values<double>())
+                values.push_back(v);
+    EXPECT_EQ(values, std::vector<double>({-1, -2, -3, -4}));
 }
 
 /// @brief it should read the samples that a median needs, of each input, once.

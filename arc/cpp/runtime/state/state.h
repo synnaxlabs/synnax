@@ -456,6 +456,16 @@ public:
     /// stl::channels::State::flush_into.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief flushes the writes of a cycle and keeps the reads. See
+    /// stl::channels::State::flush_writes.
+    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief drops the reads that no later cycle needs. See
+    /// stl::channels::State::clear_reads.
+    void clear_reads(x::telem::Timestamp now);
+    /// @brief returns the most series that ingest added to one channel since the reads
+    /// were cleared.
+    [[nodiscard]] std::uint64_t most_added() const;
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

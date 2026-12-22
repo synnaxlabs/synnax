@@ -132,7 +132,8 @@ struct ModuleConfig {
 /// @brief a node that pushes each input's new samples to a Join, passes them, and
 /// emits one run of joined samples per pass, with the stamps and alignment of the run,
 /// and the clock of the primary or, with no primary, its own. While runs remain, it
-/// wakes itself.
+/// wakes itself. While a later cycle of the step can give more input, it only pushes,
+/// so that each input has all of its samples before any stamp passes.
 class Node : public runtime::node::Node {
     runtime::state::Node state;
     ModuleConfig cfg;
@@ -165,6 +166,11 @@ class Node : public runtime::node::Node {
     x::telem::Timestamp opened_at{0};
     /// @brief the clock of the primary's last push, or the join's own.
     std::uint32_t clock = 0;
+    /// @brief the time that the join reads as now. It stays the same through a step, so
+    /// that the series of one frame are one arrival.
+    std::shared_ptr<std::int64_t> step_now;
+    /// @brief whether the last cycle left more input to a later one of its step.
+    bool more = false;
 
     /// @brief returns the stamp that the join opens at, once it has one.
     [[nodiscard]] std::optional<x::telem::Timestamp> opens_at() const {
@@ -318,7 +324,8 @@ public:
         std::vector<x::telem::DataType> types,
         std::vector<bool> arrival,
         const size_t primary,
-        std::vector<size_t> loads
+        std::vector<size_t> loads,
+        std::shared_ptr<std::int64_t> step_now
     ):
         state(std::move(state)),
         cfg(std::move(cfg)),
@@ -330,9 +337,12 @@ public:
         loads(std::move(loads)),
         live(this->inputs.size(), false),
         firsts(this->inputs.size()),
-        clock(primary == AUTOMATIC ? this->cfg.clock : 0) {}
+        clock(primary == AUTOMATIC ? this->cfg.clock : 0),
+        step_now(std::move(step_now)) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
+        if (!this->more) *this->step_now = this->cfg.now();
+        this->more = ctx.cycle.more;
         for (size_t i = 0; i < this->inputs.size(); i++) {
             const auto idx = this->inputs[i];
             auto [data, ok] = this->state.consume_input(idx);
@@ -356,6 +366,10 @@ public:
             if (i == this->primary) this->clock = data->clock;
             if (!this->opened && !this->arrival[i] && !this->firsts[i].has_value())
                 this->firsts[i] = time->at<x::telem::Timestamp>(0);
+        }
+        if (this->more) {
+            ctx.mark_self_changed();
+            return x::errors::NIL;
         }
         this->open();
         this->retry();
@@ -430,10 +444,11 @@ public:
                     "a join with no primary needs a clock for its outputs"
                 )
             };
+        auto step_now = std::make_shared<std::int64_t>(this->cfg.now());
         Config join_cfg{
             .inputs = {},
             .primary = primary,
-            .now = this->cfg.now,
+            .now = [step_now] { return *step_now; },
         };
         std::vector<size_t> inputs(count);
         std::vector<x::telem::DataType> types(count);
@@ -476,7 +491,8 @@ public:
                 std::move(types),
                 std::move(arrivals),
                 primary,
-                std::move(loads)
+                std::move(loads),
+                std::move(step_now)
             ),
             x::errors::NIL
         };

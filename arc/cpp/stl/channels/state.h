@@ -141,6 +141,8 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
+        /// @brief counts the series ingested since the last clear_reads.
+        std::uint64_t added = 0;
         /// @brief is true once ingest recorded a truncation of the channel. A reset
         /// clears it.
         bool truncated = false;
@@ -178,6 +180,8 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
+    /// @brief the most series ingested for one channel since the last clear_reads.
+    std::uint64_t most = 0;
     /// @brief holds each channel and clock that a digest or a group names. Storage or
     /// a calculator picks every other clock, and a channel can leave such a clock for
     /// good.
@@ -223,12 +227,6 @@ class State {
     /// @brief returns whether time, a series of the channel of key, times the newest
     /// series of another channel.
     [[nodiscard]] bool times_kept(types::ChannelKey key, const Series &time) const;
-
-    /// @brief drops each buffered series but the newest of its channel and those that
-    /// time the newest series of another channel. It drops a clock that the program
-    /// does not name once it times no such series. now is the stamp of the cycle, which
-    /// each series with no time that it keeps takes as its arrival.
-    void clear_reads(x::telem::Timestamp now);
 
     /// @brief the number of a group that no key is in.
     static constexpr auto NO_GROUP = std::numeric_limits<size_t>::max();
@@ -442,6 +440,24 @@ public:
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+
+    /// @brief flushes the writes of a cycle as flush_into does, and keeps every
+    /// buffered series, so that the next cycle can take the next series of each
+    /// channel. Call clear_reads after the last of those cycles.
+    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
+
+    /// @brief drops each buffered series but the newest of its channel and those that
+    /// time the newest series of another channel. It drops a clock that the program
+    /// does not name once it times no such series.
+    /// @param now the stamp of the cycle, which each series with no time that it keeps
+    /// takes as its arrival.
+    void clear_reads(x::telem::Timestamp now);
+
+    /// @brief returns the most series that ingest added to one channel since the last
+    /// clear_reads. A source gives one series of its channel each cycle, so after that
+    /// many cycles each source has given all of them.
+    [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
     void reset();
 };
