@@ -45,9 +45,8 @@ import (
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
 // between arrivals if that is longer. Before the first push of an input, the join also
 // waits where it would pass a loaded sample that a push can still bring. A sample that
-// arrives after the join passed its stamp counts 1 ns after the last stamp that the
-// join
-// passed.
+// arrives after the join passed its stamp counts 1 ns after the last passed stamp, or
+// makes no output when the join passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -563,11 +562,18 @@ func (j *Join) number(place int) telem.Alignment {
 		if in.arrivalTimed {
 			continue
 		}
-		at, found := a.newestOn(a.inputs[i].held.clock)
-		switch {
-		case !found:
+		held := a.inputs[i].held
+		at, found := a.newestOn(held.clock)
+		if !found {
 			a.newest = slices.Insert(a.newest, at, i)
-		case in.heldStamp > j.inputs[a.newest[at]].heldStamp:
+			continue
+		}
+		// Samples that repeat a stamp are 1 ns apart in a calculation of their clock,
+		// so its first one is beside the last one of an input.
+		other := a.newest[at]
+		if in.heldStamp > j.inputs[other].heldStamp ||
+			in.heldStamp == j.inputs[other].heldStamp &&
+				held.alignment < a.inputs[other].held.alignment {
 			a.newest[at] = i
 		}
 	}
