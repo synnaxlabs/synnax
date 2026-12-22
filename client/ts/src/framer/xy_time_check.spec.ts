@@ -23,8 +23,8 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const POLL = { timeout: 10000, interval: 50 };
 
-// An XY plot draws the samples of one channel against those of another. It asks the feed
-// for each with the decimate aggregation, and reads no time.
+// An XY plot draws the samples of one channel against those of another. It asks the
+// feed for each with the decimate aggregation, and reads no time.
 describe("Check: an XY plot of a caller with no access to the time", () => {
   const admin = createTestClient();
   let caller: Synnax;
