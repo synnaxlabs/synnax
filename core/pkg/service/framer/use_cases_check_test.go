@@ -143,6 +143,10 @@ func (c *useCore) openWriter(
 func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
 	GinkgoHelper()
 	for _, d := range fr.Get(ch.Key()).Series {
+		// A read with a stride can keep no sample of a series.
+		if d.Len() == 0 {
+			continue
+		}
 		clock := ch.Index()
 		if clock == 0 {
 			clock = channel.Key(d.Clock)
