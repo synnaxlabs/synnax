@@ -324,16 +324,16 @@ jobs:
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
 
-  # The Driver loads this module in FIPS mode. A run that signs nothing does not ship.
+  # The Driver loads this module in FIPS mode. Only a Driver release ships it: Desktop
+  # also builds the Driver, and one run can hold both.
   openssl-fips:
     name: OpenSSL FIPS module
     needs: setup
-    if: inputs.driver && inputs.sign_binaries
+    if: inputs.driver && inputs.sign_binaries && inputs.release_tag != ''
     permissions:
       contents: write
     uses: ./.github/workflows/build.openssl-fips.yaml
     with:
-      release: true
       release_tag: ${{ inputs.release_tag }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -1160,14 +1160,14 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
-  # Signs a statement of each Core and Driver binary of the release with the Ed25519
-  # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
-  # the release add. Each leg reads only its own key and runs only the signing tool of
-  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
-  # a rerun signs no signature file.
+  # Signs a statement of each Core and Driver binary and each FIPS archive of the release
+  # with the Ed25519 and the ML-DSA release keys, next to the minisign signature that the
+  # sign jobs of the release add. Each leg reads only its own key and runs only the
+  # signing tool of the checkout, so no job holds both keys. It downloads the files by
+  # exact name, so a rerun signs no signature file.
   sign-statements:
     name: Sign binaries with ${{ matrix.alg }}
-    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    needs: [setup, build, build-macos, openssl-fips, sign-macos-driver, sign-macos-core]
     if: >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
@@ -1212,6 +1212,7 @@ jobs:
           MACOS: ${{ inputs.macos }}
           WINDOWS: ${{ inputs.windows }}
           NILINUXRT: ${{ inputs.nilinuxrt }}
+          FIPS_VERSION: ${{ needs.openssl-fips.outputs.version }}
         run: |
           PREFIXES=()
           if [ "$CORE" = "true" ]; then PREFIXES+=("synnax-v$VERSION"); fi
@@ -1224,6 +1225,11 @@ jobs:
           done
           if [ "$DRIVER" = "true" ] && [ "$NILINUXRT" = "true" ]; then
             NAMES+=("synnax-driver-v$VERSION-nilinuxrt")
+          fi
+          if [ "$DRIVER" = "true" ]; then
+            for OS in linux macos windows; do
+              NAMES+=("openssl-fips-v$FIPS_VERSION-$OS.tar.gz")
+            done
           fi
           # One call per name, so a missing binary fails the job.
           for NAME in "${NAMES[@]}"; do

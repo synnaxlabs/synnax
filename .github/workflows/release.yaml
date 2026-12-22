@@ -633,7 +633,9 @@ jobs:
       TAG: ${{ needs.resolve.outputs.driver_tag }}
     steps:
       - name: Download Driver binaries
-        run: gh release download "$TAG" --dir files --pattern 'synnax-driver-v*'
+        run: |
+          gh release download "$TAG" --dir files --pattern 'synnax-driver-v*' \
+            --pattern 'openssl-fips-v*.tar.gz'
 
       - *sign_files
       - *upload_signatures
