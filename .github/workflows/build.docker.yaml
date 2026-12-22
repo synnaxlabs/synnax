@@ -249,7 +249,7 @@ jobs:
             '' }}
           # A prebuilt binary leaves no layer worth a cache.
           cache-from:
-            ${{ !inputs.prebuilt && format('type=gha,scope=synnax-docker-{0}',
+            &cache ${{ !inputs.prebuilt && format('type=gha,scope=synnax-docker-{0}',
             inputs.module) || '' }}
           cache-to:
             ${{ !inputs.prebuilt && format('type=gha,mode=max,scope=synnax-docker-{0}',
@@ -269,6 +269,7 @@ jobs:
           push: true
           tags: ${{ steps.tag.outputs.image }}
           build-contexts: *contexts
+          cache-from: *cache
 
       - name: Push the image again
         id: push-again

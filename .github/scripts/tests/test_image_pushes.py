@@ -79,5 +79,12 @@ class TestImagePushes:
         assert "push" not in build["with"]
         assert "type=cacheonly" in build["with"]["outputs"]
         # Another value of one of these would build the image again in the push.
-        for key in ("context", "file", "platforms", "build-args", "build-contexts"):
+        for key in (
+            "context",
+            "file",
+            "platforms",
+            "build-args",
+            "build-contexts",
+            "cache-from",
+        ):
             assert build["with"].get(key) == push["with"].get(key), key

@@ -1506,8 +1506,9 @@ jobs:
           platforms: linux/amd64
           outputs: type=cacheonly
           cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
           cache-to:
             type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
             'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
@@ -1538,6 +1539,7 @@ jobs:
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
+          cache-from: *cache
           build-args: *build_args
 
       - name: Push the image again
