@@ -135,7 +135,10 @@ describe("Check: a plot of a caller with no access to the time", () => {
         variant: "points" as const,
         count: 1000,
         aggregation: "min_max" as const,
-        view: new TimeRange(start.sub(offset), start.sub(offset).add(TimeSpan.minutes(1))),
+        view: new TimeRange(
+          start.sub(offset),
+          start.sub(offset).add(TimeSpan.minutes(1)),
+        ),
       },
     });
     const sub = feed.subscribe(request(TimeSpan.ZERO));
