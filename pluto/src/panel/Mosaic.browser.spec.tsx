@@ -18,6 +18,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
@@ -285,8 +286,18 @@ describe("Panel.Mosaic", () => {
     tabEl(utils, key).classList.contains("lyra--alt-color");
 
   describe("long tab names", () => {
-    const LONG_NAME = "Pressurization test with a really long descriptive plot name";
+    const LONG_NAME = "Pressurization test with a long plot name ".repeat(4).trim();
     const PANE_WIDTH = 560;
+
+    // The tab sizes are in rem, and the theme sets the size of a rem.
+    beforeEach(() => {
+      const Synnax = wrapper;
+      wrapper = ({ children }) => (
+        <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+          <Synnax>{children}</Synnax>
+        </Theming.Provider>
+      );
+    });
 
     it("should keep the tabs beside a selected long name in the strip", async () => {
       const [before, long, after] = [viewTab(), viewTab(), viewTab()];
