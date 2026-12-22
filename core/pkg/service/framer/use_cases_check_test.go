@@ -142,6 +142,42 @@ func (c *useCore) openWriter(
 // outputsOf appends the samples of ch in fr to outputs.
 func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
 	GinkgoHelper()
+	if s := fr.SeriesSlice(); len(s) < 30 {
+		for i, d := range s {
+			n := min(d.Len(), 8)
+			if d.DataType == telem.TimestampT {
+				GinkgoWriter.Printf(
+					"DBG %d time key %d clock %d alignment %d-%d x%d len %d: ",
+					i,
+					fr.KeysSlice()[i],
+					d.Clock,
+					d.Alignment.DomainIndex(),
+					d.Alignment.SampleIndex(),
+					d.AlignmentMultiple,
+					d.Len(),
+				)
+				for _, v := range d.Unmarshal[telem.TimeStamp]()[:n] {
+					GinkgoWriter.Printf("%v ", useSeconds(v))
+				}
+			} else {
+				GinkgoWriter.Printf(
+					"DBG %d data key %d clock %d alignment %d-%d x%d len %d: ",
+					i,
+					fr.KeysSlice()[i],
+					d.Clock,
+					d.Alignment.DomainIndex(),
+					d.Alignment.SampleIndex(),
+					d.AlignmentMultiple,
+					d.Len(),
+				)
+				if d.DataType == telem.Float64T {
+					GinkgoWriter.Print(d.Unmarshal[float64]()[:n])
+				}
+			}
+			GinkgoWriter.Println()
+		}
+		GinkgoWriter.Println("DBG frame end")
+	}
 	for _, d := range fr.Get(ch.Key()).Series {
 		clock := ch.Index()
 		if clock == 0 {
