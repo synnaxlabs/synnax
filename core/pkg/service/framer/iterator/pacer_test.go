@@ -1800,24 +1800,20 @@ var _ = Describe("Pacer", Ordered, func() {
 						reduced := MustSucceed(iteratorSvc.Open(ctx, cfg))
 						Expect(full.SeekFirst()).To(BeTrue())
 						Expect(reduced.SeekFirst()).To(BeTrue())
-						var (
-							wants, gots [][]output
-							size        uint32
-						)
+						// A reduced read gives all of its points at once.
+						var want []output
 						for full.Next(iterator.AutoSpan) {
-							Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
-							fr := reduced.Value()
-							wants = append(wants, outputsOf(ch, full.Value()))
-							gots = append(gots, pointsOf(ch, fr))
-							for _, s := range fr.Get(ch.Key()).Series {
-								size = max(size, 2*s.Multiple())
-							}
+							want = append(want, outputsOf(ch, full.Value())...)
+						}
+						Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
+						fr := reduced.Value()
+						var size uint32
+						for _, s := range fr.Get(ch.Key()).Series {
+							size = max(size, 2*s.Multiple())
 						}
 						Expect(size).To(BeNumerically(">", 4))
-						for i, want := range wants {
-							Expect(gots[i]).
-								To(Equal(extremesOf(want, size)), "in chunks of %d", chunk)
-						}
+						Expect(pointsOf(ch, fr)).
+							To(Equal(extremesOf(want, size)), "in chunks of %d", chunk)
 						Expect(reduced.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(full.Close()).To(Succeed())
 						Expect(reduced.Close()).To(Succeed())
