@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { color, TimeSpan } from "@synnaxlabs/x";
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Lens } from "@/schematic/lens";
+import { fade } from "@/vis/fade/aether";
 
 interface PartProps {
   id: string;
@@ -53,6 +56,23 @@ const One = ({ lens, facts = {} }: ViewProps): ReactElement => (
     <Part id="a" facts={facts} />
   </Lens.Provider>
 );
+
+const mapChannels = (c: color.Color, f: (v: number) => number): color.Color => {
+  const [r, g, b] = c;
+  return [Math.round(f(r)), Math.round(f(g)), Math.round(f(b)), 255];
+};
+
+// Applies the functions of a CSS filter to a color, as the Filter Effects spec defines
+// them.
+const applyFilter = (filter: string, c: color.Color): color.Color =>
+  [...filter.matchAll(/([a-z]+)\(([\d.]+)\)/g)].reduce((from, [, name, arg]) => {
+    const n = Number(arg);
+    if (name === "saturate") return color.saturate(from, n);
+    if (name === "invert") return mapChannels(from, (v) => 255 - v);
+    if (name === "brightness") return mapChannels(from, (v) => v * n);
+    if (name === "contrast") return mapChannels(from, (v) => (v - 127.5) * n + 127.5);
+    throw new Error(`unexpected filter function ${name}`);
+  }, c);
 
 const REST = TimeSpan.seconds(1).milliseconds;
 
@@ -139,6 +159,47 @@ describe("Lens", () => {
       getByRole("button").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     expect(getByRole("button").textContent).toBe("faded");
+  });
+
+  it("should render only the parts that a hover changes", () => {
+    const { Counted, counts } = createRenderCounter();
+    const { getAllByRole } = render(
+      <Lens.Provider lens="active">
+        {["a", "b", "c"].map((k) => (
+          <Counted key={k} id={k}>
+            <Part id={k} facts={{}} />
+          </Counted>
+        ))}
+        <Counted id="lines">
+          <Lines keys={["d", "e"]} />
+        </Counted>
+      </Lens.Provider>,
+    );
+    act(() => getAllByRole("button")[0].click());
+    expect(Object.fromEntries(counts)).toEqual({ a: 1 });
+    counts.clear();
+    act(() => getAllByRole("button")[1].click());
+    expect(Object.fromEntries(counts)).toEqual({ a: 1, b: 1 });
+  });
+
+  it.each([
+    ["dark", theme.SYNNAX_DARK],
+    ["light", theme.SYNNAX_LIGHT],
+  ])("should fade a symbol, a line, and a value alike on the %s theme", (_, spec) => {
+    const ground = theme.themeZ.parse(spec).colors.gray.l0;
+    for (const hex of ["#ff0000", "#20a4f3", "#0a0a0a", "#f5f5f5"]) {
+      const c = color.construct(hex);
+      const value = color.over(fade.ink(c, true), ground, fade.STRENGTH);
+      const line = /srgb, (#\w+) ([\d.]+)%, var\(--pluto-gray-l0\)/.exec(
+        Lens.ink(c, true),
+      );
+      if (line == null) throw new Error("expected a mix with the ground");
+      expect(color.over(line[1], ground, Number(line[2]) / 100)).toEqual(value);
+      const symbol = applyFilter(Lens.filter(ground), c);
+      [0, 1, 2].forEach((i) =>
+        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(3),
+      );
+    }
   });
 
   it("should return the faded keys, those that report nothing included", () => {

@@ -246,6 +246,24 @@ describe("Symbol node", () => {
       await findByText("true");
     });
 
+    it.each<[string, Lens.Key, boolean]>([
+      ["keep", "controls", false],
+      ["fade", "active", true],
+    ])(
+      "should %s a sensor with a reading under the %s lens",
+      async (_, lens, faded) => {
+        const { findByText } = renderLens(
+          lens,
+          {
+            spec: { type: "builtin", name: "instrument_bubble" },
+            states: [{ key: "value", source: live }],
+          },
+          { [CHANNEL]: 40 },
+        );
+        await findByText(String(faded));
+      },
+    );
+
     it("should keep a symbol with no data bright", async () => {
       const { findByText } = renderLens("active", active("valve", live));
       await findByText("false");

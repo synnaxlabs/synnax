@@ -20,16 +20,19 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { id, uuid } from "@synnaxlabs/x";
-import { render, waitFor } from "@testing-library/react";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { act, render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Readout } from "@/schematic/node/general/readout";
+import { createChannelTelem } from "@/schematic/node/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
@@ -88,6 +91,47 @@ const renderNode = async (
     </Wrapper>,
   );
 };
+
+describe("Readout under the active lens", () => {
+  const BANDS = [
+    { key: "low", threshold: 0, color: "#00ff00", normal: true },
+    { key: "high", threshold: 50, color: "#ff0000" },
+  ];
+
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each<[string, number | undefined, boolean]>([
+    ["keep a value in a band that is not normal", 75, false],
+    ["fade a value in a normal band", 25, true],
+    ["keep a readout with no sample yet", undefined, false],
+  ])("should %s", async (_, sample, faded) => {
+    const { key } = await createChannel();
+    const { factory, sources } = createChannelTelem();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: { ...value.REGISTRY, ...bandStrip.REGISTRY },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { findByText, getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="active">
+          <Node config={{ channel: key, redline: { bands: BANDS } }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key)).toBe(true));
+    if (sample != null) act(() => sources.get(key)?.setValue(sample));
+    if (faded) {
+      await findByText("true");
+      return;
+    }
+    // A readout fades one second after its first sample ends the wait for data.
+    await sleep.sleep(TimeSpan.milliseconds(1200));
+    getByText("false");
+  });
+});
 
 describe("Readout lost channel", () => {
   it.each<[string, DataType, () => Promise<Config>]>([
