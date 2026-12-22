@@ -35,6 +35,7 @@
 #include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/testutil.h"
+#include "driver/common/testutil.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
@@ -620,6 +621,37 @@ TEST_F(GsUSBTest, CountsLostFrames) {
     EXPECT_EQ(batch.frames.size(), 8192U);
     EXPECT_EQ(batch.dropped, 3U);
     EXPECT_EQ(batch.overruns, 0U);
+}
+
+/// @brief it should warn once that frames may be lost when the host had no read left,
+/// give the final count when the port closes, and count no lost frame.
+TEST_F(GsUSBTest, WarnsWhenReadsComeTooLate) {
+    common::WarningSink warnings;
+    const std::string text = "[can] the Driver did not read gs_usb adapter usb1 in "
+                             "time, so frames may be lost (count since it opened: ";
+    auto port = this->open();
+    this->edit([](Adapter &a) { a.starved = true; });
+    for (int i = 0; i < 3; i++)
+        this->host->push(this->canable, received(0x123, {1}));
+    const auto batch = this->drained(*port);
+    EXPECT_EQ(batch.frames.size(), 3U);
+    EXPECT_EQ(batch.dropped, 0U);
+    EXPECT_EQ(batch.overruns, 0U);
+    EXPECT_EQ(warnings.count(text), 1U);
+    EXPECT_EQ(warnings.count(text + "1)"), 1U);
+    port.reset();
+    EXPECT_EQ(warnings.count(text), 2U);
+    EXPECT_EQ(warnings.count(text + "3)"), 1U);
+}
+
+/// @brief it should not warn while the host has reads left.
+TEST_F(GsUSBTest, GivesNoWarningWhileReadsAreLeft) {
+    common::WarningSink warnings;
+    auto port = this->open();
+    this->host->push(this->canable, received(0x123, {1}));
+    EXPECT_EQ(this->drained(*port).frames.size(), 1U);
+    port.reset();
+    EXPECT_EQ(warnings.count("frames may be lost"), 0U);
 }
 
 /// @brief it should wait for the adapter to take a frame when it has 10 to send, and

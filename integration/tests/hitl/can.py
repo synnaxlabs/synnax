@@ -72,6 +72,15 @@ def find_adapters(
     return adapters
 
 
+def find_gaps(lost: np.ndarray) -> list[tuple[int, int]]:
+    """Returns the first value and the length of each run of consecutive values in
+    lost, which is sorted."""
+    if len(lost) == 0:
+        return []
+    runs = np.split(lost, np.flatnonzero(np.diff(lost) != 1) + 1)
+    return [(int(run[0]), len(run)) for run in runs]
+
+
 @dataclass(frozen=True)
 class Counter:
     """A message that carries a counter, and the channels that send and receive it."""
@@ -215,6 +224,14 @@ class StationCase(HardwareCase):
     def expect(self, counter: Counter, values: np.ndarray, since: sy.Timestamp) -> None:
         """Checks that counter received each of values once, in order. Ignores smaller
         values, which an earlier send left."""
+        self.check(self.receive(counter, values, since), values)
+
+    def receive(
+        self, counter: Counter, values: np.ndarray, since: sy.Timestamp
+    ) -> np.ndarray:
+        """Waits up to _READ_TIMEOUT for as many frames of counter as values has.
+
+        :returns: What counter received, without the values smaller than the first."""
 
         def received() -> np.ndarray:
             got = self.client.read(
@@ -227,8 +244,13 @@ class StationCase(HardwareCase):
         while len(got) < len(values) and timer.elapsed() < _READ_TIMEOUT:
             hold(0.5, reason="the frames are still on the way to the Core")
             got = received()
+        return got
+
+    def check(self, got: np.ndarray, values: np.ndarray) -> None:
+        """Checks that got is values, and logs each gap in it before it fails."""
         if not np.array_equal(got, values):
             lost = np.setdiff1d(values, got)
+            self.log(f"Gaps as (first lost value, length): {find_gaps(lost)}")
             self.fail(
                 f"Expected {len(values)} frames in order, but read {len(got)} and lost "
                 f"{len(lost)}, the first at {lost[:5].tolist()}"

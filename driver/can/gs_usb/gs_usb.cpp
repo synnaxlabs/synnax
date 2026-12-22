@@ -27,6 +27,8 @@
 #include <variant>
 #include <vector>
 
+#include "absl/log/log.h"
+
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -61,6 +63,43 @@ const x::telem::TimeSpan STATE_PERIOD = x::telem::SECOND;
 /// @brief STATE_RETRY is the time from a failed poll to the next one. It is long,
 /// because a poll that times out holds up the reads of its port.
 const x::telem::TimeSpan STATE_RETRY = 10 * x::telem::SECOND;
+
+/// @brief STARVED_LOG_PERIOD is the shortest time between two warnings that the Driver
+/// did not read an adapter in time.
+const x::telem::TimeSpan STARVED_LOG_PERIOD = 10 * x::telem::SECOND;
+
+/// @brief StarvedLog warns when the reads of the adapter at path came too late, at most
+/// once in STARVED_LOG_PERIOD, and gives the final count when it ends.
+class StarvedLog {
+    const std::string &path;
+    std::size_t count = 0;
+    std::size_t logged = 0;
+    x::telem::Timestamp next;
+
+    void warn() {
+        LOG(WARNING) << "[can] the Driver did not read gs_usb adapter " << this->path
+                     << " in time, so frames may be lost (count since it opened: "
+                     << this->count << ")";
+        this->logged = this->count;
+    }
+
+public:
+    explicit StarvedLog(const std::string &path): path(path) {}
+
+    ~StarvedLog() {
+        if (this->count > this->logged) this->warn();
+    }
+
+    StarvedLog(const StarvedLog &) = delete;
+    StarvedLog &operator=(const StarvedLog &) = delete;
+
+    void add(const x::telem::Timestamp now) {
+        this->count++;
+        if (now < this->next) return;
+        this->warn();
+        this->next = now + STARVED_LOG_PERIOD;
+    }
+};
 
 /// @brief Channel is one CAN controller of an adapter, as its reader sees it.
 struct Channel {
@@ -128,14 +167,16 @@ class Adapter {
 
     void listen() {
         std::array<std::uint8_t, MAX_TRANSFER> buffer{};
+        StarvedLog starved(this->path);
         while (!this->stopping) {
-            const auto [size, read_err] = this->device->read(buffer, READ_TIMEOUT);
+            const auto [read, read_err] = this->device->read(buffer, READ_TIMEOUT);
             const auto now = x::telem::Timestamp::now();
             if (read_err) {
                 this->fail(read_err);
                 return;
             }
-            const auto transfer = parse_transfer(std::span(buffer).first(size));
+            if (read.starved) starved.add(now);
+            const auto transfer = parse_transfer(std::span(buffer).first(read.size));
             if (!transfer.has_value()) continue;
             {
                 std::lock_guard lock(this->mu);
@@ -151,9 +192,9 @@ class Adapter {
     x::errors::Error drain() {
         std::array<std::uint8_t, MAX_TRANSFER> buffer{};
         for (std::size_t i = 0; i < DRAIN_LIMIT; i++) {
-            const auto [size, err] = this->device->read(buffer, DRAIN_TIMEOUT);
+            const auto [read, err] = this->device->read(buffer, DRAIN_TIMEOUT);
             if (err) return err;
-            if (size == 0) break;
+            if (read.size == 0) break;
         }
         return x::errors::NIL;
     }
