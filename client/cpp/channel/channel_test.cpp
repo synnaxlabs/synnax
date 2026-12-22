@@ -70,14 +70,15 @@ TEST(TestChannel, testCreateStoredByDefault) {
     ASSERT_EQ(channel.index, 0);
 }
 
-template<typename C>
-concept CreatesWithKey = requires(const C &client, const Key key) {
-    client.create(std::string{}, x::telem::FLOAT64_T, key);
+template<typename C, typename T>
+concept CreatesWith = requires(const C &client, const T third) {
+    client.create(std::string{}, x::telem::FLOAT64_T, third);
 };
 
 /// @brief it should refuse a key after the data type, which would convert to a true
 /// is_virtual.
-static_assert(!CreatesWithKey<Client>);
+static_assert(CreatesWith<Client, bool>);
+static_assert(!CreatesWith<Client, Key>);
 
 /// @brief it should create a virtual channel and assign it a non-zero key.
 TEST(TestChannel, testCreateVirtual) {
