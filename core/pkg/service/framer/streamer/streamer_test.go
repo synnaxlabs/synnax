@@ -900,8 +900,11 @@ var _ = Describe("Streamer", Ordered, func() {
 				Channel:     channelSvc,
 				Calculation: calc,
 				Now: func() telem.TimeStamp {
+					// A count before the load would let a spec move the time in
+					// between.
+					now := telem.TimeStamp(s.now.Load())
 					s.reads.Add(1)
-					return telem.TimeStamp(s.now.Load())
+					return now
 				},
 			}))
 			cfg.Keys = channel.Keys{s.video, s.number}
