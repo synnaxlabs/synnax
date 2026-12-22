@@ -187,7 +187,8 @@ func (p *pathPass) arc(
 
 // calculations rewrites the expression of each calculation. Its reads become the
 // channels that the expression read before the upgrade, and each channel in a folder
-// that it still names bare, which a compile then refuses (resolver.BareGuard).
+// that it still names bare, which a compile then refuses (resolver.BareGuard). For a
+// name in p.held, that is the channel that now holds the name, not the renamed one.
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
