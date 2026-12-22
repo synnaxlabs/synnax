@@ -88,8 +88,10 @@ func (l *liveReference) push(a arrival) {
 	if in.pushed && a.at > in.arrived {
 		in.intervals = append(in.intervals, a.at-in.arrived)
 	}
-	// The first push takes the place of the loaded samples from its first one on.
-	in.passed = max(in.passed, a.from)
+	if !in.pushed {
+		// The push takes the place of the loaded samples from its first one on.
+		in.passed = max(in.passed, a.from)
+	}
 	in.arrived, in.count = a.at, max(in.passed, a.to)
 	in.pushed, in.loaded = true, false
 }
