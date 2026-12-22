@@ -125,6 +125,12 @@ func (s *BaseArcParserListener) EnterInput(ctx *InputContext) {}
 // ExitInput is called when production input is exited.
 func (s *BaseArcParserListener) ExitInput(ctx *InputContext) {}
 
+// EnterBodyType is called when production bodyType is entered.
+func (s *BaseArcParserListener) EnterBodyType(ctx *BodyTypeContext) {}
+
+// ExitBodyType is called when production bodyType is exited.
+func (s *BaseArcParserListener) ExitBodyType(ctx *BodyTypeContext) {}
+
 // EnterSequenceDeclaration is called when production sequenceDeclaration is entered.
 func (s *BaseArcParserListener) EnterSequenceDeclaration(ctx *SequenceDeclarationContext) {}
 

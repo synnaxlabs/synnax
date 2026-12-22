@@ -21,7 +21,8 @@
 namespace driver::can {
 /// @brief ScanTask is the CAN scan task. It runs nothing, and answers each list
 /// interfaces command with a status whose data holds the interfaces that its backend
-/// finds.
+/// finds. When the backend cannot list them all, the status is a warning, and its data
+/// also holds each failure.
 class ScanTask final : public task::Task {
 public:
     ScanTask(

@@ -24,6 +24,7 @@ import { CSS } from "@/platform/css";
 export interface ListProps {
   /** Names the list for assistive technology. */
   "aria-label"?: string;
+  className?: string;
   /** The options, and any line that tells why there are none. */
   children: ReactNode;
 }
@@ -34,6 +35,7 @@ export interface ListProps {
  */
 export const List = ({
   "aria-label": ariaLabel = "Suggestions",
+  className,
   children,
 }: ListProps): ReactElement => (
   <Flex.Box
@@ -43,7 +45,7 @@ export const List = ({
     rounded="small"
     role="listbox"
     aria-label={ariaLabel}
-    className={CSS.B("suggestions")}
+    className={CSS.cls(CSS.B("suggestions"), className)}
     onMouseDown={(e: MouseEvent) => e.preventDefault()}
   >
     {children}
