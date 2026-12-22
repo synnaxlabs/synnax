@@ -790,6 +790,8 @@ export const Schematic = ({
                   key={hovered.nodeKey}
                   anchor={hovered.anchor}
                   config={hoveredConfig}
+                  stateChannels={Node.channelsOf(hoveredConfig)}
+                  commandChannels={Node.commandChannelsOf(hoveredConfig)}
                 />
               )}
             {nodes.length === 0 && emptyContent != null && (

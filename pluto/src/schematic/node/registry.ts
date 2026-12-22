@@ -103,15 +103,20 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-const commandChannelsOf = (config: Config): channel.Key[] => {
-  if (config.variant !== SYMBOL_VARIANT)
-    return "commandChannel" in config ? [config.commandChannel] : [];
-  return [
-    ...config.states.flatMap(({ source }) =>
-      source?.type === "channel" && source.command != null ? [source.command] : [],
-    ),
-    ...config.commands.map((c) => c.channel),
-  ];
+/**
+ * @returns the channels that the symbol the config draws writes commands to, with no
+ * duplicates.
+ */
+export const commandChannelsOf = (config: Config): channel.Key[] => {
+  const keys: channel.Key[] = [];
+  if ("commandChannel" in config) keys.push(config.commandChannel);
+  if (config.variant === SYMBOL_VARIANT) {
+    for (const { source } of config.states)
+      if (source?.type === "channel" && source.command != null)
+        keys.push(source.command);
+    keys.push(...config.commands.map((c) => c.channel));
+  }
+  return unique.unique(keys.filter((key) => key !== 0));
 };
 
 /**
