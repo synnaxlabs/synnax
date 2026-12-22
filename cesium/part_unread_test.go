@@ -10,8 +10,8 @@
 package cesium_test
 
 import (
-	"fmt"
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -305,9 +305,62 @@ func (r *partRoot) kill(ctx context.Context) {
 		image = fs.NewMem()
 		return fs.CopyDir(r.FS, image, "")
 	}).Should(Succeed())
+	time.Sleep(100 * time.Millisecond)
+	later := fs.NewMem()
+	copied := fs.CopyDir(r.FS, later, "")
 	r.close(ctx)
 	r.unreadFS = &unreadFS{FS: image}
 	r.open(ctx)
+	if len(r.failures()) == 0 {
+		return
+	}
+	for _, err := range r.failures() {
+		println("PROBE failure " + err.Error())
+	}
+	println("PROBE later copy", copied == nil)
+	for _, dir := range []string{"", "1", "2", "3", "100"} {
+		seen := map[string]bool{}
+		for _, side := range []fs.FS{image, later} {
+			infos, err := side.List(dir)
+			if err != nil {
+				continue
+			}
+			for _, info := range infos {
+				name := info.Name()
+				if dir != "" {
+					name = dir + "/" + name
+				}
+				if info.IsDir() || seen[name] {
+					continue
+				}
+				seen[name] = true
+				a, errA := probeBytes(image, name)
+				b, errB := probeBytes(later, name)
+				at := 0
+				for at < min(len(a), len(b)) && a[at] == b[at] {
+					at++
+				}
+				same := errA == nil && errB == nil && string(a) == string(b)
+				println("PROBE file", name, len(a), len(b), "same", same, "from", at)
+			}
+		}
+	}
+}
+
+func probeBytes(f fs.FS, name string) ([]byte, error) {
+	h, err := f.Open(name, os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	info, err := h.Stat()
+	if err != nil {
+		return nil, err
+	}
+	b := make([]byte, info.Size())
+	if len(b) > 0 {
+		_, err = h.ReadAt(b, 0)
+	}
+	return b, errors.Join(err, h.Close())
 }
 
 func (r *partRoot) failures() []error {
