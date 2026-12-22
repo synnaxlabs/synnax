@@ -91,7 +91,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -406,8 +406,9 @@ type Layer struct {
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
-	// RTSPCamera stores the RTSP cameras.
-	RTSPCamera *camera.Service
+	// RTSP owns the RTSP cameras and the stored configuration records of the RTSP task
+	// types.
+	RTSP *rtsp.Service
 	// Sift owns the Sift environments and the stored configuration records of the Sift
 	// task types.
 	Sift *sift.Service
@@ -1477,7 +1478,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.MQTT) {
 		return nil, err
 	}
-	if l.RTSPCamera, err = camera.OpenService(ctx, camera.ServiceConfig{
+	if l.RTSP, err = rtsp.OpenService(ctx, rtsp.ServiceConfig{
 		Instrumentation: cfg.Child("rtsp"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -1485,7 +1486,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Certificate:     l.Certificate,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
-	}); !ok(err, l.RTSPCamera) {
+	}); !ok(err, l.RTSP) {
 		return nil, err
 	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
@@ -1511,7 +1512,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(), l.WebSocket.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1593,7 +1594,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
-			resource.TypeRTSPCamera:      l.RTSPCamera.Resources(),
+			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
 			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
 			resource.TypeNIDevice:        l.NI.Devices.Resources(),
@@ -1745,6 +1746,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	rtspFactory, err := rtsp.NewFactory(rtsp.FactoryConfig{
+		Instrumentation: cfg.Child("rtsp"),
+		DB:              cfg.Distribution.DB,
+		Cameras:         l.RTSP.Cameras,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Channel:         l.Channel,
+		Framer:          l.Framer,
+		Status:          l.Status,
+	})
+	if !ok(err, nil) {
+		return nil, err
+	}
 	if l.mqttFactory, err = mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
@@ -1798,6 +1812,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.mqttFactory,
 			l.siftFactory,
 			fileFactory,
+			rtspFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
 	}); !ok(err, l.Driver) {

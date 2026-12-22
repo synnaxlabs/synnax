@@ -1793,7 +1793,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.RTSPCamera, err = rtspcamera.NewService(rtspcamera.ServiceConfig{
-		Camera: cfg.Service.RTSPCamera,
+		Camera: cfg.Service.RTSP.Cameras,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

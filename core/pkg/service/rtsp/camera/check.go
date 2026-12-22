@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// integration is the name that a rack lists in its integrations when it runs RTSP.
-const integration = "rtsp"
+// Integration is the name that a rack lists in its integrations when it runs RTSP.
+const Integration = "rtsp"
 
 // validateFields validates c and refuses a read of a path that another read binds.
 func validateFields(c Camera) error {
@@ -61,12 +61,12 @@ func (w Writer) checkRack(ctx context.Context, c Camera) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(r.Integrations, integration) {
+	if !slices.Contains(r.Integrations, Integration) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"rack: %s does not run the %s integration",
 			r.Name,
-			integration,
+			Integration,
 		)
 	}
 	return nil

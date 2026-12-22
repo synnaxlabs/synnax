@@ -1,0 +1,143 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package rtsp
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// readSource is the driver.Source of an RTSP read task.
+type readSource struct {
+	cameras cameras
+	path    string
+	timeout time.Duration
+	// keyframeTimeout is how long a stream may go with no keyframe before it warns.
+	keyframeTimeout time.Duration
+	skipHold        time.Duration
+	camera          camera.Key
+	channel         channel.Key
+}
+
+var _ driver.Source = (*readSource)(nil)
+
+// Open implements driver.Source. The first read connects, so a task starts while its
+// camera is off.
+func (s *readSource) Open(context.Context) (driver.Reader, error) {
+	return &reader{readSource: s, skips: driver.NewSkips("frame", s.skipHold)}, nil
+}
+
+// reader is the driver.Reader of one run of an RTSP read task.
+type reader struct {
+	*readSource
+	// stream is nil while the camera is not connected.
+	stream *stream
+	skips  *driver.Skips
+	// keyframeBy is when the task starts to warn that no keyframe arrives.
+	keyframeBy time.Time
+}
+
+// Read implements driver.Reader. It returns one frame at a time. It reads the settings
+// of the camera again for each connection, so an edit applies to the next one.
+func (r *reader) Read(ctx context.Context) (driver.Batch, error) {
+	if r.stream == nil {
+		conn, err := r.cameras.connection(ctx, r.camera)
+		if err != nil {
+			return driver.Batch{}, err
+		}
+		if r.stream, err = conn.play(ctx, r.path, r.timeout); err != nil {
+			return driver.Batch{}, err
+		}
+		r.keyframeBy = time.Now().Add(r.keyframeTimeout)
+	}
+	var wake <-chan time.Time
+	if deadline, ok := r.deadline(time.Now()); ok {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		wake = timer.C
+	}
+	select {
+	case res := <-r.stream.frames:
+		return r.accept(res)
+	case <-wake:
+		return driver.Batch{}, r.health(time.Now())
+	case <-ctx.Done():
+		return driver.Batch{}, ctx.Err()
+	case <-r.stream.ended:
+	}
+	// The connection may leave frames behind.
+	select {
+	case res := <-r.stream.frames:
+		return r.accept(res)
+	default:
+	}
+	err := r.stream.err
+	r.stream.close()
+	r.stream = nil
+	return driver.Batch{}, err
+}
+
+// accept counts res and returns its frame.
+func (r *reader) accept(res result) (driver.Batch, error) {
+	now := time.Now()
+	r.skips.Read()
+	if res.skipped != "" {
+		r.skips.Skip(now, res.skipped)
+	}
+	if res.sample == nil {
+		return driver.Batch{}, r.health(now)
+	}
+	if res.keyframe {
+		r.keyframeBy = now.Add(r.keyframeTimeout)
+	}
+	series := telem.NewSeriesV(res.sample)
+	series.DataType = telem.VideoT
+	return driver.Batch{Frame: frame.NewUnary(r.channel, series)}, r.health(now)
+}
+
+// health returns the warning to show at now, or nil.
+func (r *reader) health(now time.Time) error {
+	if !now.Before(r.keyframeBy) {
+		return driver.Warning{
+			Message: fmt.Sprintf("No keyframe for %s", r.keyframeTimeout),
+			Description: "A viewer can start only at a keyframe. Set the keyframe " +
+				"interval of the camera to 2 seconds or less. Its settings may name " +
+				"it the I-frame interval or the GOP length.",
+		}.Degraded()
+	}
+	if w := r.skips.Warning(now); w != nil {
+		return w.Degraded()
+	}
+	return nil
+}
+
+// deadline returns the next time at which health changes with no new frame.
+func (r *reader) deadline(now time.Time) (time.Time, bool) {
+	deadline, ok := r.skips.Deadline()
+	if now.Before(r.keyframeBy) && (!ok || r.keyframeBy.Before(deadline)) {
+		return r.keyframeBy, true
+	}
+	return deadline, ok
+}
+
+// Close implements driver.Reader.
+func (r *reader) Close() error {
+	if r.stream != nil {
+		r.stream.close()
+	}
+	return nil
+}

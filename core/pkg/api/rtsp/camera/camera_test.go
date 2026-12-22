@@ -79,7 +79,7 @@ var _ = Describe("Service", func() {
 	retrieveCamera := func(ctx SpecContext, key camera.Key) camera.Camera {
 		GinkgoHelper()
 		var s camera.Camera
-		Expect(svc.RTSPCamera.NewRetrieve().
+		Expect(svc.RTSP.Cameras.NewRetrieve().
 			Where(camera.MatchKeys(key)).
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
@@ -89,11 +89,11 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := newCamera(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.RTSPCamera.NewWriter(tx).Create(ctx, &s)
+			return svc.RTSP.Cameras.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.RTSPCamera.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.RTSP.Cameras.NewWriter(tx).Delete(ctx, s.Key)
 			})).To(Succeed())
 		})
 		return s
@@ -103,7 +103,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(field string, unset func(*apicamera.ServiceConfig)) {
 				cfg := apicamera.ServiceConfig{
-					Camera: svc.RTSPCamera,
+					Camera: svc.RTSP.Cameras,
 					Status: svc.Status,
 				}
 				unset(&cfg)
@@ -119,7 +119,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apicamera.ServiceConfig{Camera: svc.RTSPCamera}
+			base := apicamera.ServiceConfig{Camera: svc.RTSP.Cameras}
 			Expect(apicamera.NewService(base, apicamera.ServiceConfig{
 				Status: svc.Status,
 			})).ToNot(BeNil())
@@ -338,7 +338,7 @@ var _ = Describe("Service", func() {
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveCamera(ctx, key).Name).To(Equal(s.Name))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.RTSPCamera.NewWriter(tx).Delete(ctx, key)
+					return svc.RTSP.Cameras.NewWriter(tx).Delete(ctx, key)
 				})).To(Succeed())
 			},
 		)
@@ -355,7 +355,7 @@ var _ = Describe("Service", func() {
 			Expect(key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieveCamera(ctx, key).Name).To(Equal(s.Name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.RTSPCamera.NewWriter(tx).Delete(ctx, key)
+				return svc.RTSP.Cameras.NewWriter(tx).Delete(ctx, key)
 			})).To(Succeed())
 		})
 
@@ -378,7 +378,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.RTSPCamera.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.RTSP.Cameras.NewWriter(tx).Delete(ctx, s.Key)
 			})).To(Succeed())
 			Expect(next(s.Key)).To(Equal("dk-create"))
 		})
@@ -393,7 +393,7 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Cameras[0].Status).To(BeNil())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.RTSPCamera.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.RTSP.Cameras.NewWriter(tx).Delete(ctx, s.Key)
 			})).To(Succeed())
 		})
 
@@ -515,7 +515,7 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apicamera.DeleteRequest{Keys: []camera.Key{s.Key}},
 			))
-			Expect(svc.RTSPCamera.NewRetrieve().
+			Expect(svc.RTSP.Cameras.NewRetrieve().
 				Where(camera.MatchKeys(s.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		})
