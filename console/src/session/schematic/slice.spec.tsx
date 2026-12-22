@@ -649,6 +649,7 @@ describe("sliceStateZ", () => {
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({
       ...stored,
+      lens: "all",
       legend: {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },

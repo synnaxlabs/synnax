@@ -295,6 +295,25 @@
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
 
+## Lenses
+
+- The lens picker is three buttons, All, Active, and Controls, first in the controls at
+  the top right. It hides while the schematic is edited, and no lens applies then.
+- Active keeps open and running symbols, moving lines, and readings that are off
+  nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
+  and each symbol, button, and input that can send a command and is not disabled.
+- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
+  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
+  part stays solid, so no line shows through it.
+- Stale, missing, and deleted data never fades.
+- A part brightens at once, and fades only after one second at rest.
+- A part under the pointer shows at full strength.
+- A pointer on a button previews its lens after 120 ms, then at once on the next button.
+  A click keeps it, and the highlight stays on the kept lens. A touch previews nothing.
+- Escape returns to All, after it clears a selection. The controls stay shown while a
+  lens other than All is kept.
+- The kept lens belongs to the window, never to the schematic.
+
 ## Sensors
 
 - A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a

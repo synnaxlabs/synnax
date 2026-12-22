@@ -1049,6 +1049,64 @@ describe("Schematic tab content", () => {
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.snap;
     };
 
+    describe("lens picker", () => {
+      const renderPicker = async () => {
+        const { key, store, result } = await renderSchematic(Content, {
+          schematic: { nodes: [TANK] },
+          sessionState: { editable: false },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        const active = await screen.findByRole("button", { name: "Active" });
+        return {
+          active,
+          controls: screen.getByRole("button", { name: "Controls" }),
+          lensOf: () =>
+            documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.lens,
+          faded: () =>
+            result.container.querySelector(".pluto-schematic__node--faded") != null,
+        };
+      };
+
+      it("should keep a clicked lens and stay shown until Escape", async () => {
+        const { active, lensOf, faded } = await renderPicker();
+        expect(faded()).toBe(false);
+        expect(isControlPinned(active)).toBe(false);
+        fireEvent.click(active);
+        await waitFor(() => expect(lensOf()).toBe("active"));
+        await waitFor(() => expect(faded()).toBe(true));
+        expect(isControlPinned(active)).toBe(true);
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+        await waitFor(() => expect(lensOf()).toBe("all"));
+        await waitFor(() => expect(faded()).toBe(false));
+      });
+
+      it("should preview a lens under the pointer and keep nothing", async () => {
+        const { active, controls, lensOf, faded } = await renderPicker();
+        fireEvent.pointerEnter(active, { pointerType: "mouse" });
+        expect(faded()).toBe(false);
+        await waitFor(() => expect(faded()).toBe(true));
+        expect(lensOf()).toBe("all");
+        const buttons = controls.parentElement;
+        assertDefined(buttons);
+        fireEvent.pointerLeave(buttons, { pointerType: "mouse" });
+        await waitFor(() => expect(faded()).toBe(false));
+        expect(lensOf()).toBe("all");
+      });
+
+      it("should not preview on a touch", async () => {
+        const { active, faded } = await renderPicker();
+        fireEvent.pointerEnter(active, { pointerType: "touch" });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(faded()).toBe(false);
+      });
+
+      it("should hide while the schematic is edited", async () => {
+        await renderControls(true);
+        expect(screen.queryByRole("button", { name: "Active" })).toBeNull();
+      });
+    });
+
     it("should draw over the text of the canvas", async () => {
       await renderControls(false);
       mountCanvasText();

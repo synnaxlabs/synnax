@@ -32,6 +32,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -70,6 +71,7 @@ const PUMP: schematic.New["nodes"] = [
 
 interface RenderOptions {
   editable?: boolean;
+  lens?: Lens.Key;
   registry?: aether.ComponentRegistry;
   edges?: schematic.New["edges"];
   selected?: string[];
@@ -83,6 +85,7 @@ const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
   {
     editable = true,
+    lens,
     registry = {},
     edges,
     selected = [],
@@ -115,6 +118,7 @@ const renderSchematic = async (
           <Schematic.Suspended schematicKey={key}>
             <Schematic.Schematic
               editable={editable}
+              lens={lens}
               visible
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
@@ -173,6 +177,47 @@ describe("Schematic", () => {
     canvas.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  describe("lens", () => {
+    // Returns the CSS filter of the pump, which the tank variant draws.
+    const filterOf = (utils: ReturnType<typeof render>): string => {
+      const el = utils.container.querySelector(".react-flow__node");
+      assertDefined(el);
+      return getComputedStyle(el).filter;
+    };
+
+    it("should fade a symbol that its lens does not keep", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("saturate(0.45)"));
+    });
+
+    it.each<[string, Pick<RenderOptions, "editable" | "lens">]>([
+      ["with the lens that shows everything", { editable: false, lens: "all" }],
+      ["while it is edited", { editable: true, lens: "active" }],
+    ])("should fade nothing %s", async (_, options) => {
+      const { utils } = await renderSchematic(PUMP, options);
+      await utils.findByText("Pump");
+      expect(filterOf(utils)).toBe("none");
+    });
+
+    it("should show a faded symbol at full strength under the pointer", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      fireEvent.pointerEnter(el);
+      await waitFor(() => expect(filterOf(utils)).toBe("none"));
+      fireEvent.pointerLeave(el);
+      await waitFor(() => expect(filterOf(utils)).toContain("saturate(0.45)"));
+    });
   });
 
   it("should send a label edit on the canvas as a path action", async () => {
