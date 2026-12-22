@@ -12,6 +12,7 @@ package statement_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
@@ -495,6 +496,30 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				(*ctx.Diagnostics)[0].Message,
 			).To(ContainSubstring("undefined symbol"))
 		})
+
+		It(
+			"Should refuse a variable whose name the code above it uses as a channel",
+			func(
+				bCtx SpecContext,
+			) {
+				block := MustSucceed(parser.ParseBlock(`{
+				y := pt * 2.0
+				pt := 2.0
+				return y + pt
+			}`))
+				ctx := context.NewRoot(bCtx, block, NewRoot(StaticResolver{{
+					Name: "pt",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   10,
+				}}))
+				statement.AnalyzeFunctionBody(ctx)
+				Expect(*ctx.Diagnostics).To(ConsistOf(SatisfyAll(
+					HaveField("Code", codes.UseBeforeDeclaration.Code),
+					HaveField("Range.Start.Line", BeEquivalentTo(2)),
+				)))
+			},
+		)
 
 		It("should report type incompatibility clearly", func(bCtx SpecContext) {
 			block := MustSucceed(parser.ParseBlock(`{

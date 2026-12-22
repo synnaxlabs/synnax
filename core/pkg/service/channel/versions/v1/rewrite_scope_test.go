@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/graph"
@@ -115,6 +116,21 @@ var _ = Describe("Rewriter", func() {
 		aCtx := acontext.NewRoot(ctx, t.AST, root).WithConfig(w.Config)
 		analyzer.AnalyzeProgram(aCtx)
 		return aCtx.Diagnostics.Errors()
+	}
+	// otherErrorsOf is errorsOf without the error for a name that the text uses above
+	// its declaration, which v0.62 accepted.
+	otherErrorsOf := func(
+		ctx context.Context,
+		src v1.Source,
+		r symbol.Resolver,
+	) []diagnostics.Diagnostic {
+		GinkgoHelper()
+		return slices.DeleteFunc(
+			errorsOf(ctx, src, r),
+			func(d diagnostics.Diagnostic) bool {
+				return d.Code == codes.UseBeforeDeclaration.Code
+			},
+		)
 	}
 	keptLines := func(res v1.Result) []int {
 		var lines []int
@@ -224,13 +240,13 @@ var _ = Describe("Rewriter", func() {
 	DescribeTable("Should write or keep a read of the channel that the analyzer bound "+
 		"before a local of the old name took the name",
 		func(ctx SpecContext, src v1.Source) {
-			Expect(errorsOf(ctx, src, w.Renames)).To(BeEmpty())
+			Expect(otherErrorsOf(ctx, src, w.Renames)).To(BeEmpty())
 			res := MustSucceed(w.Rewrite(ctx, src))
 			if len(keptLines(res)) > 0 {
 				return
 			}
 			after := v1.Source{Form: src.Form, Text: res.Text}
-			Expect(errorsOf(ctx, after, upgraded)).
+			Expect(otherErrorsOf(ctx, after, upgraded)).
 				To(BeEmpty(), "upgraded to %q", res.Text)
 		},
 		Entry("the initializer of the local",

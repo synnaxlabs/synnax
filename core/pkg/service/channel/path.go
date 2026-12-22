@@ -212,6 +212,34 @@ func PathRename(
 	snap gorp.Snapshot,
 	channels []Channel,
 ) (*channelv1.Renames, error) {
+	texts, paths, err := textPaths(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	return channelv1.PathRename(texts, paths), nil
+}
+
+// PathNames returns how text reads each channel name when a bare name reads only a
+// channel that is in no folder (channelv1.PathNames). channels holds each channel that
+// snap holds.
+func PathNames(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+) (*channelv1.Renames, error) {
+	texts, paths, err := textPaths(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	return channelv1.PathNames(texts, paths), nil
+}
+
+// textPaths returns each of channels by key, and the path of each one in a folder.
+func textPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+) (map[Key]channelv1.TextChannel, map[Key]string, error) {
 	texts := make(map[Key]channelv1.TextChannel, len(channels))
 	var folded []Channel
 	for _, c := range channels {
@@ -222,13 +250,13 @@ func PathRename(
 	}
 	paths, err := Paths(ctx, snap, folded)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byKey := make(map[Key]string, len(folded))
 	for i, path := range PathTexts(paths) {
 		byKey[folded[i].Key()] = path
 	}
-	return channelv1.PathRename(texts, byKey), nil
+	return texts, byKey, nil
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a

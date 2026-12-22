@@ -1812,6 +1812,63 @@ var _ = Describe("Name conflicts", func() {
 		})
 	})
 
+	Describe("UsedAsChannel", func() {
+		pt := symbol.Symbol{Name: "pt", Kind: symbol.KindVariable}
+		newRoot := func() *symbol.Symbol {
+			return NewRoot(StaticResolver{
+				{Name: "pt", Kind: symbol.KindChannel, ID: 10},
+			})
+		}
+		block := symbol.Symbol{Kind: symbol.KindBlock}
+
+		It("Should return a symbol whose scope used its name as a channel", func(
+			ctx SpecContext,
+		) {
+			root := newRoot()
+			MustSucceed(root.Resolve(ctx, "pt"))
+			declared := MustSucceed(root.Add(ctx, pt))
+			Expect(root.UsedAsChannel()).To(HaveExactElements(BeIdenticalTo(declared)))
+		})
+
+		It("Should return a symbol whose name a nested scope used", func(
+			ctx SpecContext,
+		) {
+			root := newRoot()
+			outer := MustSucceed(root.Add(ctx, block))
+			inner := MustSucceed(outer.Add(ctx, block))
+			MustSucceed(inner.Resolve(ctx, "pt"))
+			declared := MustSucceed(outer.Add(ctx, pt))
+			Expect(root.UsedAsChannel()).To(HaveExactElements(BeIdenticalTo(declared)))
+		})
+
+		It("Should return no symbol of a scope beside or under the use", func(
+			ctx SpecContext,
+		) {
+			root := newRoot()
+			first := MustSucceed(root.Add(ctx, block))
+			MustSucceed(first.Resolve(ctx, "pt"))
+			nested := MustSucceed(first.Add(ctx, block))
+			MustSucceed(nested.Add(ctx, pt))
+			second := MustSucceed(root.Add(ctx, block))
+			MustSucceed(second.Add(ctx, pt))
+			Expect(root.UsedAsChannel()).To(BeEmpty())
+		})
+
+		It("Should ignore a lookup that tracks no usage", func(ctx SpecContext) {
+			root := newRoot()
+			MustSucceed(root.Resolve(ctx, "pt", symbol.WithoutUsageTracking))
+			MustSucceed(root.Add(ctx, pt))
+			Expect(root.UsedAsChannel()).To(BeEmpty())
+		})
+
+		It("Should ignore a quoted name", func(ctx SpecContext) {
+			root := newRoot()
+			MustSucceed(root.ResolveName(ctx, parser.Name{Head: "pt", Quoted: true}))
+			MustSucceed(root.Add(ctx, pt))
+			Expect(root.UsedAsChannel()).To(BeEmpty())
+		})
+	})
+
 	Describe("Shadowers", func() {
 		var (
 			ast   antlr.ParserRuleContext

@@ -502,6 +502,20 @@ math.inf -> sensor_avg`,
 		Problem:  "The code names a channel by a path that no channel has.",
 		Example:  `sensor -> stand.valve_cmd`,
 	}
+	// UseBeforeDeclaration is a declaration of a name that the code above it uses as a
+	// channel.
+	UseBeforeDeclaration = diagnostics.Kind{
+		Code:     "E4012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "use before declaration",
+		Problem: "The code uses the name of a channel, and then declares a variable " +
+			"with that name in the same scope.",
+		Example: `func f() f64 {
+    y := sensor * 2.0
+    sensor := 2.0
+    return y
+}`,
+	}
 	// UnusedImport is an imported module that nothing references.
 	UnusedImport = diagnostics.Kind{
 		Code:     "W4000",
@@ -855,6 +869,7 @@ var All = []diagnostics.Kind{
 	UnnamedExport,
 	PathClash,
 	ChannelUndefined,
+	UseBeforeDeclaration,
 	UnusedImport,
 	DeprecatedSymbol,
 	AuthorityPlacement,

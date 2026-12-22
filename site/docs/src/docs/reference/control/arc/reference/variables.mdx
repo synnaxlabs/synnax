@@ -87,6 +87,17 @@ A variable is visible from its declaration to the end of the block that holds it
 blocks see the variables of outer blocks. A use before the declaration fails with
 `undefined symbol: x`.
 
+When a channel also has the name, a use above the declaration fails with
+`use before declaration`. Rename the variable, or put the channel name in single quotes:
+
+```arc
+func scaled() f64 {
+    y := 'tank_pt' * 2.0
+    tank_pt := 1.0
+    return y + tank_pt
+}
+```
+
 A name cannot be declared again in an inner block:
 
 ```arc bodies="clamp"

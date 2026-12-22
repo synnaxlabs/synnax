@@ -261,9 +261,9 @@ remainder %= 3 // remainder = remainder % 3
 ```
 
 **Rules**: Variables are scoped to the block that declares them (a function, sequence,
-stage, or the top level) and are usable only after their declaration. No shadowing of
-names in an enclosing scope. Declaration once per scope. Type inference from the
-initializer.
+stage, or the top level) and are usable only after their declaration. A use above it is
+an error, also when a channel has the name. No shadowing of names in an enclosing scope.
+Declaration once per scope. Type inference from the initializer.
 
 ## Operators
 

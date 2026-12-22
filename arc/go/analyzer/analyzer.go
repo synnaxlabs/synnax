@@ -51,6 +51,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
 	rejectBodyCallCycles(ctx)
 	reportUnusedImports(ctx)
+	statement.CheckDeclarationOrder(ctx)
 	if ctx.Constraints.HasTypeVariables() {
 		if err := ctx.Constraints.Unify(); err != nil {
 			addUnificationError(ctx.Diagnostics, err, ctx.AST)
@@ -671,6 +672,7 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 
 func AnalyzeBlock(ctx acontext.Context[parser.IBlockContext]) {
 	statement.AnalyzeBlock(ctx)
+	statement.CheckDeclarationOrder(ctx)
 	if ctx.Constraints.HasTypeVariables() {
 		if err := ctx.Constraints.Unify(); err != nil {
 			addUnificationError(ctx.Diagnostics, err, ctx.AST)

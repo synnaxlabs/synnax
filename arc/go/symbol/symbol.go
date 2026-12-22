@@ -322,6 +322,12 @@ type Symbol struct {
 	// got from globalResolver, by the name or path that the lookup read. Set on the
 	// root only.
 	resolvedChannels map[string]uint32
+	// channelUses holds each bare name that a lookup with usage tracking walked through
+	// this scope and found as a channel.
+	channelUses set.Set[string]
+	// usedAbove is true when channelUses of the parent held the name of this symbol at
+	// its declaration.
+	usedAbove bool
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
 	// localChannelLimit bounds the IDs of the root counter, which key the
@@ -490,6 +496,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		if err == nil && existing.AST != nil {
 			return nil, existing.NameConflict()
 		}
+		sym.usedAbove = s.channelUses.Contains(sym.Name)
 	}
 	child := &sym
 	child.Parent = s
@@ -535,6 +542,19 @@ func (s *Symbol) NameConflict() error {
 		tok.GetLine(),
 		tok.GetColumn(),
 	)
+}
+
+// UsedAsChannel returns the symbols under s whose name was used as a channel in their
+// scope before they were declared, in the order of the tree.
+func (s *Symbol) UsedAsChannel() []*Symbol {
+	var used []*Symbol
+	for _, child := range s.children {
+		if child.usedAbove {
+			used = append(used, child)
+		}
+		used = append(used, child.UsedAsChannel()...)
+	}
+	return used
 }
 
 // Shadowers returns the nested declarations that reuse the name of s.
@@ -1248,11 +1268,16 @@ func (s *Symbol) resolveLexical(
 			return child, nil
 		}
 	}
-	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
+	sym, err := s.resolveGlobal(ctx, name, opts, origin)
+	if sym == nil && err == nil && s.Parent != nil {
+		sym, err = s.Parent.resolveLexical(ctx, name, opts, origin)
+	}
+	if err != nil {
 		return sym, err
 	}
-	if s.Parent != nil {
-		return s.Parent.resolveLexical(ctx, name, opts, origin)
+	if sym != nil {
+		s.recordChannelUse(name, sym, opts)
+		return sym, nil
 	}
 	return nil, codes.SymbolUndefined.Mark(
 		&UndefinedSymbolError{ctx: ctx, Name: name, scope: origin},
@@ -1303,6 +1328,18 @@ func (s *Symbol) recordChannel(name string, sym *Symbol, opts resolveOpts) {
 		s.resolvedChannels = make(map[string]uint32)
 	}
 	s.resolvedChannels[name] = uint32(sym.ID)
+}
+
+// recordChannelUse records that a lookup of the bare name walked through s and got sym,
+// when sym is a channel and the lookup tracks usage.
+func (s *Symbol) recordChannelUse(name string, sym *Symbol, opts resolveOpts) {
+	if opts.suppressUsage || sym.Kind != KindChannel {
+		return
+	}
+	if s.channelUses == nil {
+		s.channelUses = set.New[string]()
+	}
+	s.channelUses.Add(name)
 }
 
 // ResolvedChannels returns the key of each channel that a lookup got from the global

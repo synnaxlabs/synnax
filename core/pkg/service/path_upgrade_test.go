@@ -35,6 +35,8 @@ const (
 	// in a folder before, beside a top-level "pt".
 	storedMovedGuard = `"pt" now reads a channel that is not in a folder, but it ` +
 		`read a channel in a folder before`
+	// usedAbove is the compile error of a "pt" above a variable of the name.
+	usedAbove = "pt is used above its declaration, where it is the channel pt"
 	// keptFix is how the warning status of a name that a later symbol takes says to fix
 	// the text.
 	keptFix = "To use the symbol, declare it above that line. To use the channel, " +
@@ -98,6 +100,7 @@ var _ = Describe("Path upgrade", func() {
 	const (
 		kept     = "Kept a channel name in text"
 		repeated = "Chose one of several channels of a name"
+		early    = "Used a channel name above a variable of that name"
 		failed   = "Failed to compile calculation"
 	)
 
@@ -272,15 +275,24 @@ var _ = Describe("Path upgrade", func() {
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
+				Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
 				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
 					SatisfyAll(
-						ContainSubstring(
-							`"pt" now reads a channel that is not in a folder, `+
-								`but it read a channel in a folder before`,
-						),
+						ContainSubstring(usedAbove),
 						Not(ContainSubstring("plant")),
 					),
 				))
+			})
+
+			It("Should refuse an edit that quotes the bare name, which is another "+
+				"channel", func(ctx SpecContext) {
+				Expect(apply(
+					ctx,
+					n,
+					l,
+					stored[2].Key(),
+					setExpression("y := 'pt' * 1\npt := y\nreturn y + pt"),
+				)).To(MatchError(ContainSubstring(storedMovedGuard)))
 			})
 
 			It("Should take an edit that writes the path, and read the channel by its "+
@@ -403,7 +415,7 @@ var _ = Describe("Path upgrade", func() {
 		"Should keep a name in each function of a graph when one function "+
 			"cannot take its path, and refuse the compile beside a top-level channel of "+
 			"the name",
-		func(ctx SpecContext, place, keeps string) {
+		func(ctx SpecContext, place, keeps, message string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
 			stored := storeV062(
@@ -422,16 +434,18 @@ var _ = Describe("Path upgrade", func() {
 			Expect(bodiesOf(ctx, n, key)).To(Equal([]string{keeps, "{ return pt }"}))
 			Expect(listsOf(ctx, n, key)).
 				To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
+			Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
-				To(MatchError(ContainSubstring(storedMovedGuard)))
+				To(MatchError(ContainSubstring(message)))
 		},
 		Entry(
 			"in a raw format string",
 			`rig "A"`,
 			"{\n\tx := rf\"{pt}\"\n\treturn 1.0\n}",
+			storedMovedGuard,
 		),
 		Entry("where a later local takes the name", "plant",
-			"{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"),
+			"{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}", usedAbove),
 	)
 
 	DescribeTable(
@@ -488,12 +502,12 @@ var _ = Describe("Path upgrade", func() {
 
 	// v0.62 compiled these texts and never read or wrote the channel either.
 	DescribeTable(
-		"Should compile a flow on a name that a later variable takes, beside "+
-			"a top-level channel of the name, with neither channel",
-		func(ctx SpecContext, src, node string) {
+		"Should warn for a flow on a name that a later variable takes, beside a "+
+			"top-level channel of the name, and refuse the program",
+		func(ctx SpecContext, src string) {
 			n := testutil.NewNode(ctx)
 			plant := folder("plant")
-			stored := storeV062(
+			storeV062(
 				ctx,
 				n,
 				[]string{"out", "pt", "pt"},
@@ -508,20 +522,78 @@ var _ = Describe("Path upgrade", func() {
 			key := storeArcs(ctx, n, []string{src}, nil)[0]
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, key)).To(Equal(src))
-			compiled := MustSucceed(l.Arc.CompileProgram(ctx, key))
 			Expect(statusDescriptions(ctx, n, kept)).
 				To(ConsistOf(ContainSubstring(keptArcName)))
-			Expect(compiled.Program.Nodes).To(ContainElement(HaveField("Key", node)))
-			for _, c := range stored[1:] {
-				Expect(compiled.Program.Nodes).To(HaveEach(SatisfyAll(
-					HaveField("Channels.Read", Not(HaveKey(uint32(c.Key())))),
-					HaveField("Channels.Write", Not(HaveKey(uint32(c.Key())))),
-				)))
-			}
+			Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
+			rck := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(ctx, "driver"))
+			Expect(l.Arc.DeployProgram(ctx, key, rck.Key)).Error().
+				To(MatchError(ContainSubstring(usedAbove)))
 		},
-		Entry("a read", "pt -> out\npt := 2.0", "const_pt_0"),
-		Entry("a write", "1.0 -> pt\npt := 2.0", "write_pt_0"),
+		Entry("a read", "pt -> out\npt := 2.0"),
+		Entry("a write", "1.0 -> pt\npt := 2.0"),
 	)
+
+	Describe("With each channel at the top level", func() {
+		var n testutil.Node
+		BeforeEach(func(ctx SpecContext) {
+			n = testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"out", "pt"}, func(cs []channelv1.Channel) {
+				for i := range cs {
+					cs[i].DataType = telem.Float64T
+				}
+			})
+		})
+
+		DescribeTable("Should quote the channel of an alias above a variable of "+
+			"its name, and compile the Arc",
+			func(ctx SpecContext, src, want string) {
+				key := storeArcs(ctx, n, []string{src}, nil)[0]
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(sourceOf(ctx, n, key)).To(Equal(want))
+				Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+			},
+			Entry("at the top level",
+				"y := pt\npt := 2.0\ny -> out", "y := 'pt'\npt := 2.0\ny -> out"),
+			Entry("in a stage",
+				"main := sequence {\n\tstage a {\n\t\ty := pt\n\t\tpt := 2.0\n"+
+					"\t\ty -> out\n\t}\n}",
+				"main := sequence {\n\tstage a {\n\t\ty := 'pt'\n\t\tpt := 2.0\n"+
+					"\t\ty -> out\n\t}\n}"),
+		)
+
+		DescribeTable("Should warn for any other use above a variable of the "+
+			"name, and refuse the program to the Driver that starts the Arc",
+			func(ctx SpecContext, texts, bodies []string, at string) {
+				key := storeArcs(ctx, n, texts, bodies)[0]
+				l := MustOpenContext(layer.Open(ctx, n))
+				Expect(statusDescriptions(ctx, n, early)).To(ConsistOf(SatisfyAll(
+					ContainSubstring(at),
+					ContainSubstring("To use the channel, write 'pt' there."),
+				)))
+				rck := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(ctx, "driver"))
+				Expect(l.Arc.DeployProgram(ctx, key, rck.Key)).Error().
+					To(MatchError(ContainSubstring(usedAbove)))
+			},
+			Entry("a flow", []string{"pt -> out\npt := 2.0"}, nil,
+				`The text of Arc "text" uses "pt" at line 1, column 1,`),
+			Entry("a function", []string{
+				"func f() f64 {\n\ty := pt * 2.0\n\tpt := 2.0\n\treturn y\n}",
+			}, nil, `The text of Arc "text" uses "pt" at line 2, column 7,`),
+		)
+
+		It("Should quote the channel of an alias in an imported v0.62 file", func(
+			ctx SpecContext,
+		) {
+			l := MustOpenContext(layer.Open(ctx, n))
+			key := importText(
+				ctx, n, l, "arc", "alias", "y := pt\npt := 2.0\ny -> out",
+			)
+			Expect(sourceOf(ctx, n, key)).
+				To(Equal("y := 'pt'\npt := 2.0\ny -> out"))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+		})
+	})
 
 	DescribeTable(
 		"Should warn for a name that a later local keeps bare, and refuse the "+
@@ -545,6 +617,7 @@ var _ = Describe("Path upgrade", func() {
 				To(Equal([2][]channel.Key{{stored[last].Key()}, nil}))
 			Expect(statusDescriptions(ctx, n, kept)).
 				To(ConsistOf(ContainSubstring(keptArcName)))
+			Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
 			// A Driver that starts the task of the Arc takes the program this way.
 			rck := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(ctx, "driver"))
 			Expect(l.Arc.DeployProgram(ctx, key, rck.Key)).Error().
@@ -553,7 +626,7 @@ var _ = Describe("Path upgrade", func() {
 		Entry("with no other channel of the name", []string{"pt"},
 			"undefined symbol: pt"),
 		Entry("beside a top-level channel of the name", []string{"pt", "pt"},
-			storedMovedGuard),
+			usedAbove),
 	)
 
 	It("Should warn for a name that channels in other folders also hold", func(

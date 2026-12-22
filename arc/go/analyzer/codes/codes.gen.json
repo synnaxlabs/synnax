@@ -239,6 +239,12 @@
     "problem": "The code names a channel by a path that no channel has.",
     "example": "sensor -> stand.valve_cmd"
   },
+  "E4012": {
+    "severity": "error",
+    "message": "use before declaration",
+    "problem": "The code uses the name of a channel, and then declares a variable with that name in the same scope.",
+    "example": "func f() f64 {\n    y := sensor * 2.0\n    sensor := 2.0\n    return y\n}"
+  },
   "E5000": {
     "severity": "error",
     "message": "misplaced authority declaration",

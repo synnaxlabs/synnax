@@ -382,29 +382,37 @@ var _ = Describe("Paths over stored duplicates", func() {
 	})
 })
 
-var _ = Describe("PathRename", func() {
-	It("Should bind a name to the channel with the highest key and read its path", func(
-		ctx SpecContext,
-	) {
+var _ = Describe("PathRename and PathNames", func() {
+	var (
+		db              *gorp.DB
+		atTop, inFolder channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
 		fresh := testutil.NewNode(ctx)
-		_, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		db = fresh.DB
+		_, groupSvc := serviceConfig(ctx, fresh, db)
 		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
-		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &dir)
 		})).To(Succeed())
-		atTop := channel.Channel{
+		atTop = channel.Channel{
 			Name:        "pt_01",
 			Leaseholder: node.KeyFree,
 			LocalKey:    7,
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
-		inFolder := atTop
+		inFolder = atTop
 		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
-		createStored(ctx, fresh.DB, atTop, inFolder)
+		createStored(ctx, db, atTop, inFolder)
+	})
+
+	It("Should bind a name to the channel with the highest key and read its path", func(
+		ctx SpecContext,
+	) {
 		renames := MustSucceed(channel.PathRename(
 			ctx,
-			fresh.DB,
+			db,
 			[]channel.Channel{atTop, inFolder},
 		))
 		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
@@ -416,6 +424,18 @@ var _ = Describe("PathRename", func() {
 			Text: "return pt_01 * 2",
 			Form: channelv1.FormCalculation,
 		})).Text).To(Equal("return stand.pt_01 * 2"))
+	})
+
+	It("Should bind a name to the channel in no folder, and a path to the other", func(
+		ctx SpecContext,
+	) {
+		names := MustSucceed(channel.PathNames(
+			ctx,
+			db,
+			[]channel.Channel{atTop, inFolder},
+		))
+		Expect(MustBeOk(names.Bound("pt_01"))).To(Equal(atTop.Key()))
+		Expect(MustBeOk(names.Bound("stand.pt_01"))).To(Equal(inFolder.Key()))
 	})
 })
 

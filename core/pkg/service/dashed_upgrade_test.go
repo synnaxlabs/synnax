@@ -31,6 +31,28 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// importText imports a v0.62 file of the Arc type t named name that holds raw.
+func importText(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	t, name, raw string,
+) arc.Key {
+	GinkgoHelper()
+	env := imex.Envelope{Version: 4, Type: t, Name: name}
+	Expect(env.Encode(map[string]any{
+		"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
+	})).To(Succeed())
+	var id resource.ID
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
+			Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
+		})
+		return err
+	})).To(Succeed())
+	return MustSucceed(uuid.Parse(id.Key))
+}
+
 var _ = Describe("Dashed name upgrade", func() {
 	open := func(ctx context.Context, n testutil.Node) *service.Layer {
 		GinkgoHelper()
@@ -145,28 +167,6 @@ var _ = Describe("Dashed name upgrade", func() {
 		Entry("at the top level"),
 		Entry("in a folder", folder("plant")),
 	)
-
-	// importText imports a v0.62 file of the Arc type t named name that holds raw.
-	importText := func(
-		ctx context.Context,
-		n testutil.Node,
-		l *service.Layer,
-		t, name, raw string,
-	) arc.Key {
-		GinkgoHelper()
-		env := imex.Envelope{Version: 4, Type: t, Name: name}
-		Expect(env.Encode(map[string]any{
-			"source": map[string]any{"mode": "text", "text": text.Text{Raw: raw}},
-		})).To(Succeed())
-		var id resource.ID
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
-				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
-			})
-			return err
-		})).To(Succeed())
-		return MustSucceed(uuid.Parse(id.Key))
-	}
 
 	It("Should quote a dashed name in an imported v0.62 Arc file", func(
 		ctx SpecContext,

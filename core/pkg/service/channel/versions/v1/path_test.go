@@ -398,8 +398,8 @@ var _ = Describe("Path rename", func() {
 		})
 
 		DescribeTable(
-			"Should list the channels that a text still reads and writes by a name "+
-				"that a later local takes",
+			"Should list the channels that a text still uses by a name that a later "+
+				"local takes, as reads when the text does not compile",
 			func(ctx SpecContext, src v1.Source, reads, writes []v1.Key) {
 				r, wr := held(ctx, src)
 				Expect(r).To(Equal(reads))
@@ -408,8 +408,8 @@ var _ = Describe("Path rename", func() {
 			Entry(
 				"of the nodes and functions of a program",
 				program("func copy() {\n\tout = pt\n\tout := 1.0\n}\npt -> copy()"),
-				[]v1.Key{},
 				[]v1.Key{2},
+				nil,
 			),
 			Entry(
 				"of the functions of a module",
@@ -417,8 +417,8 @@ var _ = Describe("Path rename", func() {
 					Text: "export func copy() {\n\tout = pt\n\tout := 1.0\n}",
 					Form: v1.FormModule,
 				},
-				[]v1.Key{},
 				[]v1.Key{2},
+				nil,
 			),
 			Entry(
 				"of a graph function body",

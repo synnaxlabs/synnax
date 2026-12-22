@@ -1988,6 +1988,21 @@ func analyzeValueAssignment(
 	}
 }
 
+// CheckDeclarationOrder rejects each declaration under the scope of ctx whose name the
+// code above it uses as a channel. It runs once the scope holds each declaration.
+func CheckDeclarationOrder[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	for _, sym := range ctx.Scope.UsedAsChannel() {
+		ctx.Diagnostics.Add(codes.UseBeforeDeclaration.Atf(
+			sym.AST,
+			"%s is used above its declaration, where it is the channel %s: "+
+				"rename the variable, or write the channel as %s",
+			sym.Name,
+			sym.Name,
+			parser.QuotePath(sym.Name),
+		))
+	}
+}
+
 // AnalyzeFunctionBody analyzes a block and infers its return type by examining
 // all return statements across control flow paths.
 // Returns the inferred return type (invalid if error occurred).
@@ -2020,6 +2035,7 @@ func AnalyzeFunctionBody(ctx context.Context[parser.IBlockContext]) types.Type {
 			}
 		}
 	}
+	CheckDeclarationOrder(ctx)
 	inferredType, err := unifyReturnTypes(collectedReturnTypes)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
