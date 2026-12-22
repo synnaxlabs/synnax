@@ -203,12 +203,8 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 		return err
 	}
 	if w.exclusive && changes.present(s) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s %s already exists",
-			w.tableName,
-			key.Format(k),
-		)
+		clash := ExistsError{Holder: NewTarget(w.tableName, k)}
+		return validate.WithCause(clash, "%s", clash.Error())
 	}
 	var current bool
 	if w.table != nil {

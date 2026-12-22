@@ -265,6 +265,22 @@ describe("range/overview", () => {
       expect(await rng.kv.list()).toEqual({});
     });
 
+    it("should mark a key that exists and keep the draft open", async () => {
+      const rng = await createTestRange(client);
+      await rng.kv.create("operator", "ada");
+      await renderOverview(rng.key);
+      await screen.findByDisplayValue("ada");
+      fireEvent.click(screen.getByRole("button", { name: "Add metadata" }));
+      const key = await screen.findByPlaceholderText("Key");
+      fireEvent.change(key, { target: { value: "operator" } });
+      const value = screen.getByPlaceholderText("Value");
+      fireEvent.change(value, { target: { value: "grace" } });
+      fireEvent.keyDown(value, { key: "Enter" });
+      await waitFor(() => expect(key.getAttribute("aria-invalid")).toBe("true"));
+      expect(await hoverTip(key)).toBe("Key operator already exists on the range");
+      expect(await rng.kv.list()).toEqual({ operator: "ada" });
+    });
+
     it("should save an edited value", async () => {
       const rng = await createTestRange(client);
       await rng.kv.create("operator", "ada");

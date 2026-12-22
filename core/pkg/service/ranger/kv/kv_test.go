@@ -148,6 +148,23 @@ var _ = Describe("KV", Ordered, func() {
 			To(Equal([]kv.Pair{{Range: r.Key, Key: "key", Value: "a"}}))
 	})
 
+	It("Should name the position and the key of a pair that exists", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		w := kvSvc.NewWriter(tx)
+		Expect(w.Create(ctx, kv.Pair{Range: r.Key, Key: "owner", Value: "a"})).
+			To(Succeed())
+		err := w.Create(
+			ctx,
+			kv.Pair{Range: r.Key, Key: "shift", Value: "b"},
+			kv.Pair{Range: r.Key, Key: "owner", Value: "c"},
+		)
+		Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
+		Expect(err).To(MatchError("1.key: owner already exists on the range"))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := kvSvc.NewWriter(tx).Create(ctx, []kv.Pair{

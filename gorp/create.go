@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"fmt"
 )
 
 // Create is a query that creates Entries in the DB.
@@ -54,6 +55,17 @@ func (c Create[K, E]) Entry(entry E) Create[K, E] {
 	return c
 }
 
+// ExistsError is the cause of the error of an exclusive Create whose key exists.
+type ExistsError struct {
+	// Holder is the entry that holds the key.
+	Holder Target
+}
+
+// Error implements error.
+func (e ExistsError) Error() string {
+	return fmt.Sprintf("%s %s already exists", e.Holder.Table, e.Holder.Key)
+}
+
 // Exclusive makes Exec refuse an entry whose key exists in the transaction, including
 // one that an earlier write in the transaction created.
 func (c Create[K, E]) Exclusive() Create[K, E] {
@@ -62,10 +74,10 @@ func (c Create[K, E]) Exclusive() Create[K, E] {
 }
 
 // Exec executes the query against the provided transaction. It returns any errors
-// encountered during execution. An exclusive query returns an error wrapping
-// validate.ErrValidation that names the table and the key of an entry that exists. A
-// query that Entries bound to a nil slice returns an error wrapping
-// validate.ErrValidation.
+// encountered during execution. An exclusive query returns a validation error that
+// names the table and the key of an entry that exists, and errors.As finds an
+// ExistsError in it. A query that Entries bound to a nil slice returns an error
+// wrapping validate.ErrValidation.
 func (c Create[K, E]) Exec(ctx context.Context, tx Tx) error {
 	checkForNilTx("Create.Exec", tx)
 	if c.nilEntries {

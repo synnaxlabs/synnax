@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
@@ -116,6 +117,13 @@ var _ = Describe("Create", Ordered, func() {
 		It("Should create an entry whose key does not exist", func(ctx SpecContext) {
 			Expect(create(ctx, "first")).To(Succeed())
 			Expect(stored(ctx).Data).To(Equal("first"))
+		})
+		It("Should name the entry that exists as the cause", func(ctx SpecContext) {
+			Expect(create(ctx, "first")).To(Succeed())
+			clash := MustBeOk(errors.AsType[gorp.ExistsError](create(ctx, "second")))
+			Expect(
+				clash.Holder,
+			).To(Equal(gorp.NewTarget(types.Name[*entry](), int32(7))))
 		})
 		It("Should refuse an entry that a committed write created", func(
 			ctx SpecContext,
