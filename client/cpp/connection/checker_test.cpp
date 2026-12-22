@@ -456,8 +456,8 @@ TEST(TestChecker, KeepsTheReplayRoutesOnAHit) {
     EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
 }
 
-/// @brief a handler that registers while a check runs the handlers must not move the
-/// handlers that the check still runs.
+/// @brief it should run each handler it started with when a handler registers while a
+/// check runs the handlers.
 TEST(TestChecker, RegistersAHandlerWhileACheckRunsTheHandlers) {
     Checker checker(
         mock_client(make_response(), {x::errors::NIL, freighter::UNREACHABLE}),
