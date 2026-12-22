@@ -74,8 +74,10 @@ echo "aws $*" >> "$FAKE_DIR/calls"
 echo license-key
 """
 
+# With the file "no_turn", the lock of the commands fails, so a command stops there.
 FAKE_FLOCK = """#!/usr/bin/env bash
 echo "flock $*" >> "$FAKE_DIR/calls"
+[[ $1 != 9 || ! -f "$FAKE_DIR/no_turn" ]]
 """
 
 FAKE_SYSTEMD_RUN = """#!/usr/bin/env bash
@@ -161,6 +163,12 @@ class Host:
     def ready(self) -> None:
         (self.path / "ready").touch()
 
+    def block_turns(self, blocked: bool) -> None:
+        if blocked:
+            (self.path / "no_turn").touch()
+        else:
+            (self.path / "no_turn").unlink()
+
     def containers(self, *rows: tuple[int, int]) -> None:
         text = "".join(f"{pr} {deployed}\n" for pr, deployed in rows)
         (self.path / "containers").write_text(text)
@@ -216,11 +224,12 @@ class TestUp:
             "--no-driver"
         )
         assert docker[3] == "docker image prune --all --force"
-        assert docker[-2:] == [
+        assert docker[-3:] == [
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
             "--env SYNNAX_PASSWORD=synnax-test-password "
             "registry/sample:pr-12 http://synnax-pr-12:9090",
+            "docker update --cpu-shares 2 synnax-pr-12",
         ]
         cert = host.path / "acme" / "certificates" / "_.preview.example.com"
         assert host.site(12).read_text() == (
@@ -283,7 +292,32 @@ class TestUp:
         assert host.run("down", "12", "200").returncode == 0
         result = host.run("up", "12", "image", "sample", "none", "100")
         assert result.returncode != 0
-        assert "removed" in result.stderr
+        assert "removes" in result.stderr
+
+    @pytest.mark.parametrize(
+        "newer",
+        [("up", "12", "image-b", "sample", "none", "200"), ("down", "12", "200")],
+    )
+    def test_should_skip_a_deploy_when_a_newer_command_waits(
+        self, host: Host, newer: tuple[str, ...]
+    ) -> None:
+        host.ready()
+        # The newer command never gets its turn, as if it still waits.
+        host.block_turns(True)
+        assert host.run(*newer).returncode != 0
+        host.block_turns(False)
+        result = host.run("up", "12", "image-a", "sample", "none", "100")
+        assert result.returncode != 0
+        assert "newer run" in result.stderr
+        assert host.docker() == []
+
+    def test_should_deploy_when_an_older_command_waits(self, host: Host) -> None:
+        host.ready()
+        host.block_turns(True)
+        assert host.run("down", "12", "100").returncode != 0
+        host.block_turns(False)
+        result = host.run("up", "12", "image", "sample", "none", "200")
+        assert result.returncode == 0, result.stderr
 
     def test_should_deploy_within_the_wait_of_ci(self, host: Host) -> None:
         host.ready()
@@ -295,7 +329,9 @@ class TestUp:
     def test_should_take_the_lock_first(self, host: Host) -> None:
         host.ready()
         host.run("up", "12", "image", "sample")
-        assert host.calls()[0] == "flock 9"
+        calls = host.calls()
+        assert calls[:2] == ["flock 8", "flock 9"]
+        assert "flock 9" not in calls[2:]
 
     def test_should_hold_the_lock_through_the_sample(self, host: Host) -> None:
         host.ready()
@@ -444,7 +480,7 @@ class TestDevices:
 
     def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
         assert self.up(host).returncode == 0
-        assert host.docker()[-2:] == [
+        assert host.docker()[-3:-1] == [
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
             "--env SYNNAX_PASSWORD=synnax-test-password sample "
             "http://synnax-pr-12:9090",
@@ -998,14 +1034,15 @@ class TestUpgrade:
         assert host.run("upgrade").returncode == 0
         updates = [c for c in host.docker() if c.startswith("docker update")]
         assert updates == [
-            f"docker update --cpus 0.25 synnax-pr-{pr}" for pr in (12, 13)
+            f"docker update --cpus 0.25 --cpu-shares 2 synnax-pr-{pr}"
+            for pr in (12, 13)
         ]
 
-    def test_should_raise_the_agent_buffer(self, host: Host) -> None:
+    def test_should_raise_the_agent_limits(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
         assert host.agent_config.read_text() == AGENT_TEMPLATE.replace(
-            '"CommandWorkerBufferLimit" : 5', '"CommandWorkerBufferLimit" : 100'
-        )
+            '"CommandWorkersLimit" : 5', '"CommandWorkersLimit" : 60'
+        ).replace('"CommandWorkerBufferLimit" : 5', '"CommandWorkerBufferLimit" : 100')
 
     def test_should_not_restart_the_agent(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
