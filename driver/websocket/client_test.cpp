@@ -434,7 +434,6 @@ TEST(Client, TimesOutUpgradeThatNeverAnswers) {
             ": the server did not finish the upgrade within " +
             cfg.connect_timeout.to_string()
     );
-    // curl checks the deadline at least once a second.
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
 }
 
