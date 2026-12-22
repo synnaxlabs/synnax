@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { VideoCodec, VideoSample } from "@synnaxlabs/x";
+import { errors, type VideoCodec, type VideoSample } from "@synnaxlabs/x";
 
 import { CODEC_NAMES, codecString } from "@/video/aether/codec";
 
@@ -21,9 +21,6 @@ export interface DecoderProps {
    */
   onError: (error: Error, unsupported?: VideoCodec) => void;
 }
-
-const errorOf = (e: unknown): Error =>
-  e instanceof Error ? e : new Error(String(e), { cause: e });
 
 /**
  * Decodes the samples of one video channel in order. After an error it skips the
@@ -65,7 +62,7 @@ export class Decoder {
       );
     } catch (e) {
       this.release();
-      this.props.onError(errorOf(e));
+      this.props.onError(errors.fromUnknown(e));
     }
   }
 
@@ -98,6 +95,9 @@ export class Decoder {
       error: (e) => {
         if (decoder !== this.decoder) return;
         this.release();
+        // The browser takes back a decoder that is idle or in a hidden page. The next
+        // keyframe opens another.
+        if (e.name === "QuotaExceededError") return;
         void this.report(e, config, sample.codec);
       },
     });
@@ -112,7 +112,7 @@ export class Decoder {
     try {
       ({ supported } = await VideoDecoder.isConfigSupported({ codec: config }));
     } catch (e) {
-      error = errorOf(e);
+      error = errors.fromUnknown(e);
     }
     if (this.closed) return;
     this.props.onError(error, supported === false ? codec : undefined);

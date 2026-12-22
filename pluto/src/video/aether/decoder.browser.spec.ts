@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Decoder } from "@/video/aether/decoder";
 import { videoTest } from "@/video/aether/testutil";
@@ -108,6 +108,26 @@ describe("Decoder", () => {
         return pictures.some((p) => colorOf(p) === "blue");
       })
       .toBe(true);
+  });
+
+  it("should report no error when the browser takes its decoder back", async () => {
+    let reclaim: VideoDecoderInit["error"] | undefined;
+    class Reclaimable extends VideoDecoder {
+      constructor(init: VideoDecoderInit) {
+        super(init);
+        reclaim = init.error;
+      }
+    }
+    vi.stubGlobal("VideoDecoder", Reclaimable);
+    const d = open();
+    feed(d, H264.slice(0, 4));
+    await expect.poll(() => pictures.length).toEqual(4);
+    reclaim?.(new DOMException("Codec reclaimed", "QuotaExceededError"));
+    vi.unstubAllGlobals();
+    feed(d, H264.slice(1), 10_000);
+    await expect.poll(() => pictures.length).toEqual(8);
+    expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
+    expect(errors).toEqual([]);
   });
 
   it("should decode nothing after it closes", async () => {
