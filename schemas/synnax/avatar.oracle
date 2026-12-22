@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/oidc"
 import "schemas/synnax/resource"
 
 @go output "core/pkg/service/avatar"
@@ -19,6 +20,7 @@ Key = uuid {
 
 Source enum {
     uploaded = "uploaded"
+    provider = "provider"
     removed  = "removed"
 
     @doc value "is where the picture of an avatar comes from."
@@ -47,6 +49,19 @@ Avatar union on source Source extends Base {
         }
 
         @doc value "is a picture that a person uploaded."
+    }
+    provider {
+        image bytes        {
+            @doc value "is the picture, a square JPEG."
+        }
+        link  oidc.LinkKey {
+            @doc value """
+                is the provider link whose login brought the picture. The avatar is
+                deleted with it.
+            """
+        }
+
+        @doc value "is a picture that the Core copied from an OpenID Connect provider."
     }
     removed {
         @doc value "records that a person wants initials in place of a picture."
