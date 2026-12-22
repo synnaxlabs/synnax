@@ -487,32 +487,47 @@ TEST(StreamerTest, DoubleCloseIsIdempotent) {
     ASSERT_NIL(streamer->close());
 }
 
-TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
+/// @brief it should give the frames of a local writer places in the stretch of that
+/// writer, whatever alignments the Core gives the same channel.
+TEST(StreamerTest, KeepsTheAlignmentsOfALocalWriterApartFromTheCore) {
     auto bus = std::make_shared<Bus>();
     bus->register_channels(unindexed({1}));
+    const auto origin = std::make_shared<const Origin>(
+        1,
+        std::vector<std::vector<synnax::channel::Key>>{}
+    );
+    bus->open_writer(origin);
 
+    const x::telem::Alignment from_core(2U << 30, 3);
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    auto server_series = x::telem::Series(static_cast<float>(99.0));
-    server_series.alignment = x::telem::Alignment(5000);
-    server_frame.emplace(1, std::move(server_series));
-    reads->push_back(std::move(server_frame));
+    x::telem::Frame core_frame;
+    auto core_series = x::telem::Series(99.0f);
+    core_series.alignment = from_core;
+    core_frame.emplace(1, std::move(core_series));
+    reads->push_back(std::move(core_frame));
     auto core_factory = std::make_shared<HandledStreamerFactory>(
         ::driver::pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     auto handled = core_factory->handled.get_future();
     StreamerFactory factory(core_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
-    // The bus frame must publish after the Core frame arrives but before read()
-    // consumes it.
     ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
-    bus->publish(float_frame(1));
-    auto local = ASSERT_NIL_P(streamer->read());
-    auto local_alignment = local.series->at(0).alignment.uint64();
-    EXPECT_GT(local_alignment, 5000)
-        << "bus alignment should exceed server alignment even "
-        << "before server frame is consumed, got " << local_alignment;
+    std::vector<x::telem::Alignment> local;
+    for (const auto value: {1.0f, 2.0f}) {
+        bus->publish(float_frame(value), *origin);
+        while (true) {
+            const auto frame = ASSERT_NIL_P(streamer->read());
+            const auto alignment = frame.series->at(0).alignment;
+            if (alignment == from_core) continue;
+            local.push_back(alignment);
+            break;
+        }
+    }
+    EXPECT_GE(local[0].domain_index(), FIRST_STRETCH);
+    EXPECT_EQ(local[0].sample_index(), 0);
+    EXPECT_EQ(local[1].domain_index(), local[0].domain_index());
+    EXPECT_EQ(local[1].sample_index(), 1);
 
     streamer->close_send();
     ASSERT_NIL(streamer->close());
