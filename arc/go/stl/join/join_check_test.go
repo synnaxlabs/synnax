@@ -484,8 +484,7 @@ var _ = Describe("Check: the join node", func() {
 				return s
 			}
 			// The first setpoint arrives at 1000 ms. The second one, of 1002 ms, is
-			// stored
-			// by then, and its frame arrives after the load.
+			// stored by then, and its frame arrives after the load.
 			second := on(12, valuesOf([]int{500, 1002}))
 			host := MustSucceed(join.NewHost(join.Config{
 				Live:  true,
