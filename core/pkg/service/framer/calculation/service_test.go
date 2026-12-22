@@ -1009,9 +1009,8 @@ var _ = Describe("Calculation", Ordered, func() {
 					Operations: operations,
 				}))
 			}
-			// first writes 5 to the channel of keys at 5 s, calls after, and returns
-			// the
-			// first value of calc.
+			// first writes 5 to the channel of keys at 5 s and calls after. It returns
+			// the first value of calc.
 			first := func(
 				ctx SpecContext,
 				calc channel.Channel,
