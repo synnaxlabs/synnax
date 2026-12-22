@@ -10,7 +10,9 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -42,6 +44,7 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "driver/arc/blocked.h"
 #include "driver/arc/calculator.h"
+#include "driver/arc/late.h"
 #include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
@@ -227,8 +230,20 @@ class Task final : public task::Task {
     /// fills it at each start and releases it at each stop, so a task built beside a
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
-    /// @brief computes calculated channels on the control thread.
+    /// @brief computes calculated channels, on the control thread and on timer_thread.
     Calculator calculator;
+    /// @brief guards calculator while the control pipeline runs, wakes_at, and
+    /// timer_closed. Only timer_thread competes with the control thread for it.
+    std::mutex compute_mu;
+    /// @brief the time of Calculator::now at which a calculation has an output to make
+    /// with no further sample, or none.
+    std::optional<std::int64_t> wakes_at;
+    /// @brief true once the task closes, which ends timer_thread.
+    bool timer_closed = false;
+    /// @brief wakes timer_thread when wakes_at changes or the task closes.
+    std::condition_variable timer_cv;
+    /// @brief computes at wakes_at. It starts with the first wakes_at.
+    std::thread timer_thread;
     /// @brief guards reloaded and retired.
     std::mutex reload_mu;
     /// @brief a calculator to swap in before the next compute.
@@ -282,6 +297,10 @@ class Task final : public task::Task {
     bool closed = false;
     // Declared after state, so the status module stops its reports before state ends.
     std::shared_ptr<::arc::runtime::Runtime> runtime;
+    /// @brief counts the samples that the Core does not stream for their time. Null
+    /// when the program writes no channel. Declared before acquisition, whose thread
+    /// uses it.
+    std::unique_ptr<late::Counter> late;
     std::unique_ptr<pipeline::Acquisition> acquisition;
     /// @brief the write channels that other writers control, or null when the Driver
     /// has no control state.
@@ -318,6 +337,49 @@ class Task final : public task::Task {
         std::swap(this->calculator, *this->reloaded);
         this->retired = std::move(this->reloaded);
         this->has_reloaded.store(false, std::memory_order_release);
+    }
+
+    /// @brief computes the calculations of frame and gives frame to the runtime.
+    /// Requires compute_mu.
+    x::errors::Error compute(x::telem::Frame frame) {
+        if (this->has_reloaded.load(std::memory_order_acquire)) this->swap_reloaded();
+        this->calculator.compute(frame);
+        if (const auto at = this->calculator.wakes_at(); at != this->wakes_at) {
+            this->wakes_at = at;
+            if (!this->timer_thread.joinable())
+                this->timer_thread = std::thread([this] { this->run_timer(); });
+            this->timer_cv.notify_one();
+        }
+        if (frame.empty()) return x::errors::NIL;
+        const auto err = this->runtime->write(std::move(frame));
+        // A runtime that stopped itself already reported why, so the frame drops.
+        if (err.matches(::arc::runtime::errors::CLOSED)) return x::errors::NIL;
+        return err;
+    }
+
+    /// @brief computes with an empty frame at each wakes_at until the task closes.
+    void run_timer() {
+        std::unique_lock lock(this->compute_mu);
+        while (!this->timer_closed) {
+            if (!this->wakes_at.has_value()) {
+                this->timer_cv.wait(lock);
+                continue;
+            }
+            const auto left = *this->wakes_at - Calculator::now();
+            if (left > 0) {
+                this->timer_cv.wait_for(lock, std::chrono::nanoseconds(left));
+                continue;
+            }
+            // The compute sets the next one.
+            this->wakes_at.reset();
+            try {
+                if (const auto err = this->compute(x::telem::Frame()))
+                    LOG(ERROR) << "[arc] failed to write a calculation: " << err;
+            } catch (const std::exception &e) {
+                LOG(ERROR) << "[arc] failed to compute a calculation: " << e.what();
+                this->warn_while_running("Failed to compute a calculation", e.what());
+            }
+        }
     }
 
     /// @brief answers every pending start with the current status. Requires state_mu.
@@ -463,13 +525,8 @@ class Task final : public task::Task {
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
-            if (this->task.has_reloaded.load(std::memory_order_acquire))
-                this->task.swap_reloaded();
-            this->task.calculator.compute(frame);
-            const auto err = this->task.runtime->write(std::move(frame));
-            // A runtime that stopped itself already reported why, so the frame drops.
-            if (err.matches(::arc::runtime::errors::CLOSED)) return x::errors::NIL;
-            return err;
+            std::lock_guard lock(this->task.compute_mu);
+            return this->task.compute(std::move(frame));
         }
 
         // The start status and the runtime wait for the streamer. A client can then
@@ -905,9 +962,15 @@ class Task final : public task::Task {
         if (this->blocked != nullptr) this->blocked->stop();
         auto control_stopped = true;
         if (this->control) control_stopped = this->control->stop();
+        {
+            // The timer has nothing to compute until the next start.
+            std::lock_guard lock(this->compute_mu);
+            this->wakes_at.reset();
+        }
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
+        if (this->late != nullptr) this->late->clear();
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
@@ -1056,14 +1119,16 @@ public:
                 [client = ctx->client](
                     const ::arc::runtime::state::ChannelDigest &ch,
                     const x::telem::Timestamp at,
-                    const x::telem::Timestamp before
+                    const x::telem::Timestamp before,
+                    const size_t count
                 ) {
                     return common::samples_from(
                         client->telem,
                         ch.key,
                         ch.data_type,
                         at,
-                        before
+                        before,
+                        count
                     );
                 },
             .warn =
@@ -1118,19 +1183,29 @@ public:
                 cfg.program.authorities,
                 task->runtime->write_channels
             );
+            auto [channels, ch_err] = ctx->client->channels.retrieve(
+                task->runtime->write_channels
+            );
+            if (ch_err) return {nullptr, ch_err};
+            std::unordered_map<synnax::channel::Key, std::string> names;
+            for (const auto &ch: channels)
+                names[ch.key] = ch.name;
+            task->late = std::make_unique<late::Counter>(
+                !cfg.data_saving_disabled,
+                names,
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::LateSamples,
+                        warning
+                    );
+                }
+            );
             if (const auto states = ctx->control_states(); states != nullptr) {
-                auto [channels, ch_err] = ctx->client->channels.retrieve(
-                    task->runtime->write_channels
-                );
-                if (ch_err) return {nullptr, ch_err};
-                std::unordered_map<synnax::channel::Key, std::string> names;
                 std::unordered_set<synnax::channel::Key> shared;
-                for (const auto &ch: channels) {
-                    names[ch.key] = ch.name;
+                for (const auto &ch: channels)
                     if (ch.is_virtual ||
                         ch.concurrency == x::control::Concurrency::Shared)
                         shared.insert(ch.key);
-                }
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
                     subject,
@@ -1153,6 +1228,15 @@ public:
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                     .time_groups = task->runtime->time_groups,
                     .data_types = task->runtime->data_types,
+                    .on_late =
+                        [task_ptr = task.get(),
+                         name = task_meta.name](const synnax::framer::LateSamples &l) {
+                            if (task_ptr->late->add(l)) return;
+                            LOG_EVERY_N_SEC(WARNING, 60)
+                                << "[arc] " << name
+                                << " has late samples with the unknown outcome "
+                                << static_cast<std::int32_t>(l.outcome);
+                        },
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),
@@ -1247,8 +1331,10 @@ public:
         }
         this->exit_state->clear();
         if (this->control) {
-            // No compute runs while the control pipeline is stopped. A restored
-            // calculator has computed before, so it resets too.
+            // The control pipeline is stopped, so only the timer can compute. A
+            // restored calculator has computed before, so it resets too.
+            std::unique_lock compute_lock(this->compute_mu);
+            this->wakes_at.reset();
             this->swap_reloaded();
             if (const auto err = this->calculator.reset()) {
                 std::lock_guard lock(this->state_mu);
@@ -1256,6 +1342,7 @@ public:
                 this->answer_pending_starts();
                 return false;
             }
+            compute_lock.unlock();
             if (this->control->start()) {
                 if (this->watch) {
                     this->reloader->start();
@@ -1327,6 +1414,12 @@ public:
         }
         this->status_cv.notify_one();
         if (this->status_thread.joinable()) this->status_thread.join();
+        {
+            std::lock_guard lock(this->compute_mu);
+            this->timer_closed = true;
+        }
+        this->timer_cv.notify_one();
+        if (this->timer_thread.joinable()) this->timer_thread.join();
         {
             std::lock_guard lock(this->state_mu);
             this->exiting = false;

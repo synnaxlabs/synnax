@@ -8,15 +8,16 @@
 // included in the file licenses/APL.txt.
 
 // Package join pairs the inputs of a calculation by sample time. The output takes the
-// stamps and alignments of a primary input. Each other input holds its last sample at
+// stamps and alignments of a primary input, or, with Automatic, of the inputs that lead
+// at each stamp, with alignments of its own. Each other input holds its last sample at
 // or before each stamp until its next sample, however long that takes. A live join
-// waits for no input.
+// waits for no input, except that with Automatic it waits for a lead until it stops,
+// and at an open for loaded samples that a push can still bring.
 package join
 
 import (
 	"slices"
 	"sort"
-	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -45,7 +46,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Inputs []Input
-	// Primary is the index of the input whose stamps time the output.
+	// Primary is the index of the input whose stamps time the output, or Automatic.
 	//
 	// [OPTIONAL] - Defaults to 0.
 	Primary int
@@ -54,23 +55,57 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 0.
 	From telem.TimeStamp
+	// To is the stamp from which on no sample gets an output. A read with no primary
+	// pushes the samples up to Stop past it, as they decide which samples before it get
+	// one. Only a join with no primary uses it.
+	//
+	// [OPTIONAL] - Defaults to telem.TimeStampMax.
+	To telem.TimeStamp
+	// Now returns the time at which samples arrive, by which a live join with no
+	// primary finds that an input stopped.
+	//
+	// [REQUIRED] - for a live join with no primary.
+	Now func() telem.TimeStamp
 	// Live makes the join skip repeated samples. A live join drops the oldest samples
 	// of an input past 65,536, or past 64 MiB of a variable-density input, so a silent
 	// primary leaves memory bounded.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Live bool
+	// Whole makes the outputs of all calls to Next until a Reset one run, with the
+	// alignment of each output in its Numbers. Only a history join with no primary uses
+	// it.
+	//
+	// [OPTIONAL] - Defaults to false, for a new run after each gap in the numbers.
+	Whole bool
 }
 
-// Run is a stretch of joined samples whose alignments touch.
+// Run is a stretch of joined samples whose alignments touch, or any joined samples of a
+// Whole join.
 type Run struct {
 	// Values holds one series per input, in input order, with one sample per stamp of
 	// Time.
 	Values []telem.Series
-	// Time holds the stamps of the primary input, with the run's alignment and time
-	// range.
+	// Time holds the stamps of the samples, with the run's alignment and time range.
 	Time telem.Series
+	// Numbers holds the alignments of the samples in a Whole join, and is empty in
+	// another one.
+	Numbers telem.Alignments
+	// Domains holds each domain of Numbers that the join did not give before.
+	Domains []Domain
 }
+
+// Domain is a domain of the alignments of a join with no primary.
+type Domain struct {
+	// Index is the index of the domain.
+	Index uint32
+	// Sources holds the samples that the alignments count: an alignment steps by the
+	// sum of the steps of its sources.
+	Sources []Source
+}
+
+// Source is a domain of the samples of one clock.
+type Source struct{ Clock, Domain uint32 }
 
 // Output holds the samples that calls to Next join. Reset keeps its buffers, so an
 // Output that is reset and reused allocates only when a run outgrows them or a gap
@@ -78,29 +113,11 @@ type Run struct {
 type Output struct {
 	// Runs holds the joined samples, a new run after each gap.
 	Runs []Run
-	// Missing holds the index of each input that left a primary stamp from From on with
-	// no output, because it had no sample at or before the stamp. It holds an input
-	// once, in the order the join found them.
+	// Missing holds the index of each input that left a stamp from From on with no
+	// output, because it had no sample at or before the stamp. It holds an input once,
+	// in the order the join found them.
 	Missing []int
 }
-
-// BacklogError is the error of a history Push that would leave Input, an input other
-// than the primary, with more than Limit samples that the join has not passed. It
-// matches validate.ErrValidation.
-type BacklogError struct {
-	Input int
-	// Limit is the most samples that the join holds for an input.
-	Limit int
-}
-
-// Error implements error.
-func (e BacklogError) Error() string {
-	return "input " + strconv.Itoa(e.Input) + " would hold more than " +
-		strconv.Itoa(e.Limit) + " samples that the join has not passed"
-}
-
-// Unwrap returns validate.ErrValidation.
-func (e BacklogError) Unwrap() error { return validate.ErrValidation }
 
 // Reset empties o and keeps its buffers.
 func (o *Output) Reset() {
@@ -115,10 +132,15 @@ type Join struct {
 	primary int
 	from    telem.TimeStamp
 	live    bool
+	whole   bool
 	// last is the alignment of the last primary sample that got an output, and joined
 	// is false when no sample did or a dropped stamp came after it.
 	last   telem.Alignment
 	joined bool
+	// auto is nil when the join has a primary.
+	auto *auto
+	// numbered is a buffer for the alignments of a numbered push.
+	numbered []telem.Alignment
 }
 
 type input struct {
@@ -127,19 +149,25 @@ type input struct {
 	density      int
 	arrivalTimed bool
 	// data, stamps, and alignments hold the added samples that Next has not passed,
-	// from first on. A live join keeps alignments only for the primary.
+	// from first on. Only an input that is aligned keeps alignments: the primary, or
+	// each input of a history join and of a join with no primary.
 	data       []byte
 	stamps     []telem.TimeStamp
 	alignments []telem.Alignment
-	first      int
+	// clocks holds the clock of each added sample, from first on, with no primary.
+	clocks  []uint32
+	aligned bool
+	first   int
 	// last is the last stamp added to the input, and added is false before the first.
 	last  telem.TimeStamp
 	added bool
 	// loadedTo is the last stamp that Load added, and loaded is false when Load added
-	// none. pushed is true once a push carried samples.
-	loadedTo telem.TimeStamp
-	loaded   bool
-	pushed   bool
+	// none. pushedFrom is the first stamp that a push added, and pushed is false before
+	// it.
+	loadedTo   telem.TimeStamp
+	loaded     bool
+	pushedFrom telem.TimeStamp
+	pushed     bool
 	// held is the last sample at or before the last stamp that Next passed, and full is
 	// false before there is one.
 	held      []byte
@@ -155,7 +183,8 @@ func New(cfg Config) (*Join, error) {
 	if len(cfg.Inputs) == 0 {
 		return nil, errors.Wrap(validate.ErrValidation, "join needs at least one input")
 	}
-	if cfg.Primary < 0 || cfg.Primary >= len(cfg.Inputs) {
+	if cfg.Primary != Automatic &&
+		(cfg.Primary < 0 || cfg.Primary >= len(cfg.Inputs)) {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"primary input %d is not one of the %d inputs",
@@ -168,6 +197,13 @@ func New(cfg Config) (*Join, error) {
 		primary: cfg.Primary,
 		from:    cfg.From,
 		live:    cfg.Live,
+		whole:   cfg.Whole,
+	}
+	if cfg.Whole && (cfg.Live || cfg.Primary != Automatic) {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"only a history join with no primary gives whole runs",
+		)
 	}
 	for i, in := range cfg.Inputs {
 		if err := validateInput(cfg, i); err != nil {
@@ -179,6 +215,12 @@ func New(cfg Config) (*Join, error) {
 			density:      density,
 			arrivalTimed: in.ArrivalTimed,
 			held:         make([]byte, density),
+			aligned:      !cfg.Live || i == cfg.Primary || cfg.Primary == Automatic,
+		}
+	}
+	if cfg.Primary == Automatic {
+		if err := j.automate(cfg); err != nil {
+			return nil, err
 		}
 	}
 	return j, nil
@@ -236,54 +278,144 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 		j.loadBefore(i, data, t)
 		return nil
 	}
-	j.add(i, data, t, true)
+	j.add(i, data, t, nil, true)
 	if in.added {
 		in.loadedTo, in.loaded = in.last, true
 	}
 	return nil
 }
 
-// loadBefore puts the samples of data before the first pushed sample of input i, which
-// is not the primary. It leaves out those that do not come before it.
+// loadBefore puts the samples of data after the loaded samples of input i, which is not
+// the primary, and before its first pushed one. It leaves out those that do not come
+// between them.
 func (j *Join) loadBefore(i int, data, t telem.Series) {
 	in := j.inputs[i]
-	if in.full {
+	if in.full && in.heldStamp >= in.pushedFrom {
 		return
 	}
-	pushed := *in
-	in.stamps, in.offsets, in.data, in.added = nil, nil, nil, false
-	j.add(i, data, t, true)
-	n, _ := slices.BinarySearch(in.stamps, pushed.stamps[0])
-	size := n * in.density
+	// The pushed samples wait aside while add appends the loaded ones.
+	at, _ := slices.BinarySearch(in.stamps, in.pushedFrom)
+	cut := in.size(at)
+	last := in.last
+	stamps, bytes := slices.Clone(in.stamps[at:]), slices.Clone(in.data[cut:])
+	var offsets []int
 	if in.density == 0 {
-		size = in.start(n)
+		offsets = slices.Clone(in.offsets[at:])
+	}
+	var (
+		alignments []telem.Alignment
+		clocks     []uint32
+	)
+	if j.auto != nil {
+		alignments = slices.Clone(in.alignments[at:])
+		clocks = slices.Clone(in.clocks[at:])
+	}
+	in.truncate(at)
+	j.add(i, data, t, nil, true)
+	n, _ := slices.BinarySearch(in.stamps, in.pushedFrom)
+	if n > in.first {
+		in.loadedTo, in.loaded = in.stamps[n-1], true
+	}
+	size := in.size(n)
+	in.stamps = append(in.stamps[:n], stamps...)
+	in.data = append(in.data[:size], bytes...)
+	if in.density == 0 {
 		in.offsets = in.offsets[:n]
-		for _, offset := range pushed.offsets {
-			in.offsets = append(in.offsets, size+offset)
+		for _, offset := range offsets {
+			in.offsets = append(in.offsets, size+offset-cut)
 		}
 	}
-	in.stamps = append(in.stamps[:n], pushed.stamps...)
-	in.data = append(in.data[:size], pushed.data...)
-	in.last, in.added = pushed.last, pushed.added
+	if j.auto != nil {
+		in.alignments = append(in.alignments[:n], alignments...)
+		in.clocks = append(in.clocks[:n], clocks...)
+	}
+	in.last, in.added = last, true
+}
+
+// truncate drops the added samples of in from sample at on, none of which Next has
+// passed.
+func (in *input) truncate(at int) {
+	in.data = in.data[:in.size(at)]
+	in.stamps = in.stamps[:at]
+	in.offsets = in.offsets[:min(at, len(in.offsets))]
+	in.alignments = in.alignments[:min(at, len(in.alignments))]
+	in.clocks = in.clocks[:min(at, len(in.clocks))]
+	in.last, in.added = in.heldStamp, in.full
+	if at > in.first {
+		in.last, in.added = in.stamps[at-1], true
+	}
+}
+
+// trim keeps at most LookBack of the added samples at the newest stamp of in, the last
+// one among them. Only the last one counts, and the intervals of a median between the
+// others are all 0, so a longer stretch gives the same outputs.
+func (in *input) trim() {
+	n := len(in.stamps)
+	from := n
+	for from > in.first && in.stamps[from-1] == in.last {
+		from--
+	}
+	keep := from + LookBack - 1
+	if n <= keep+1 {
+		return
+	}
+	at := in.size(keep)
+	in.data = append(in.data[:at], in.data[in.size(n-1):]...)
+	in.stamps = in.stamps[:keep+1]
+	in.alignments = append(in.alignments[:keep], in.alignments[n-1])
+	in.clocks = append(in.clocks[:keep], in.clocks[n-1])
+	if in.density == 0 {
+		in.offsets = in.offsets[:keep+1]
+	}
+}
+
+// unload drops the loaded samples of in from stamp on that Next has not passed.
+func (in *input) unload(stamp telem.TimeStamp) {
+	at, _ := slices.BinarySearch(in.stamps[in.first:], stamp)
+	in.truncate(in.first + at)
+	in.loadedTo, in.loaded = in.last, in.added
 }
 
 // Push adds the samples of input i, with their stamps in t. The samples take the
-// alignment of t, not of data. It leaves out each sample whose stamp is before the
-// input's newest one. A live join also skips one whose stamp repeats the newest, as a
-// stream can repeat the samples that Load added.
+// alignment and clock of t, not of data. It leaves out each sample whose stamp is
+// before the input's newest one. A live join also skips one whose stamp repeats the
+// newest, as a stream can repeat the samples that Load added.
 //
 // A history join takes stamps that repeat, which a store of an older release can hold.
 // Each sample of the primary gets an output at its own stamp. At a stamp that the
 // primary repeats, an input with the same stamps and alignments, as one on the
 // primary's clock, gives the sample of the same alignment. Each other input gives its
-// last sample at the stamp.
+// last sample at the stamp. A history join holds every sample that Next has not passed,
+// so the pace of the read bounds its memory.
 //
-// A history join refuses samples that would leave an input other than the primary with
-// more than 65,536 samples that Next has not passed, which a read paced as Next says
-// never does. An arrival-timed input keeps only its newest sample, and Push ignores t.
+// With no primary, a live sample can also repeat the last stamp of a push, and the last
+// of the samples at a stamp counts. The first push of a live input then takes the place
+// of the loaded samples from its first stamp on that Next has not passed, so each of
+// its samples can get an output.
+//
+// An arrival-timed input keeps only its newest sample, and Push ignores t.
 func (j *Join) Push(i int, data, t telem.Series) error {
+	return j.PushNumbered(i, data, t, nil)
+}
+
+// PushNumbered is Push for samples whose alignments do not follow each other: numbers
+// holds their alignments. With no numbers, the alignment of t gives them.
+func (j *Join) PushNumbered(
+	i int,
+	data, t telem.Series,
+	numbers telem.Alignments,
+) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
+	}
+	if len(numbers) > 0 && int64(numbers.Len()) != t.Len() {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"input %d has %d numbers and %d stamps",
+			i,
+			numbers.Len(),
+			t.Len(),
+		)
 	}
 	in := j.inputs[i]
 	if in.arrivalTimed {
@@ -293,20 +425,40 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 		}
 		return nil
 	}
-	j.add(i, data, t, false)
-	if t.Len() > 0 {
-		in.pushed = true
+	if j.auto != nil && j.live && in.loaded && !in.pushed && t.Len() > 0 {
+		in.unload(t.ValueAt[telem.TimeStamp](0))
+	}
+	from := len(in.stamps)
+	j.numbered = slices.AppendSeq(j.numbered[:0], numbers.All())
+	j.add(i, data, t, j.numbered, false)
+	if !in.pushed && len(in.stamps) > from {
+		in.pushedFrom, in.pushed = in.stamps[from], true
+	}
+	if j.auto != nil && t.Len() > 0 {
+		in.trim()
+		j.auto.arrive(i)
 	}
 	return nil
 }
 
 // add appends the samples of input i. It skips each one whose stamp is before the
-// input's last, and in a live join also one that repeats it, unless load is true.
-func (j *Join) add(i int, data, t telem.Series, load bool) {
+// input's last, or repeats it where repeats does not allow that. load is true when Load
+// gives the samples.
+func (j *Join) add(
+	i int,
+	data, t telem.Series,
+	numbers []telem.Alignment,
+	load bool,
+) {
 	in := j.inputs[i]
 	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
-	aligned := i == j.primary || !j.live
-	first := in.addOrdered(data, t, aligned)
+	first := in.addOrdered(
+		data,
+		t,
+		numbers,
+		j.repeats(in, load, in.last),
+		j.auto != nil,
+	)
 	last, added := in.last, in.added
 	// pos is the byte of data where sample k starts, and kept the byte where the run
 	// that follows the last skip starts, which add appends at the next skip or at the
@@ -319,7 +471,7 @@ func (j *Join) add(i int, data, t telem.Series, load bool) {
 			next = pos + n
 		}
 		stamp := ts[k]
-		if added && (stamp < last || stamp == last && j.live && !load) {
+		if added && (stamp < last || stamp == last && !j.repeats(in, load, last)) {
 			in.data = append(in.data, data.Data[kept:pos]...)
 			pos, kept = next, next
 			continue
@@ -329,8 +481,11 @@ func (j *Join) add(i int, data, t telem.Series, load bool) {
 		if in.density == 0 {
 			in.offsets = append(in.offsets, len(in.data)+pos-kept)
 		}
-		if aligned {
-			in.alignments = append(in.alignments, t.Alignment+telem.Alignment(k))
+		if in.aligned {
+			in.alignments = append(in.alignments, numberAt(t, numbers, k))
+		}
+		if j.auto != nil {
+			in.clocks = append(in.clocks, t.Clock)
 		}
 		pos = next
 	}
@@ -338,32 +493,72 @@ func (j *Join) add(i int, data, t telem.Series, load bool) {
 	in.last, in.added = last, added
 }
 
-// addOrdered appends the first samples of data in one step, up to a stamp that does not
-// follow the one before it, and returns how many. It appends none of a type of variable
-// size.
-func (in *input) addOrdered(data, t telem.Series, aligned bool) int {
+// addOrdered appends the first samples of data that each follow the one before them, in
+// one copy, and returns how many. It takes none of a type of variable size. repeats is
+// true when the first one can repeat the input's last stamp, and clocks is true when
+// the input keeps the clock of each sample.
+func (in *input) addOrdered(
+	data, t telem.Series,
+	numbers []telem.Alignment,
+	repeats, clocks bool,
+) int {
+	if in.density == 0 {
+		return 0
+	}
 	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
-	n := ordered(ts, in.last, in.added)
-	if in.density == 0 || n == 0 {
+	n := ordered(ts, in.last, in.added, repeats)
+	if n == 0 {
 		return 0
 	}
 	in.stamps = append(in.stamps, ts[:n]...)
 	in.data = append(in.data, data.Data[:n*in.density]...)
-	if aligned {
+	if in.aligned {
 		from := len(in.alignments)
 		in.alignments = slices.Grow(in.alignments, n)[:from+n]
-		for k := range n {
-			in.alignments[from+k] = t.Alignment + telem.Alignment(k)
+		if added := in.alignments[from:]; len(numbers) > 0 {
+			copy(added, numbers)
+		} else {
+			for k := range added {
+				added[k] = t.Alignment + telem.Alignment(k)
+			}
+		}
+	}
+	if clocks {
+		from := len(in.clocks)
+		in.clocks = slices.Grow(in.clocks, n)[:from+n]
+		added := in.clocks[from:]
+		for k := range added {
+			added[k] = t.Clock
 		}
 	}
 	in.last, in.added = ts[n-1], true
 	return n
 }
 
+// numberAt returns the alignment of sample k of a push with stamps t and numbers.
+func numberAt(t telem.Series, numbers []telem.Alignment, k int) telem.Alignment {
+	if len(numbers) > 0 {
+		return numbers[k]
+	}
+	return t.Alignment + telem.Alignment(k)
+}
+
+// repeats reports whether a sample of in can repeat its last stamp. A live push can
+// only with no primary, and not where the last stamp is one that Load added, as a
+// stream can repeat the loaded samples.
+func (j *Join) repeats(in *input, load bool, last telem.TimeStamp) bool {
+	return load || !j.live || j.auto != nil && (!in.loaded || last != in.loadedTo)
+}
+
 // ordered returns how many stamps of ts, from the first, each follow the one before
-// them. When added is true, the first stamp must also follow last.
-func ordered(ts []telem.TimeStamp, last telem.TimeStamp, added bool) int {
-	if len(ts) == 0 || (added && ts[0] <= last) {
+// them. When added is true, the first stamp must also follow last, or repeat it when
+// repeats is true.
+func ordered(
+	ts []telem.TimeStamp,
+	last telem.TimeStamp,
+	added, repeats bool,
+) int {
+	if len(ts) == 0 || added && (ts[0] < last || ts[0] == last && !repeats) {
 		return 0
 	}
 	for k := 1; k < len(ts); k++ {
@@ -409,6 +604,14 @@ func (in *input) start(k int) int {
 	return in.offsets[k]
 }
 
+// size returns the bytes of in's data that its first n added samples take.
+func (in *input) size(n int) int {
+	if in.density == 0 {
+		return in.start(n)
+	}
+	return n * in.density
+}
+
 // validate returns why the join refuses the samples data of input i with stamps t, or
 // nil.
 func (j *Join) validate(i int, data, t telem.Series) error {
@@ -442,8 +645,13 @@ func (j *Join) validate(i int, data, t telem.Series) error {
 			data.Len(),
 			t.Len(),
 		)
-	case !j.live && i != j.primary && len(in.stamps)-in.first+int(t.Len()) > most:
-		return BacklogError{Input: i, Limit: most}
+	case j.auto != nil && in.aligned && t.Multiple() != 1:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"input %d steps its alignment by %d, not 1",
+			i,
+			t.Multiple(),
+		)
 	case i == j.primary && t.Multiple() != 1:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -455,20 +663,20 @@ func (j *Join) validate(i int, data, t telem.Series) error {
 	return nil
 }
 
-// Waits reports whether the primary has samples that Next has not passed.
-func (j *Join) Waits() bool {
-	p := j.inputs[j.primary]
-	return p.first < len(p.stamps)
-}
-
 // Next appends to out a joined sample for each pushed primary stamp up to until. A live
 // read passes the newest primary stamp, so no input is waited for. A history read paces
-// its inputs, so each input's value at a stamp is known: it pushes at most 65,536
-// samples at once, each time to the input with the earliest newest stamp, and passes to
-// Next the last stamp at or before which no later push brings a sample. Once the
-// primary has no samples left, it stops pushing an input when the input's newest stamp
-// reaches the primary's last.
+// its inputs, so each input's value at a stamp is known: it pushes to the input with
+// the earliest newest stamp each time, and passes to Next the last stamp at or before
+// which no later push brings a sample. Once the primary has no samples left, it stops
+// pushing an input when the input's newest stamp reaches the primary's last.
+//
+// A join with no primary makes the outputs that Automatic says. A live one passes
+// telem.TimeStampMax.
 func (j *Join) Next(until telem.TimeStamp, out *Output) {
+	if j.auto != nil {
+		j.nextAutomatic(until, out)
+		return
+	}
 	p := j.inputs[j.primary]
 	for p.first < len(p.stamps) && p.stamps[p.first] <= until {
 		if n := j.stretch(until); n > 0 {
@@ -574,14 +782,14 @@ func (j *Join) sharedFor(in *input, stamps []telem.TimeStamp, n, from int) int {
 	next := in.stamps[in.first:]
 	d := from
 	for d < min(n, len(next)) && next[d] == stamps[d] &&
-		!repeats(next, d) && !repeats(stamps, d) {
+		!repeated(next, d) && !repeated(stamps, d) {
 		d++
 	}
 	return d
 }
 
-// repeats reports whether the stamp after stamps[d] is the same one.
-func repeats(stamps []telem.TimeStamp, d int) bool {
+// repeated reports whether the stamp after stamps[d] is the same one.
+func repeated(stamps []telem.TimeStamp, d int) bool {
 	return d+1 < len(stamps) && stamps[d+1] == stamps[d]
 }
 
@@ -590,10 +798,7 @@ func (j *Join) emitStretch(n int, out *Output) {
 	p := j.inputs[j.primary]
 	k := p.first
 	alignment, stamp := p.alignments[k], p.stamps[k]
-	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
-		j.startRun(out, alignment, stamp)
-	}
-	run := &out.Runs[len(out.Runs)-1]
+	run := j.runAt(out, alignment, stamp)
 	for i, in := range j.inputs {
 		values := &run.Values[i]
 		switch {
@@ -672,10 +877,15 @@ const mostBytes = most << 10
 // mostBytes of variable-density samples. A later primary stamp before the held sample
 // gets no output.
 func (in *input) bound() {
-	for len(in.stamps)-in.first > most ||
-		in.density == 0 && len(in.data)-in.start(in.first) > mostBytes {
+	for in.over() {
 		in.skip(1)
 	}
+}
+
+// over reports whether in keeps more samples past the held one than a live join may.
+func (in *input) over() bool {
+	return len(in.stamps)-in.first > most ||
+		in.density == 0 && len(in.data)-in.start(in.first) > mostBytes
 }
 
 // addMissing adds to out each input other than the primary that holds no sample for
@@ -704,17 +914,56 @@ func (in *input) holds(stamp telem.TimeStamp) bool {
 // run when the sample does not follow the last one that got an output.
 func (j *Join) emit(k int, out *Output) {
 	p := j.inputs[j.primary]
-	alignment, stamp := p.alignments[k], p.stamps[k]
-	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
-		j.startRun(out, alignment, stamp)
-	}
-	run := &out.Runs[len(out.Runs)-1]
+	j.emitHeld(p.alignments[k], p.stamps[k], out)
+}
+
+// emitHeld appends the held samples of the inputs to out at stamp, in a new run when
+// alignment does not follow that of the last output.
+func (j *Join) emitHeld(
+	alignment telem.Alignment,
+	stamp telem.TimeStamp,
+	out *Output,
+) {
+	run := j.runAt(out, alignment, stamp)
 	for i, in := range j.inputs {
 		run.Values[i].Data = append(run.Values[i].Data, in.held...)
 	}
+	j.record(run, telem.AlignmentStretch{First: alignment, Count: 1})
 	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
 	run.Time.TimeRange.End = after(stamp)
 	j.last, j.joined = alignment, true
+}
+
+// record adds the alignments of outputs, which count the samples in counted, to run in
+// a whole join.
+func (j *Join) record(run *Run, outputs telem.AlignmentStretch) {
+	if !j.whole {
+		return
+	}
+	run.Numbers = run.Numbers.Append(outputs)
+	domain := outputs.First.DomainIndex()
+	if j.auto.domains.Contains(domain) {
+		return
+	}
+	j.auto.domains.Add(domain)
+	sources := make([]Source, len(j.auto.counted))
+	for i, s := range j.auto.counted {
+		sources[i] = Source{Clock: s.clock, Domain: s.alignment.DomainIndex()}
+	}
+	run.Domains = append(run.Domains, Domain{Index: domain, Sources: sources})
+}
+
+// runAt returns the run of out that an output with alignment at stamp goes to: the last
+// one when the output continues it, or else a new one.
+func (j *Join) runAt(
+	out *Output,
+	alignment telem.Alignment,
+	stamp telem.TimeStamp,
+) *Run {
+	if len(out.Runs) == 0 || !j.whole && (!j.joined || alignment != j.last+1) {
+		j.startRun(out, alignment, stamp)
+	}
+	return &out.Runs[len(out.Runs)-1]
 }
 
 // startRun appends a run that starts at alignment and stamp to out, and reuses the
@@ -735,6 +984,7 @@ func (j *Join) startRun(out *Output, alignment telem.Alignment, stamp telem.Time
 			Data:     run.Values[i].Data[:0],
 		}
 	}
+	run.Numbers, run.Domains = run.Numbers[:0], run.Domains[:0]
 	run.Time = telem.Series{
 		DataType:  telem.TimestampT,
 		Data:      run.Time.Data[:0],
@@ -765,6 +1015,9 @@ func (in *input) compact() {
 	}
 	if in.alignments != nil {
 		in.alignments = in.alignments[:copy(in.alignments, in.alignments[in.first:])]
+	}
+	if in.clocks != nil {
+		in.clocks = in.clocks[:copy(in.clocks, in.clocks[in.first:])]
 	}
 	in.first = 0
 }

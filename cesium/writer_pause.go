@@ -494,6 +494,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		syncClock:  w.syncClock,
 		lock:       w.lock,
 		due:        w.due,
+		skipsLate:  w.skipsLate,
 	}
 	p.skipHeldKeys = p.heldOrSkipped
 	cfg := state.WriterConfig{

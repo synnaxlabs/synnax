@@ -87,11 +87,13 @@ var _ = Describe(
 						keys svcchannel.Keys,
 						bounds telem.TimeRange,
 						untimed svcchannel.Keys,
+						contiguous bool,
 					) (*svcframer.Iterator, error) {
 						return framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
 							Keys:        keys,
 							UntimedKeys: untimed.Unique(),
 							Bounds:      bounds,
+							Contiguous:  contiguous,
 							ChunkSize:   int64(max(latest, earliest)),
 						})
 					},

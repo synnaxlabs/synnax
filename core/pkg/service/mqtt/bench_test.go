@@ -466,7 +466,7 @@ var _ = Describe("Start sync benchmark", Serial, func() {
 				created[i] = task.Task{
 					Name: "plant-" + strconv.Itoa(i),
 					Type: mqtt.ReadTaskType,
-					Rack: rackKey,
+					Rack: new(rackKey),
 					Config: readConfig(ctx, dev, icdEntry(
 						"plant/"+strconv.Itoa(i), ic, readMessage(m, bindings...),
 					)),

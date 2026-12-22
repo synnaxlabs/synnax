@@ -127,7 +127,7 @@ func BenchmarkReadUntimed(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				iter, err := res.OpenIterator(fCtx, keys, res.TimeRanges[0], nil)
+				iter, err := res.OpenIterator(fCtx, keys, res.TimeRanges[0], nil, false)
 				if err != nil {
 					b.Fatal(err)
 				}

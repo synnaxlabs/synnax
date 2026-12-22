@@ -2751,6 +2751,28 @@ TEST(OnTest, PairsEachSeriesWithTheTimeOfItsOwnClock) {
     }
 }
 
+/// @brief it should keep the clock of the stamps that it cuts from a longer series.
+TEST(OnTest, KeepsTheClockOfTheStampsThatItCuts) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame frame(2);
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 6), 11));
+    frame.emplace(
+        11,
+        clocked(
+            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 5),
+            11
+        )
+    );
+    on.s->ingest(frame);
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ASSERT_NIL(on.node->next(ctx));
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->values<int64_t>(), std::vector<int64_t>{200});
+    EXPECT_EQ(checker.output_time(0)->clock, 11U);
+    EXPECT_EQ(checker.output(0)->clock, 11U);
+}
+
 /// @brief it should give a series with no clock synthetic time when another series of
 /// the channel is on a clock with time.
 TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
@@ -2901,6 +2923,20 @@ TEST(OnStretchTest, FiresOnLiveDataAfterABackfillWithAHigherStretch) {
     t.clear_reads();
     t.write(30, 31, 3, 3001, ::x::telem::Alignment(3, 1));
     t.expect_fire(3);
+}
+
+/// @brief it should fire on unstored data of a lower stretch, which a Core whose clock
+/// went back gives after it starts again, but not twice on one place.
+TEST(OnStretchTest, FiresOnUnstoredDataOfALowerStretchOnce) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 0}});
+    t.write_data(30, 0, 1, ::x::telem::Alignment(LEADING + 100, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write_data(30, 0, 2, ::x::telem::Alignment(LEADING + 40, 0));
+    t.expect_fire(2);
+    t.clear_reads();
+    t.write_data(30, 0, 2, ::x::telem::Alignment(LEADING + 40, 0));
+    EXPECT_FALSE(t.fire().has_value());
 }
 
 /// @brief it should fire on each series of a buffer that holds two stretches, one on

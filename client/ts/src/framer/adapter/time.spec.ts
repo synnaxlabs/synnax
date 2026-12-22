@@ -628,18 +628,25 @@ describe("the time of a write", () => {
     const requests: framer.WriteRequest[] = [];
     const replies: framer.WriterCommand[] = [];
     let closed = false;
+    let wake = Promise.withResolvers<void>();
     const stream = {
       send: async (req: framer.WriteRequest) => {
         requests.push(req);
         if (req.command !== framer.WriterCommand.Write) replies.push(req.command);
+        wake.resolve();
       },
       closeSend: () => {
         closed = true;
+        wake.resolve();
       },
-      received: () => false,
+      received: () => replies.length > 0 || closed,
       receive: async () => {
+        while (replies.length === 0 && !closed) {
+          await wake.promise;
+          wake = Promise.withResolvers<void>();
+        }
         const command = replies.shift();
-        if (command == null) throw closed ? new EOF() : new Error("no reply");
+        if (command == null) throw new EOF();
         return { command, end: TimeStamp.ZERO, authorized: true, clocks };
       },
     };

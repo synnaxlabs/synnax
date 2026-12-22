@@ -17,7 +17,7 @@ import (
 	"reflect"
 
 	camera "github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )

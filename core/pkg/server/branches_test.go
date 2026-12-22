@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"time"
 
@@ -45,8 +46,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		) error {
 			for {
 				req, err := stream.Receive()
-				if err != nil {
+				if errors.Is(err, io.EOF) {
 					return nil
+				}
+				if err != nil {
+					return err
 				}
 				if err = stream.Send(req + 1); err != nil {
 					return err

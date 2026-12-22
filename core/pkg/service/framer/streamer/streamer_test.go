@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -52,6 +53,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		calcSvc      *calcsvc.Service
 		calc         *calculation.Service
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		channelGraph *calcgraph.Graph
 	)
 	// clocked returns fr with the clocks that the writer of the service layer sets.
@@ -96,6 +98,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          node.DB,
+			Framer:      node.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          node.DB,
 			Calculation: calcSvc,
@@ -107,6 +115,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -734,9 +743,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// dataA is the primary input, and a live join drops a primary stamp
-				// with no dataB sample. wB waits for its write, so dataB is stored
-				// before the frame of dataA.
+				// wB waits for its write, so the frame of dataB arrives first.
 				Expect(wB.Write(clocked(frame.NewMulti(
 					keysB,
 					[]telem.Series{
@@ -755,9 +762,31 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.Get(calculation.Key()).Series[0]).To(
-					MatchSeriesDataV[float32](11, 22, 33),
+				// The number of each output counts the samples of both inputs, so each
+				// output has a series of its own.
+				var (
+					series  = res.Frame.Get(calculation.Key()).Series
+					times   = res.Frame.TimeOf(calculation.Key()).Series
+					values  = make([]float32, 0, len(series))
+					stamps  = make([]telem.TimeStamp, 0, len(series))
+					numbers []telem.Alignment
 				)
+				Expect(times).To(HaveLen(len(series)))
+				for i, s := range series {
+					Expect(times[i].AlignmentBounds()).To(Equal(s.AlignmentBounds()))
+					values = append(values, s.Unmarshal[float32]()...)
+					stamps = append(stamps, times[i].Unmarshal[telem.TimeStamp]()...)
+					for k := range uint32(s.Len()) {
+						numbers = append(numbers, s.Alignment.AddSamples(k))
+					}
+				}
+				Expect(values).To(Equal([]float32{11, 22, 33}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+				}))
+				Expect(numbers).To(HaveLen(3))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				Expect(numbers[2]).To(BeNumerically(">", numbers[1]))
 
 				inlet.Close()
 				Eventually(outlet.Outlet()).Should(BeClosed())
@@ -796,11 +825,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			values := res.Frame.Get(calculation.Key()).Series
-			stamps := res.Frame.Get(indexCh.Key()).Series
+			clock := compiler.OwnClock(calculation.Key())
+			stamps := res.Frame.Get(clock).Series
 			Expect(values).To(HaveLen(1))
 			Expect(stamps).To(HaveLen(1))
-			Expect(values[0].Clock).To(Equal(uint32(indexCh.Key())))
-			Expect(stamps[0].Clock).To(Equal(uint32(indexCh.Key())))
+			Expect(values[0].Clock).To(Equal(uint32(clock)))
+			Expect(stamps[0].Clock).To(Equal(uint32(clock)))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 			Expect(stamps[0]).To(MatchSeriesDataV[telem.TimeStamp](
 				telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
@@ -831,6 +861,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -1703,11 +1734,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			}
 		}
 
-		// write writes count frames of size samples, one second apart, after the first
+		// write writes count frames of 4 samples, one second apart, after the first
 		// skip samples of src, and returns the stamps of the samples that a stream
 		// with factor keeps.
-		write := func(src source, skip, count, size int, factor uint32) []telem.TimeStamp {
+		write := func(src source, skip, count int, factor uint32) []telem.TimeStamp {
 			GinkgoHelper()
+			const size = 4
 			var kept []telem.TimeStamp
 			for i := range count {
 				stamps := make([]telem.TimeStamp, size)
@@ -1900,7 +1932,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: factor,
 				}
 				_, outlet := open(ctx, cfg)
-				written := write(src, 0, 50, 4, factor)
+				written := write(src, 0, 50, factor)
 				stamps := make([]telem.TimeStamp, 0, len(written))
 				for _, res := range receive(
 					outlet, len(written), calcsOf(src, cfg.Keys)...,
@@ -1939,13 +1971,31 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.sum, src.double},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			for _, res := range receive(
 				outlet, len(written), src.sum, src.double,
 			) {
 				expectTimed(Default, src, res)
 				Expect(shown(src, res)).To(BeEmpty())
 			}
+		})
+
+		It("Should send a calculation after the samples of its input", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			_, outlet := open(ctx, streamer.Config{
+				Keys:         withInput(src),
+				ThrottleRate: slow,
+			})
+			written := write(src, 0, 50, 1)
+			var input, calculated int
+			for _, res := range receive(outlet, len(written), src.sum) {
+				input += int(res.Frame.Get(src.input).Len())
+				calculated += int(res.Frame.Get(src.sum).Len())
+				Expect(calculated).To(BeNumerically("<=", input))
+			}
+			Expect(input).To(Equal(len(written)))
 		})
 
 		It("Should show each stamp once after a key update adds the calculation", func(
@@ -1956,7 +2006,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.index, src.input},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.sum},
 				AckRequested: true,
@@ -1970,7 +2020,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}).WithTimeout(5 * time.Second).
 				WithPolling(time.Millisecond).
 				Should(Succeed())
-			added := write(src, 200, 50, 4, 1)
+			added := write(src, 200, 50, 1)
 			for _, res := range receive(outlet, len(added), src.sum) {
 				expectTimed(Default, src, res)
 				stamps = append(stamps, shown(src, res)...)
@@ -1990,7 +2040,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The relay hands each frame to its streamers in the order that they
 			// opened, so the probe gets each one last.
 			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
-			written := write(src, 0, 5, 4, 1)
+			written := write(src, 0, 5, 1)
 			receive(probe, len(written), src.sum)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.input},
@@ -2017,7 +2067,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The throttle joins the five frames of the calculation.
 			Expect(responses).To(BeNumerically("<", 5))
 			Expect(stamps).To(Equal(written))
-			added := write(src, len(written), 5, 4, 1)
+			added := write(src, len(written), 5, 1)
 			after := make([]telem.TimeStamp, 0, len(added))
 			for _, res := range receive(outlet, len(added), src.input) {
 				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())

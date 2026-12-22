@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -34,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -58,6 +60,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		channelSvc   *channel.Service
 		channelGraph *calcgraph.Graph
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		creator      calctestutil.Creator
 		calcSvc      *calcsvc.Service
 	)
@@ -174,17 +177,11 @@ var _ = Describe("Calculation", Ordered, func() {
 		Eventually(sOutlet.Outlet()).Should(Receive())
 		return sOutlet
 	}
-	open := func(
+	// createBases creates indexChannels and baseChannels, each stored one of the latter
+	// on the index at its position, or on the only one.
+	createBases := func(
 		ctx context.Context,
-		indexChannels,
-		baseChannels *[]channel.Channel,
-		calculations []calctestutil.Calculation,
-		streamKeys func([]channel.Channel) channel.Keys,
-	) (
-		*framer.Writer,
-		confluence.Outlet[streamer.Response],
-		[]channel.Channel,
-		context.CancelFunc,
+		indexChannels, baseChannels *[]channel.Channel,
 	) {
 		GinkgoHelper()
 		if indexChannels != nil {
@@ -206,6 +203,25 @@ var _ = Describe("Calculation", Ordered, func() {
 		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).CreateMany(ctx, baseChannels)
 		})).To(Succeed())
+	}
+
+	// open creates the channels that createBases has not created yet.
+	open := func(
+		ctx context.Context,
+		indexChannels,
+		baseChannels *[]channel.Channel,
+		calculations []calctestutil.Calculation,
+		streamKeys func([]channel.Channel) channel.Keys,
+	) (
+		*framer.Writer,
+		confluence.Outlet[streamer.Response],
+		[]channel.Channel,
+		context.CancelFunc,
+	) {
+		GinkgoHelper()
+		if (*baseChannels)[0].LocalKey == 0 {
+			createBases(ctx, indexChannels, baseChannels)
+		}
 		calcs := MustSucceed(creator.CreateMany(ctx, calculations))
 		rm := c.OpenRequestManager()
 		Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).To(Succeed())
@@ -279,6 +295,12 @@ var _ = Describe("Calculation", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          dist.DB,
+			Framer:      dist.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -290,6 +312,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			DB:           dist.DB,
 			Framer:       dist.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -304,6 +327,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -427,6 +451,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -713,6 +738,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			sOutlet := openStream(calc.Key())
@@ -743,6 +769,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + f64(%s)", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			sOutlet := openStream(calc.Key())
@@ -770,6 +797,119 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			flushChanges(ctx)
 			expectNext(1000*telem.SecondTS, 2, 32)
+		})
+	})
+
+	Describe("No primary", func() {
+		// receive returns the data of the next n values of calc in the stream.
+		receive := func(
+			out confluence.Outlet[streamer.Response],
+			calc channel.Channel,
+			n int,
+		) []byte {
+			GinkgoHelper()
+			var got []byte
+			for n > 0 {
+				var res framer.StreamerResponse
+				Eventually(out.Outlet(), 10*time.Second).Should(Receive(&res))
+				for _, s := range res.Frame.Get(calc.Key()).Series {
+					got = append(got, s.Data...)
+					n -= int(s.Len())
+				}
+			}
+			return got
+		}
+
+		It("Should give the output of a slow input after a fast one stopped, with no "+
+			"further sample", func(ctx SpecContext) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			slowKeys, slow := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+			}))
+			flushChanges(ctx)
+			store(
+				ctx,
+				slowKeys,
+				telem.NewSeriesV[float64](100),
+				telem.SecondTS,
+				telem.Second,
+			)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			stopped := time.Now()
+			store(
+				ctx,
+				fastKeys,
+				telem.NewSeriesV[float64](1, 2, 3, 4, 5),
+				2*telem.SecondTS,
+				250*telem.Millisecond,
+			)
+			Expect(receive(sOutlet, calc, 5)).To(Equal(
+				telem.NewSeriesV[float64](101, 102, 103, 104, 105).Data,
+			))
+			// The fast input could still lead at this stamp, so the output waits until
+			// that input has stopped.
+			store(
+				ctx,
+				slowKeys,
+				telem.NewSeriesV[float64](200),
+				3500*telem.MillisecondTS,
+				telem.Second,
+			)
+			Expect(receive(sOutlet, calc, 1)).To(Equal(
+				telem.NewSeriesV[float64](205).Data,
+			))
+			Expect(time.Since(stopped)).To(BeNumerically(">=", join.Stop.Duration()))
+			Expect(requests.Close()).To(Succeed())
+		})
+
+		It("Should give the state of two valves at each change of one", func(
+			ctx SpecContext,
+		) {
+			aKeys, a := createStored(ctx, telem.BooleanT)
+			bKeys, b := createStored(ctx, telem.BooleanT)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.BooleanT,
+				Expression: fmt.Sprintf("return %s or %s", a.Name, b.Name),
+			}))
+			flushChanges(ctx)
+			set := func(keys channel.Keys, second int, open bool) {
+				GinkgoHelper()
+				store(
+					ctx,
+					keys,
+					telem.NewSeriesV(open),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			set(aKeys, 1, false)
+			set(bKeys, 1, false)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			for _, change := range []struct {
+				keys   channel.Keys
+				second int
+				open   bool
+				want   bool
+			}{
+				{keys: aKeys, second: 10, open: true, want: true},
+				{keys: bKeys, second: 20, open: true, want: true},
+				{keys: aKeys, second: 30, open: false, want: true},
+				{keys: bKeys, second: 40, open: false, want: false},
+			} {
+				set(change.keys, change.second, change.open)
+				Expect(receive(sOutlet, calc, 1)).To(Equal(
+					telem.NewSeriesV(change.want).Data,
+				))
+			}
+			Expect(requests.Close()).To(Succeed())
 		})
 	})
 
@@ -826,6 +966,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float64T,
 					Expression: fmt.Sprintf("return %s + %s", slow.Name, dense.Name),
+					Primary:    new(slow.Key()),
 				}))
 				flushChanges(ctx)
 				// A load reads back at most 65,536 samples, which here start after 5 s.
@@ -868,6 +1009,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			setOffset := func(at telem.TimeStamp, value float64) {
@@ -908,6 +1050,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					DB:           dist.DB,
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
 					Channel:      channelSvc,
 					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
@@ -930,6 +1073,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			requests := c.OpenRequestManager()
@@ -973,6 +1117,138 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			setFast(6)
 			expectStatus(status.VariantSuccess, "Calculation running", "")
+		})
+
+		Describe("Calculated inputs", func() {
+			// create creates a float64 calculation of expression.
+			create := func(
+				ctx SpecContext,
+				primary *channel.Key,
+				expression string,
+				operations ...calcsvc.Operation,
+			) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: "return " + expression,
+					Primary:    primary,
+					Operations: operations,
+				}))
+			}
+			// first writes 5 to the channel of keys at 5 s and calls after. It returns
+			// the first value of calc.
+			first := func(
+				ctx SpecContext,
+				calc channel.Channel,
+				keys channel.Keys,
+				after func(),
+			) float64 {
+				GinkgoHelper()
+				flushChanges(ctx)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				defer func() { Expect(requests.Close()).To(Succeed()) }()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				store(ctx, keys, telem.NewSeriesV(5.0), 5*telem.SecondTS, telem.Second)
+				after()
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				series := res.Frame.Get(calc.Key()).Series
+				Expect(series).To(HaveLen(1))
+				return series[0].ValueAt[float64](0)
+			}
+
+			It("Should use the value of a chain from before the stream opened", func(
+				ctx SpecContext,
+			) {
+				fastKeys, fast := createStored(ctx, telem.Float64T)
+				offsetKeys, offset := createStored(ctx, telem.Float64T)
+				doubled := create(ctx, nil, offset.Name+" * 2.0")
+				chain := create(ctx, nil, doubled.Name+" * 2.0")
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+chain.Name)
+				store(
+					ctx,
+					offsetKeys,
+					telem.NewSeriesV(0.25, 0.5),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fastKeys, func() {})).To(Equal(7.0))
+			})
+
+			It("Should wait for the next value of a maximum with no window", func(
+				ctx SpecContext,
+			) {
+				fastKeys, fast := createStored(ctx, telem.Float64T)
+				offsetKeys, offset := createStored(ctx, telem.Float64T)
+				largest := create(ctx, nil, offset.Name,
+					calcsvc.Operation{Variant: calcsvc.MaxOperation{}})
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+largest.Name)
+				store(
+					ctx,
+					offsetKeys,
+					telem.NewSeriesV(100.0),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fastKeys, func() {
+					store(
+						ctx,
+						offsetKeys,
+						telem.NewSeriesV(0.5),
+						6*telem.SecondTS,
+						telem.Second,
+					)
+					store(
+						ctx,
+						fastKeys,
+						telem.NewSeriesV(7.0),
+						7*telem.SecondTS,
+						telem.Second,
+					)
+				})).To(Equal(7.5))
+			})
+
+			It(
+				"Should warn that a calculation of a channel with no stored samples has "+
+					"no value",
+				func(ctx SpecContext) {
+					fastKeys, fast := createStored(ctx, telem.Float64T)
+					offsetKeys, offset := createStored(ctx, telem.Float64T)
+					live := createVirtual(ctx, telem.Float64T)
+					mixed := create(ctx, new(offset.Key()), offset.Name+" + "+live.Name)
+					calc := create(ctx, new(fast.Key()), fast.Name+" + "+mixed.Name)
+					store(
+						ctx,
+						offsetKeys,
+						telem.NewSeriesV(0.25),
+						telem.SecondTS,
+						telem.Second,
+					)
+					flushChanges(ctx)
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					for second := range 5 {
+						store(
+							ctx,
+							fastKeys,
+							telem.NewSeriesV(float64(second)),
+							telem.TimeStamp(second+5)*telem.SecondTS,
+							telem.Second,
+						)
+					}
+					Eventually(func(g Gomega) {
+						var st calculation.Status
+						g.Expect(statusSvc.NewRetrieve[struct{}]().
+							Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+							Entry(&st).
+							Exec(ctx, dist.DB)).To(Succeed())
+						g.Expect(st.Message).To(Equal("Input has no value"))
+					}).Should(Succeed())
+				},
+			)
 		})
 	})
 
@@ -1282,6 +1558,64 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
+			It(
+				"Should give an output for each sample of two channels with no index in "+
+					"one time group",
+				func(ctx SpecContext) {
+					bases := []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+					}
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+					})).To(Succeed())
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s - %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}))
+					flushChanges(ctx)
+					sOutlet := openStream(calc.Key())
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					a, b := bases[0].Key(), bases[1].Key()
+					w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{a, b},
+						TimeGroups:     []channel.Keys{{a, b}},
+						ControlSubject: testSubject,
+					}))
+					defer func() { Expect(w.Close()).To(Succeed()) }()
+					clock := w.Clocks()[a]
+					Expect(w.Clocks()[b]).To(Equal(clock))
+					for first := telem.TimeStamp(1); first < 7; first += 3 {
+						stamps := telem.NewSeriesSecondsTSV(first, first+1, first+2)
+						v := float32(first)
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{clock, a, b},
+							[]telem.Series{
+								stamps,
+								telem.NewSeriesV(10*v, 10*v+10, 10*v+20),
+								telem.NewSeriesV(v, v+1, v+2),
+							},
+						))).To(BeTrue())
+						var res framer.StreamerResponse
+						Eventually(sOutlet.Outlet()).Should(Receive(&res))
+						Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesDataV(9*v, 9*v+9, 9*v+18),
+						))
+						Expect(res.Frame.TimeOf(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesData(stamps),
+						))
+					}
+				},
+			)
+
 			It("Should give an output for each sample of the first frame", func(
 				ctx SpecContext,
 			) {
@@ -1355,6 +1689,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 				}
+				createBases(ctx, &indexes, &bases)
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1367,6 +1702,7 @@ var _ = Describe("Calculation", Ordered, func() {
 							bases[0].Name,
 							bases[1].Name,
 						),
+						Primary: new(bases[0].Key()),
 					}},
 					func(calcs []channel.Channel) channel.Keys {
 						return channel.Keys{calcs[0].Key(), bases[0].Key()}
@@ -1454,6 +1790,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1529,6 +1867,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1606,6 +1946,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -2085,6 +2427,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2154,6 +2497,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2245,6 +2589,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2362,6 +2707,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -2600,6 +2946,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2680,6 +3027,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2798,6 +3146,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					DB:           dist.DB,
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
 					Channel:      channelSvc,
 					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
@@ -3297,6 +3646,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,

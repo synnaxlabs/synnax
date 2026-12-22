@@ -228,6 +228,26 @@ var _ = Describe("time.of", func() {
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
 	})
 
+	It("Should keep a channel that only time.of reads at its place in the text", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_place_a")
+		b := timed(ctx, "time_of_place_b")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_place",
+			"if time.of(time_of_place_a) < time.of(time_of_place_b) {\n"+
+				"\treturn time_of_place_b\n"+
+				"}\n"+
+				"return time_of_place_b * 2.0",
+		))
+		Expect(lo.Map(mod.JoinInputs, func(ch channel.Channel, _ int) channel.Key {
+			return ch.Key()
+		})).To(Equal([]channel.Key{a.Key(), b.Key(), b.Key()}))
+		Expect(mod.JoinTimes).To(Equal(set.New(0, 2)))
+		Expect(mod.Clock).To(Equal(compiler.OwnClock(mod.Channel.Key())))
+	})
+
 	It("Should rewrite a call inside parentheses with a comment in its argument", func(
 		ctx SpecContext,
 	) {

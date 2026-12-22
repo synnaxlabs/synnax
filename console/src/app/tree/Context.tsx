@@ -35,6 +35,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { Video } from "@/feature/video";
 import { WebSocket } from "@/feature/websocket";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -63,6 +64,7 @@ const GROUP_MEMBERS: Group.Member[] = [
   LinePlot.GROUP_MEMBER,
   Log.GROUP_MEMBER,
   Table.GROUP_MEMBER,
+  Video.GROUP_MEMBER,
   Panel.GROUP_MEMBER,
 ];
 
@@ -95,6 +97,7 @@ const TREE_ITEMS: Tree.Items = {
   ...Schematic.TREE_ITEMS,
   ...Secret.TREE_ITEMS,
   ...Table.TREE_ITEMS,
+  ...Video.TREE_ITEMS,
   ...Task.TREE_ITEMS,
 };
 

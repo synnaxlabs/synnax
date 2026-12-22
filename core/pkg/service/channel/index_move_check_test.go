@@ -65,7 +65,7 @@ var _ = Describe(
 		}
 		// orphan makes an index named for name in the folder g, as an older release
 		// left when it deleted a calculated channel.
-		orphan := func(ctx context.Context, name string, g *group.Key) channel.Key {
+		orphan := func(ctx context.Context, name string, g *group.Key) {
 			GinkgoHelper()
 			idx := channel.Channel{
 				Name:        name + "_time",
@@ -78,7 +78,6 @@ var _ = Describe(
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
-			return idx.Key()
 		}
 		move := func(ctx context.Context, g *group.Key, key channel.Key) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {

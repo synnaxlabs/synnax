@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
@@ -37,10 +38,24 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(g.Out)
 	sCtx.Go(func(ctx context.Context) error {
+		timer := time.NewTimer(time.Hour)
+		defer timer.Stop()
 		for {
+			var due <-chan time.Time
+			// Another transform can still run the calculators until start closes.
+			if g.opened == nil {
+				if wait, ok := g.calculators.Wait(); ok {
+					timer.Reset(wait.Duration())
+					due = timer.C
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-due:
+				if err := g.step(ctx, framer.Frame{}); err != nil {
+					return err
+				}
 			case req, ok := <-g.In.Outlet():
 				if !ok {
 					return nil
@@ -55,21 +70,22 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					}
 					continue
 				}
-				output, changed := g.calculators.Next(ctx, req.Frame, g.report)
-				if !changed {
-					continue
-				}
-				if err := signal.SendUnderContext(
-					ctx,
-					g.Out.Inlet(),
-					framer.WriterRequest{
-						Command: framer.WriterCommandWrite,
-						Frame:   output,
-					},
-				); err != nil {
+				if err := g.step(ctx, req.Frame); err != nil {
 					return err
 				}
 			}
 		}
 	}, o.Signal...)
+}
+
+// step runs the calculators on input and sends what they wrote.
+func (g *transform) step(ctx context.Context, input framer.Frame) error {
+	output, changed := g.calculators.Next(ctx, input, g.report)
+	if !changed {
+		return nil
+	}
+	return signal.SendUnderContext(ctx, g.Out.Inlet(), framer.WriterRequest{
+		Command: framer.WriterCommandWrite,
+		Frame:   output,
+	})
 }

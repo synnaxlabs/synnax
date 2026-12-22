@@ -967,8 +967,8 @@ export class StreamMultiChannelLog
 
 // Returns the older of the oldest sample held and the sample at time.
 const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
-  // A calculated channel has no index. The Core reads its history at the times of its
-  // primary input.
+  // A calculated channel has no index. The Core reads its history at the times that the
+  // samples of its inputs give.
   const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,

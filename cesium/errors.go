@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -50,6 +51,31 @@ func (e unstampedError) Error() string {
 }
 
 func (e unstampedError) Unwrap() error { return e.index }
+
+// LateError is the refusal, by a writer with WriterConfig.SkipsLate, of a write with a
+// stamp that is not after the one before it, or whose time holds stored samples. The
+// write stored nothing, and the writer stays open.
+type LateError struct {
+	// Clock is the clock of the refused samples.
+	Clock ChannelKey
+	// Stamp is the first stamp that does not fit, and Last the one that it had to come
+	// after.
+	Stamp, Last telem.TimeStamp
+	cause       error
+}
+
+func newLate(clock ChannelKey, stamp, last telem.TimeStamp, cause error) error {
+	return LateError{
+		Clock: clock,
+		Stamp: stamp,
+		Last:  last,
+		cause: channel.Wrap(clock, cause),
+	}
+}
+
+func (e LateError) Error() string { return e.cause.Error() }
+
+func (e LateError) Unwrap() error { return e.cause }
 
 // newUnstamped returns an ErrSamplesDropped of key for n samples, which msg names, with
 // no timestamps in the index channel of key. todo says what the caller must do first.

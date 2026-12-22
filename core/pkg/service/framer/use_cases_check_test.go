@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -38,15 +40,11 @@ import (
 const useOrigin = 100_000 * telem.SecondTS
 
 func useStamp(s float64) telem.TimeStamp {
-	return useOrigin + telem.TimeStamp(
-		math.Round(s*1000),
-	)*telem.TimeStamp(
-		telem.Millisecond,
-	)
+	return useOrigin + telem.TimeStamp(math.Round(s*1e9))
 }
 
 func useSeconds(t telem.TimeStamp) float64 {
-	return math.Round(float64(t-useOrigin)/float64(telem.Millisecond)) / 1000
+	return float64(t-useOrigin) / 1e9
 }
 
 // useEvery returns the seconds from from to to, step apart.
@@ -115,14 +113,6 @@ func (c *useCore) calculation(
 	}))
 }
 
-// primaryOf returns the name of the channel that times the calculation of ch.
-func (c *useCore) primaryOf(ctx context.Context, ch channel.Channel) string {
-	GinkgoHelper()
-	primary := MustSucceed(c.creator.CalculationOf(ctx, ch.Key())).Primary
-	Expect(primary).ToNot(BeNil())
-	return c.named(ctx, channel.MatchKeys(*primary)).Name
-}
-
 func (c *useCore) named(ctx context.Context, filter channel.Filter) channel.Channel {
 	GinkgoHelper()
 	var ch channel.Channel
@@ -149,6 +139,10 @@ func (c *useCore) openWriter(
 func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
 	GinkgoHelper()
 	for _, d := range fr.Get(ch.Key()).Series {
+		// A read with a stride can keep no sample of a series.
+		if d.Len() == 0 {
+			continue
+		}
 		clock := ch.Index()
 		if clock == 0 {
 			clock = channel.Key(d.Clock)
@@ -251,13 +245,16 @@ type useInput struct {
 	name        string
 	scale       float64
 	prior, live []float64
+	// sessions writes each sample in a session of its own.
+	sessions bool
 }
 
 type useCase struct {
 	expression string
 	inputs     []useInput
-	// chain holds the expressions of the calculations that expression reads, by name.
-	chain map[string]string
+	// chain holds the name and the expression of each calculation below expression, the
+	// lowest first.
+	chain [][2]string
 	// value returns the output from the value of each input. The default is their sum.
 	value func(inputs []float64) float64
 	// later is when the later stream opens. The default is 4000 s.
@@ -288,40 +285,25 @@ func (u useCase) events() (prior, live []useEvent) {
 	return prior, live
 }
 
-// want returns the outputs from the second from on: one at each live sample of input 0,
-// with the newest value of each input at or before it, once each input has one.
+// want returns the outputs of the timing rule from the second from on.
 func (u useCase) want(prior, live []useEvent, from float64) []useOutput {
 	value := u.value
 	if value == nil {
-		value = func(inputs []float64) (sum float64) {
-			for _, v := range inputs {
-				sum += v
-			}
-			return sum
-		}
+		value = timedSum
 	}
-	newest := make([]float64, len(u.inputs))
-	for i := range newest {
-		newest[i] = math.NaN()
+	inputs := make([]timedInput, len(u.inputs))
+	for i := range inputs {
+		inputs[i].clock = i
 	}
-	for _, e := range prior {
-		newest[e.input] = e.value
+	for _, e := range slices.Concat(prior, live) {
+		in := &inputs[e.input]
+		in.stamps = append(in.stamps, e.at*1000)
+		in.values = append(in.values, e.value)
 	}
-	var outputs []useOutput
-	for i, e := range live {
-		newest[e.input] = e.value
-		// The samples of one stamp count together.
-		if i+1 < len(live) && live[i+1].at == e.at {
-			continue
-		}
-		if !slices.Contains(u.inputs[0].live, e.at) || e.at < from {
-			continue
-		}
-		if v := value(newest); !math.IsNaN(v) {
-			outputs = append(outputs, useOutput{e.at, v})
-		}
-	}
-	return outputs
+	outputs := ruleOutputs(inputs, value)
+	return outputs[max(0, slices.IndexFunc(outputs, func(o useOutput) bool {
+		return o.stamp >= from
+	})):]
 }
 
 var _ = Describe("Check: use cases of calculations", func() {
@@ -361,10 +343,16 @@ var _ = Describe("Check: use cases of calculations", func() {
 			)
 			for i, in := range u.inputs {
 				inputs[i] = c.stored(ctx, in.name, telem.Float64T)
-				keys = append(keys, inputs[i]...)
+				if !in.sessions {
+					keys = append(keys, inputs[i]...)
+				}
 			}
 			write := func(w *framer.Writer, e useEvent) {
 				GinkgoHelper()
+				if u.inputs[e.input].sessions {
+					w = c.openWriter(ctx, "typed", e.at, inputs[e.input])
+					defer func() { Expect(w.Close()).To(Succeed()) }()
+				}
 				Expect(w.Write(frame.NewMulti(inputs[e.input], []telem.Series{
 					telem.NewSeriesV(useStamp(e.at)), telem.NewSeriesV(e.value),
 				}))).To(BeTrue())
@@ -376,13 +364,17 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}
 				Expect(w.Close()).To(Succeed())
 			}
-			for name, expression := range u.chain {
-				c.calculation(ctx, name, expression)
+			for _, inner := range u.chain {
+				c.calculation(ctx, inner[0], inner[1])
 			}
 			output := c.calculation(ctx, "use_out", u.expression)
-			if u.chain == nil {
-				Expect(c.primaryOf(ctx, output)).To(Equal(u.inputs[0].name))
-			}
+			Expect(MustSucceed(c.creator.CalculationOf(ctx, output.Key())).Primary).
+				To(BeNil())
+			Expect(MustSucceed(c.cfg.Calculation.Clocks(
+				ctx,
+				c.node.DB,
+				channel.Keys{output.Key()},
+			))).To(HaveKeyWithValue(output.Key(), compiler.OwnClock(output.Key())))
 			request := make([]channel.Channel, 1, 1+len(u.inputs))
 			request[0] = output
 			for _, in := range u.inputs {
@@ -396,16 +388,19 @@ var _ = Describe("Check: use cases of calculations", func() {
 				echoed  = make([]int, len(u.inputs))
 				sent    = make([]int, len(u.inputs))
 				outputs []useOutput
+				numbers []telem.Alignment
 				from    = live[0].at
 			)
 			take := func(fr framer.Frame) {
 				for i, ch := range request[1:] {
 					echoed[i] += len(outputsOf(fr, ch, nil))
 				}
-				for _, o := range outputsOf(fr, output, nil) {
+				inFrame := numbersOf(fr, output, nil)
+				for i, o := range outputsOf(fr, output, nil) {
 					// A later stream can still get the last frames from before it.
 					if o.stamp >= from {
 						outputs = append(outputs, o)
+						numbers = append(numbers, inFrame[i])
 					}
 				}
 			}
@@ -430,15 +425,42 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}
 			}
 			want := u.want(prior, live, from)
-			for len(outputs) < len(want) {
-				take(s.next("%d of %d live outputs", len(outputs), len(want)))
+			// Live, two samples at one stamp give an output each, the second 1 ns after
+			// the first, as each comes in a frame of its own. In history they give one,
+			// that of the second sample.
+			apart := slices.Clone(live)
+			for i := range live[1:] {
+				if live[i+1].at == live[i].at {
+					apart[i+1].at += 1e-9
+				}
+			}
+			streamed := u.want(prior, apart, from)
+			for len(outputs) < len(streamed) {
+				take(s.next("%d of %d live outputs", len(outputs), len(streamed)))
 			}
 			Expect(w.Close()).To(Succeed())
 			s.close()
 			Expect(want).ToNot(BeEmpty())
-			Expect(outputs).To(Equal(want), "live")
-			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
-				To(Equal(want), "history")
+			Expect(firstDifference(outputs, streamed)).To(BeEmpty(), "live")
+			Expect(firstDifference(
+				c.history(ctx, output, from, live[len(live)-1].at),
+				want,
+			)).To(BeEmpty(), "history")
+			c.expectPagesBack(ctx, output, from, want)
+			var kept []telem.Alignment
+			for i, n := range numbers {
+				// The numbers rise in one stretch of the inputs, which a domain names.
+				if i > 0 && n.DomainIndex() == numbers[i-1].DomainIndex() {
+					Expect(n).To(BeNumerically(">", numbers[i-1]))
+				}
+				if i+1 == len(streamed) ||
+					useStamp(streamed[i+1].stamp) > useStamp(streamed[i].stamp)+1 {
+					kept = append(kept, n)
+				}
+			}
+			all := c.storedNumbers(ctx, output)
+			Expect(slices.Equal(kept, all[len(all)-len(want):])).
+				To(BeTrue(), "the numbers live and in history")
 		},
 		both("a sensor each minute, first in the text", useCase{
 			expression: "sensor + pressure",
@@ -545,13 +567,210 @@ var _ = Describe("Check: use cases of calculations", func() {
 				},
 			},
 		}),
-		Entry("a calculation of an offset set once, read by another one",
-			SpecTimeout(2*time.Minute), useCase{
-				expression: "pressure + doubled",
-				chain:      map[string]string{"doubled": "offset * 2"},
-				inputs:     []useInput{pressure, offset(600.5)},
-				value:      func(in []float64) float64 { return in[0] + 2*in[1] },
-			}, false),
+		both("a calculation of an offset set once, read by another one", useCase{
+			expression: "pressure + doubled",
+			chain:      [][2]string{{"doubled", "offset * 2"}},
+			inputs:     []useInput{pressure, offset(600.5)},
+			value:      func(in []float64) float64 { return in[0] + 2*in[1] },
+		}),
+		both("a calculation of an offset set once, read through two others", useCase{
+			expression: "pressure + more",
+			chain: [][2]string{
+				{"doubled", "offset * 2"}, {"more", "doubled + 1"},
+			},
+			inputs: []useInput{pressure, offset(600.5)},
+			value:  func(in []float64) float64 { return in[0] + 2*in[1] + 1 },
+		}),
+		both("a calculation of two quiet inputs, read by another one", useCase{
+			expression: "pressure + both",
+			chain:      [][2]string{{"both", "offset * 2 + trim"}},
+			inputs: []useInput{
+				pressure, offset(600.5),
+				{name: "trim", scale: 0.25, live: []float64{700.5, 900.5}},
+			},
+			value: func(in []float64) float64 { return in[0] + 2*in[1] + in[2] },
+		}),
+		both("a calculation of an offset typed in sessions of its own", useCase{
+			expression: "pressure + doubled",
+			chain:      [][2]string{{"doubled", "offset * 2"}},
+			inputs: []useInput{pressure, {
+				name: "offset", scale: 100_000, sessions: true,
+				live: []float64{600.5, 610.5, 1700.5, 5200.5},
+			}},
+			value: func(in []float64) float64 { return in[0] + 2*in[1] },
+		}),
+	)
+})
+
+// A running operation with no window starts with the stream, so it has no value until
+// the first new sample of its input.
+var _ = Describe("Check: a later stream of a running operation", func() {
+	DescribeTable("Should give no output until the input sends a sample",
+		func(
+			ctx SpecContext,
+			expression string,
+			operations ...calculation.Operation,
+		) {
+			c := openUseCore(ctx)
+			pressure := c.stored(ctx, "pressure", telem.Float64T)
+			offset := c.stored(ctx, "offset", telem.Float64T)
+			MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
+				Name: "running", Expression: expression, Operations: operations,
+			}))
+			output := c.calculation(ctx, "use_out", "pressure + running")
+			echo := c.calculation(ctx, "echo", "pressure * 1")
+			w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
+			write := func(keys channel.Keys, at, value float64) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
+				}))).To(BeTrue())
+			}
+			write(offset, 0, 1000)
+			write(pressure, 1, 1)
+			MustSucceed2(w.Commit())
+			s := c.stream(ctx, output, echo)
+			var got []useOutput
+			pass := func(at float64) {
+				GinkgoHelper()
+				write(pressure, at, at)
+				for echoed := 0; echoed == 0; {
+					fr := s.next("no echo at %v s", at)
+					echoed = len(outputsOf(fr, echo, nil))
+					got = outputsOf(fr, output, got)
+				}
+			}
+			for at := 2.0; at < 10; at++ {
+				pass(at)
+			}
+			Expect(got).To(BeEmpty())
+			write(offset, 10.5, 3000)
+			pass(11)
+			pass(12)
+			for len(got) < 3 {
+				got = outputsOf(s.next("%d of 3 outputs", len(got)), output, got)
+			}
+			Expect(got).To(Equal([]useOutput{{10.5, 3009}, {11, 3011}, {12, 3012}}))
+			Expect(w.Close()).To(Succeed())
+			s.close()
+		},
+		Entry("an average", "return offset",
+			calculation.Operation{Variant: calculation.AvgOperation{}}),
+		Entry("a minimum", "return offset",
+			calculation.Operation{Variant: calculation.MinOperation{}}),
+		Entry("a maximum", "return offset",
+			calculation.Operation{Variant: calculation.MaxOperation{}}),
+		Entry("a stateful variable",
+			"total f64 $= 0\ntotal = total + offset\nreturn total"),
+	)
+
+	// An average with a window gives one value for each window of a batch: live for
+	// each sample, and in history for each page. So the averages of two reads differ,
+	// but in each read the sum has the newest pressure and the newest average of that
+	// read.
+	DescribeTable("Should load an average with a window at the open", func(
+		ctx SpecContext,
+		quietFrom float64,
+	) {
+		const (
+			opens = 205.0
+			last  = 400.0
+			// loaded is the average at the open. Its window starts at 200 s and holds
+			// one sample.
+			loaded = 200_000.0
+		)
+		c := openUseCore(ctx)
+		pressure := c.stored(ctx, "pressure", telem.Float64T)
+		offset := c.stored(ctx, "offset", telem.Float64T)
+		average := MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
+			Name: "average", Expression: "return offset",
+			Operations: []calculation.Operation{{
+				Variant: calculation.AvgOperation{
+					Duration: new(telem.Minute),
+				},
+			}},
+		}))
+		output := c.calculation(ctx, "use_out", "pressure + average")
+		w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
+		write := func(keys channel.Keys, at, value float64) {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
+			}))).To(BeTrue())
+		}
+		var (
+			s             useStream
+			got, averages []useOutput
+			sent          []float64
+		)
+		for at := 0.0; at <= last; at++ {
+			if at == opens {
+				MustSucceed2(w.Commit())
+				s = c.stream(ctx, output, average)
+			}
+			if at < quietFrom && math.Mod(at, 10) == 0 {
+				write(offset, at, 1000*at)
+				if at >= opens {
+					sent = append(sent, at)
+				}
+			}
+			write(pressure, at+0.5, at)
+			for at >= opens && (len(got) == 0 || got[len(got)-1].stamp < at+0.5) {
+				fr := s.next("no output at %v s", at+0.5)
+				got = outputsOf(fr, output, got)
+				averages = outputsOf(fr, average, averages)
+			}
+		}
+		MustSucceed2(w.Commit())
+		Expect(w.Close()).To(Succeed())
+		s.close()
+		// sums returns the outputs from the open on in a read that gave averages.
+		sums := func(averages []useOutput) (want []useOutput) {
+			held, next := loaded, 0
+			for at := opens; at <= last; at++ {
+				for ; next < len(averages) && averages[next].stamp <= at+0.5; next++ {
+					if held = averages[next].value; averages[next].stamp >= opens {
+						want = append(want, useOutput{
+							averages[next].stamp, at - 1 + held,
+						})
+					}
+				}
+				want = append(want, useOutput{at + 0.5, at + held})
+			}
+			return want
+		}
+		stamps := make([]float64, 0, len(averages))
+		for _, a := range averages {
+			stamps = append(stamps, a.stamp)
+		}
+		Expect(slices.Equal(stamps, sent)).To(BeTrue(), "live averages at %v", stamps)
+		Expect(firstDifference(got, sums(averages))).To(BeEmpty(), "live")
+		var stored, storedAverages []useOutput
+		it := MustSucceed(c.svc.OpenIterator(ctx, framer.IteratorConfig{
+			Keys: useRequest(output, average),
+			Bounds: telem.TimeRange{
+				Start: useStamp(0), End: useStamp(last+0.5) + 1,
+			},
+		}))
+		for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; {
+			stored = outputsOf(it.Value(), output, stored)
+			storedAverages = outputsOf(it.Value(), average, storedAverages)
+			ok = it.Next(framer.IteratorAutoSpan)
+		}
+		Expect(it.Error()).To(Succeed())
+		Expect(it.Close()).To(Succeed())
+		Expect(storedAverages).ToNot(BeEmpty())
+		stored = slices.DeleteFunc(stored, func(o useOutput) bool {
+			return o.stamp < opens
+		})
+		Expect(firstDifference(stored, sums(storedAverages))).To(BeEmpty(), "history")
+		if quietFrom <= opens {
+			Expect(firstDifference(got, stored)).
+				To(BeEmpty(), "live and history of a quiet input")
+		}
+	},
+		Entry("of an input that is quiet since before the open", 205.0),
+		Entry("of an input that goes on", 1000.0),
 	)
 })
 
@@ -564,7 +783,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		store = DeferClose(storagetestutil.OpenLayer(context.Background()))
 	})
 	// step writes one pressure sample at each second with a writer of its own, and
-	// expects an output with the held offset of 1000 on top at each, live.
+	// expects an output with the offset of 1000 on top at each, live.
 	step := func(
 		ctx context.Context,
 		c *useCore,
@@ -758,17 +977,23 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
 	// of this size finds more stored samples than one read of an input returns.
-	It("Should give the first output of a frame of 70,000 samples", func(
+	DescribeTable("Should give the first output of a frame of 70,000 samples", func(
 		ctx SpecContext,
+		calculated bool,
 	) {
 		const frameSize = 70_000
 		c := openUseCore(ctx)
 		var (
 			pressure = c.stored(ctx, "pressure", telem.Float64T)
 			flow     = c.stored(ctx, "flow", telem.Float64T)
-			output   = c.calculation(ctx, "use_out", "pressure + flow * 1000000")
 			w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+			input    = "flow"
 		)
+		if calculated {
+			input = "same"
+			c.calculation(ctx, input, "flow * 1")
+		}
+		output := c.calculation(ctx, "use_out", "pressure + "+input+" * 1000000")
 		// write sends count samples from sample from on. The samples of flow lie half
 		// a step after those of pressure.
 		write := func(from, count int) {
@@ -803,6 +1028,11 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		s.close()
 		Expect(w.Close()).To(Succeed())
 		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
-		Expect(got).To(HaveLen(frameSize))
-	})
+		// No input has a pace yet, so the first sample of flow makes an output too.
+		Expect(got).To(HaveLen(frameSize + 1))
+		Expect(got).To(Equal(c.history(ctx, output, 0.002, 2*frameSize/1000.)))
+	},
+		Entry("of stored inputs", false),
+		Entry("of a stored and a calculated input", true),
+	)
 })

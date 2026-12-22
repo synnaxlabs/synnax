@@ -307,6 +307,19 @@ describe("channel/search pane", () => {
     expect(screen.getByText("New log")).toBeTruthy();
   });
 
+  it("should offer a new video view for a video channel, even with a log in focus", async () => {
+    const ch = await createChannel({
+      isIndex: false,
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
+    const store = await renderChannelPane(ch);
+    await focusLog(store);
+    expect(await screen.findByText("Video")).toBeTruthy();
+    expect(screen.getByText("New video")).toBeTruthy();
+    expect(screen.queryByText("Add to log")).toBeNull();
+  });
+
   it("should add the channel to the focused line plot", async () => {
     const [, ch] = await newIndexedPair(client);
     const plot = await client.lineplots.create({
