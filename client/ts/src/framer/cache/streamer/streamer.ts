@@ -26,6 +26,7 @@ import {
 import type { channel } from "@/channel";
 import { NotFoundError, UnexpectedError } from "@/errors";
 import type { join } from "@/framer/cache/join";
+import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { Frame } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
@@ -154,10 +155,6 @@ const THROTTLE_RATE = Rate.hz(60).valueOf();
 const mergeLost = (a: TimeRange, b: TimeRange): TimeRange =>
   a.isZero || b.isZero ? TimeRange.ZERO : TimeRange.merge(a, b);
 
-const LOADING: status.Crude = { variant: "loading", message: "subscribing" };
-const STREAMING: status.Crude = { variant: "success", message: "streaming" };
-const RECONNECTING: status.Crude = { variant: "warning", message: "reconnecting" };
-
 /**
  * Multiplexes durable stream demands onto one shared frame stream. Demand registration
  * is synchronous and cannot fail per key; all convergence work surfaces as per-key
@@ -267,13 +264,13 @@ export class Multiplexed {
     };
     this.entries.add(entry);
     keys.forEach((key) => {
-      if (!this.statuses.has(key)) this.statuses.set(key, status.create(LOADING));
+      if (!this.statuses.has(key)) this.statuses.set(key, status.create(SUBSCRIBING));
       map.getOrInsert(this.entriesByKey, key, () => new Set()).add(entry);
     });
     this.scheduleReconcile();
     return {
       close: () => this.remove(entry),
-      status: (key) => this.statuses.get(key) ?? status.create(LOADING),
+      status: (key) => this.statuses.get(key) ?? status.create(SUBSCRIBING),
       onStatusChange: (statusHandler) => {
         entry.statusHandlers.add(statusHandler);
         return () => entry.statusHandlers.delete(statusHandler);

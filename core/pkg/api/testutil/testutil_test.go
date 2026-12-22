@@ -22,7 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -196,5 +198,28 @@ var _ = Describe("Writes", func() {
 			access.ActionUpdate,
 			access.ActionDelete,
 		))
+	})
+})
+
+var _ = Describe("CreateProjectGroup", func() {
+	It("Should store the project and a group in it of the same name", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		svc := layer.Start(ctx, node)
+		p, g := CreateProjectGroup(ctx, node.DB, svc, "Shared")
+		var storedP project.Project
+		Expect(svc.Project.NewRetrieve().
+			Where(project.MatchKeys(p.Key)).
+			Entry(&storedP).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(storedP.Name).To(Equal("Shared"))
+		var storedG group.Group
+		Expect(svc.Group.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entry(&storedG).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(storedG.Name).To(Equal("Shared"))
+		Expect(storedG.Parent).To(HaveValue(Equal(p.ResourceID())))
 	})
 })

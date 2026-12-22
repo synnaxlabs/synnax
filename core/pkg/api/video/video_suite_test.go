@@ -1,0 +1,96 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package video_test
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	apivideo "github.com/synnaxlabs/synnax/pkg/api/video"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestAPIVideo(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "API Video Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	svc    *service.Layer
+	apiSvc *apivideo.Service
+	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apivideo.CreateRequest, apivideo.CreateResponse]
+	del      freighter.UnaryHandler[apivideo.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apivideo.DispatchRequest, apivideo.DispatchResponse]
+	retrieve freighter.UnaryHandler[
+		apivideo.RetrieveRequest,
+		apivideo.RetrieveResponse,
+	]
+	proj project.Project
+	// author can do nothing until a spec grants it access.
+	author user.User
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	svc = MustOpenContext(layer.Open(ctx, node))
+	grant = apitestutil.NewGrant(db, svc)
+	apiSvc = MustSucceed(apivideo.NewService(apivideo.ServiceConfig{
+		Video: svc.Video,
+	}))
+	binder := apitestutil.NewBinder(db, svc)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
+	del = bind.Write(binder, apiSvc.Delete)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
+	proj = project.Project{Name: "test-project"}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Project.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
+	author = MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
+		Name: "author",
+	}))
+})
+
+// newCreator creates a user that may create video views in the suite project.
+func newCreator(ctx SpecContext) user.User {
+	GinkgoHelper()
+	u := apitestutil.CreateUser(ctx, db, svc)
+	grant(
+		ctx,
+		access.ActionCreate,
+		u.ResourceID(),
+		resource.ID{Type: resource.TypeVideo},
+	)
+	grant(ctx, access.ActionUpdate, u.ResourceID(), project.ResourceID(proj.Key))
+	return u
+}
+
+var grant apitestutil.GrantFunc

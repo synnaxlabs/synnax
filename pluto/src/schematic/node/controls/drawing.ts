@@ -69,7 +69,7 @@ const TIERS = [
 
 const tierClass = (key: string): string => `pluto-control__${key}`;
 
-const { round: n, dot, part, front: F } = Sketch;
+const { round: n, dot, part, front: F, create: sketch } = Sketch;
 
 /** box is a rectangle with its top left at (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
@@ -192,22 +192,6 @@ const jack = (
 const jacks = (...all: Jack[]): string =>
   Sketch.fill(all.map((j) => j.hole).join(""), Sketch.GROUND) +
   Sketch.fill(all.map((j) => j.plug).join(""), Sketch.REST);
-
-/** MARGIN is the room around a drawing for half its widest stroke. */
-const MARGIN = 1;
-
-const sketch = (
-  shapes: string,
-  [x0, y0, x1, y1]: [number, number, number, number],
-  handles: Sketch.Handle[],
-): Sketch.Sketch => ({
-  shapes,
-  x0: x0 - MARGIN,
-  y0: y0 - MARGIN,
-  x1: x1 + MARGIN,
-  y1: y1 + MARGIN,
-  handles,
-});
 
 const CHASSIS = { end: 16, pitch: 11.5, cap: 4, h: 38, slots: 8, modules: 5 };
 

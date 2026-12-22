@@ -1222,6 +1222,18 @@ var _ = Describe("Channel", func() {
 			d.Alignment = a
 			channelState.Ingest(clocked(digests, telem.UnaryFrame(dataKey, d)))
 		}
+		// writeIndex writes an index series of several samples, as a read delivers
+		// an index whose data channels start partway through it.
+		writeIndex := func(
+			idxKey uint32,
+			a telem.Alignment,
+			stamps ...telem.TimeStamp,
+		) {
+			t := telem.NewSeriesV(stamps...)
+			t.Alignment = a
+			channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
+		}
+
 		firesOn := func(ctx SpecContext, src rnode.Node) bool {
 			f := false
 			src.Next(
@@ -1584,17 +1596,6 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Partial index series", func() {
-			// writeIndex writes an index series of several samples, as a read delivers
-			// an index whose data channels start partway through it.
-			writeIndex := func(
-				idxKey uint32,
-				a telem.Alignment,
-				stamps ...telem.TimeStamp,
-			) {
-				t := telem.NewSeriesV(stamps...)
-				t.Alignment = a
-				channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
-			}
 			writeDataSeries := func(
 				dataKey uint32,
 				a telem.Alignment,
@@ -1830,6 +1831,71 @@ var _ = Describe("Channel", func() {
 					channelState.ClearReads()
 					writeData(30, 31, 5, 2200, st(3, 1))
 					expectFire(ctx, src, 5)
+				},
+			)
+
+			It(
+				"Should fire once on the stamps of a clock that come again after a later "+
+					"stretch",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					writeIndexNoise(31, 1, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeIndexNoise(31, 2, st(4, 0))
+					expectFire(ctx, src, 2)
+					channelState.ClearReads()
+					writeIndexNoise(31, 1, st(3, 0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeIndexNoise(31, 3, st(3, 1))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire once on each stamp of a clock when a repeat brings new ones",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					writeIndex(31, st(3, 0), 100, 101)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					channelState.ClearReads()
+					// The writer of other data repeats 101 and brings 102 and 103.
+					writeIndex(31, st(3, 1), 101, 102, 103)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					out := *progState.Node("s0").OutputTime(0)
+					Expect(out).To(MatchSeriesDataV[telem.TimeStamp](102, 103))
+					Expect(out.Alignment).To(Equal(st(3, 2)))
+					channelState.ClearReads()
+					// The clock brings 102 and 103 itself, and then a new stamp.
+					writeIndex(31, st(3, 2), 102, 103)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeIndexNoise(31, 104, st(3, 4))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(104)))
+				},
+			)
+
+			It(
+				"Should hold the current and the highest stretches of a clock, 64 in all",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					for i := range uint32(65) {
+						writeIndexNoise(31, telem.TimeStamp(i+1), st(i+1, 0))
+						expectFire(ctx, src, float32(i+1))
+						channelState.ClearReads()
+					}
+					for i := range uint32(64) {
+						writeIndexNoise(31, telem.TimeStamp(i+2), st(i+2, 0))
+						Expect(firesOn(ctx, src)).To(BeFalse())
+						channelState.ClearReads()
+					}
+					writeIndexNoise(31, 100, st(1, 0))
+					expectFire(ctx, src, 100)
+					channelState.ClearReads()
+					writeIndexNoise(31, 100, st(1, 0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
 				},
 			)
 

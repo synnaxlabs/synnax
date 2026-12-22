@@ -16,11 +16,13 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -145,6 +147,24 @@ func GetSubject(ctx context.Context) resource.ID {
 		panic(fmt.Sprintf("subject in context is a %T", s))
 	}
 	return id
+}
+
+// ResolveUser returns the user that requested names, or the caller when it is empty, in
+// canonical form. It returns a validation error when the result is not a user.
+func ResolveUser(ctx context.Context, requested resource.ID) (resource.ID, error) {
+	subject := lo.Ternary(requested.IsZero(), GetSubject(ctx), requested)
+	if subject.Type != resource.TypeUser {
+		return resource.ID{}, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a user, not a %s",
+			subject.Type,
+		), "subject")
+	}
+	key, err := user.KeyFromResourceID(subject)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	return user.ResourceID(key), nil
 }
 
 // Deliver returns token, or with cookie set hands it to the transport through

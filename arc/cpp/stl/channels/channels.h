@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "absl/log/log.h"
@@ -152,14 +153,14 @@ class On : public runtime::node::Node {
     /// fewer samples than its input, such as an average, takes its own time. It moves
     /// that time series out of time.
     static std::optional<::x::telem::Series>
-    time_of(const ::x::telem::Series &ser, x::telem::MultiSeries &time) {
+    time_of(const ::x::telem::Series &ser, std::span<::x::telem::Series> time) {
         const auto lower = ser.alignment.uint64();
         const auto upper = end_of(ser).uint64();
-        for (auto &t: time.series)
+        for (auto &t: time)
             if (t.clock == ser.clock && t.alignment.uint64() == lower &&
                 t.size() == ser.size())
                 return std::move(t);
-        for (auto &t: time.series) {
+        for (auto &t: time) {
             const auto t_lower = t.alignment.uint64();
             if (t.clock != ser.clock || t_lower > lower || upper > end_of(t).uint64())
                 continue;
@@ -218,21 +219,32 @@ public:
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
-            const auto lower = ser.alignment;
             if (this->marked(ser, writer)) {
-                this->take(number, ser, writer);
-                continue;
+                // A writer of other data can repeat stamps of the bound clock together
+                // with stamps that the clock has not brought yet.
+                const auto held = this->mark.uint64() - ser.alignment.uint64();
+                if (ser.clock != this->curr_key || held >= ser.size()) {
+                    this->take(number, ser, writer);
+                    continue;
+                }
+                auto rest = tail(ser, held);
+                rest.clock = ser.clock;
+                rest.alignment = this->mark;
+                ser = std::move(rest);
             }
+            const auto lower = ser.alignment;
 
             // A data series pairs with the time series of its clock that contains it,
-            // or with the time of its group when it came from the bus with no clock.
-            auto &group_time = read.group_times[i];
-            const bool generate_synthetic = ser.clock == 0 && !group_time.has_value();
+            // the one from its own frame first, or with the time of its group when it
+            // came from the bus with no clock.
+            auto &frame_time = read.frame_times[i];
+            const bool generate_synthetic = ser.clock == 0 && !frame_time.has_value();
             std::optional<::x::telem::Series> paired;
-            if (ser.clock != 0)
-                paired = time_of(ser, read.time);
-            else if (group_time.has_value() && group_time->size() == ser.size())
-                paired = std::move(group_time);
+            if (ser.clock != 0) {
+                if (frame_time.has_value()) paired = time_of(ser, {&*frame_time, 1});
+                if (!paired.has_value()) paired = time_of(ser, read.time.series);
+            } else if (frame_time.has_value() && frame_time->size() == ser.size())
+                paired = std::move(frame_time);
             if (!generate_synthetic && !paired.has_value()) {
                 LOG_FIRST_N(WARNING, 10)
                     << "[arc.channels] channel " << this->curr_key

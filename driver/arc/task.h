@@ -1053,12 +1053,15 @@ public:
         const Calculator::Hooks calc_hooks{
             .on_error = on_calc_error,
             .read =
-                [client = ctx->client](const ::arc::runtime::state::ChannelDigest &ch) {
-                    return common::last_samples(
+                [client = ctx->client](
+                    const ::arc::runtime::state::ChannelDigest &ch,
+                    const x::telem::Timestamp at
+                ) {
+                    return common::samples_from(
                         client->telem,
                         ch.key,
-                        ch.index,
-                        x::telem::Timestamp::now()
+                        ch.data_type,
+                        at
                     );
                 },
             .warn =
@@ -1066,10 +1069,10 @@ public:
                     std::lock_guard lock(task_ptr->state_mu);
                     task_ptr->state.send_warning(warning.message, warning.description);
                 },
-            .stale =
+            .missing =
                 [task_ptr = task.get()](const common::Warning &warning) {
                     task_ptr->state.set_background_warning(
-                        common::Background::StaleInput,
+                        common::Background::MissingInput,
                         warning
                     );
                 },
@@ -1147,6 +1150,7 @@ public:
                     .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                     .time_groups = task->runtime->time_groups,
+                    .data_types = task->runtime->data_types,
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),

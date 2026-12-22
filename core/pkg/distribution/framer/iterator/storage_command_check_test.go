@@ -304,9 +304,8 @@ var _ = Describe("Storage stream check", func() {
 		failing := &atomic.Pointer[string]{}
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
-			KV:                kv,
-			Gorp:              gorp.Wrap(kv),
-			PointerLogEnabled: true,
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
 			TS: DeferCloseContext(MustSucceed(cesium.Open(
 				ctx,
 				"",

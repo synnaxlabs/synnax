@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,23 +33,17 @@ var _ = Describe("Timed switch of the pointer log", func() {
 		start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 		clock := timetestutil.NewClock(start)
 		mem := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, mem, cesium.WithPointerLog(), cesium.WithClock(clock))
+		db := mustOpenDBOnFS(ctx, mem, cesium.WithClock(clock))
 		awaitSwitchArmed(clock)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 		session := func(ctx context.Context, stamp telem.TimeStamp) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    stamp,
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries([]telem.TimeStamp{stamp}),

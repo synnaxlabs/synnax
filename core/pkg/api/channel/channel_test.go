@@ -400,8 +400,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should return the key of each channel that it deletes, the unused index of "+
-				"a calculated channel included",
+			"Should return the key of each channel that it deletes, by key and by name",
 			func(ctx SpecContext) {
 				creator := calctestutil.Creator{
 					DB:          db,
@@ -420,7 +419,6 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 				))
@@ -438,7 +436,7 @@ var _ = Describe("Service", func() {
 						Names: []string{named.Name},
 					},
 				))
-				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
+				Expect(res.Keys).To(ConsistOf(calc.Key(), named.Key()))
 			},
 		)
 
@@ -529,8 +527,11 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			w := MustSucceed(dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{uint32(ch.Key())},
-				Clock:    uint32(ch.Key()),
-				Start:    start,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(ch.Key()): telem.TimestampT,
+				},
+				Clock: uint32(ch.Key()),
+				Start: start,
 			}))
 			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 				uint32(ch.Key()),
@@ -574,10 +575,10 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
 					Exists(ctx, db)).To(BeFalse())
-				Eventually(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(MatchError(cesium.ErrChannelNotFound))
+				Eventually(dist.Storage.TS.Keys).ShouldNot(ContainElement(SatisfyAll(
+					HaveField("Key", uint32(ch.Key())),
+					HaveField("Deleted", BeFalse()),
+				)))
 			},
 		)
 		Describe("Dispatch", func() {

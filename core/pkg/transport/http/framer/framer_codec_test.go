@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // countingResolver counts the calls that resolve the data types of channels.
@@ -302,7 +303,10 @@ var _ = Describe("FramerCodec", func() {
 			send(write(fits))
 			Eventually(received).Should(Receive(BeNil()))
 			send(write(fits + 1))
-			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("limit of 1024 bytes")))
 		})
 	})
 

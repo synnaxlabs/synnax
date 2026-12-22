@@ -468,6 +468,47 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     EXPECT_FLOAT_EQ(checker2.output(0)->at<float>(0), 2.0f);
 }
 
+/// @brief it should fire once on each stamp of a clock when a repeat brings new ones.
+TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
+    OnUnderTest source(11, {{11, ::x::telem::TIMESTAMP_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
+    const auto write = [&](const std::uint32_t from,
+                           const std::vector<int64_t> &stamps) {
+        auto time = ::x::telem::Series(::x::telem::TIMESTAMP_T, stamps.size());
+        for (const auto stamp: stamps)
+            time.write(::x::telem::Timestamp(stamp));
+        time.alignment = ::x::telem::Alignment(3, from);
+        s->ingest(::x::telem::Frame(11, clocked(std::move(time), 11)));
+    };
+    const auto next = [&] {
+        bool changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(node->next(ctx));
+        return changed;
+    };
+
+    write(0, {100, 101});
+    EXPECT_TRUE(next());
+
+    // The writer of other data repeats 101 and brings 102 and 103.
+    write(1, {101, 102, 103});
+    ASSERT_TRUE(next());
+    auto checker = ASSERT_NIL_P(s->node("source"));
+    const auto &time = checker.output_time(0);
+    ASSERT_EQ(time->size(), 2);
+    EXPECT_EQ(time->at<int64_t>(0), 102);
+    EXPECT_EQ(time->at<int64_t>(1), 103);
+    EXPECT_EQ(time->alignment, ::x::telem::Alignment(3, 2));
+    EXPECT_EQ(checker.output(0)->size(), 2);
+
+    // The clock brings 102 and 103 itself, and then a new stamp.
+    write(2, {102, 103});
+    EXPECT_FALSE(next());
+    write(4, {104});
+    EXPECT_TRUE(next());
+}
+
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
     const auto &s = source.s;
@@ -1013,7 +1054,7 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
     channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
 
-    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+    auto [result_data, result_time, first, ok, frame_times, writers] = channel_state
                                                                            .read_series(
                                                                                1
                                                                            );
@@ -1035,7 +1076,7 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     auto data = ::x::telem::Series(std::vector<float>{3.0f, 4.0f});
     channel_state.ingest(::x::telem::Frame(1, std::move(data)));
 
-    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+    auto [result_data, result_time, first, ok, frame_times, writers] = channel_state
                                                                            .read_series(
                                                                                1
                                                                            );
@@ -1045,14 +1086,14 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     EXPECT_EQ(result_data.series[0].at<float>(0), 3.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 4.0f);
     EXPECT_TRUE(result_time.series.empty());
-    ASSERT_EQ(group_times.size(), 1);
-    EXPECT_FALSE(group_times[0].has_value()) << "a frame with no groups gives no time";
+    ASSERT_EQ(frame_times.size(), 1);
+    EXPECT_FALSE(frame_times[0].has_value()) << "a frame with no groups gives no time";
     EXPECT_EQ(writers, std::vector<std::uint64_t>{0});
 }
 
 TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     State channel_state;
-    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+    auto [result_data, result_time, first, ok, frame_times, writers] = channel_state
                                                                            .read_series(
                                                                                99
                                                                            );
@@ -1072,7 +1113,7 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     auto data = ::x::telem::Series(std::vector<float>{1.0f});
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
-    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+    auto [result_data, result_time, first, ok, frame_times, writers] = channel_state
                                                                            .read_series(
                                                                                1
                                                                            );
@@ -2382,6 +2423,42 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
     EXPECT_EQ(checker.output(0)->at<uint8_t>(0), 8);
 }
 
+/// @brief it should report a text batch of a channel that changed to string, name the
+/// channel, and read the next number batch.
+TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11, false, "flow"}});
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<std::string>{"hot"}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    on.s->ingest(first);
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_FALSE(changed);
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::CONVERSION_ERROR);
+    EXPECT_EQ(
+        errors[0].data(),
+        "channel flow (10): cannot convert a string series to float32"
+    );
+    auto data = clocked(::x::telem::Series(std::vector<double>{2.5}), 11);
+    data.alignment = ::x::telem::Alignment(1);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{101}), 11);
+    time.alignment = ::x::telem::Alignment(1);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(errors.size(), 1);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_FLOAT_EQ(checker.output(0)->at<float>(0), 2.5F);
+}
+
 /// @brief it should report a write node's batch that does not convert to the type of
 /// its channel, and write nothing.
 TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
@@ -2989,6 +3066,33 @@ TEST(NamedIndexWrite, IndexAlone) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
 }
 
+/// @brief it should stamp a body write after the time that an earlier cycle wrote to
+/// the index alone.
+TEST(NamedIndexWrite, BodyWriteAfterIndexAlone) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame first;
+    s.flush_into(first, FLUSH_NOW);
+    s.write_channel_f64(1, 1.0);
+    x::telem::Frame out;
+    const auto highest = s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 1);
+}
+
+/// @brief it should move a time written to the index alone after the last time of the
+/// index.
+TEST(NamedIndexWrite, IndexAloneAfterABodyWrite) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_f64(1, 1.0);
+    x::telem::Frame first;
+    s.flush_into(first, FLUSH_NOW);
+    s.write_channel_i64(2, FLUSH_NOW.nanoseconds());
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), FLUSH_NOW.nanoseconds() + 1);
+}
+
 /// @brief it should not read past the index when body and flow writes mix with a named
 /// write.
 TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {
@@ -3424,6 +3528,58 @@ TEST(OnClockTest, PairsTwoChannelsOnOneClock) {
     EXPECT_EQ(d, 1);
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
+}
+
+/// @brief it should pair a series with the time of a clock that the frame holds only as
+/// a time, not among its channels.
+TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    ::x::telem::Frame frame(1);
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 11));
+    frame.times = std::make_unique<std::vector<::x::telem::GroupTime>>();
+    frame.times->push_back({
+        .series = clocked(
+            aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0),
+            11
+        ),
+    });
+    on.s->ingest(frame);
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 1);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
+    // The time is not a sample of the channel of the clock.
+    EXPECT_FALSE(checker.read_series(11).ok);
+}
+
+/// @brief it should pair a series with the time beside the channels that has its own
+/// alignments, over a time among the channels that holds others too.
+TEST(OnClockTest, PrefersTheTimeWithItsOwnAlignments) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    ::x::telem::Frame frame(2);
+    frame.emplace(
+        11,
+        clocked(
+            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
+            11
+        )
+    );
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 2), 11));
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(250)), 2), 11)
+    );
+    on.s->ingest(frame);
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 1);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 250);
+    // The channel of the clock keeps its own samples alone.
+    EXPECT_EQ(checker.read_series(11).data.series.size(), 1);
 }
 
 /// @brief it should pair each part of a data series that a writer split with the part

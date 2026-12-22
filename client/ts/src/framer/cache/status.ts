@@ -19,6 +19,15 @@ export const SUCCESS: status.Crude = {
   message: "Loaded channel data",
 };
 
+export const SUBSCRIBING: status.Crude = { variant: "loading", message: "subscribing" };
+
+export const STREAMING: status.Crude = { variant: "success", message: "streaming" };
+
+export const RECONNECTING: status.Crude = {
+  variant: "warning",
+  message: "reconnecting",
+};
+
 export const READ_FAILED = "Failed to read channel data";
 
 export const NO_HISTORY: status.Crude = {

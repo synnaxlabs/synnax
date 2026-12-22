@@ -18,12 +18,20 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
+
+// partDelChannels are the channels that the writers of a partWorkload write.
+var partDelChannels = []testutil.Channel{
+	{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+	{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
+	{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+}
 
 // partIterSwitches is the number of switches after the delete. The parts that the
 // delete cuts leave the last two heads within them.
@@ -95,16 +103,11 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 	}
 	wl.open(ctx)
 	keys := []cesium.ChannelKey{partDelIndex, partDelData}
-	Expect(wl.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	w := MustSucceed(wl.db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    100 * telem.SecondTS,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	for i := range partDelCommits {
 		stamps := make([]telem.TimeStamp, 10)
@@ -156,6 +159,7 @@ func (wl *partWorkload) nudge(ctx context.Context) {
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    stamp,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(
 		[]cesium.ChannelKey{partDelNudge},
@@ -179,6 +183,7 @@ func (wl *partWorkload) barrier(ctx context.Context) {
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    20_000 * telem.SecondTS,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	Expect(w.Close(ctx)).To(Succeed())
 }

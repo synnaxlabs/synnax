@@ -49,7 +49,14 @@ var _ = Describe("Refused writes across index groups", func() {
 		fs = xfs.NewMem()
 		db = MustOpenContext(cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
+		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
+			TS:           db,
+			Writes:       confluence.NewStream[relay.Response](1000),
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
+		}))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
 			ctx,
 			indexChannel(idx1),
 			dataChannel(data1, idx1),
@@ -57,12 +64,7 @@ var _ = Describe("Refused writes across index groups", func() {
 			dataChannel(data2, idx2),
 			dataChannel(data1b, idx1),
 		)).To(Succeed())
-		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
-			Writes:       confluence.NewStream[relay.Response](1000),
-			RelayStopped: make(chan struct{}),
-			Clock:        xtime.Real,
-		}))
+		svc.SetChannelResolver(tdb)
 	}
 	BeforeEach(func(ctx SpecContext) { setup(ctx) })
 	open := func(

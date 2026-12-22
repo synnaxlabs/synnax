@@ -10,6 +10,7 @@
 package group
 
 import (
+	"context"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -56,13 +57,13 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	where := "in the same group"
+	where := " in the same group"
 	if s.Parent == uuid.Nil() {
-		where = "at the top level"
+		where = ""
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
-		"a %s named '%s' already exists %s",
+		"a %s named %s already exists%s",
 		clash.Holder.Table,
 		s.Name,
 		where,
@@ -97,21 +98,89 @@ func newSiblingIndex(scope resource.Type) siblingIndex {
 			if g.Scope != scope {
 				return Sibling{}, false
 			}
-			s := Sibling{Name: g.Name}
-			if g.Parent == nil {
-				return s, true
-			}
-			if g.Parent.Type != resource.TypeGroup {
-				return Sibling{}, false
-			}
-			parent, err := KeyFromResourceID(*g.Parent)
-			if err != nil {
-				// A raw write can store a malformed key. The group stays out of the
-				// index, so the Core still opens over it.
-				return Sibling{}, false
-			}
-			s.Parent = parent
-			return s, true
+			return siblingOf(*g)
 		},
+	)
+}
+
+// siblingOf returns the place of g among the siblings of its scope, and false when the
+// parent of g is not a group.
+func siblingOf(g Group) (Sibling, bool) {
+	s := Sibling{Name: g.Name}
+	if g.Parent == nil {
+		return s, true
+	}
+	if g.Parent.Type != resource.TypeGroup {
+		return Sibling{}, false
+	}
+	parent, err := KeyFromResourceID(*g.Parent)
+	if err != nil {
+		// A raw write can store a malformed key. The group stays out of the index, so
+		// the Core still opens over it.
+		return Sibling{}, false
+	}
+	s.Parent = parent
+	return s, true
+}
+
+// CheckRename returns the error that Writer.Rename of the group key to name returns for
+// a name that the rule of its scope refuses, or a name that a member or a group beside
+// the group holds, as seen by snap. It returns nil for a name whose holder allowed
+// refuses, so that its answer names no record that the caller cannot see. A nil allowed
+// accepts each record.
+func (s *Service) CheckRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	name string,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var g Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&g).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	if name == g.Name {
+		return nil
+	}
+	stored := g.Name
+	g.Name = name
+	if err := checkName(s.cfg.NameRules, &g); err != nil {
+		return err
+	}
+	if g.Name == stored {
+		return nil
+	}
+	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(g), nil, allowed))
+}
+
+// CheckMove returns the error that Writer.SetParent of the groups keys to the group
+// parent, or to the top for nil, returns for a name that a member or a group in parent
+// holds, or that two of the groups share, as seen by snap. It passes over a name whose
+// holder allowed refuses, as CheckRename does. A nil allowed accepts each record.
+func (s *Service) CheckMove(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+	parent *Key,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var moving []Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&moving).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	for i := range moving {
+		moving[i].Parent = nil
+		if parent != nil {
+			moving[i].Parent = new(ResourceID(*parent))
+		}
+	}
+	return SiblingError(
+		s.CheckArrivals(ctx, snap, ArrivalsOf(moving...), nil, allowed),
 	)
 }

@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -262,15 +263,12 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 		Eventually(disk.waiting).Should(Receive())
 		awaitSwitchArmed(fake)
 		base := fake.Pending()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: lateKey, Index: 1, DataType: telem.Int32T},
-		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1, lateKey},
 			Clock:    1,
 			Start:    3 * (first + gap/2) * telem.SecondTS,
 			Bounded:  true,
+			Types:    testutil.Types(withIndex(1, lateKey, telem.Int32T)...),
 		}))
 		close(disk.release)
 		Eventually(counted(logs, roundDone)).Should(Equal(1))

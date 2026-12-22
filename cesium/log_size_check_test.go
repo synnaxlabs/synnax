@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -60,7 +61,7 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// openClock creates the index clock and opens a writer of it. The commit it returns
+// openClock opens a writer of the index clock. The commit it returns
 // writes the sample at second, commits it, and syncs it, which takes one block of the
 // log.
 func openClock(
@@ -69,15 +70,13 @@ func openClock(
 	clock cesium.ChannelKey,
 ) (*cesium.Writer, func(second telem.TimeStamp) error) {
 	GinkgoHelper()
-	Expect(db.CreateChannel(ctx, cesium.Channel{
-		Key:      clock,
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	})).To(Succeed())
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: []cesium.ChannelKey{clock},
 		Clock:    clock,
 		Start:    telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+		),
 	}))
 	return w, func(second telem.TimeStamp) error {
 		if _, _, err := w.Write(ctx, telem.UnaryFrame(
@@ -93,7 +92,7 @@ func openClock(
 	}
 }
 
-// fillLog creates the index clock and commits one synced sample of it at a time until
+// fillLog commits one synced sample of it at a time until
 // done reports true or the log refuses a commit. It returns the error of done or of the
 // refused commit.
 func fillLog(
@@ -136,7 +135,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -160,7 +158,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				ctx,
 				"",
 				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -171,19 +168,44 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 
 		exhaust := func(ctx SpecContext, db *cesium.DB, end *atomic.Int64) {
 			GinkgoHelper()
+			// Only a key with segments takes an intent, so each key that a delete
+			// below names gets one sample first, before the clock samples of fillLog.
+			channels := make([]testutil.Channel, 400)
+			for i := range channels {
+				channels[i] = testutil.Channel{
+					Key:      cesium.ChannelKey(1000 + i),
+					Index:    1,
+					DataType: telem.Int64T,
+				}
+			}
+			clock := testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+			for batch := range 4 {
+				chs := append(
+					[]testutil.Channel{clock},
+					channels[batch*100:(batch+1)*100]...,
+				)
+				keys := make([]cesium.ChannelKey, len(chs))
+				series := make([]telem.Series, len(chs))
+				start := telem.TimeStamp(batch + 1)
+				for i, ch := range chs {
+					keys[i] = ch.Key
+					series[i] = telem.NewSeriesV[int64](int64(i))
+				}
+				series[0] = telem.NewSeries([]telem.TimeStamp{start})
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    clock.Key,
+					Start:    start,
+					Types:    testutil.Types(chs...),
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
 			Expect(fillLog(ctx, db, 1, func() (bool, error) {
 				return false, nil
 			})).To(full)
 			// The commits stop at the delete reserve, which deletes then fill.
-			channels := make([]cesium.Channel, 400)
-			for i := range channels {
-				channels[i] = cesium.Channel{
-					Key:      cesium.ChannelKey(1000 + i),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-			}
-			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 			var err error
 			for i := 0; err == nil; i++ {
 				Expect(i).To(BeNumerically("<", len(channels)))
@@ -233,21 +255,20 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			const kept = segment.BlockSize / 8
 			disk, db, end, stop := opened(ctx)
 			keys := make([]cesium.ChannelKey, 101)
-			chs := make([]cesium.Channel, len(keys))
+			chs := make([]testutil.Channel, len(keys))
 			for i := range keys {
 				keys[i] = clock + cesium.ChannelKey(i)
-				chs[i] = cesium.Channel{
+				chs[i] = testutil.Channel{
 					Key:      keys[i],
 					Index:    clock,
 					DataType: telem.Int64T,
 				}
 			}
-			chs[0] = cesium.Channel{
+			chs[0] = testutil.Channel{
 				Key:      clock,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			}
-			Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
 			stamps := make([]telem.TimeStamp, kept+2)
 			values := make([]int64, len(stamps))
 			for i := range stamps {
@@ -262,6 +283,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				Channels: keys,
 				Clock:    clock,
 				Start:    telem.SecondTS,
+				Types:    testutil.Types(chs...),
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -309,7 +331,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				return MustSucceed(cesium.Open(
 					ctx, "",
 					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
-					cesium.WithPointerLog(),
 					cesium.WithClock(timer),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithLogFileSize(2*size),

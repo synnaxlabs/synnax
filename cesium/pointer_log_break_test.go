@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -114,6 +115,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		stop      context.CancelFunc
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db, stop, done = nil, nil, nil }) })
@@ -132,7 +134,6 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -151,7 +152,10 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		})
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 	}
 	// syncOnce writes, commits, and syncs one sample at the second at, and returns the
 	// first error.
@@ -161,6 +165,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			Channels: keys,
 			Clock:    idx,
 			Start:    at * telem.SecondTS,
+			Types:    types,
 		})
 		if err != nil {
 			return err
@@ -226,6 +231,7 @@ var _ = Describe("Pointer log breaker", func() {
 		closeDB   func()
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, closeDB = nil, nil, nil }) })
@@ -237,7 +243,6 @@ var _ = Describe("Pointer log breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(logSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -274,7 +279,10 @@ var _ = Describe("Pointer log breaker", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 		values := make([]int64, len(seconds))
@@ -303,6 +311,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    types,
 				}))
 				write(ctx, w, 10, 11)
 				fail.Store(true)
@@ -321,6 +330,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    types,
 				}))
 				write(ctx, w, 10, 11)
 				Expect(w.Sync(ctx)).To(Succeed())
@@ -333,6 +343,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: keys,
 					Clock:    idx,
 					Start:    20 * telem.SecondTS,
+					Types:    types,
 				}))
 				write(ctx, next, 20)
 				Expect(next.Close(ctx)).To(Succeed())
@@ -350,6 +361,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    types,
 				}))
 				write(ctx, w, 10, 11)
 				Expect(w.Sync(ctx)).To(Succeed())
@@ -371,20 +383,23 @@ var _ = Describe("Pointer log breaker", func() {
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			write(ctx, w, 10, 11)
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{idx, data})).To(Succeed())
-			Expect(db.RetrieveChannel(ctx, idx)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", idx),
+				HaveField("Deleted", false),
+			)))
 			// The index waits for its data channel, so one pass that skips it at first
 			// leaves its files.
 			Eventually(db.Keys).Should(BeEmpty())
 			closeDB()
 			open(ctx)
 			for _, key := range keys {
-				Expect(db.RetrieveChannel(ctx, key)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+				Expect(fr.Get(key).Series).To(BeEmpty(), "key %d", key)
 			}
 			Expect(db.Keys()).To(BeEmpty())
 		})
@@ -398,6 +413,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
 					Unstored: true,
+					Types:    types,
 				}))
 				written, _ := MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 				Expect(written.Get(data).Series[0].Alignment.DomainIndex()).To(
@@ -409,15 +425,13 @@ var _ = Describe("Pointer log breaker", func() {
 
 	// createWide creates 100 data channels on idx. It returns their keys after idx, and
 	// series of one sample for each data channel, with room for the stamps first.
-	createWide := func(ctx SpecContext) ([]cesium.ChannelKey, []telem.Series) {
+	createWide := func() ([]cesium.ChannelKey, []telem.Series) {
 		GinkgoHelper()
 		wide := make([]cesium.ChannelKey, 0, 101)
 		wide = append(wide, idx)
 		for range 100 {
 			k := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: k, Index: idx, DataType: telem.Uint8T,
-			})).To(Succeed())
+			types[k] = telem.Uint8T
 			wide = append(wide, k)
 		}
 		series := make([]telem.Series, len(wide))
@@ -429,11 +443,12 @@ var _ = Describe("Pointer log breaker", func() {
 
 	Describe("A writer with many commits before a Sync", func() {
 		It("Should sync its commits on a log with room", func(ctx SpecContext) {
-			wide, series := createWide(ctx)
+			wide, series := createWide()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: wide,
 				Clock:    idx,
 				Start:    1 * telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range commitsOver(2 * logSize) {
 				series[0] = telem.NewSeries([]telem.TimeStamp{
@@ -448,7 +463,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 		It("Should switch logs and reopen after a writer whose last Sync failed",
 			func(ctx SpecContext) {
-				wide, series := createWide(ctx)
+				wide, series := createWide()
 				second := telem.TimeStamp(0)
 				commits := func(w *cesium.Writer, n int) {
 					GinkgoHelper()
@@ -465,6 +480,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: wide,
 					Clock:    idx,
 					Start:    1 * telem.SecondTS,
+					Types:    types,
 				}))
 				commits(failed, 1)
 				Expect(failed.Sync(ctx)).To(Succeed())
@@ -478,6 +494,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: wide,
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
+					Types:    types,
 				}))
 				for range Sweep(2, 5) {
 					commits(w, commitsOver(int64(Sweep(1, 2))*logSize))
@@ -492,7 +509,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 		It("Should reopen after a switch that follows a writer whose last Sync failed",
 			func(ctx SpecContext) {
-				wide, series := createWide(ctx)
+				wide, series := createWide()
 				second := telem.TimeStamp(0)
 				commits := func(w *cesium.Writer, n int) error {
 					for range n {
@@ -517,6 +534,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: wide,
 					Clock:    idx,
 					Start:    1 * telem.SecondTS,
+					Types:    types,
 				}))
 				Expect(commits(failed, 1)).To(Succeed())
 				fail.Store(true)
@@ -529,6 +547,7 @@ var _ = Describe("Pointer log breaker", func() {
 					Channels: wide,
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
+					Types:    types,
 				}))
 				for range Sweep(2, 5) {
 					Expect(commits(w, commitsOver(int64(Sweep(1, 2))*logSize))).

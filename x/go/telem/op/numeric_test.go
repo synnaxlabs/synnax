@@ -49,6 +49,7 @@ var _ = Describe("Numeric", func() {
 		Entry("bytes", telem.BytesT),
 		Entry("json", telem.JSONT),
 		Entry("boolean", telem.BooleanT),
+		Entry("video", telem.VideoT),
 		Entry("unknown", telem.DataType("custom")),
 	)
 })

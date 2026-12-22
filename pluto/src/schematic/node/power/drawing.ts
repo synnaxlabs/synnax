@@ -45,7 +45,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const { round: n, dot, polyline, xy, part, front: F } = Sketch;
+const { round: n, dot, polyline, xy, part, front: F, create: sketch } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -216,22 +216,6 @@ const fan = (x: number, y: number, r: number): string => {
     })
   );
 };
-
-/** MARGIN is the room around a drawing for half its widest stroke. */
-const MARGIN = 1;
-
-const sketch = (
-  shapes: string,
-  [x0, y0, x1, y1]: [number, number, number, number],
-  handles: Sketch.Handle[],
-): Sketch.Sketch => ({
-  shapes,
-  x0: x0 - MARGIN,
-  y0: y0 - MARGIN,
-  x1: x1 + MARGIN,
-  y1: y1 + MARGIN,
-  handles,
-});
 
 /** across places handles 1 and 2 at the ends of a device's conductors along its axis,
  * at y. */

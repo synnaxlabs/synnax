@@ -359,7 +359,6 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 				ctx,
 				"",
 				cesium.WithFS(image), heldIdentity(image),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			)
 			if err != nil {
@@ -451,8 +450,10 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 		) {
 			image := crashed(i32)
 			db, _ := openConverted(ctx, image)
-			Expect(db.RetrieveChannel(ctx, i32)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", i32),
+				HaveField("Deleted", false),
+			)))
 			want := expected(nil)
 			delete(want, i32)
 			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
@@ -472,8 +473,10 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			)
 			Eventually(errs).Should(Receive(MatchError(cesium.ErrDeletesDamaged)))
-			Expect(db.RetrieveChannel(ctx, i32)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", i32),
+				HaveField("Deleted", false),
+			)))
 			want := expected(nil)
 			delete(want, i32)
 			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))

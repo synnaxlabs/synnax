@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -40,19 +41,18 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		fs              *xfs.MemFS
 		db              *cesium.DB
 		idx, data, text cesium.ChannelKey
+		types           map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { fs, db = nil, nil })
+		DeferCleanup(func() { fs, db, types = nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
+		db = DeferCloseContext(openDBOnFS(ctx, fs))
 		stop = StartRun(db.Run)
 		idx, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: text, Index: idx, DataType: telem.StringT,
-		})).To(Succeed())
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
+		types[text] = telem.StringT
 	})
 	stamp := func(i int) telem.TimeStamp {
 		return telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
@@ -60,6 +60,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 	open := func(ctx context.Context, first int, keys ...cesium.ChannelKey) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: append([]cesium.ChannelKey{idx}, keys...),
 			Clock:    idx,
 			Start:    stamp(first),
@@ -152,7 +153,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) {
 					reported = append(reported, err)
 				}),
@@ -164,7 +164,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			)))
 			expectSamples(ctx, re, data, 0, 8192)
 			expectSamples(ctx, re, idx, 0, 8192)
-			again := mustOpenDBOnFS(ctx, image(cp), cesium.WithPointerLog())
+			again := mustOpenDBOnFS(ctx, image(cp))
 			Expect(re.Close(ctx)).To(Succeed())
 			expectSamples(ctx, again, data, 0, 8192)
 			expectSamples(ctx, again, idx, 0, 8192)
@@ -180,7 +180,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(
 					func(err error) { reported = append(reported, err) },
 				),
@@ -199,7 +198,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			checked := mustOpenDBOnFS(
 				ctx,
 				image(cp),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 			)
 			Expect(re.Close(ctx)).To(Succeed())
@@ -215,9 +213,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 	DescribeTable("Should cut only the absent sample after a full block",
 		func(ctx SpecContext, size int64) {
 			peer := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: peer, Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			types[peer] = telem.Int64T
 			session(ctx, 0, 8193, data, peer)
 			cp := image(fs)
 			f := file(cp, data)
@@ -230,7 +226,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				for pass := range 2 {
 					var reports []error
 					opts := []cesium.Option{
-						cesium.WithPointerLog(),
 						cesium.WithErrorHandler(func(err error) {
 							reports = append(reports, err)
 						}),
@@ -296,7 +291,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(
 					func(err error) { reports = append(reports, err) },
 				),
@@ -311,7 +305,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			next := mustOpenDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 			)
 			expectSamples(ctx, next, data, 0, n)
@@ -357,7 +350,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(
 					func(err error) { reports = append(reports, err) },
 				),
@@ -389,7 +381,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(
 					func(err error) { reports = append(reports, err) },
 				),
@@ -412,13 +403,14 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 			tear(fs, data, 96004, true)
 			gate := newReadGateFS(fs)
-			re := mustOpenDBOnFS(ctx, gate, cesium.WithPointerLog())
+			re := mustOpenDBOnFS(ctx, gate)
 			release := sync.OnceFunc(func() { close(gate.g.release) })
 			DeferCleanup(release)
 			gate.arm(channelKeyToPath(idx) + "/")
 			done := make(chan error, 1)
 			go func() {
 				w, err := re.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Clock:    idx,
 					Channels: []cesium.ChannelKey{data},
 					Start:    stamp(20000),
@@ -443,7 +435,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		session(ctx, 1, 10, text, data)
 		cp := image(fs)
 		tear(cp, text, 88044+16, true)
-		re := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+		re := mustOpenDBOnFS(ctx, cp)
 		for _, key := range []cesium.ChannelKey{idx, data, text} {
 			expectSamples(ctx, re, key, 0, 8)
 		}
@@ -454,7 +446,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		cp := image(fs)
 		tear(cp, idx, 112000+4, true)
 		tear(cp, data, 72000+4, true)
-		re := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+		re := mustOpenDBOnFS(ctx, cp)
 		expectSamples(ctx, re, idx, 0, 8192)
 		expectSamples(ctx, re, data, 5000, 8192)
 	})
@@ -469,7 +461,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				re = mustOpenDBOnFS(
 					ctx,
 					image(fs),
-					cesium.WithPointerLog(),
 					cesium.WithReadsChecked(),
 				)
 			} else {
@@ -499,13 +490,12 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		var late cesium.ChannelKey
 		BeforeEach(func(ctx SpecContext) {
 			late = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: late, Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			types[late] = telem.Int64T
 		})
 		backfill := func(ctx context.Context, first, n int) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: []cesium.ChannelKey{late},
 				Clock:    idx,
 				Start:    stamp(first),
@@ -529,7 +519,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := DeferCloseContext(openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) {
 					reported = append(reported, err)
 				}),
@@ -566,6 +555,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				"the second tears",
 			func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Channels: []cesium.ChannelKey{idx, late},
 					Clock:    idx,
 					Start:    stamp(0),
@@ -598,11 +588,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			"Should keep the other key of a backfill of two keys when one tears",
 			func(ctx SpecContext) {
 				other := GenerateChannelKey()
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key: other, Index: idx, DataType: telem.Int64T,
-				})).To(Succeed())
+				types[other] = telem.Int64T
 				session(ctx, 0, 100, data)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Channels: []cesium.ChannelKey{late, other},
 					Clock:    idx,
 					Start:    stamp(0),
@@ -645,8 +634,9 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			session(ctx, 3, 2)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			re := mustOpenDBOnFS(ctx, fs)
 			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Types: types,
 				Clock: idx, Channels: []cesium.ChannelKey{data}, Start: stamp(3),
 			}))
 			MustSucceed2(
@@ -659,7 +649,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			after := openDBOnFS(
 				ctx,
 				cp,
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithErrorHandler(
 					func(err error) { reports = append(reports, err) },
@@ -671,7 +660,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			).Error().
 				To(MatchError(place.ErrCorrupt))
 			expectSamples(ctx, after, idx, 0, 5)
-			second := mustOpenDBOnFS(ctx, image(cp), cesium.WithPointerLog())
+			second := mustOpenDBOnFS(ctx, image(cp))
 			Expect(after.Close(ctx)).To(Succeed())
 			fr := MustSucceed(second.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Len()).To(Equal(int64(3)))
@@ -685,8 +674,9 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			tear(fs, data, 24, true)
-			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			re := mustOpenDBOnFS(ctx, fs)
 			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Types: types,
 				Clock: idx, Channels: []cesium.ChannelKey{idx, data}, Start: stamp(5),
 			}))
 			Expect(w.Close(ctx)).To(Succeed())
@@ -701,17 +691,14 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			session(ctx, 3, 2)
 			first := idx
 			idx = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			types[idx] = telem.TimestampT
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			setIndex(fs, data, idx)
-			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, fs)
 			session(ctx, 3, 2, data)
 			cp := image(fs)
 			tear(cp, first, 40, true)
-			re := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+			re := mustOpenDBOnFS(ctx, cp)
 			expectSamples(ctx, re, first, 0, 0)
 			expectSamples(ctx, re, idx, 3, 5)
 			expectSamples(ctx, re, data, 3, 5)
@@ -737,11 +724,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		GinkgoHelper()
 		session(ctx, 0, 12000, data)
 		other := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: other, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
+		types[other] = telem.Int64T
 		tear(fs, idx, 96004, true)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{other},
 			Start:    stamp(start),
@@ -830,7 +816,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				telem.TimeRange{Start: stamp(3), End: stamp(6)})).To(Succeed())
 			tear(fs, idx, 72, true)
 			session(ctx, 10, 2, data)
-			again := mustOpenDBOnFS(ctx, image(fs), cesium.WithPointerLog())
+			again := mustOpenDBOnFS(ctx, image(fs))
 			for _, d := range []*cesium.DB{db, again} {
 				expectSamples(ctx, d, data, 10, 12)
 				expectSamples(ctx, d, idx, 10, 12)
@@ -854,7 +840,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			re := mustOpenDBOnFS(
 				ctx,
 				fault,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			)
@@ -870,7 +855,12 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				),
 			)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			cfg := cesium.WriterConfig{Clock: idx, Channels: keys, Start: stamp(10)}
+			cfg := cesium.WriterConfig{
+				Types:    types,
+				Clock:    idx,
+				Channels: keys,
+				Start:    stamp(10),
+			}
 			Expect(re.OpenWriter(ctx, cfg)).Error().To(MatchError(fault.fault))
 			Expect(
 				re.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax),

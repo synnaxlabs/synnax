@@ -332,6 +332,18 @@ describe("channel/tree", () => {
       );
     });
 
+    it("says why when another channel holds the new name", async () => {
+      const taken = await createVirtualChannel(client);
+      const ch = await createVirtualChannel(client);
+      await renderChannelTree(hostChannels(ch));
+      await openTreeRowContextMenu(ch.name);
+      fireEvent.click(await screen.findByText("Rename"));
+      commitTextEdit(await awaitTextEditingElement(), taken.name);
+      await screen.findByText(`A channel named ${taken.name} already exists`);
+      expect(screen.queryByText(/^0\.name/)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    });
+
     it("asks before a rename edits a program that names the channel", async () => {
       const ch = await createVirtualChannel(client);
       const program = await createProgram(ch.name);

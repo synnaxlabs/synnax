@@ -24,7 +24,8 @@ remove it and all of its data.
 
 Right-click the channel in the channels toolbar and select **Rename**. Type the new name
 and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change.
+automation, a dialog lists them. Click **Rename** to apply the change. To change the
+description or the data type at the same time, select **Edit channel** instead.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -78,9 +79,6 @@ that Arc cannot read (see [groups and paths](/reference/channels#groups-and-path
 That text keeps the old name and shows an error. Edit it to use the new name. A script
 that uses the old name no longer finds the channel. Update it to the new name.
 
-A calculated channel keeps its `<name>_time` index when you rename it, and the index
-keeps its old name.
-
 <Note.Note variant="info">
   In an Arc editor, **Rename symbol** on a channel name renames the channel in Synnax.
   Synnax then changes the other Arc automations and calculated channels that use the
@@ -91,7 +89,8 @@ keeps its old name.
 
 To make more than one change to a channel, send actions to `dispatch`. The Core applies
 the actions in order, in one transaction. If the Core refuses one action, it applies
-none of them. A `set` action can change only the group and the description of a channel.
+none of them. A `set` action can change only the group, the description, and the data
+type (`data_type`) of a channel.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -213,10 +212,8 @@ matches no channel throws no error.
 - **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
   channels before a delete. After the delete, they fail or show an error, so update them
   first.
-- **Calculated channels** -> deleting the output deletes its calculation. If the output
-  has a virtual index, Synnax deletes that index only if no other channel uses it. The
-  index can still have its original name after a rename. To keep the channel and delete
-  only the calculation, see
+- **Calculated channels** -> deleting the output deletes its calculation. To keep the
+  channel and delete only the calculation, see
   [delete a calculation](/reference/channels/calculated#delete-a-calculation).
 
 To delete the data in a time range and keep the channel, see

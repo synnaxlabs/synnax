@@ -9,6 +9,9 @@
 
 filegroup(
     name = "vectors",
-    srcs = ["vectors.json"],
+    srcs = [
+        "live.json",
+        "vectors.json",
+    ],
     visibility = ["//arc/cpp/stl/join:__pkg__"],
 )

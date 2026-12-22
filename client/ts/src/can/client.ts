@@ -12,9 +12,9 @@ import * as z from "zod";
 
 import { canBus } from "@/can/bus";
 import {
-  type Interface,
-  interfaceZ,
   LIST_INTERFACES_COMMAND_TYPE,
+  type Listing,
+  listingZ,
   SCAN_TYPE,
 } from "@/can/scan";
 import type { rack } from "@/rack";
@@ -26,8 +26,6 @@ const scanSchemas = {
   config: z.record(z.string(), z.unknown()),
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
-
-const listInterfacesResultZ = z.object({ interfaces: z.array(interfaceZ) });
 
 export interface ClientConfig extends canBus.ClientConfig {
   tasks: task.Client;
@@ -49,20 +47,20 @@ export class Client {
   }
 
   /**
-   * Lists the CAN interfaces that the Driver of a rack finds on its host. It opens and
-   * changes no interface.
+   * Lists the CAN interfaces that the Driver of a rack finds on its host. It changes no
+   * interface that a bus uses.
    * @param rack - The key of the rack.
-   * @returns the interfaces in the order that the host gives them.
+   * @returns the interfaces, and why a backend of the Driver could not list some.
    * @throws {NotFoundError} if the rack has no CAN scan task, as on a Driver whose
    * platform has no CAN backend.
-   * @throws the message and description of the reply when the Driver fails to list
-   * the interfaces.
+   * @throws the message and description of the reply when the Driver does not take the
+   * command.
    * @throws once the timeout passes, or when the Driver of the rack stops.
    */
   async listInterfaces(
     rack: rack.Key,
     { timeout = TimeSpan.seconds(10) }: ListInterfacesParams = {},
-  ): Promise<Interface[]> {
+  ): Promise<Listing> {
     const scan = await this.tasks.retrieve({
       type: SCAN_TYPE,
       rack,
@@ -74,6 +72,6 @@ export class Client {
       timeout,
     });
     if (reply.variant === "error") throw status.toError(reply);
-    return listInterfacesResultZ.parse(reply.details.data).interfaces;
+    return listingZ.parse(reply.details.data);
   }
 }

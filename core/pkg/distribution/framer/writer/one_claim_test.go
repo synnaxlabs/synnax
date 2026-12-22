@@ -12,8 +12,7 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -26,17 +25,21 @@ import (
 )
 
 var _ = Describe("One Cesium claim per key", func() {
-	DescribeTable(
+	It(
 		"Should stream an index and its data with one alignment from a writer of the "+
 			"clock while a session of the data channel alone holds it",
-		func(ctx SpecContext, pointerLog bool) {
+		func(ctx SpecContext) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, pointerLog, r)
+			db := mustOpenRelayDB(ctx, r)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			open := func(
 				name string,
@@ -67,18 +70,21 @@ var _ = Describe("One Cesium claim per key", func() {
 			Expect(fr.Get(data).Series).
 				To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
 		},
-		Entry("on the pointer log", true),
 	)
-	DescribeTable(
+	It(
 		"Should store the data of a session that takes control of a data channel "+
-			"from a writer of its clock",
-		func(ctx SpecContext, pointerLog bool, stored types.GomegaMatcher) {
-			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(100))
+			"from a writer of its clock, in one series",
+		func(ctx SpecContext) {
+			db := mustOpenRelayDB(ctx, newTestRelay(100))
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			dataKeys := channel.Keys{channel.Key(data)}
@@ -123,26 +129,22 @@ var _ = Describe("One Cesium claim per key", func() {
 			Expect(authorized).To(BeTrue())
 			Expect(end).To(Equal(15*telem.SecondTS + 1))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			Expect(fr.Get(data).Series).To(stored)
+			Expect(fr.Get(data).Series).
+				To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 7, 8, 9)))
 		},
-		Entry(
-			"on the pointer log, in one series",
-			true,
-			ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 7, 8, 9)),
-		),
 	)
 
 	It("Should make the stamps of a session durable at its sync after a writer of "+
 		"higher authority took its clock", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := openTestDB(ctx, fsys, true)
+		db := openTestDB(ctx, fsys)
 		idx := GenerateChannelKey()
 		vData, aData := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: vData, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: aData, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: vData, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: aData, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		open := func(
 			name string,

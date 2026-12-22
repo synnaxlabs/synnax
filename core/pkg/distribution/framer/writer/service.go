@@ -14,7 +14,9 @@ package writer
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"uuid"
 
@@ -76,13 +78,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
-	// Clocks are the indexes outside Keys that the requests to the writer may carry. On
-	// the pointer log, the service writer takes a series of the index of a stored
-	// channel in Keys, and with it a join of the control of that index, or an end of
-	// the domain of that index, only when Clocks holds the index. It stops with an
-	// error that denies access otherwise. Clocks does not limit the stamps of
-	// AutoIndex, which are the Core's own writes: the API checks access on those
-	// indexes when it opens the writer. The distribution writer ignores Clocks.
+	// Clocks are the indexes outside Keys that the requests to the writer may carry.
+	// The service writer takes a series of the index of a stored channel in Keys, and
+	// with it a join of the control of that index, or an end of the domain of that
+	// index, only when Clocks holds the index. It stops with an error that denies
+	// access otherwise. Clocks does not limit the stamps of AutoIndex, which are the
+	// Core's own writes: the API checks access on those indexes when it opens the
+	// writer. The distribution writer ignores Clocks.
 	//
 	// [OPTIONAL] - Defaults to no indexes.
 	Clocks channel.Keys
@@ -136,7 +138,7 @@ type Config struct {
 	TimeGroups []channel.Keys
 	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
 	// its sample at Start. Samples written ahead of the source wait until the source
-	// commits their stamps. Needs Start and the pointer log layout.
+	// commits their stamps. Needs Start.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
@@ -146,9 +148,18 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
-	// Aligned marks a writer whose caller sets the alignment of each series of a free
-	// channel. The writer keeps those alignments, where it otherwise numbers each
-	// series in a domain of its own.
+	// DataTypes names the data type that the writer writes for a channel of Keys, by
+	// key. A channel with no entry takes its data type at the open. The data type of an
+	// index channel never changes, so its entry must name the type of the index.
+	//
+	// [OPTIONAL] - Defaults to the data type of each channel at the open.
+	DataTypes map[channel.Key]telem.DataType
+	// Aligned marks a calculation session, a writer whose caller sets the alignment,
+	// the time range, and the clock of each series of a free channel. The writer keeps
+	// them, where it otherwise numbers and stamps each series in a domain of its own.
+	// The frames of such a writer may also hold the time series of each clock that a
+	// series names, which go to the relay only. Such a writer holds no channel that
+	// Cesium stores.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Aligned *bool
@@ -232,7 +243,34 @@ func (c Config) Validate() error {
 		"authorities must be a single authority or a slice of authorities with the same length as keys",
 	)
 	v.Exec(c.validateTime)
+	v.Exec(c.validateDataTypes)
 	return v.Error()
+}
+
+// validateDataTypes checks that each entry of c.DataTypes names a known data type for a
+// channel of c.Keys.
+func (c Config) validateDataTypes() error {
+	for _, key := range slices.Sorted(maps.Keys(c.DataTypes)) {
+		var err error
+		switch {
+		case !c.Keys.Contains(key):
+			err = channelInvalid(
+				key,
+				"has a data type, but the writer does not open it",
+			)
+		case c.DataTypes[key] == "":
+			err = channelInvalid(key, "has an empty data type")
+		case telem.CodeOf(c.DataTypes[key]) == telem.DataTypeCodeUnknown:
+			err = channelInvalid(
+				key,
+				"has an unknown data type "+strconv.Quote(string(c.DataTypes[key])),
+			)
+		}
+		if err != nil {
+			return validate.PathedError(err, "data_types")
+		}
+	}
+	return nil
 }
 
 // Override implements config.Config.
@@ -266,6 +304,7 @@ func (c Config) Override(other Config) Config {
 	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
+	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	return c
 }
 
@@ -283,11 +322,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
-	// clock then share one writer, and on the old layout each keeps its own.
-	//
-	// [OPTIONAL] - Defaults to true.
-	PointerLogEnabled *bool
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
@@ -311,7 +345,6 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
-	v.NotNil("pointer_log_enabled", cfg.PointerLogEnabled)
 	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
@@ -321,7 +354,6 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Writes = override.Nil(cfg.Writes, other.Writes)
 	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
-	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
@@ -373,10 +405,7 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(
-		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(true)},
-		cfgs...,
-	)
+	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -457,10 +486,13 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	if len(virtual) > 0 {
 		virtualKeys = make(set.Set[channel.Key], len(virtual))
 		for _, ch := range virtual {
-			virtualKeys.Add(channel.Key(ch.Key))
+			virtualKeys.Add(ch.Key())
 		}
 	}
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
+		return nil, err
+	}
+	if err = checkStoredTypes(cfg, stored); err != nil {
 		return nil, err
 	}
 	var (
@@ -577,67 +609,89 @@ func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error)
 	return release, nil
 }
 
-// resolve returns the Cesium channels of the keys that Cesium stores, the channels of
-// the leased virtual keys, and the records of the free and leased virtual keys.
+// resolve returns the records of the stored keys of keys, the records of the leased
+// virtual keys, and the records of all keys. A key with no record fails as not found.
 func (s *Service) resolve(
 	ctx context.Context,
 	keys channel.Keys,
 ) (
-	stored, virtual []cesium.Channel,
+	stored, virtual []channel.Channel,
 	records map[channel.Key]channel.Channel,
 	err error,
 ) {
-	var (
-		unresolved channel.Keys
-		unstored   map[channel.Key]error
-	)
-	stored = make([]cesium.Channel, 0, len(keys))
-	for _, k := range keys {
-		if k.Free() {
-			unresolved = append(unresolved, k)
-			continue
-		}
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		// Storage reads no channel from a directory that it skipped, so the record of
-		// the key decides, as it does for a key with no directory.
-		if errors.Is(err, cesium.ErrChannelNotFound) ||
-			errors.Is(err, cesium.ErrMetaInvalid) {
-			if unstored == nil {
-				unstored = make(map[channel.Key]error)
-			}
-			unresolved = append(unresolved, k)
-			unstored[k] = err
-			continue
-		}
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		stored = append(stored, ch)
-	}
-	if len(unresolved) == 0 {
-		return stored, nil, nil, nil
-	}
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
 		return nil, nil, nil, errors.New(
-			"cannot open a writer on free or virtual channels: no channel resolver " +
-				"configured",
+			"cannot open a writer: no channel resolver configured",
 		)
 	}
-	if records, err = (*rp).Resolve(ctx, unresolved); err != nil {
+	if records, err = (*rp).Resolve(ctx, keys); err != nil {
 		return nil, nil, nil, err
 	}
-	for _, k := range unresolved {
-		if k.Free() {
-			continue
-		}
+	stored = make([]channel.Channel, 0, len(keys))
+	for _, k := range keys {
 		r, ok := records[k]
-		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, unstored[k]
+		switch {
+		case !ok:
+			return nil, nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+		case k.Free():
+		case r.Virtual:
+			// A session gates a leased virtual channel as shared and unindexed,
+			// whatever an old record holds.
+			virtual = append(virtual, channel.Channel{
+				Leaseholder: r.Leaseholder,
+				LocalKey:    r.LocalKey,
+				Virtual:     true,
+			})
+		default:
+			stored = append(stored, r)
 		}
-		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}
 	return stored, virtual, records, nil
+}
+
+// checkStoredTypes checks that storage can open each channel of stored with the type
+// that cfg.DataTypes names for it. The data type of an index never changes, and Cesium
+// has no segment format for video.
+func checkStoredTypes(cfg Config, stored []channel.Channel) error {
+	for _, ch := range stored {
+		dt, ok := cfg.DataTypes[ch.Key()]
+		if !ok {
+			continue
+		}
+		var err error
+		switch {
+		case ch.IsIndex && dt != ch.DataType:
+			err = errors.Wrapf(
+				validate.ErrValidation,
+				"is an index of type %s, so the writer cannot write it as %s",
+				ch.DataType,
+				dt,
+			)
+		case dt == telem.VideoT:
+			err = errors.Wrap(
+				validate.ErrValidation,
+				"is not virtual, so the writer cannot write it as video",
+			)
+		default:
+			continue
+		}
+		return validate.PathedError(
+			channel.Error{Key: ch.Key(), Err: err},
+			"data_types",
+		)
+	}
+	return nil
+}
+
+// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
+// names for it, so that storage opens each key with the type that the writer writes.
+func withDataTypes(cfg Config, stored []channel.Channel) {
+	for i, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
+			stored[i].DataType = dt
+		}
+	}
 }
 
 // freeIndexesOf returns the index of each free channel in keys whose record has one.

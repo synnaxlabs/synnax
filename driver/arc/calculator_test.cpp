@@ -132,6 +132,35 @@ TEST_F(CalculatorTest, ComputesNestedInDependencyOrder) {
     ASSERT_EQ(frame.at<int64_t>(outer.key, 0), 8);
 }
 
+/// @brief it should stream the index of an indexed input, and give the results of
+/// calculations over the input, one nested in the other, the times of the input.
+TEST_F(CalculatorTest, TimesNestedResultsByTheIndexOfTheInput) {
+    const auto [base, index] = this->create_indexed("calc_timed");
+    const auto inner = this->create_calculated("calc_timed_inner", base.name + " + 1");
+    const auto outer = this->create_calculated("calc_timed_outer", inner.name + " * 2");
+    auto calculator = this->load(outer);
+    EXPECT_EQ(
+        calculator.streamed({outer.key}),
+        std::vector<::arc::types::ChannelKey>(
+            {std::min(base.key, index.key), std::max(base.key, index.key)}
+        )
+    );
+    x::telem::Series data(std::vector<std::int64_t>{3, 4});
+    x::telem::Series time(std::vector<std::int64_t>{100, 200});
+    data.alignment = time.alignment = x::telem::Alignment(1, 0);
+    data.clock = time.clock = index.key;
+    x::telem::Frame frame(base.key, std::move(data));
+    frame.emplace(index.key, std::move(time));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<int64_t>(outer.key, 1), 10);
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 2);
+    for (const auto &[_, series]: *frame.times) {
+        EXPECT_EQ(series.clock, index.key);
+        EXPECT_EQ(series.values<std::int64_t>(), std::vector<std::int64_t>({100, 200}));
+    }
+}
+
 /// @brief it should compute nothing until a frame holds every input of the
 /// calculation.
 TEST_F(CalculatorTest, WaitsForMissingInputs) {
@@ -231,7 +260,7 @@ TEST_F(CalculatorTest, ThrottlesErrors) {
 namespace {
 /// @brief the base channel of the calculations below.
 constexpr ::arc::types::ChannelKey BASE = 1;
-/// @brief the index of every channel below.
+/// @brief the index of BASE, and the clock of every channel below.
 constexpr ::arc::types::ChannelKey INDEX = 2;
 /// @brief a calculated channel that reads BASE.
 constexpr ::arc::types::ChannelKey CALC = 10;
@@ -255,6 +284,22 @@ constexpr ::arc::types::ChannelKey OUTER = 20;
     return p;
 }
 
+std::int64_t secs(const double s) {
+    return static_cast<std::int64_t>(
+        s * static_cast<double>(x::telem::SECOND.nanoseconds())
+    );
+}
+
+/// @brief returns a param named name of kind with value.
+::arc::types::Param
+valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = kind;
+    p.value = std::move(v);
+    return p;
+}
+
 /// @brief returns the compiled calculation of out from in through a node of type op,
 /// such as `neg` for `return -in` or `avg` for `return avg(in)`.
 synnax::arc::Calculation calculation(
@@ -275,7 +320,7 @@ synnax::arc::Calculation calculation(
     write.inputs.push_back(channel_param(out));
     write.outputs.push_back(f64_param(::arc::ir::default_output_param));
     write.channels.write[out] = "channel";
-    synnax::arc::Calculation c{.channel = out};
+    synnax::arc::Calculation c{.channel = out, .primary = in};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on);
@@ -302,8 +347,8 @@ synnax::arc::Calculation calculation(
     return c;
 }
 
-/// @brief loads a calculator for calculations with no Core. BASE, CALC, and OUTER
-/// share INDEX, and CALC and OUTER are virtual, as calculated channels are.
+/// @brief loads a calculator for calculations with no Core. CALC and OUTER are virtual
+/// and have no index, as calculated channels are.
 Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
@@ -323,12 +368,10 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                     {CALC,
                      {.key = CALC,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
                     {OUTER,
                      {.key = OUTER,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
@@ -363,8 +406,8 @@ x::telem::Frame base_frame() {
     return frame;
 }
 
-/// @brief returns the times that frame holds for key at the alignment of its last
-/// series, from the last INDEX series with the same bounds.
+/// @brief returns the times that frame holds beside its channels for the last series of
+/// key: the last time on the clock of that series with the same bounds.
 std::vector<std::int64_t>
 times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
     const x::telem::Series *data = nullptr;
@@ -372,13 +415,11 @@ times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
         if (frame.channels->at(i) == key) data = &frame.series->at(i);
     if (data == nullptr) return {};
     std::vector<std::int64_t> times;
-    for (size_t i = 0; i < frame.size(); i++) {
-        const auto &s = frame.series->at(i);
-        if (frame.channels->at(i) != INDEX || s.alignment != data->alignment ||
-            s.size() != data->size())
-            continue;
-        times = s.values<std::int64_t>();
-    }
+    if (frame.times == nullptr) return times;
+    for (const auto &[_, s]: *frame.times)
+        if (s.clock == data->clock && s.alignment == data->alignment &&
+            s.size() == data->size())
+            times = s.values<std::int64_t>();
     return times;
 }
 
@@ -400,7 +441,7 @@ TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 2), -3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
 }
 
@@ -412,8 +453,87 @@ TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 0), 2.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
+}
+
+/// @brief it should give each value of a windowed average over two frames the stamp
+/// that the Core gives it: the last sample of the window so far. The input and the
+/// results are those of the Operations spec of the calculator of the Core.
+TEST(CalculatorClockTest, StampsAWindowedAverageAsTheCoreDoes) {
+    auto windowed = calculation(BASE, CALC, "avg");
+    windowed.program.nodes.at(1).inputs.push_back(
+        valued_param("duration", ::arc::types::Kind::I64, secs(6))
+    );
+    auto calculator = load_local({windowed});
+    std::vector<std::pair<double, std::int64_t>> got;
+    for (const std::uint32_t start: {0U, 3U}) {
+        std::vector<double> values;
+        std::vector<std::int64_t> stamps;
+        for (std::uint32_t i = start + 1; i <= start + 3; i++) {
+            values.push_back(10.0 * i);
+            stamps.push_back(secs(i));
+        }
+        x::telem::Series data(values), time(stamps);
+        data.alignment = time.alignment = x::telem::Alignment(1, start);
+        data.clock = time.clock = INDEX;
+        x::telem::Frame frame(2);
+        frame.emplace(BASE, std::move(data));
+        frame.emplace(INDEX, std::move(time));
+        calculator.compute(frame);
+        ASSERT_NE(frame.times, nullptr);
+        for (std::size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != CALC) continue;
+            const auto &result = frame.series->at(i);
+            for (const auto &[_, stamp]: *frame.times)
+                if (stamp.alignment == result.alignment && stamp.size() == 1)
+                    got.emplace_back(result.at<double>(0), stamp.at<std::int64_t>(0));
+        }
+    }
+    const std::vector<std::pair<double, std::int64_t>> expected{
+        {20, secs(3)},
+        {30, secs(5)},
+        {60, secs(6)},
+    };
+    EXPECT_EQ(got, expected);
+}
+
+/// @brief it should give each result the clock and the time of the newest series of the
+/// primary input that names a clock, and keep that clock for a series that names none.
+TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
+    );
+    x::telem::Alignment alignment(1, 0);
+    for (const auto &[clock, expected]:
+         std::vector<std::pair<std::uint32_t, std::uint32_t>>{
+             {INDEX, INDEX},
+             {0, INDEX},
+             {INDEX + 1, INDEX + 1},
+         }) {
+        auto data = x::telem::Series(std::vector<double>{1, 2});
+        data.clock = clock;
+        data.alignment = alignment;
+        x::telem::Frame frame(BASE, std::move(data));
+        if (clock != 0) {
+            auto time = x::telem::Series(
+                std::vector{x::telem::Timestamp(clock), x::telem::Timestamp(clock + 1)}
+            );
+            time.clock = clock;
+            time.alignment = alignment;
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
+        alignment += x::telem::Alignment(2);
+        calculator.compute(frame);
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
+            const auto times = times_of(frame, key);
+            ASSERT_EQ(times.size(), 2);
+            if (clock != 0) {
+                EXPECT_EQ(times, std::vector<std::int64_t>({clock, clock + 1}));
+            }
+        }
+    }
 }
 
 /// @brief it should give the result of a calculation that reads another calculated
@@ -427,38 +547,19 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
     ASSERT_EQ(frame.at<double>(OUTER, 2), 3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(clocks_of(frame, OUTER), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(
-        clocks_of(frame, INDEX),
-        std::vector<std::uint32_t>({INDEX, INDEX, INDEX})
-    );
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
 }
 
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, and the virtual JOINED on A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, and JOINED on the clock of A_INDEX, which the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey JOINED = 110;
-
-std::int64_t secs(const double s) {
-    return static_cast<std::int64_t>(
-        s * static_cast<double>(x::telem::SECOND.nanoseconds())
-    );
-}
-
-/// @brief returns a param named name of kind with value.
-::arc::types::Param
-valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type.kind = kind;
-    p.value = std::move(v);
-    return p;
-}
 
 /// @brief returns an on node keyed key over ch.
 ::arc::ir::Node on_node(const std::string &key, const ::arc::types::ChannelKey ch) {
@@ -476,7 +577,7 @@ valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::js
 /// as the Core compiles a calculation over channels of two clocks.
 synnax::arc::Calculation
 join_calculation(const ::arc::types::ChannelKey second, const bool arrival = false) {
-    synnax::arc::Calculation c{.channel = JOINED};
+    synnax::arc::Calculation c{.channel = JOINED, .primary = A};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));
@@ -527,13 +628,12 @@ join_calculation(const ::arc::types::ChannelKey second, const bool arrival = fal
     return c;
 }
 
-/// @brief what the hooks of a join calculator heard, and the clock that it reads.
+/// @brief what the hooks of a join calculator heard.
 struct Heard {
     std::mutex mu;
     std::vector<::arc::runtime::state::ChannelDigest> reads;
     std::vector<common::Warning> warnings;
-    std::vector<common::Warning> stale;
-    std::int64_t now = 0;
+    std::vector<common::Warning> missing;
 };
 
 /// @brief loads a calculator of calculations with no Core, with read as its read of
@@ -580,7 +680,6 @@ Calculator load_joined(
                     {JOINED,
                      {.key = JOINED,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = A_INDEX,
                       .is_virtual = true,
                       .name = "joined"}},
             };
@@ -590,7 +689,6 @@ Calculator load_joined(
                 found.push_back(all.at(key));
             return {found, x::errors::NIL};
         },
-        .now = [heard] { return x::telem::Timestamp(heard->now); },
         .report = [](const std::string &, const std::string &) {},
     };
     Calculator::Hooks hooks{
@@ -601,17 +699,18 @@ Calculator load_joined(
                 std::lock_guard lock(heard->mu);
                 heard->warnings.push_back(w);
             },
-        .stale = [heard](const common::Warning &w) { heard->stale.push_back(w); },
+        .missing = [heard](const common::Warning &w) { heard->missing.push_back(w); },
     };
     if (read)
         hooks.read = [heard, read = std::move(read)](
-                         const ::arc::runtime::state::ChannelDigest &ch
+                         const ::arc::runtime::state::ChannelDigest &ch,
+                         const x::telem::Timestamp at
                      ) {
             {
                 std::lock_guard lock(heard->mu);
                 heard->reads.push_back(ch);
             }
-            return read(ch);
+            return read(ch, at);
         };
     return ASSERT_NIL_P(Calculator::load(calculations, cfg, std::move(hooks)));
 }
@@ -657,6 +756,7 @@ x::telem::Frame
 b_stored(const std::vector<double> &values, const std::vector<double> &seconds) {
     x::telem::Frame frame(2);
     add(frame, B, B_INDEX, values, seconds, 0);
+    frame.add_index_times();
     return frame;
 }
 
@@ -702,9 +802,9 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [asked = std::make_shared<std::promise<void>>(std::move(asked))](
-            const ::arc::runtime::state::ChannelDigest &
-        ) {
+        [asked = std::make_shared<std::promise<void>>(
+             std::move(asked)
+         )](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
             asked->set_value();
             return std::pair{x::telem::Frame(), x::errors::NIL};
         }
@@ -714,7 +814,6 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
         asked_future.wait_for(std::chrono::seconds(0)),
         std::future_status::timeout
     );
-    heard->now = secs(18);
     auto frame = a_frame({1}, {18}, 0);
     calculator.compute(frame);
     ASSERT_EQ(
@@ -736,19 +835,200 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
         {join_calculation(B)},
         heard,
         [gate = release.get_future().share()](
-            const ::arc::runtime::state::ChannelDigest &
+            const ::arc::runtime::state::ChannelDigest &,
+            x::telem::Timestamp
         ) {
             gate.wait();
             return std::pair{b_history(), x::errors::NIL};
         }
     );
-    heard->now = secs(18);
     std::uint64_t align = 0;
     auto first = a_frame({18}, {18}, align++);
     calculator.compute(first);
     EXPECT_TRUE(joined_of(first).empty());
     release.set_value();
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief returns a read of stored samples of B at 2 to 18 s, valued as their seconds:
+/// before holds those up to 10 s, and after the others.
+Calculator::ReadStored
+b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
+    auto frame = std::make_shared<x::telem::Frame>(4);
+    double at = 2;
+    std::uint64_t alignment = 0;
+    for (const auto *part: {&before, &after}) {
+        std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(part->size());
+        for (size_t i = 0; i < part->size(); i++)
+            stamps.emplace_back(secs(at++));
+        x::telem::Series time(stamps);
+        time.alignment = x::telem::Alignment(1, alignment);
+        time.clock = B_INDEX;
+        auto data = part->deep_copy();
+        data.alignment = time.alignment;
+        data.clock = B_INDEX;
+        frame->emplace(B, std::move(data));
+        frame->emplace(B_INDEX, std::move(time));
+        alignment += part->size();
+    }
+    frame->add_index_times();
+    return [frame](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+        return std::pair{frame->deep_copy(), x::errors::NIL};
+    };
+}
+
+/// @brief returns the values from first to last as numbers of type T.
+template<typename T>
+std::vector<T> numbers(const int first, const int last) {
+    std::vector<T> values;
+    for (int i = first; i <= last; i++)
+        values.push_back(static_cast<T>(i));
+    return values;
+}
+
+/// @brief it should hold the newest stored sample of an input whose data type changed
+/// inside the stored samples.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfTwoTypes) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<double>(11, 18))
+        )
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should convert the stored samples of an input that all have the data type
+/// from before a change.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfAnOlderType) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<float>(11, 18))
+        )
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should hold the newest stored sample before the first stamp of the primary
+/// when a later one is stamped in the future, and that one from its stamp on.
+TEST(CalculatorJoinTest, HoldsAStoredSampleOfTheFutureFromItsStampOn) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+            return std::pair{b_stored({5, 6}, {10, 3600}), x::errors::NIL};
+        }
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{5});
+    auto frame = a_frame({1, 2}, {3599, 3600}, align);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), (std::vector<double>{5, 6}));
+}
+
+/// @brief it should give no output before the oldest sample that the read of an input
+/// returns when the primary is further behind, and then join from there on.
+TEST(CalculatorJoinTest, JoinsFromTheOldestLoadedSampleWhenThePrimaryIsFarBehind) {
+    // The read keeps the newest samples up to its limit, so it can start after the
+    // primary.
+    constexpr size_t oldest = 4464;
+    std::vector<double> values;
+    std::vector<double> seconds;
+    for (size_t i = oldest; i < oldest + common::MOST_SAMPLES; i++) {
+        values.push_back(static_cast<double>(i));
+        seconds.push_back(100 + static_cast<double>(i) * 0.001);
+    }
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [values,
+         seconds](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+            return std::pair{b_stored(values, seconds), x::errors::NIL};
+        }
+    );
+    std::uint64_t align = 0;
+    auto first = a_frame({1}, {50}, align++);
+    calculator.compute(first);
+    EXPECT_TRUE(joined_of(first).empty());
+    // Half a step off the stamps of B, so rounding cannot change the held sample.
+    EXPECT_EQ(
+        compute_until_joined(calculator, 104.0005, align),
+        std::vector<double>{oldest}
+    );
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should warn when a stored sample comes without its time, and hold none.
+TEST(CalculatorJoinTest, WarnsOfAStoredSampleWithoutItsTime) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+            auto frame = b_stored({5}, {10});
+            frame.times.reset();
+            return std::pair{std::move(frame), x::errors::NIL};
+        }
+    );
+    std::uint64_t align = 0;
+    for (int i = 0; i < 5000; i++) {
+        auto frame = a_frame({1}, {18 + i * 0.001}, align++);
+        calculator.compute(frame);
+        EXPECT_TRUE(joined_of(frame).empty());
+        std::lock_guard lock(heard->mu);
+        if (!heard->warnings.empty()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->warnings.size(), 1U);
+    EXPECT_EQ(
+        heard->warnings[0].description,
+        "joined holds no stored sample of b until its first live sample. The Core sent "
+        "stored samples of b without their time."
+    );
+}
+
+/// @brief it should hold no stored sample when the newest one does not convert to the
+/// data type of the input, and join the input from its first live sample.
+TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<double>(2, 10)),
+            x::telem::Series(std::vector<std::string>(8, "text"))
+        )
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {19 + i * 0.001}, i);
+        calculator.compute(frame);
+        EXPECT_TRUE(joined_of(frame).empty());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    auto frame = a_frame({1}, {30}, 100);
+    add(frame, B, B_INDEX, {7}, {30}, 0);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{7});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
 }
@@ -760,7 +1040,7 @@ TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
     auto calculator = load_joined(
         {join_calculation(B)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &) {
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
             return std::pair{
                 x::telem::Frame(),
                 x::errors::Error(x::errors::UNEXPECTED, "the Core is away.")
@@ -799,7 +1079,8 @@ TEST(CalculatorJoinTest, NeverWaitsForAReadThatDoesNotReturn) {
             {join_calculation(B)},
             heard,
             [gate = release.get_future().share()](
-                const ::arc::runtime::state::ChannelDigest &
+                const ::arc::runtime::state::ChannelDigest &,
+                x::telem::Timestamp
             ) {
                 gate.wait();
                 return std::pair{x::telem::Frame(), x::errors::NIL};
@@ -813,68 +1094,64 @@ TEST(CalculatorJoinTest, NeverWaitsForAReadThatDoesNotReturn) {
     release.set_value();
 }
 
-/// @brief it should set the stale warning when an input goes stale once the join
-/// settles, and clear it after a compute with output and no stale input.
-TEST(CalculatorJoinTest, SetsAndClearsTheStaleWarning) {
-    auto heard = std::make_shared<Heard>();
-    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
-    std::uint64_t align = 0;
-    const auto step = [&](const int s, const bool with_b) {
-        heard->now = secs(s);
-        auto frame = a_frame({static_cast<double>(s)}, {static_cast<double>(s)}, align);
-        if (with_b)
-            add(frame,
-                B,
-                B_INDEX,
-                {static_cast<double>(s)},
-                {static_cast<double>(s)},
-                align);
-        align++;
-        calculator.compute(frame);
-        return joined_of(frame);
-    };
-    for (int s = 0; s < 6; s++)
-        EXPECT_EQ(step(s, true), std::vector<double>{static_cast<double>(s)});
-    ASSERT_EQ(heard->stale.size(), 1U);
-    EXPECT_TRUE(heard->stale[0].empty());
-    for (int s = 6; s < 9; s++)
-        EXPECT_EQ(step(s, false), std::vector<double>{5});
-    EXPECT_EQ(heard->stale.size(), 1U);
-    for (int s = 9; s < 12; s++)
-        EXPECT_TRUE(step(s, false).empty());
-    ASSERT_EQ(heard->stale.size(), 2U);
-    EXPECT_EQ(heard->stale[1].message, "Input stale");
-    EXPECT_EQ(
-        heard->stale[1].description,
-        "b has no sample within its hold limit of 3s, so joined has no output."
-    );
-    EXPECT_EQ(step(12, true), std::vector<double>{12});
-    ASSERT_EQ(heard->stale.size(), 3U);
-    EXPECT_TRUE(heard->stale[2].empty());
+/// @brief computes a frame of A, and of B when with_b is true, with one sample each,
+/// stamped and valued at second s, and returns the values of JOINED.
+std::vector<double> step(Calculator &calculator, const int s, const bool with_b) {
+    const std::vector<double> at{static_cast<double>(s)};
+    auto frame = a_frame(at, at, s);
+    if (with_b) add(frame, B, B_INDEX, at, at, s);
+    calculator.compute(frame);
+    return joined_of(frame);
 }
 
-/// @brief it should clear the stale warning at the first compute of a reloaded
-/// calculator that has no join.
-TEST(CalculatorJoinTest, ClearsTheStaleWarningWhenAReloadDropsTheJoin) {
+/// @brief it should hold the last value of an input that goes quiet, for as long as
+/// the primary goes on, with no warning.
+TEST(CalculatorJoinTest, HoldsTheLastValueOfAQuietInput) {
     auto heard = std::make_shared<Heard>();
     auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
-    std::uint64_t align = 0;
-    for (int s = 0; s < 12; s++) {
-        const auto sec = static_cast<double>(s);
-        heard->now = secs(sec);
-        auto frame = a_frame({sec}, {sec}, align);
-        if (s < 6) add(frame, B, B_INDEX, {sec}, {sec}, align);
-        align++;
-        calculator.compute(frame);
-    }
-    ASSERT_EQ(heard->stale.size(), 2U);
-    EXPECT_EQ(heard->stale[1].message, "Input stale");
+    for (int s = 0; s < 6; s++)
+        EXPECT_EQ(step(calculator, s, true), std::vector{static_cast<double>(s)});
+    for (int s = 6; s < 60; s++)
+        EXPECT_EQ(step(calculator, s, false), std::vector<double>{5});
+    EXPECT_EQ(step(calculator, 7200, false), std::vector<double>{5});
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_TRUE(heard->missing[0].empty());
+}
+
+/// @brief it should set the missing warning at the fourth compute with an input that
+/// has no value, and clear it at the first output.
+TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    for (int s = 0; s < 3; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    EXPECT_TRUE(heard->missing.empty());
+    for (int s = 3; s < 6; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(heard->missing[0].message, "Input has no value");
+    EXPECT_EQ(
+        heard->missing[0].description,
+        "b has no value yet, so joined has no output."
+    );
+    EXPECT_EQ(step(calculator, 6, true), std::vector<double>{6});
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[1].empty());
+}
+
+/// @brief it should clear the missing warning at the first compute of a reloaded
+/// calculator that has no join.
+TEST(CalculatorJoinTest, ClearsTheMissingWarningWhenAReloadDropsTheJoin) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    for (int s = 0; s < 4; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_FALSE(heard->missing[0].empty());
     auto reloaded = load_joined({calculation(A, JOINED, "neg")}, heard, nullptr);
-    auto frame = a_frame({12}, {12}, align);
-    reloaded.compute(frame);
-    EXPECT_EQ(joined_of(frame), std::vector<double>{-12});
-    ASSERT_EQ(heard->stale.size(), 3U);
-    EXPECT_TRUE(heard->stale[2].empty());
+    EXPECT_EQ(step(reloaded, 4, false), std::vector<double>{-4});
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[1].empty());
 }
 
 /// @brief it should join an arrival-timed input by its newest sample, and read no
@@ -884,11 +1161,10 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     auto calculator = load_joined(
         {join_calculation(V, true)},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &) {
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
             return std::pair{x::telem::Frame(), x::errors::NIL};
         }
     );
-    heard->now = secs(10);
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     x::telem::Series v(std::vector{4.0});
     frame.emplace(V, std::move(v));
@@ -899,13 +1175,42 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     EXPECT_TRUE(heard->reads.empty());
 }
 
+/// @brief it should keep the time of a joined calculation out of the index series of
+/// the frame when the join gives its output after a read of stored samples lands.
+TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
+            return std::pair{b_history(), x::errors::NIL};
+        }
+    );
+    std::vector<double> joined;
+    for (std::uint64_t i = 0; i < 5000 && joined.empty(); i++) {
+        const auto at = 18 + static_cast<double>(i) * 0.001;
+        auto frame = a_frame({at}, {at}, i);
+        calculator.compute(frame);
+        joined = joined_of(frame);
+        std::vector<std::int64_t> stamps;
+        for (const auto &[key, series]: frame) {
+            if (key != A_INDEX) continue;
+            const auto held = series.values<std::int64_t>();
+            stamps.insert(stamps.end(), held.begin(), held.end());
+        }
+        ASSERT_EQ(stamps, std::vector{secs(at)});
+        if (joined.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_FALSE(joined.empty());
+}
+
 /// @brief it should read no stored sample for a calculation with no join.
 TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto heard = std::make_shared<Heard>();
     auto calculator = load_joined(
         {calculation(A, JOINED, "neg")},
         heard,
-        [](const ::arc::runtime::state::ChannelDigest &) {
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp) {
             return std::pair{x::telem::Frame(), x::errors::NIL};
         }
     );
@@ -915,7 +1220,7 @@ TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->reads.empty());
-    ASSERT_EQ(heard->stale.size(), 1U);
-    EXPECT_TRUE(heard->stale[0].empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_TRUE(heard->missing[0].empty());
 }
 }

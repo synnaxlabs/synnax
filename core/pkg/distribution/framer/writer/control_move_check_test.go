@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -36,12 +37,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-func indexChannel(key channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), IsIndex: true, DataType: telem.TimestampT}
+func indexChannel(key channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{
+		Key:      uint32(key),
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}
 }
 
-func dataChannel(key, idx channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
+func dataChannel(key, idx channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{
+		Key:      uint32(key),
+		Index:    uint32(idx),
+		DataType: telem.Int64T,
+	}
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
@@ -165,7 +174,14 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),
 		))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
+		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
+			TS:           db,
+			Writes:       confluence.NewStream[relay.Response](100),
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
+		}))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
 			ctx,
 			indexChannel(idxA),
 			dataChannel(dataA, idxA),
@@ -173,12 +189,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			indexChannel(idxB),
 			dataChannel(dataB, idxB),
 		)).To(Succeed())
-		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
-			Writes:       confluence.NewStream[relay.Response](100),
-			RelayStopped: make(chan struct{}),
-			Clock:        xtime.Real,
-		}))
+		svc.SetChannelResolver(tdb)
 	})
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
