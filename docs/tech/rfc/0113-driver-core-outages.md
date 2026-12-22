@@ -561,7 +561,7 @@ of these phases take their blockers from this table too.
 | 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
 | 15    | Reuse a stored certificate for an OPC UA pin               | `driver/opcua`                                                                                                               | -                  |
 | 16    | Write task statuses to the Core in the background          | `driver/task`, `driver/rack`                                                                                                 | -                  |
-| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `driver/rack`                                                                                    | 14, 16             |
+| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `integration/framework`                                                                          | 14, 16             |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.
