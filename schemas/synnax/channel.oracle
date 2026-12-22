@@ -44,8 +44,8 @@ LocalKey uint20 {
 
 Name = string {
     @doc value """
-        is a human-readable name for a channel. It can hold any visible text, but no
-        '.' and no invisible character. A name is unique in its group.
+        is a human-readable name for a channel. It can hold any visible text, but no '.'
+        and no invisible character. A name is unique in its group.
     """
     @go output "core/pkg/service/channel"
 }
