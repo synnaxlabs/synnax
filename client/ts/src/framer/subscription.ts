@@ -146,7 +146,11 @@ export interface Snapshot {
  * close.
  */
 export interface Subscription {
-  /** @returns the samples of the channel. The channel must be in the request. */
+  /**
+   * @returns the samples of the channel. For a video request, each new snapshot takes
+   * the unread samples, so a channel has one reader. The channel must be in the
+   * request.
+   */
   value: (key: channel.Key) => Snapshot;
   /**
    * @returns the Core's stamp of the channel's sample at alignment, else null. Points
