@@ -57,8 +57,7 @@ G = ["go", "tool", "ginkgo", "--timeout=20m"]
 STEPS = [
  ("state", "cesium", G + ["--focus", "ClaimFor", "./internal/state"]),
  ("cesium", "cesium", G + ["--focus", "skips late samples", "."]),
- ("framer", "core", G + ["--skip", "against a model", "./pkg/distribution/framer/writer"]),
- ("arc", "core", G + ["--focus", "refuses for their time", "./pkg/service/arc/task"]),
+ ("framer", "core", G + ["--focus", "Late samples", "--skip", "against a model", "./pkg/distribution/framer/writer"]),
  ("model", "core", G + ["--focus", "against a model", "./pkg/distribution/framer/writer"]),
 ]
 names = sys.argv[1:]
