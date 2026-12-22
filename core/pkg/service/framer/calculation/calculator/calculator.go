@@ -98,8 +98,8 @@ func (s *joinState) addStale(stale []join.Stale) {
 }
 
 // TimeKeys gives each calculator of a graph a key of its own for the time of its output
-// in the frames that the calculators of the graph share. No channel has such a key, so
-// a
+// in the frames that the calculators of the graph share. No channel has such a key, as
+// the key of a channel holds its node, which is never 0, above the low 20 bits. So a
 // calculator that reads the clock takes no such time for new samples of it. The zero
 // value is ready to use.
 type TimeKeys struct{ last uint32 }
