@@ -48,26 +48,34 @@ held_slots() {
     echo "${held# }"
 }
 
-# Reads process IDs, one on each line, and prints the CPU use, name, and folder of each.
-# It leaves out the arguments, which can hold a secret, as the log is public.
-describe() {
-    local pid
-    while read -r pid; do
-        ps -o pid=,pcpu=,comm= -p "$pid" | tr -d '\n' || continue
-        echo " in $(readlink "/proc/$pid/cwd" || echo "an unknown folder")"
+# Adds the folder of the process to each line, which starts with a process ID.
+add_folders() {
+    local pid rest
+    while read -r pid rest; do
+        echo "$pid $rest in $(readlink "/proc/$pid/cwd" || echo "an unknown folder")"
     done 2> /dev/null
 }
 
-# Prints the processes that keep the slots in $1.
+# Prints the processes that keep the slots in $1. It leaves out the arguments, which can
+# hold a secret, as the log is public.
 holders() {
     local slot
     for slot in $1; do
         fuser "$dir/slots/$slot" 2> /dev/null | xargs -n 1 || true
-    done | sort -un | describe
+    done | sort -un | while read -r pid; do
+        ps -o pid=,stat=,pcpu=,comm= -p "$pid" || true
+    done | add_folders
 }
 
+# Prints the 5 processes that use the most CPU now, and up to 5 more that wait on a
+# disk, which add to the load but use no CPU. Only the second sample of top is current.
 busiest() {
-    ps -eo pid= --sort=-pcpu | head -n 5 | describe
+    top -b -n 2 -d 1 -o %CPU | awk '
+        $1 == "PID" { sample++; shown = waiting = 0; next }
+        sample < 2 || NF < 12 { next }
+        shown < 5 { shown++; print $1, $8, $9, $12; next }
+        $8 == "D" && waiting < 5 { waiting++; print $1, $8, $9, $12 }
+    ' | add_folders
 }
 
 # A workflow command ends at a newline, so %0A puts each line of $1 on a line.
@@ -118,8 +126,8 @@ wait_idle() {
                 "1-minute load of server-2 is $load (the limit is $max_load)," \
                 "and the factory-bench slots held are: ${held:-none}. The" \
                 "factory-bench jobs:%0A$(escape "${jobs:-none}")%0AThe processes" \
-                "that hold the slots (PID, CPU %):%0A$(escape "${holding:-none}")" \
-                "%0AThe busiest processes (PID, CPU %):%0A$(escape "${busy:-none}")"
+                "that hold the slots (PID, state, CPU %):%0A$(escape "${holding:-none}")" \
+                "%0AThe busiest processes (PID, state, CPU %):%0A$(escape "${busy:-none}")"
             exit 1
         fi
         echo "Waiting: the 1-minute load is $load, and the slots held are:" \
