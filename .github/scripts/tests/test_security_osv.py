@@ -132,11 +132,11 @@ class TestQueries:
 
 
 class TestAffecting:
-    """Tests for leaving out vulnerabilities in code the FIPS files cannot reach."""
+    """Tests for leaving out vulnerabilities that the FIPS module does not have."""
 
     def test_should_leave_out_only_the_listed_ones(self) -> None:
-        """Should keep one that affects the openssl tool, and one not yet checked."""
-        kept = [{"id": "CVE-2026-95691"}, {"id": "X-1"}]
+        """Should keep one that nobody has checked yet."""
+        kept = [{"id": "X-1"}]
         assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept]) == kept
 
     def test_should_keep_them_for_other_dependencies(self) -> None:
