@@ -160,7 +160,7 @@ func validateSeriesDataType(k channel.Key, cDt telem.DataType, s telem.Series) e
 // of the header can trust it.
 func validateVideo(k channel.Key, s telem.Series) error {
 	for sample := range s.Samples() {
-		if _, err := telem.DecodeVideoFrame(sample); err != nil {
+		if _, err := telem.DecodeVideoSample(sample); err != nil {
 			return distchannel.Error{Key: k, Err: err}
 		}
 	}

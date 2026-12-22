@@ -22,8 +22,8 @@ const (
 	videoKeyframeFlag = 1 << 0
 )
 
-// VideoFrame is one frame of encoded video, the content of a sample of VideoT.
-type VideoFrame struct {
+// VideoSample is one frame of encoded video, the content of a sample of VideoT.
+type VideoSample struct {
 	// Data is one access unit in Annex B form. That of a keyframe starts with the
 	// parameter sets that a decoder needs.
 	Data []byte
@@ -33,29 +33,29 @@ type VideoFrame struct {
 	Keyframe bool
 }
 
-// DecodeVideoFrame returns the frame in sample, one sample of VideoT. The data of the
+// DecodeVideoSample returns the frame in sample, one sample of VideoT. The data of the
 // frame aliases sample. It returns an error wrapping validate.ErrValidation when sample
 // is shorter than its header, sets an unknown flag, or names an unknown codec.
-func DecodeVideoFrame(sample []byte) (VideoFrame, error) {
+func DecodeVideoSample(sample []byte) (VideoSample, error) {
 	if len(sample) < videoHeaderSize {
-		return VideoFrame{}, errors.Wrapf(
+		return VideoSample{}, errors.Wrapf(
 			validate.ErrValidation,
 			"a video sample starts with a %d-byte header, but this one has %d bytes",
 			videoHeaderSize, len(sample),
 		)
 	}
 	if sample[0]&^videoKeyframeFlag != 0 {
-		return VideoFrame{}, errors.Wrapf(
+		return VideoSample{}, errors.Wrapf(
 			validate.ErrValidation, "a video sample has unknown flags %#02x", sample[0],
 		)
 	}
 	codec := VideoCodec(sample[1])
 	if !codec.IsValid() {
-		return VideoFrame{}, errors.Wrapf(
+		return VideoSample{}, errors.Wrapf(
 			validate.ErrValidation, "a video sample has unknown codec %d", sample[1],
 		)
 	}
-	return VideoFrame{
+	return VideoSample{
 		Data:     sample[videoHeaderSize:],
 		Codec:    codec,
 		Keyframe: sample[0]&videoKeyframeFlag != 0,

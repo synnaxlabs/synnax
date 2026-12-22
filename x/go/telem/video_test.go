@@ -37,9 +37,9 @@ type videoVectors struct {
 	} `json:"invalid"`
 }
 
-var _ = Describe("VideoFrame", func() {
+var _ = Describe("VideoSample", func() {
 	var vectors videoVectors
-	file := MustSucceed(os.ReadFile("../../testdata/telem/video_frame.json"))
+	file := MustSucceed(os.ReadFile("../../testdata/telem/video_sample.json"))
 	Expect(json.Unmarshal(file, &vectors)).To(Succeed())
 	Expect(vectors.Frames).ToNot(BeEmpty())
 	Expect(vectors.Invalid).ToNot(BeEmpty())
@@ -47,7 +47,7 @@ var _ = Describe("VideoFrame", func() {
 	for _, v := range vectors.Frames {
 		It("Should decode "+v.Name, func() {
 			sample := MustSucceed(hex.DecodeString(v.Sample))
-			Expect(telem.DecodeVideoFrame(sample)).To(Equal(telem.VideoFrame{
+			Expect(telem.DecodeVideoSample(sample)).To(Equal(telem.VideoSample{
 				Data:     MustSucceed(hex.DecodeString(v.Data)),
 				Codec:    v.Codec,
 				Keyframe: v.Keyframe,
@@ -58,7 +58,7 @@ var _ = Describe("VideoFrame", func() {
 	for _, v := range vectors.Invalid {
 		It("Should refuse to decode "+v.Name, func() {
 			sample := MustSucceed(hex.DecodeString(v.Sample))
-			Expect(telem.DecodeVideoFrame(sample)).Error().To(SatisfyAll(
+			Expect(telem.DecodeVideoSample(sample)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(v.Error)),
 			))
@@ -66,7 +66,7 @@ var _ = Describe("VideoFrame", func() {
 	}
 
 	It("Should refuse a sample with an unknown flag", func() {
-		Expect(telem.DecodeVideoFrame([]byte{0b11, 1, 0})).Error().To(SatisfyAll(
+		Expect(telem.DecodeVideoSample([]byte{0b11, 1, 0})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("unknown flags 0x03")),
 		))

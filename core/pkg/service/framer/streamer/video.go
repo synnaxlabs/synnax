@@ -322,7 +322,7 @@ func fromKeyframe(s telem.Series) (telem.Series, bool) {
 		if n == 0 {
 			return telem.Series{}, false
 		}
-		if f, err := telem.DecodeVideoFrame(sample); err == nil && f.Keyframe {
+		if f, err := telem.DecodeVideoSample(sample); err == nil && f.Keyframe {
 			s.Data = s.Data[offset:]
 			s.Alignment = s.Alignment.AddSamples(index)
 			return s, true

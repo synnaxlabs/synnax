@@ -947,8 +947,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			res := next(s)
 			Expect(res.Missed).To(BeFalse())
-			var out [][]byte
-			for _, series := range res.Frame.Get(s.video).Series {
+			held := res.Frame.Get(s.video).Series
+			out := make([][]byte, 0, len(held))
+			for _, series := range held {
 				out = append(out, series.Unmarshal[[]byte]()...)
 			}
 			return out
