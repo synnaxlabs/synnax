@@ -441,45 +441,10 @@ func (s *Service) misread(
 	if len(c.channels) == 0 {
 		return nil, nil
 	}
-	var (
-		refs = text.References(src, s.textConfig())
-		top  = make(map[channel.Key]string)
-		read = make(set.Set[channel.Key])
-	)
-	bind := func(r text.Reference) (channel.Key, error) {
-		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
-		if ch == nil {
-			return 0, err
-		}
-		return channel.Key(ch.ID), err
-	}
-	inFolder := func(r text.Reference) bool {
-		return strings.Contains(r.Name.String(), ".")
-	}
-	for _, r := range refs {
-		if inFolder(r) {
-			continue
-		}
-		key, err := bind(r)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := c.channels[key]; ok {
-			top[key] = r.Name.String()
-		}
-	}
-	if len(top) == 0 {
-		return nil, nil
-	}
-	for _, r := range refs {
-		if !inFolder(r) {
-			continue
-		}
-		key, err := bind(r)
-		if err != nil {
-			return nil, err
-		}
-		read.Add(key)
+	refs := text.References(src, s.textConfig())
+	top, read, err := movedReads(ctx, c, scopeAt, refs)
+	if err != nil || len(top) == 0 {
+		return nil, err
 	}
 	keys, err := s.cfg.TextHolders[id.Type].Kept(ctx, snap, id)
 	if err != nil {
@@ -504,6 +469,54 @@ func (s *Service) misread(
 		}
 	}
 	return misread, nil
+}
+
+// movedReads returns the name in refs of each top-level channel that c moves. When
+// there is one, read holds each channel that refs read by a path through a folder.
+func movedReads(
+	ctx context.Context,
+	c change,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+) (top map[channel.Key]string, read set.Set[channel.Key], err error) {
+	bind := func(r text.Reference) (channel.Key, error) {
+		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if ch == nil {
+			return 0, err
+		}
+		return channel.Key(ch.ID), err
+	}
+	inFolder := func(r text.Reference) bool {
+		return strings.Contains(r.Name.String(), ".")
+	}
+	top = make(map[channel.Key]string)
+	for _, r := range refs {
+		if inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, ok := c.channels[key]; ok {
+			top[key] = r.Name.String()
+		}
+	}
+	if len(top) == 0 {
+		return nil, nil, nil
+	}
+	read = make(set.Set[channel.Key])
+	for _, r := range refs {
+		if !inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		read.Add(key)
+	}
+	return top, read, nil
 }
 
 // checkTexts returns the text plan of c against tx, under the write lock, from p. It
