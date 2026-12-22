@@ -1083,6 +1083,37 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     EXPECT_TRUE(result_time.series.empty());
 }
 
+/// @brief it should drop a clock that the program does not name once no channel has its
+/// newest series on the clock.
+TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+        }
+    );
+    const auto write = [&](const std::uint32_t clock,
+                           const std::vector<std::uint32_t> &keys) {
+        ::x::telem::Frame frame(
+            clock,
+            clocked(::x::telem::Series(static_cast<int64_t>(100)), clock)
+        );
+        for (const auto key: keys)
+            frame.emplace(key, clocked(::x::telem::Series(1.0f), clock));
+        channel_state.ingest(frame);
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+    };
+    write(8, {1, 2});
+    write(9, {1});
+    EXPECT_TRUE(channel_state.read_value(8).second)
+        << "channel 2 has its newest series on the clock";
+    EXPECT_EQ(channel_state.read_series(2).time.series.size(), 1);
+    write(9, {2});
+    EXPECT_FALSE(channel_state.read_value(8).second);
+    EXPECT_TRUE(channel_state.read_value(9).second);
+}
+
 /// @brief it should number the buffered series of a channel in the order the program
 /// ingested them, through a flush and a reset.
 TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
