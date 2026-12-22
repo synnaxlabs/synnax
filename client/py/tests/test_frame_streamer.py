@@ -112,10 +112,10 @@ class TestStreamer:
         )
         # The second frame is larger than one network buffer.
         sent = [
-            sy.VideoFrame(
+            sy.VideoSample(
                 data=b"\x00\x00\x00\x01\x67", codec=sy.VideoCodec.h264, keyframe=True
             ),
-            sy.VideoFrame(
+            sy.VideoSample(
                 data=bytes(range(256)) * 1024, codec=sy.VideoCodec.h264, keyframe=False
             ),
         ]
@@ -129,7 +129,7 @@ class TestStreamer:
         received = []
         for sample in series:
             assert isinstance(sample, bytes)
-            received.append(sy.VideoFrame.decode(sample))
+            received.append(sy.VideoSample.decode(sample))
         assert received == sent
 
     @pytest.mark.parametrize("data_type", [sy.DataType.BYTES, sy.DataType.VIDEO])
@@ -140,7 +140,7 @@ class TestStreamer:
         channel = client.channels.create(
             name=f"test_{random_name()}", data_type=data_type, virtual=True
         )
-        sample = sy.VideoFrame(
+        sample = sy.VideoSample(
             data=b"\x00\x00\x00\x01\x67", codec=sy.VideoCodec.h264, keyframe=True
         ).encode()
         with client.open_streamer(channel.key) as s:

@@ -18,7 +18,7 @@ _KEYFRAME_FLAG = 1
 
 
 @dataclass(frozen=True, slots=True)
-class VideoFrame:
+class VideoSample:
     """One frame of encoded video, the content of a sample of a VIDEO series."""
 
     data: bytes
@@ -34,7 +34,7 @@ class VideoFrame:
         return bytes((_KEYFRAME_FLAG if self.keyframe else 0, self.codec)) + self.data
 
     @classmethod
-    def decode(cls, sample: bytes) -> VideoFrame:
+    def decode(cls, sample: bytes) -> VideoSample:
         """:returns: The frame in a sample of a VIDEO series.
         :raises ValueError: If the sample is shorter than its header, or if its codec is
             unknown.

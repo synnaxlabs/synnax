@@ -13,8 +13,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   DataType,
-  decodeVideoFrame,
-  encodeVideoFrame,
+  decodeVideoSample,
+  encodeVideoSample,
   Series,
   type VideoCodec,
 } from "@/telem";
@@ -32,7 +32,7 @@ interface Vectors {
 
 // The vectors are shared with every other language.
 const VECTORS_URL = new URL(
-  "../../../testdata/telem/video_frame.json",
+  "../../../testdata/telem/video_sample.json",
   import.meta.url,
 );
 const { frames, invalid } = JSON.parse(readFileSync(VECTORS_URL, "utf-8")) as Vectors;
@@ -41,17 +41,17 @@ const fromHex = (hex: string): Uint8Array<ArrayBuffer> =>
   new Uint8Array(Buffer.from(hex, "hex"));
 
 describe("video", () => {
-  describe("encodeVideoFrame", () => {
+  describe("encodeVideoSample", () => {
     it.each(frames)("should encode $name", ({ data, sample, codec, keyframe }) => {
-      expect(encodeVideoFrame({ data: fromHex(data), codec, keyframe })).toEqual(
+      expect(encodeVideoSample({ data: fromHex(data), codec, keyframe })).toEqual(
         fromHex(sample),
       );
     });
   });
 
-  describe("decodeVideoFrame", () => {
+  describe("decodeVideoSample", () => {
     it.each(frames)("should decode $name", ({ data, sample, codec, keyframe }) => {
-      expect(decodeVideoFrame(fromHex(sample))).toEqual({
+      expect(decodeVideoSample(fromHex(sample))).toEqual({
         data: fromHex(data),
         codec,
         keyframe,
@@ -59,7 +59,7 @@ describe("video", () => {
     });
 
     it.each(invalid)("should throw for a sample with $name", ({ sample, error }) => {
-      expect(() => decodeVideoFrame(fromHex(sample))).toThrow(error);
+      expect(() => decodeVideoSample(fromHex(sample))).toThrow(error);
     });
   });
 

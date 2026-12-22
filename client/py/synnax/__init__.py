@@ -177,7 +177,7 @@ from synnax.telem import (
     TimeStamp,
     Timestamp,
     VideoCodec,
-    VideoFrame,
+    VideoSample,
     convert_time_units,
     elapsed_seconds,
 )
@@ -292,7 +292,7 @@ __all__ = [
     "User",
     "ValidationError",
     "VideoCodec",
-    "VideoFrame",
+    "VideoSample",
     "View",
     "Writer",
     "WriterClosed",

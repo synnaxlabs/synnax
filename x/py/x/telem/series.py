@@ -52,6 +52,7 @@ from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+_BYTES_TYPES = (DataType.BYTES, DataType.VIDEO)
 # NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
 # years and months in every release, and each unit coarser than nanoseconds before 2.5.
 _WRAPPING_UNITS = (
@@ -576,7 +577,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     def astype(self, data_type: CrudeDataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
         each other. They and STRING convert to JSON, where each sample is a JSON number,
-        boolean, or string.
+        boolean, or string. BYTES and VIDEO convert to each other with no change to
+        their samples.
 
         :raises TypeError: When the Series cannot convert to data_type.
         :raises ValueError: When data_type names no data type, or when a sample
@@ -588,7 +590,9 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data = self.__array__().astype(data_type.np)
         elif self.data_type.has_np and data_type == DataType.JSON:
             data = self.__array__()
-        elif self.data_type == DataType.STRING and data_type == DataType.JSON:
+        elif (self.data_type == DataType.STRING and data_type == DataType.JSON) or (
+            self.data_type in _BYTES_TYPES and data_type in _BYTES_TYPES
+        ):
             data = list(self)
         else:
             raise TypeError(

@@ -680,6 +680,14 @@ TEST(TestSeries, testOstreamOperatorBytes) {
     ASSERT_EQ(oss.str(), "Series(type: bytes, size: 2, cap: 2, data: [00ff10  ])");
 }
 
+/// @brief it should print the samples of a video series as hex.
+TEST(TestSeries, testOstreamOperatorVideo) {
+    const Series s(std::vector<std::string>{std::string("\x01\x01\x00", 3)}, VIDEO_T);
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: video, size: 1, cap: 1, data: [010100 ])");
+}
+
 class SeriesAtTest : public ::testing::Test {
 protected:
     template<typename T>

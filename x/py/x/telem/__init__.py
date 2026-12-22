@@ -58,7 +58,7 @@ from x.telem.types_gen import (
     VideoCodec,
     Window,
 )
-from x.telem.video import VideoFrame
+from x.telem.video import VideoSample
 
 __all__ = [
     "JSON_SAMPLE_TYPES",
@@ -105,7 +105,7 @@ __all__ = [
     "TimestampFormat",
     "TypedCrudeSeries",
     "VideoCodec",
-    "VideoFrame",
+    "VideoSample",
     "Window",
     "code_of",
     "convert_time_units",
