@@ -117,7 +117,7 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
       {...props}
       path={path}
       icdKey={icdKey ?? undefined}
-      message={message?.message}
+      request={message ?? undefined}
     >
       <MessageMark itemKey={props.itemKey} />
     </EndpointItem>
@@ -314,7 +314,7 @@ const Endpoints = ({
     TargetItem,
     targetPane: (ep, onAddField) => ({
       path: root.config.endpoints[ep.key],
-      title: <EndpointLabel icdKey={ep.icd} message={ep.message?.message} />,
+      title: <EndpointLabel icdKey={ep.icd} request={ep.message} />,
       details: <EndpointDetails key={ep.key} epKey={ep.key} onAddField={onAddField} />,
     }),
     duplicate,

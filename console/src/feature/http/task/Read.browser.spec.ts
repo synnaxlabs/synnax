@@ -1424,6 +1424,51 @@ describe("Read", () => {
     expect(value.placeholder).toBe("text/csv");
   });
 
+  it("should name each endpoint that sends one request by the path that its path parameter fills", async () => {
+    const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+    const bind = (value: string): icd.WriteBinding[] => [
+      { type: "value", field: unit.key, value: { type: "string", value } },
+    ];
+    const first = await createEndpoint({
+      key: "ep1",
+      path: "/units/{unit}/readings",
+      parameters: [unit],
+      values: bind("3"),
+    });
+    assertDefined(first.request, "the endpoint sends no request");
+    const second = {
+      ...first,
+      key: "ep2",
+      request: { ...first.request, bindings: bind("7") },
+    };
+    await renderWithServer([first, second]);
+    expect(
+      await screen.findByRole("treeitem", { name: /\/units\/3\/readings/ }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("treeitem", { name: /\/units\/7\/readings/ }));
+    expect(await screen.findAllByText("/units/7/readings")).toHaveLength(2);
+    expect(screen.queryByText("/units/{unit}/readings")).toBeNull();
+    fireEvent.change(await screen.findByLabelText(/^unit/), { target: { value: "9" } });
+    expect(await screen.findAllByText("/units/9/readings")).toHaveLength(2);
+    expect(screen.queryByText("/units/7/readings")).toBeNull();
+    expect(screen.getByText("/units/3/readings")).toBeTruthy();
+  });
+
+  it("should name an endpoint whose path parameter has no value and no default with the name of the parameter", async () => {
+    const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+    await renderWithServer([
+      await createEndpoint({
+        key: "ep1",
+        path: "/units/{unit}/readings",
+        parameters: [unit],
+        disabled: true,
+      }),
+    ]);
+    expect(
+      await screen.findByRole("treeitem", { name: /\/units\/\{unit\}\/readings/ }),
+    ).toBeTruthy();
+  });
+
   it("should store the reads of an endpoint at the path that its path parameter fills", async () => {
     const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
     const ep = await createEndpoint({

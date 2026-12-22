@@ -457,6 +457,7 @@ describe("Write", () => {
     ]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/valves/ }));
     fireEvent.change(await screen.findByLabelText(/^id/), { target: { value: "3" } });
+    expect(await screen.findByRole("treeitem", { name: /\/valves\/3/ })).toBeTruthy();
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].message?.bindings).toContainEqual({
         type: "value",

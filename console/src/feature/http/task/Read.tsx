@@ -249,7 +249,7 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => {
       {...props}
       path={path}
       icdKey={icdKey ?? undefined}
-      message={request?.message}
+      request={request ?? undefined}
     >
       <MessageMark itemKey={props.itemKey} />
     </EndpointItem>
@@ -770,7 +770,7 @@ const Endpoints: FC<EndpointsProps> = ({
     );
   } else if (ep != null) {
     detailsPath = root.config.endpoints[ep.key];
-    title = <EndpointLabel icdKey={ep.icd} message={ep.request?.message} />;
+    title = <EndpointLabel icdKey={ep.icd} request={ep.request} />;
     details = (
       <EndpointDetails
         key={ep.key}

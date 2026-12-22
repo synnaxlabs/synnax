@@ -13,15 +13,15 @@ import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { deep, http } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
 
-import { httpOf } from "@/feature/http/task/request";
+import { Server } from "@/feature/http/server";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 export interface EndpointLabelProps {
   /** The ICD of the endpoint. Absent while the endpoint has none. */
   icdKey?: icd.Key;
-  /** The key of the request message of the endpoint in its ICD. */
-  message?: icd.MessageKey;
+  /** The write of the request message of the endpoint, whose bindings fill its path. */
+  request?: icd.WriteMessage;
 }
 
 // The API-docs convention: each method gets its own hue.
@@ -33,11 +33,14 @@ const METHOD_COLORS: Partial<Record<http.Method, string>> = {
 };
 
 /**
- * Names an endpoint by the method and path of its request message, which an enclosing
- * ICD.WithFormats opens. An empty path reads as a new endpoint.
+ * Names an endpoint by the address of its request: the method, and the path of its
+ * request message, which an enclosing ICD.WithFormats opens, with each path parameter
+ * filled from the bindings of the endpoint, else from its default. A path parameter
+ * with neither stays as {name}. An empty path reads as a new endpoint.
  */
-export const EndpointLabel = ({ icdKey, message }: EndpointLabelProps) => {
-  const { method, path } = httpOf(ICD.useMessage(icdKey ?? "", message ?? ""));
+export const EndpointLabel = ({ icdKey, request }: EndpointLabelProps) => {
+  const message = ICD.useMessage(icdKey ?? "", request?.message ?? "");
+  const { method, path } = Server.requestOf(message ?? undefined, request?.bindings);
   return (
     <Task.Views.ItemLabel
       kind={method}
@@ -61,7 +64,7 @@ export interface EndpointItemProps
 export const EndpointItem = ({
   path,
   icdKey,
-  message,
+  request,
   children,
   ...props
 }: EndpointItemProps) => {
@@ -70,7 +73,7 @@ export const EndpointItem = ({
   return (
     <Task.Views.TreeGroupItem
       {...props}
-      label={<EndpointLabel icdKey={icdKey} message={message} />}
+      label={<EndpointLabel icdKey={icdKey} request={request} />}
       off={disabled}
     >
       {children}
