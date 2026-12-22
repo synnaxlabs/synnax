@@ -345,12 +345,16 @@ var _ = Describe("Stamps", func() {
 		It("Should keep the stamps that a body read gave a series, when an on node takes "+
 			"it after the next frame", func(ctx SpecContext) {
 			on := MustSucceed(factory.Create(config("on", "on", types.F32(), 40)))
-			fr := telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1))
-			cs.Ingest(fr.Append(40, telem.NewSeriesV[float32](2)))
+			sample := func(v float32) telem.Series {
+				ser := telem.NewSeriesV(v)
+				ser.Alignment = telem.NewAlignment(1, uint32(v))
+				return ser
+			}
+			cs.Ingest(telem.UnaryFrame[uint32](40, sample(1)).Append(40, sample(2)))
 			Expect(next(ctx, on, 100)).To(BeTrue())
 			cs.SetReserveStamps(testutil.ReserveStamps(300))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(300)))
-			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](3)))
+			cs.Ingest(telem.UnaryFrame[uint32](40, sample(3)))
 			Expect(next(ctx, on, 500)).To(BeTrue())
 			Expect(output("on")).To(MatchSeriesData(telem.NewSeriesV[float32](2)))
 			Expect(*progState.Node("on").OutputTime(0)).
