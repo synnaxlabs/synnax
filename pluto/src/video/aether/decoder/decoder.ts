@@ -9,10 +9,10 @@
 
 import { errors, type VideoCodec, type VideoSample } from "@synnaxlabs/x";
 
-import { CODEC_NAMES, codecString } from "@/video/aether/codec";
+import { codec } from "@/video/aether/codec";
 
 /** Props for {@link Decoder}. */
-export interface DecoderProps {
+export interface Props {
   /** Receives each decoded picture. The receiver owns the picture and must close it. */
   onPicture: (picture: VideoFrame) => void;
   /**
@@ -27,13 +27,13 @@ export interface DecoderProps {
  * samples up to the next keyframe.
  */
 export class Decoder {
-  private readonly props: DecoderProps;
+  private readonly props: Props;
   private decoder: VideoDecoder | null = null;
   private config = "";
   private timestamp = 0;
   private closed = false;
 
-  constructor(props: DecoderProps) {
+  constructor(props: Props) {
     this.props = props;
   }
 
@@ -80,10 +80,10 @@ export class Decoder {
   // With no description in its config, the decoder reads Annex B, and takes a new size
   // from the parameter sets of a keyframe.
   private configure(sample: VideoSample): void {
-    const config = codecString(sample);
+    const config = codec.stringOf(sample);
     if (config == null)
       throw new Error(
-        `a keyframe holds no ${CODEC_NAMES[sample.codec]} sequence parameter set`,
+        `a keyframe holds no ${codec.NAMES[sample.codec]} sequence parameter set`,
       );
     if (this.decoder != null && config === this.config) return;
     this.release();
@@ -107,7 +107,7 @@ export class Decoder {
   }
 
   // Browsers give different errors for a codec that they do not play, so this asks.
-  private async report(error: Error, config: string, codec: VideoCodec): Promise<void> {
+  private async report(error: Error, config: string, used: VideoCodec): Promise<void> {
     let supported: boolean | undefined = true;
     try {
       ({ supported } = await VideoDecoder.isConfigSupported({ codec: config }));
@@ -115,6 +115,6 @@ export class Decoder {
       error = errors.fromUnknown(e);
     }
     if (this.closed) return;
-    this.props.onError(error, supported === false ? codec : undefined);
+    this.props.onError(error, supported === false ? used : undefined);
   }
 }

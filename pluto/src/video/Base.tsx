@@ -23,7 +23,7 @@ import {
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
-import { CODEC_NAMES, video, type VideoSourceSpec } from "@/video/aether";
+import { codec, video, type VideoSourceSpec } from "@/video/aether";
 import { Sign } from "@/video/Sign";
 import { Canvas } from "@/vis/canvas";
 
@@ -121,7 +121,7 @@ export const Base = ({
   else if (unsupported != null)
     content = (
       <Notice
-        message={`This computer does not play ${CODEC_NAMES[unsupported]}`}
+        message={`This computer does not play ${codec.NAMES[unsupported]}`}
         description="Set the camera to H.264 if it offers it."
       />
     );

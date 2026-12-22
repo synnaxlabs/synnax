@@ -10,7 +10,7 @@
 import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Decoder } from "@/video/aether/decoder";
+import { decoder } from "@/video/aether/decoder";
 import { videoTest } from "@/video/aether/testutil";
 
 const { colorOf, H264, H265, SMALL } = videoTest;
@@ -18,21 +18,21 @@ const { colorOf, H264, H265, SMALL } = videoTest;
 describe("Decoder", () => {
   const pictures: VideoFrame[] = [];
   const errors: Array<[string, VideoCodec | undefined]> = [];
-  let decoder: Decoder;
+  let current: decoder.Decoder;
 
-  const open = (): Decoder => {
-    decoder = new Decoder({
+  const open = (): decoder.Decoder => {
+    current = new decoder.Decoder({
       onPicture: (p) => pictures.push(p),
       onError: (e, unsupported) => errors.push([e.message, unsupported]),
     });
-    return decoder;
+    return current;
   };
 
-  const feed = (d: Decoder, samples: VideoSample[], start = 0): void =>
+  const feed = (d: decoder.Decoder, samples: VideoSample[], start = 0): void =>
     samples.forEach((s, i) => d.decode(s, start + i * 1000));
 
   afterEach(() => {
-    decoder.close();
+    current.close();
     pictures.splice(0).forEach((p) => p.close());
     errors.splice(0);
   });

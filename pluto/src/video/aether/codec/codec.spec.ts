@@ -10,21 +10,29 @@
 import { VideoCodec } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { codecString } from "@/video/aether/codec";
+import { codec } from "@/video/aether/codec";
 import { videoTest } from "@/video/aether/testutil";
 
 const { H264, H265 } = videoTest;
 
 const h264 = (...data: number[]): string | null =>
-  codecString({ codec: VideoCodec.h264, keyframe: true, data: new Uint8Array(data) });
+  codec.stringOf({
+    codec: VideoCodec.h264,
+    keyframe: true,
+    data: new Uint8Array(data),
+  });
 
 const h265 = (...data: number[]): string | null =>
-  codecString({ codec: VideoCodec.h265, keyframe: true, data: new Uint8Array(data) });
+  codec.stringOf({
+    codec: VideoCodec.h265,
+    keyframe: true,
+    data: new Uint8Array(data),
+  });
 
-describe("codecString", () => {
+describe("codec.stringOf", () => {
   describe("H.264", () => {
     it("should name the profile, constraints, and level", () => {
-      expect(codecString(H264[0])).toEqual("avc1.42c00a");
+      expect(codec.stringOf(H264[0])).toEqual("avc1.42c00a");
       expect(h264(0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28)).toEqual("avc1.640028");
     });
 
@@ -49,7 +57,7 @@ describe("codecString", () => {
     const START = [0, 0, 0, 1, 0x42, 1];
 
     it("should name the profile of a real stream", () => {
-      expect(codecString(H265[0])).toMatch(/^hev1\.1\.6\.L\d+\.90$/);
+      expect(codec.stringOf(H265[0])).toMatch(/^hev1\.1\.6\.L\d+\.90$/);
     });
 
     it("should read the level past the bytes that prevent a start code", () => {

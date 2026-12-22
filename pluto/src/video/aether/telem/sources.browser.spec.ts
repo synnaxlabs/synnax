@@ -150,18 +150,23 @@ describe("StreamVideo", () => {
   });
 
   it("should keep its picture when samples still decode as the hold starts", async () => {
-    await open();
-    const { data } = source.value();
-    const { decode } = VideoDecoder.prototype;
-    const hold = vi
-      .spyOn(VideoDecoder.prototype, "decode")
-      .mockImplementation(function (this: VideoDecoder, chunk) {
-        decode.call(this, chunk);
+    let held = 0;
+    let holds = false;
+    class Holding extends VideoDecoder {
+      override decode(chunk: EncodedVideoChunk): void {
+        super.decode(chunk);
+        if (!holds) return;
         source.setHeld(true);
-      });
+        held++;
+      }
+    }
+    vi.stubGlobal("VideoDecoder", Holding);
+    await open();
+    vi.unstubAllGlobals();
+    const { data } = source.value();
+    holds = true;
     write(...BLUE);
-    await expect.poll(() => hold.mock.calls.length).toEqual(BLUE.length);
-    hold.mockRestore();
+    await expect.poll(() => held).toEqual(BLUE.length);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(source.value().data).toBe(data);
     expect(color()).toEqual("red");

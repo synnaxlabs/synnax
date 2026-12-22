@@ -18,7 +18,7 @@ import {
 import * as z from "zod";
 
 import { telem } from "@/telem/aether";
-import { Decoder } from "@/video/aether/decoder";
+import { decoder } from "@/video/aether/decoder";
 import type { VideoSource, VideoSourceSpec } from "@/video/aether/telem/types";
 
 // With more samples than this in the decoder, the source leaves the rest in the
@@ -50,7 +50,7 @@ export class StreamVideo
   private held = false;
   private subscription: framer.Subscription | null = null;
   private unwatch: destructor.Destructor | null = null;
-  private decoder: Decoder | null = null;
+  private decoder: decoder.Decoder | null = null;
   private picture: VideoFrame | null = null;
   // taken is the snapshot last read. Its samples are never decoded again.
   private taken: framer.Snapshot | null = null;
@@ -103,7 +103,7 @@ export class StreamVideo
       return;
     }
     const { channel: key } = this.props;
-    this.decoder = new Decoder({
+    this.decoder = new decoder.Decoder({
       onPicture: (picture) => {
         // The decoder can still give pictures of the samples it took before the hold.
         if (this.held) return picture.close();
@@ -152,7 +152,7 @@ export class StreamVideo
     );
   }
 
-  private decode(decoder: Decoder, series: Series, time?: Series): void {
+  private decode(decoder: decoder.Decoder, series: Series, time?: Series): void {
     let i = 0;
     for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
       const stamp =

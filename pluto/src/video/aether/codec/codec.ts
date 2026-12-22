@@ -10,7 +10,7 @@
 import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
 
 /** The name of each codec, as camera settings write it. */
-export const CODEC_NAMES: Record<VideoCodec, string> = {
+export const NAMES: Record<VideoCodec, string> = {
   [VideoCodec.h264]: "H.264",
   [VideoCodec.h265]: "H.265",
 };
@@ -80,5 +80,5 @@ const h265String = (data: Uint8Array): string | null => {
  * @returns the WebCodecs name of the codec, profile, and level of a keyframe, such as
  * avc1.42e01f, or null when the keyframe does not hold the settings that name them.
  */
-export const codecString = ({ codec, data }: VideoSample): string | null =>
+export const stringOf = ({ codec, data }: VideoSample): string | null =>
   codec === VideoCodec.h264 ? h264String(data) : h265String(data);

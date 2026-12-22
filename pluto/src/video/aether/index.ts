@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { CODEC_NAMES } from "@/video/aether/codec";
+export * from "@/video/aether/codec";
 export * from "@/video/aether/telem/factory";
 export * from "@/video/aether/telem/sources";
 export * from "@/video/aether/telem/types";
