@@ -182,6 +182,19 @@ func (g *BareGuard) CheckChannels(
 	})
 }
 
+// Refuses reports whether Check refuses name in a text that names the channels read by
+// their paths, when name reads the channel bound.
+func (g *BareGuard) Refuses(
+	name string,
+	bound channel.Key,
+	read set.Set[channel.Key],
+) bool {
+	return !g.kept.Contains(bound) &&
+		slices.ContainsFunc(g.held, func(h heldChannel) bool {
+			return h.name == name && !read.Contains(h.key)
+		})
+}
+
 // check returns the diagnostics of Check for the channels that used yields, each with
 // the name that the text reads it by, placed by locate.
 func (g *BareGuard) check(
