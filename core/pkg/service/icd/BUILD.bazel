@@ -44,6 +44,12 @@ filegroup(
 )
 
 filegroup(
+    name = "read_fixtures",
+    srcs = glob(["testdata/read/*.json"]),
+    visibility = ["//driver/icd:__pkg__"],
+)
+
+filegroup(
     name = "encode_fixtures",
     srcs = glob(["testdata/encode/*.json"]),
     visibility = [

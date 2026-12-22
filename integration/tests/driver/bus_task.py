@@ -17,8 +17,8 @@ import synnax as sy
 from framework.test_case import Config
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
+    ConnectionEditCase,
     ReadTask,
-    ReadTaskCase,
     Task,
     WriteTaskCase,
     create_channel,
@@ -59,7 +59,7 @@ def wait_for_lines(
     return len(new)
 
 
-class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
+class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTaskT]):
     """Base class for cases that read the reading that a bus simulator sends at
     SAMPLE_RATE: a temperature and a pressure, stamped when the reading arrives. By
     default the reading is a line, such as "21.500,101.300"."""

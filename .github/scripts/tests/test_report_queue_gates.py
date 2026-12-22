@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env, write_stubs
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 BASE = "0123456789abcdef0123456789abcdef01234567"
@@ -42,16 +41,11 @@ class Harness:
         self.log.touch()
         self.gate("run")
         self.fake("report_queue_gate.sh", "")
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
     def fake(self, name: str, out: str) -> None:
-        script = self.folder / name
-        script.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n{out}\n')
-        script.chmod(0o755)
+        stub = f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n{out}\n'
+        write_stubs(self.folder, {name: stub})
 
     def gate(self, verdict: str) -> None:
         """Sets what agent_gate.sh prints."""

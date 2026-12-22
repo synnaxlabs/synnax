@@ -11,11 +11,8 @@ package index
 
 import (
 	"github.com/synnaxlabs/x/bounds"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
-
-type TimeStampApproximation = Approximation[telem.TimeStamp]
 
 type DistanceApproximation struct {
 	Approximation[int64]
@@ -37,9 +34,9 @@ type Approximation[T types.Numeric] struct{ bounds.Bounds[T] }
 // and a.Upper are equal.
 func (a Approximation[T]) Exact() bool { return a.Lower == a.Upper }
 
-// Exactly returns an approximation for an exact position. i.e., the approximation
-// for value 2 within [1,2,3,4,5] would be Exactly(1).
-func Exactly[T types.Numeric](v T) Approximation[T] { return Between(v, v) }
+// exactly returns an approximation for an exact position. i.e., the approximation
+// for value 2 within [1,2,3,4,5] would be exactly(1).
+func exactly[T types.Numeric](v T) Approximation[T] { return Between(v, v) }
 
 // Between returns an approximation for a position that is between two locations
 // in the discrete set i.e., the approximation for value 2 within [1,3,5,7] would

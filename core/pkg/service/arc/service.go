@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/lsp"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
@@ -144,7 +143,6 @@ type ServiceConfig struct {
 		ctx context.Context,
 		automation AutomationArc,
 		root *symbol.Symbol,
-		opts ...arc.Option,
 	) (arc.Program, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
@@ -246,8 +244,8 @@ type Service struct {
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
 // channel name and module the same way for its lifetime, so build one per compile. The
-// returned guard reads a bare name for the kept channels with keys, the lists of the
-// Arc that the root compiles (resolver.BareGuard).
+// returned guard checks the bare names of the text for the kept channels with keys, the
+// lists of the Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -261,7 +259,6 @@ func (s *Service) checkedRoot(
 		snap,
 		lookups,
 		channels,
-		nil,
 		keys,
 		nil,
 	)
@@ -283,20 +280,17 @@ func (s *Service) newRoot(
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Channels:           modules,
 		Ambient:            standardSymbols,
-		Config:             cfg,
 		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,
 		standardSymbols(),
 		symbol.WithModules(loader),
-		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
 	)
@@ -344,7 +338,6 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 		) (*symbol.Symbol, lsp.Check, error) {
 			return s.newDocumentRoot(ctx, cfg.Allowed, doc)
 		},
-		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
 			sym *symbol.Symbol,
@@ -460,7 +453,6 @@ func (s *Service) newDocumentRoot(
 		s.cfg.DB,
 		new(resolver.Lookups),
 		access.channels,
-		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
 		kept,
 		predicate,
 	)
@@ -622,12 +614,6 @@ func (s *Service) Close() error {
 // NewDirectoryRetrieve opens a query for Arc directories.
 func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
 	return s.directories.NewRetrieve()
-}
-
-// allowDashedNames reports whether Arc may treat '-' as an identifier character, which
-// is permitted exactly when channel-name validation is disabled.
-func (s *Service) allowDashedNames() bool {
-	return resolver.AllowDashedNames(s.cfg.Channel)
 }
 
 // CompileProgram compiles the program of the automation with key, compiling again when
@@ -1035,22 +1021,19 @@ func (s *Service) compileWith(
 	root *symbol.Symbol,
 	automation AutomationArc,
 ) (arc.Program, error) {
-	return s.cfg.Compile(
-		ctx, automation, root, arc.WithAllowDashedNames(s.allowDashedNames()),
-	)
+	return s.cfg.Compile(ctx, automation, root)
 }
 
 func compileSource(
 	ctx context.Context,
 	automation AutomationArc,
 	root *symbol.Symbol,
-	opts ...arc.Option,
 ) (arc.Program, error) {
 	switch src := automation.Source.Variant.(type) {
 	case TextSource:
-		return arc.CompileText(ctx, src.Text.Materialize(), root, opts...)
+		return arc.CompileText(ctx, src.Text.Materialize(), root)
 	case GraphSource:
-		return arc.CompileGraph(ctx, src.Graph, root, opts...)
+		return arc.CompileGraph(ctx, src.Graph, root)
 	}
 	return arc.Program{}, errors.Newf("automation %s has no source", automation.Key)
 }
@@ -1093,12 +1076,11 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	parsed, diag := arctext.Parse(src.Text.Materialize(), cfg)
+	parsed, diag := arctext.Parse(src.Text.Materialize())
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}
-	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root, cfg)
+	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root)
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}

@@ -79,10 +79,38 @@ jobs:
       # A later push to the branch can change its scripts, so the hold runs the default
       # branch's.
       - name: Checkout the default branch scripts
+        id: scripts-checkout
         if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # Knip takes a checkout with a path and no repository as the root of the steps
         # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.repository.default_branch }}
@@ -124,7 +152,7 @@ jobs:
           NODE_OPTIONS: --max_old_space_size=8192
         run: |
           pnpm build:console-vite
-          cp -r console/dist/* core/pkg/console/dist/
+          cp -R console/dist/* core/pkg/console/dist/
 
       - name: Bundle the sample scripts
         working-directory: console
@@ -268,7 +296,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    timeout-minutes: 15
+    # The deploy waits up to 35 minutes on the host, and the notices up to 10.
+    timeout-minutes: 55
     env:
       DEVICES:
         ${{ vars.PREVIEW_DEVICES == 'true' ||
@@ -278,12 +307,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
-      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: ecr
         if: needs.build.result == 'success'
 
@@ -413,16 +443,18 @@ jobs:
       contents: read
       id-token: write
       pull-requests: read
-    timeout-minutes: 10
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Read the review mark
         id: mark
@@ -448,22 +480,28 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    timeout-minutes: 10
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Remove the preview
         env:
-          COMMAND: /usr/local/bin/preview down ${{ env.PR }}
+          CLOSED_AT: ${{ github.event.pull_request.closed_at }}
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
-        run: .github/scripts/run_preview_command.sh
+        run: |
+          closed=$(jq -rn --arg at "$CLOSED_AT" '$at | fromdate')
+          COMMAND="/usr/local/bin/preview down $PR $closed"
+          export COMMAND
+          .github/scripts/run_preview_command.sh
 
       - name: Comment the removal
         env:

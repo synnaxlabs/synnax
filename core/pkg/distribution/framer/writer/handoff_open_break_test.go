@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -21,7 +22,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
+var _ = Describe("Break: the next writer of a clock after a close", func() {
 	var (
 		db        *testDB
 		idx, data cesium.ChannelKey
@@ -92,12 +93,20 @@ var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
 		}))
 	})
 
-	It("Should open a writer for the next leader of a clock once the holder whose "+
-		"writer failed to open over stored data closes", func(ctx SpecContext) {
+	It("Should let the next leader of a clock store its samples once the holder "+
+		"whose commit failed over stored data closes", func(ctx SpecContext) {
 		backfill := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
-			Start:    19 * telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
+			Start: 19 * telem.SecondTS,
 		}))
 		MustSucceed2(backfill.Write(ctx, fr(19, 20, 21), nil))
 		MustSucceed2(backfill.Commit(ctx, nil))
@@ -119,9 +128,10 @@ var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
 		Expect(first.Close()).To(Succeed())
 		overlap := SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("inside its stored data")),
+			MatchError(ContainSubstring("its stored data from")),
 		)
-		Expect(failing.Write(ctx, fr(22))).Error().To(overlap)
+		MustSucceed(failing.Write(ctx, fr(20)))
+		Expect(failing.Commit(ctx)).Error().To(overlap)
 		Expect(failing.Close()).To(overlap)
 		MustSucceed(third.Write(ctx, fr(22, 23)))
 		MustSucceed(third.Commit(ctx))

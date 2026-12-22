@@ -126,9 +126,8 @@ type Config struct {
 	ParentDirname string `json:"parent_dirname"`
 	// FS is the filesystem containing the Driver binary. The binary is read from this
 	// filesystem at the OS-specific name (driver / driver.exe), extracted to disk under
-	// BinaryDirname, and executed. When nil, the embedded Driver is unavailable and
-	// Open returns a no-op Driver. Defaults to the embedded Driver binary when built
-	// with -tags=driver, and is nil otherwise.
+	// BinaryDirname, and executed. When FS holds no binary, Open returns a no-op
+	// Driver. Defaults to the files that the build embeds.
 	FS fs.FS `json:"-"`
 	// BinaryDirname is the directory that keeps extracted Driver binaries between
 	// starts. Several Cores on one host may share it.
@@ -231,10 +230,8 @@ func integrations(goos string) []string {
 		rack.IntegrationWebsocket,
 	}
 	switch goos {
-	case "linux":
+	case "linux", "windows":
 		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
-	case "windows":
-		runs = append(runs, rack.IntegrationNI)
 	}
 	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
 	slices.Sort(names)
@@ -344,7 +341,7 @@ func (c Config) Validate() error {
 	if v.Error() != nil {
 		return v.Error()
 	}
-	if !*c.Enabled || c.FS == nil {
+	if !*c.Enabled || !holdsBinary(c.FS) {
 		return nil
 	}
 	v.NotEmptyString("address.host", c.Address.Host)
@@ -389,8 +386,7 @@ const restartScale = 1.1
 // waits for the supervisor goroutines to exit. Close is idempotent — concurrent and
 // repeated calls return the result of the first invocation.
 //
-// When the binary is unavailable — either because the server was built without the
-// "driver" build tag or because Enabled was set to false — Open returns a Driver whose
+// When the binary is unavailable, or Enabled is false, Open returns a Driver whose
 // methods are no-ops.
 type Driver struct {
 	cfg Config
@@ -428,10 +424,9 @@ type Driver struct {
 	disconnect observe.Disconnect
 }
 
-// Open creates and starts an embedded Driver. When the Core is built with -tags=driver,
-// the Driver binary is extracted from the embedded filesystem and executed as a
-// subprocess. Otherwise, Open returns a [Driver] whose methods are no-ops. Open also
-// returns a no-op Driver when cfg.Enabled is false.
+// Open creates and starts an embedded Driver. When cfg.FS holds the Driver binary, Open
+// extracts it and executes it as a subprocess. Otherwise, Open returns a [Driver] whose
+// methods are no-ops. Open also returns a no-op Driver when cfg.Enabled is false.
 func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 	cfg, err := config.New(Config{FS: defaultFS}.Override(defaultConfig()), cfgs...)
 	if err != nil {
@@ -476,11 +471,10 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 // enabled reports whether Open should launch the Driver subprocess. The subprocess is
 // only launched when the configuration enables it AND a Driver binary is available via
 // the configured filesystem.
-func (d *Driver) enabled() bool { return *d.cfg.Enabled && d.cfg.FS != nil }
+func (d *Driver) enabled() bool { return *d.cfg.Enabled && holdsBinary(d.cfg.FS) }
 
-// Bundled returns true when the Core holds a Driver binary, which needs the "driver"
-// build tag.
-func Bundled() bool { return defaultFS != nil }
+// Bundled returns true when the build embeds a Driver binary for this platform.
+func Bundled() bool { return holdsBinary(defaultFS) }
 
 func (d *Driver) start(ctx context.Context) error {
 	d.cfg.L.Info("starting embedded Driver")
@@ -896,18 +890,12 @@ func (d *Driver) replaceKey(ctx context.Context) (apikey.APIKey, string, error) 
 		token   string
 	)
 	err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		expires, err := d.cfg.Keys.Expires(
-			apikey.Expiry{Variant: apikey.LongestExpiry{}},
-		)
-		if err != nil {
-			return err
-		}
 		w := d.cfg.Keys.NewWriter(tx)
 		created, token, err = w.Create(
 			ctx,
 			d.cfg.RackKey.ResourceID(),
 			apiKeyName,
-			expires,
+			apikey.Expiry{Variant: apikey.LongestExpiry{}},
 		)
 		if err != nil {
 			return err

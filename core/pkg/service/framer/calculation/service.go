@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -153,6 +154,9 @@ type Service struct {
 	state struct {
 		graph  *graph.Graph
 		groups map[int]*group
+		// timeKeys gives the time key of each calculator. The groups share it, since a
+		// calculator can move to another group.
+		timeKeys calculator.TimeKeys
 		// pending counts the requests for each channel that wait for a calculation or a
 		// retry.
 		pending map[channel.Key]int
@@ -638,18 +642,15 @@ func (s *Service) openCalculator(
 	calc, err := calculator.Open(
 		ctx,
 		calculator.Config{
-			Module: mod,
-			Failed: failed,
+			Module:   mod,
+			TimeKeys: &s.state.timeKeys,
+			Failed:   failed,
 			Load: func(
 				ctx context.Context,
 				ch channel.Channel,
+				at telem.TimeStamp,
 			) (telem.Series, telem.Series, error) {
-				return calculation.LastSamples(
-					ctx,
-					s.cfg.Framer,
-					ch,
-					telem.TimeStampMax,
-				)
+				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at)
 			},
 		},
 	)
@@ -662,19 +663,33 @@ func (s *Service) openCalculator(
 }
 
 func groupEquals(mods []compiler.Module, g *group) bool {
-	if g == nil {
-		return false
+	return g != nil && slices.EqualFunc(
+		mods,
+		g.Calculators,
+		func(m compiler.Module, c *calculator.Calculator) bool {
+			return sameModule(m, c.Module())
+		},
+	)
+}
+
+// sameModule reports whether a and b run the same calculation on channels of the same
+// types and clocks. The names of the channels can differ.
+func sameModule(a, b compiler.Module) bool {
+	return a.Channel.Equals(b.Channel, "Name") &&
+		sameCalculation(a.Calculation, b.Calculation) &&
+		a.Clock == b.Clock &&
+		a.Primary == b.Primary &&
+		digests(a).Equal(digests(b))
+}
+
+// digests returns the digest of each channel that m touches, without its name.
+func digests(m compiler.Module) set.Set[channels.Digest] {
+	ds := make(set.Set[channels.Digest], len(m.Dependencies.ChannelDigests))
+	for _, d := range m.Dependencies.ChannelDigests {
+		d.Name = ""
+		ds.Add(d)
 	}
-	if len(mods) != len(g.Calculators) {
-		return false
-	}
-	for i, m := range mods {
-		if !m.Channel.Equals(g.Calculators[i].Channel(), "Name") ||
-			!sameCalculation(m.Calculation, g.Calculators[i].Calculation()) {
-			return false
-		}
-	}
-	return true
+	return ds
 }
 
 // sameCalculation reports whether a and b compute the same samples into the same
@@ -714,40 +729,64 @@ func samePointee[T comparable](a, b *T) bool {
 	return a == b || (a != nil && b != nil && *a == *b)
 }
 
+// updateGroup makes the group with key run mods, in the place of its running group and
+// of merged, the keys of the groups that merge into it. A calculator that already runs
+// a module of mods moves to the new group with its state, unless its pipeline ended.
+// When updateGroup fails, it changes no group of the state. A group that then ended
+// opens again at the next update.
 func (s *Service) updateGroup(
 	ctx context.Context,
 	key int,
 	mods []compiler.Module,
+	merged []int,
 ) error {
 	g := s.state.groups[key]
-	if groupEquals(mods, g) {
+	if len(merged) == 0 && groupEquals(mods, g) && !g.ended() {
 		return nil
 	}
+	replaces := make([]*group, 0, len(merged)+1)
+	for _, k := range merged {
+		replaces = append(replaces, s.state.groups[k])
+	}
 	if g != nil {
-		s.cfg.L.Info("group stopping",
-			zap.Int("group_id", key),
-			zap.String("reason", "group composition changed"),
-		)
-		// A failed reopen must leave no closed group behind, so that the next rebuild
-		// opens the group again.
-		delete(s.state.groups, key)
-		if err := g.Close(); err != nil {
-			return err
+		replaces = append(replaces, g)
+	}
+	var (
+		calculators     = make(calculator.Group, len(mods))
+		opened, leaving calculator.Group
+	)
+	index := make(map[channel.Key]int, len(mods))
+	for i, m := range mods {
+		index[m.Channel.Key()] = i
+	}
+	for _, old := range replaces {
+		for _, c := range old.Calculators {
+			i, ok := index[c.Channel().Key()]
+			if ok && calculators[i] == nil && !old.ended() &&
+				sameModule(mods[i], c.Module()) {
+				calculators[i] = c
+			} else {
+				leaving = append(leaving, c)
+			}
 		}
 	}
-	calculators := make([]*calculator.Calculator, len(mods))
 	for i, m := range mods {
-		calc, err := s.openCalculator(ctx, m)
-		if err != nil {
-			return errors.Join(err, calculator.Group(calculators[:i]).Close(ctx))
+		if calculators[i] != nil {
+			continue
 		}
-		calculators[i] = calc
+		c, err := s.openCalculator(ctx, m)
+		if err != nil {
+			return errors.Join(err, opened.Close(ctx))
+		}
+		calculators[i] = c
+		opened = append(opened, c)
 	}
 	g, err := openGroup(
 		ctx,
 		groupConfig{
 			Instrumentation: s.cfg.Child("group"),
 			calculators:     calculators,
+			replaces:        replaces,
 			report:          s.report,
 			framer:          s.cfg.Framer,
 			writer:          s.cfg.Writer,
@@ -755,14 +794,22 @@ func (s *Service) updateGroup(
 		},
 	)
 	if err != nil {
-		return err
+		return errors.Join(err, opened.Close(ctx))
 	}
 	s.state.groups[key] = g
+	for _, k := range merged {
+		delete(s.state.groups, k)
+	}
 	s.cfg.L.Info("group started",
 		zap.Int("group_id", key),
-		zap.Int("calculator_count", len(calculators)),
+		zap.Int("replaced_group_count", len(replaces)),
+		zap.Int("opened_calculator_count", len(opened)),
 		zap.Stringers("calculators", calculators),
 	)
+	// The new group runs, so a calculator that fails to close does not fail the update.
+	if err := leaving.Close(ctx); err != nil {
+		s.cfg.L.Error("failed to close calculators", zap.Error(err))
+	}
 	return nil
 }
 
@@ -772,24 +819,56 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 		zap.Int("new_group_count", len(groups)),
 		zap.Int("current_group_count", len(s.state.groups)),
 	)
+	groupOf := make(map[channel.Key]int)
+	for k, mods := range groups {
+		for _, m := range mods {
+			groupOf[m.Channel.Key()] = k
+		}
+	}
+	// merged holds the keys of the running groups that merge into each group of the
+	// graph.
+	merged := make(map[int][]int)
 	for k, g := range s.state.groups {
-		if _, ok := groups[k]; !ok {
-			s.cfg.L.Info("group stopping",
+		if _, ok := groups[k]; ok {
+			continue
+		}
+		if into, ok := mergedInto(g, groupOf); ok {
+			merged[into] = append(merged[into], k)
+			continue
+		}
+		s.cfg.L.Info("group stopping",
+			zap.Int("group_id", k),
+			zap.String("reason", "no longer in group allocation"),
+		)
+		delete(s.state.groups, k)
+		// An error of a group that nothing needs does not stop the update of the
+		// others.
+		if err := g.Close(ctx); err != nil {
+			s.cfg.L.Error(
+				"failed to close group",
 				zap.Int("group_id", k),
-				zap.String("reason", "no longer in group allocation"),
+				zap.Error(err),
 			)
-			delete(s.state.groups, k)
-			if err := g.Close(); err != nil {
-				return err
-			}
 		}
 	}
 	for k, mods := range groups {
-		if err := s.updateGroup(ctx, k, mods); err != nil {
+		if err := s.updateGroup(ctx, k, mods, merged[k]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// mergedInto returns the group that now holds a calculation of g, from groupOf, the
+// group of each output. The graph moves every calculation of a group that merges to one
+// group.
+func mergedInto(g *group, groupOf map[channel.Key]int) (int, bool) {
+	for _, c := range g.Calculators {
+		if k, ok := groupOf[c.Channel().Key()]; ok {
+			return k, true
+		}
+	}
+	return 0, false
 }
 
 // Run runs the requested calculations until ctx ends, and then stops them without a
@@ -839,8 +918,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			s.stopStopped()
 			for k, g := range s.state.groups {
 				delete(s.state.groups, k)
-				// The end of ctx stops each pipeline with context.Canceled.
-				err = errors.Join(err, errors.Skip(g.Close(), context.Canceled))
+				err = errors.Join(err, g.Close(ctx))
 			}
 			return err
 		}
@@ -935,14 +1013,6 @@ func (s *Service) applyRequests(
 		return err
 	}
 	running := s.state.graph.CalculatedKeys()
-	for _, k := range removed {
-		if releaseUnheld(s.state.pending, k) || releaseUnheld(s.state.rejected, k) {
-			continue
-		}
-		if _, err := s.state.graph.Remove(k); err != nil {
-			return err
-		}
-	}
 	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
 			s.request(ctx, ch, c, 1)
@@ -950,6 +1020,15 @@ func (s *Service) applyRequests(
 			// The request waits for a calculation to write the channel. Only a
 			// virtual channel can be the output of a calculation.
 			s.state.pending[ch.Key()]++
+		}
+	}
+	// The removes come last, so a calculation that an added one reads keeps running.
+	for _, k := range removed {
+		if releaseUnheld(s.state.pending, k) || releaseUnheld(s.state.rejected, k) {
+			continue
+		}
+		if _, err := s.state.graph.Remove(k); err != nil {
+			return err
 		}
 	}
 	if err := s.start(ctx, running); err != nil {

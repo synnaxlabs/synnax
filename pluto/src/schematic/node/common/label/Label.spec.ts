@@ -19,7 +19,8 @@ describe("Label.configZ", () => {
   it("should accept a fully-populated config", () => {
     expect(() =>
       Label.configZ.parse({
-        label: "Tag-101",
+        text: "Tag-101",
+        hidden: false,
         level: "p",
         orientation: "bottom",
         direction: "y",
@@ -29,8 +30,8 @@ describe("Label.configZ", () => {
     ).not.toThrow();
   });
 
-  it("should reject non-string label values", () => {
-    expect(() => Label.configZ.parse({ label: 123 })).toThrow();
+  it("should reject text that is not a string", () => {
+    expect(() => Label.configZ.parse({ text: 123 })).toThrow();
   });
 
   it("should reject unknown locations on orientation", () => {
@@ -54,7 +55,7 @@ describe("Label.labeledConfigZ", () => {
   it("should accept a config with both an embedded label and an outer orientation", () => {
     expect(() =>
       Label.labeledConfigZ.parse({
-        label: { label: "valve" },
+        label: { text: "valve" },
         orientation: "top",
       }),
     ).not.toThrow();

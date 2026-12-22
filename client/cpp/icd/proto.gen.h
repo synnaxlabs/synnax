@@ -766,6 +766,11 @@ CANIdentifier::to_proto() const {
     pb.set_fd(this->fd);
     pb.set_bitrate_switched(this->bitrate_switched);
     if (this->mask.has_value()) pb.set_mask(*this->mask);
+    {
+        auto [v, err] = ::synnax::icd::to_proto(this->transport);
+        if (err) return {{}, err};
+        *pb.mutable_transport() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -777,6 +782,11 @@ CANIdentifier::from_proto(const ::service::icd::pb::IdentifierCanPayload &pb) {
     cpp.fd = pb.fd();
     cpp.bitrate_switched = pb.bitrate_switched();
     if (pb.has_mask()) cpp.mask = pb.mask();
+    {
+        auto [v, err] = ::synnax::icd::transport_from_proto(pb.transport());
+        if (err) return {{}, err};
+        cpp.transport = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1454,6 +1464,43 @@ UnsignedRawValue::from_proto(const ::service::icd::pb::RawValueUnsignedPayload &
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::icd::pb::TransportFramePayload, x::errors::Error>
+FrameTransport::to_proto() const {
+    ::service::icd::pb::TransportFramePayload pb;
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<FrameTransport, x::errors::Error>
+FrameTransport::from_proto(const ::service::icd::pb::TransportFramePayload &pb) {
+    FrameTransport cpp;
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::TransportJ1939Payload, x::errors::Error>
+J1939Transport::to_proto() const {
+    ::service::icd::pb::TransportJ1939Payload pb;
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<J1939Transport, x::errors::Error>
+J1939Transport::from_proto(const ::service::icd::pb::TransportJ1939Payload &pb) {
+    J1939Transport cpp;
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::TransportFastPacketPayload, x::errors::Error>
+FastPacketTransport::to_proto() const {
+    ::service::icd::pb::TransportFastPacketPayload pb;
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<FastPacketTransport, x::errors::Error> FastPacketTransport::from_proto(
+    const ::service::icd::pb::TransportFastPacketPayload &pb
+) {
+    FastPacketTransport cpp;
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::icd::pb::Identifier, x::errors::Error>
 to_proto(const Identifier &value) {
     ::service::icd::pb::Identifier pb;
@@ -2086,6 +2133,53 @@ raw_value_from_proto(const ::service::icd::pb::RawValue &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::DECODE, "RawValue: no variant set")
+            };
+    }
+}
+
+inline std::pair<::service::icd::pb::Transport, x::errors::Error>
+to_proto(const Transport &value) {
+    ::service::icd::pb::Transport pb;
+    const auto visit_err = std::visit(
+        [&pb](const auto &v) -> x::errors::Error {
+            using V = std::decay_t<decltype(v)>;
+            auto [inner, err] = v.to_proto();
+            if (err) return err;
+            if constexpr (std::is_same_v<V, FrameTransport>)
+                *pb.mutable_frame() = inner;
+            else if constexpr (std::is_same_v<V, J1939Transport>)
+                *pb.mutable_j1939() = inner;
+            else if constexpr (std::is_same_v<V, FastPacketTransport>)
+                *pb.mutable_fast_packet() = inner;
+            return x::errors::NIL;
+        },
+        value
+    );
+    return {pb, visit_err};
+}
+
+inline std::pair<Transport, x::errors::Error>
+transport_from_proto(const ::service::icd::pb::Transport &pb) {
+    switch (pb.variant_case()) {
+        case ::service::icd::pb::Transport::kFrame: {
+            auto [v, err] = FrameTransport::from_proto(pb.frame());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::icd::pb::Transport::kJ1939: {
+            auto [v, err] = J1939Transport::from_proto(pb.j1939());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::icd::pb::Transport::kFastPacket: {
+            auto [v, err] = FastPacketTransport::from_proto(pb.fast_packet());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        default:
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "Transport: no variant set")
             };
     }
 }

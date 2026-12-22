@@ -23,7 +23,7 @@ export interface UseProps extends Pick<
 
 export interface UseReturn extends Pick<
   z.infer<typeof stateIndicator.stateZ>,
-  "key" | "stale"
+  "key" | "unmatched" | "stale"
 > {}
 
 export const use = ({
@@ -33,7 +33,7 @@ export const use = ({
   stalenessTimeout,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({ source, options, stalenessTimeout });
-  const [, { key, stale }, setState] = Aether.use({
+  const [, { key, unmatched, stale }, setState] = Aether.use({
     aetherKey,
     type: stateIndicator.StateIndicator.TYPE,
     schema: stateIndicator.stateZ,
@@ -43,5 +43,5 @@ export const use = ({
     () => setState((state) => ({ ...state, ...memoProps })),
     [memoProps, setState],
   );
-  return { key, stale };
+  return { key, unmatched, stale };
 };

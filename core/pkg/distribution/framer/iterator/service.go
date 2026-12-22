@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -106,7 +107,16 @@ func (cfg ServiceConfig) Validate() error {
 
 // Service is the distribution layer entry point for using iterators within Synnax.
 // Iterators allow for reading chunks of historical data from channels.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	// resolver looks up the index of each channel of a read. Set once at startup via
+	// SetChannelResolver; an open fails until it is set.
+	resolver atomic.Pointer[channel.Resolver]
+	cfg      ServiceConfig
+}
+
+// SetChannelResolver injects the resolver that looks up the index of each channel of a
+// read. It must be called before opening iterators.
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens a new iterator service using the provided configuration. If the
 // configuration is invalid, NewService returns a nil service and an error.

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -36,43 +35,14 @@ var _ = Describe("Access", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
-		statuses := MustSucceed(
-			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
-		)
-		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-			AnnounceLinked: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				w channel.Writer,
-				keys ...channel.Key,
-			) error {
-				return svc.AnnounceOutputs(ctx, tx, w, keys...)
-			},
-		}))
-		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
-		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
-		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		channels = openChannels(ctx, node)
+		svc = openCalculations(ctx, node, channels)
 	})
 
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// calculate creates a calculation that doubles input.

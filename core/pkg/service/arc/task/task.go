@@ -18,6 +18,7 @@ import (
 	"sync"
 	stdtime "time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -75,6 +76,9 @@ type impl struct {
 	task       task.Task
 	cfg        Config
 	prog       arc.AutomationArc
+	// dataTypes holds the data type of each channel of prog at configure. Every start
+	// uses these, since prog was compiled for them.
+	dataTypes map[channel.Key]telem.DataType
 	// status is the authority on this instance's current status.
 	status *driver.StatusHandler
 
@@ -241,7 +245,14 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, drt.writeKeys, authorities); err != nil {
+	if err = t.connectWriter(
+		ctx,
+		pipeline,
+		drt.writeKeys,
+		drt.state.channel,
+		deps.Groups,
+		authorities,
+	); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx
@@ -306,17 +317,23 @@ func (t *impl) newDataRuntime(
 	}); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
 	}
+	for i, d := range deps.ChannelDigests {
+		if dt, ok := t.dataTypes[channel.Key(d.Key)]; ok {
+			deps.ChannelDigests[i].DataType = dt
+		}
+	}
 	drt := dataRuntime{
 		clock: telem.MonoClock{Source: t.factoryCfg.Now},
 		errorLogs: &errorLogs{
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
+		warnTruncated: t.warnTruncated,
 	}
 	var err error
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
 	}
-	drt.state.channel = channels.NewProgramState(deps.ChannelDigests)
+	drt.state.channel = channels.NewProgramState(deps.ChannelDigests, deps.Groups)
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}
@@ -617,12 +634,15 @@ func (in input) flow(
 	return ctx.Err()
 }
 
-// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It adds
-// nothing when writeKeys is empty.
+// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It declares
+// each of groups that has no clock as a time group of the writer, and names in state
+// the clock that the writer picked for it. It adds nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
 	writeKeys channel.Keys,
+	state *channels.ProgramState,
+	groups []channels.Group,
 	authorities []control.Authority,
 ) error {
 	if len(writeKeys) == 0 {
@@ -635,10 +655,28 @@ func (t *impl) connectWriter(
 		},
 		Keys:        writeKeys,
 		Authorities: authorities,
+		DataTypes: lo.PickBy(
+			t.dataTypes,
+			func(key channel.Key, _ telem.DataType) bool {
+				return writeKeys.Contains(key)
+			},
+		),
+		TimeGroups: unclockedGroups(groups),
 	}
-	wrt, err := t.factoryCfg.Framer.NewStreamWriter(ctx, writerCfg)
+	wrt, picked, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
 	if err != nil {
 		return err
+	}
+	for _, g := range groups {
+		if g.Clock != 0 {
+			continue
+		}
+		key := channel.Key(g.Channels[0])
+		clock := picked[key]
+		if clock == 0 {
+			return errors.Newf("writer picked no clock for channel %v", key)
+		}
+		state.SetClock(uint32(key), uint32(clock))
 	}
 	pipeline.SetSegment(writerAddr, wrt)
 	pipeline.MustConnect[framer.WriterRequest](runtimeAddr, writerAddr, 10)
@@ -647,6 +685,18 @@ func (t *impl) connectWriter(
 	})
 	pipeline.MustConnect[framer.WriterResponse](writerAddr, writerResponsesAddr, 10)
 	return nil
+}
+
+// unclockedGroups returns the channels of each of groups that has no clock, or nil when
+// every group has one.
+func unclockedGroups(groups []channels.Group) []channel.Keys {
+	var declared []channel.Keys
+	for _, g := range groups {
+		if g.Clock == 0 {
+			declared = append(declared, channel.KeysFromUint32(g.Channels))
+		}
+	}
+	return declared
 }
 
 func (t *impl) handleWriterResponse(
@@ -987,6 +1037,17 @@ func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
 }
 
+func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
+	t.warn(ctx, "Channel data type changed", fmt.Sprintf(
+		"The channel %s (%d) now holds %s samples, but the automation reads them as "+
+			"%s and drops their fractions. Deploy the automation to read the new type.",
+		tr.Name,
+		tr.Key,
+		tr.From,
+		tr.To,
+	))
+}
+
 type state struct {
 	nodes     *node.ProgramState
 	channel   *channels.ProgramState
@@ -1017,6 +1078,8 @@ type dataRuntime struct {
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
 	errorLogs *errorLogs
+	// warnTruncated warns that the program drops the fractions of a channel's samples.
+	warnTruncated func(context.Context, channels.Truncation)
 }
 
 func (d *dataRuntime) next(
@@ -1025,6 +1088,9 @@ func (d *dataRuntime) next(
 	reason node.RunReason,
 ) error {
 	d.state.channel.Ingest(res.Frame.ToStorage())
+	for _, tr := range d.state.channel.TakeTruncations() {
+		d.warnTruncated(ctx, tr)
+	}
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
 		Elapsed: d.elapsed(),
@@ -1033,7 +1099,9 @@ func (d *dataRuntime) next(
 	d.timeMod.SetNow(cycle.Now)
 	d.errorLogs.now = cycle.Now
 	d.budget.Reset()
-	d.clock.Advance(d.scheduler.Next(ctx, cycle))
+	reserved := d.scheduler.Next(ctx, cycle)
+	d.clock.Advance(reserved)
+	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
 		return err
 	}

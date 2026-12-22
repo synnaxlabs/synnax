@@ -56,7 +56,7 @@ class KafkaReadMultipleTopics(KafkaReadTaskCase):
             create_topic(
                 client,
                 topic="plant.timed",
-                index=created.stamp,
+                time=created.stamp,
                 bindings=created.timed,
             ),
         ]

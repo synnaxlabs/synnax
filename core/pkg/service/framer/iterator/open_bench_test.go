@@ -88,7 +88,7 @@ func BenchmarkOpenCalculation(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
-					Keys:   []channel.Key{calc.Key(), calc.Index()},
+					Keys:   []channel.Key{calc.Key()},
 					Bounds: telem.TimeRangeMax,
 				})
 				if err != nil {

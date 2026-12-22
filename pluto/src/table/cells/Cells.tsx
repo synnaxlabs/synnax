@@ -117,7 +117,11 @@ export const Value = ({
   const resolve = Color.useResolve();
   const theme = Theming.use();
   const t = BaseValue.stringSource({ channel, rollingAverage, precision, notation });
-  const backgroundTelem = BaseValue.backgroundTelem(t, redline, resolve(fillColor));
+  const backgroundTelem = BaseValue.backgroundTelem(
+    BaseValue.numberSource({ channel, rollingAverage }),
+    redline,
+    resolve(fillColor),
+  );
   const staleColor = Staleness.resolveColor(resolve(stalenessColor), theme);
   const { stale } = BaseValue.use({
     aetherKey: cellKey,

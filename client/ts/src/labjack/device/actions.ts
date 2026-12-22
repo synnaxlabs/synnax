@@ -12,7 +12,6 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { channel } from "@/channel";
 import {
   type Action,
   createReduceAll,
@@ -28,8 +27,6 @@ const documentZ = z.object({
   serial: z.number(),
   connection: connectionZ,
   identifier: z.string(),
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   model: modelZ,
   ports: portsZ,
   group: zod.nullToUndefined(z.string()),

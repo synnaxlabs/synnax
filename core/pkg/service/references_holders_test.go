@@ -144,7 +144,7 @@ var _ = Describe("References across holders", Ordered, func() {
 		) {
 			ch := createChannel(ctx)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			sch := schematic.Schematic{
@@ -336,7 +336,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			sch := schematic.Schematic{

@@ -27,6 +27,7 @@
 #include "client/cpp/framer/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
+#include "x/cpp/telem/alignment.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -181,10 +182,15 @@ class Codec {
     /// @brief one series of a frame being encoded.
     struct Entry {
         channel::Key key;
+        /// @brief the position of the series in the frame. The times follow the
+        /// channel series.
         std::size_t raw;
         /// @brief the position of key in the requested keys, or -1 for a declared
         /// clock.
         std::int64_t index;
+        const x::telem::Series *series;
+        /// @brief the time group of a time, or NO_GROUP for a channel series.
+        std::uint32_t group;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
@@ -233,9 +239,12 @@ public:
     /// @param canceler ends the channel retrieve from another thread, which then
     /// returns x::errors::CANCELLED. Null leaves the update to
     /// synnax::Config::canceler.
+    /// @param types the data type to encode for each channel that it names, in place
+    /// of the type of the channel.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
-        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr,
+        const std::unordered_map<channel::Key, x::telem::DataType> &types = {}
     );
 
     /// @brief updates the codec to decode frames of the given channels without
@@ -247,8 +256,14 @@ public:
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
     /// @param output The byte array to encode the frame into.
-    /// @returns an error if the frame cannot be encoded.
-    x::errors::Error encode(const x::telem::Frame &frame, std::vector<uint8_t> &output);
+    /// @param group_clocks the clock of each time group of the writer, by position. The
+    /// codec writes each time of the frame under the clock of its group.
+    /// @returns an x::errors::VALIDATION error if the frame cannot be encoded.
+    x::errors::Error encode(
+        const x::telem::Frame &frame,
+        std::vector<uint8_t> &output,
+        const std::vector<std::uint32_t> &group_clocks = {}
+    );
 
     /// @brief Decodes a frame from a byte vector.
     /// @param data The byte vector to decode.
@@ -301,7 +316,9 @@ public:
     /// @brief blocks until the next frame is received from the Synnax cluster. This
     /// frame is not guaranteed to contain series for all channels specified when
     /// opening the streamer, but it is guaranteed to contain data for at least one
-    /// channel and not contain data for any channels not specified.
+    /// channel and not contain data for any channels not specified. The stamps of a
+    /// calculation come as the time of its samples, and not a second time under the
+    /// index channel that they repeat.
     /// @returns the next frame of telemetry received from the Synnax cluster and an
     /// error. If error.ok() is false, then the streamer has failed and must be
     /// closed.
@@ -340,12 +357,22 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
+    /// @brief the end alignment of the newest stamps that read gave under each index.
+    std::unordered_map<channel::Key, x::telem::Alignment> shown;
+    /// @brief guards cfg.channels, which set_channels replaces while read filters by
+    /// it.
+    std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
 
     /// @brief custom framing codec.
     Codec codec;
 
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
+
+    /// @brief removes from the channels of frame each index whose stamps in frame read
+    /// already gave, such as those beside a calculation. They stay the time of the
+    /// samples of the frame.
+    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame);
 
     /// @returns err with the versions of the Core and this client.
     [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
@@ -438,6 +465,9 @@ private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
 
+    /// @brief the channels that the iterator reads.
+    std::vector<channel::Key> channels;
+
     /// @brief the error that stopped the iterator. Once set, every call returns it
     /// and sends nothing, since the stream may still hold responses to an earlier
     /// request.
@@ -525,14 +555,27 @@ struct WriterConfig {
     /// Defaults to 1s when auto-commit is enabled.
     x::telem::TimeSpan auto_index_persist_interval = 1 * x::telem::SECOND;
 
-    /// @brief when true, Synnax automatically generates timestamps for any index
-    /// channel that is not included in a write call. The first sample in each write is
-    /// stamped at the time the write is received, and subsequent samples are spaced 1
-    /// nanosecond apart. Generated timestamps are guaranteed to be strictly monotonic
-    /// across all writes on the writer. If the writer is opened with data channels
-    /// whose index channels are not included, those index channels are added
-    /// implicitly.
-    bool auto_index = false;
+    /// @brief splits the channels of the writer into groups that each take one time.
+    /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
+    /// position of the group in this list. The time of a group is stored under the
+    /// index channel of its channels or, for channels with no index channel, under a
+    /// clock that storage picks. Groups linked through shared index channels, directly
+    /// or through a group that spans both, share a clock. They must hold equal times in
+    /// a frame, and the writer then sends that time once.
+    std::vector<std::vector<channel::Key>> time_groups;
+
+    /// @brief the channel whose stored stamps the channels of the writer take. Zero
+    /// names no channel.
+    channel::Key time_of = 0;
+
+    /// @brief when true, the Core stamps each frame when it arrives, and a frame that
+    /// holds time fails.
+    bool arrival_timed = false;
+
+    /// @brief the data type that the writer writes for each channel, by key. A channel
+    /// with no entry takes the type it has when the writer opens. The type of an index
+    /// channel must be its own.
+    std::unordered_map<channel::Key, x::telem::DataType> data_types;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -585,6 +628,9 @@ public:
     /// of samples.
     /// 4. When writing to an index, the series' for the index must have
     /// monotonically increasing int64 unix epoch timestamps.
+    /// 5. A time added with x::telem::Frame::emplace_time must name a group of
+    /// WriterConfig::time_groups by its position, once per frame, and hold timestamp
+    /// or int64 samples. The time follows rules 3 and 4 for the index of its group.
     ///
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
@@ -674,6 +720,9 @@ private:
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
+    /// @brief the clock of each time group of cfg, by position, from the reply to the
+    /// open. Empty when cfg declares no time groups.
+    std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;

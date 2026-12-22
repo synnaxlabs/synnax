@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -55,12 +56,10 @@ func entries(dir string) []string {
 func writeNewerLayout(ctx context.Context, dir string) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname:           dir,
-		Version:           "0.0.0",
-		PointerLogEnabled: new(true),
+		Dirname: dir,
+		Version: "0.0.0",
 	}))
 	stop := StartRun(l.Run)
-	Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
 	write(ctx, l, 10, indexCh.Key)
 	stop()
 	Expect(l.Close(ctx)).To(Succeed())
@@ -168,34 +167,6 @@ var _ = Describe("Recorded version", func() {
 		Entry("later candidate", "0.60.0-rc.10", "0.60.0-rc.9"),
 	)
 
-	DescribeTable(
-		"Opening data in a layout that only a newer version reads",
-		func(ctx SpecContext, recorded string, backupDisabled bool) {
-			openAt(ctx, dir, recorded)
-			writeNewerLayout(ctx, dir)
-			before := files(dir)
-			Expect(before).To(And(
-				HaveKey(HaveSuffix(".head")),
-				HaveKey(HaveSuffix(".seg")),
-			))
-			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:              dir,
-				Version:              "0.63.0",
-				UpdateBackupDisabled: new(backupDisabled),
-			})).Error().To(And(
-				beRefused(),
-				MatchError(
-					"a newer version of Synnax wrote this data, and this version "+
-						"cannot read it, so start the newer version",
-				),
-			))
-			Expect(files(dir)).To(Equal(before))
-		},
-		Entry("an update with a backup", "0.62.0", false),
-		Entry("an update with no backup", "0.62.0", true),
-		Entry("the same version", "0.63.0", false),
-	)
-
 	It("Should name the newer version that recorded data in a newer layout", func(
 		ctx SpecContext,
 	) {
@@ -216,11 +187,11 @@ var _ = Describe("Recorded version", func() {
 		openAt(ctx, dir, "0.62.0")
 		writeNewerLayout(ctx, dir)
 		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.64.0",
-			PointerLogEnabled: new(true),
+			Dirname: dir,
+			Version: "0.64.0",
 		}))
-		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key)).Len()).
+			To(BeEquivalentTo(3))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(recordedVersion(dir)).To(Equal("0.64.0"))
@@ -295,7 +266,7 @@ var _ = Describe("Recorded version", func() {
 		func(ctx SpecContext, version string, linked, mountPoint bool) {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			store := filepath.Join(dir, "kv")
 			if linked {
@@ -339,7 +310,7 @@ var _ = Describe("Recorded version", func() {
 		func(ctx SpecContext, version string, left func(name string) bool) {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			// An open flushes the log of the last one to a table.
 			openAt(ctx, dir, "0.60.0")

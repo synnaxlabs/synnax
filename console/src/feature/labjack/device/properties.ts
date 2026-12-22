@@ -59,19 +59,8 @@ const mapValues = <A, B>(
 
 const identity = <V>(value: V): V => value;
 
-const orAbsent = (key: channel.Key): channel.Key | undefined =>
-  primitive.isZero(key) ? undefined : key;
-
-const toProperties = ({
+const toProperties = ({ identifier, ports }: labjack.device.Device): Properties => ({
   identifier,
-  readIndex,
-  writeStateIndex,
-  ports,
-}: labjack.device.Device): Properties => ({
-  identifier,
-  readIndex: readIndex ?? 0,
-  thermocoupleIndex: 0,
-  writeStateIndex: writeStateIndex ?? 0,
   AI: { channels: mapValues(ports.analogInput, identity) },
   AO: { channels: mapValues(ports.analogOutput, toPair) },
   DI: { channels: mapValues(ports.digitalInput, identity) },
@@ -100,11 +89,9 @@ const toTyped = (
   stored: labjack.device.Device,
   properties: Properties,
 ): labjack.device.Device => {
-  const { readIndex, writeStateIndex, AI, AO, DI, DO } = properties;
+  const { AI, AO, DI, DO } = properties;
   return {
     ...stored,
-    readIndex: orAbsent(readIndex),
-    writeStateIndex: orAbsent(writeStateIndex),
     ports: labjack.device.portsZ.parse({
       ...stored.ports,
       ...(stored.ports.model === "t7" && {
@@ -209,13 +196,8 @@ const mergeMap = <V>(
   return merged;
 };
 
-const pick = (stored: channel.Key, before: channel.Key, after: channel.Key) =>
-  after === before ? stored : after;
-
 const merge = (s: Properties, b: Properties, a: Properties): Properties => ({
   ...a,
-  readIndex: pick(s.readIndex, b.readIndex, a.readIndex),
-  writeStateIndex: pick(s.writeStateIndex, b.writeStateIndex, a.writeStateIndex),
   AI: { channels: mergeMap(s.AI.channels, b.AI.channels, a.AI.channels) },
   AO: { channels: mergeMap(s.AO.channels, b.AO.channels, a.AO.channels) },
   DI: { channels: mergeMap(s.DI.channels, b.DI.channels, a.DI.channels) },
@@ -281,6 +263,18 @@ export const useProperties = (key: labjack.device.Key): Properties | undefined =
   const dev = useRetrieve({ key }).data;
   return dev == null ? undefined : toProperties(dev);
 };
+
+/**
+ * @returns the channels of the ports of a map, in port order, such as AIN2 before
+ * AIN10.
+ */
+export const portChannels = <V>(
+  ports: Record<string, V>,
+  channelOf: (value: V) => channel.Key,
+): channel.Key[] =>
+  Object.entries(ports)
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([, value]) => channelOf(value));
 
 const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
   new Set([

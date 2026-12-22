@@ -34,7 +34,8 @@ type groupSizer struct {
 	indexes map[channel.Key][]channel.Key
 }
 
-// resolve returns the group size of every output channel for reads over bounds.
+// resolve returns the group size of every output channel for reads over bounds, and of
+// each clock that times a channel with no index.
 func (g *groupSizer) resolve(
 	ctx context.Context,
 	bounds telem.TimeRange,
@@ -50,6 +51,13 @@ func (g *groupSizer) resolve(
 			size = max(size, decimated[idx])
 		}
 		sizes[key] = g.limit.Aggregation.GroupSize(size)
+	}
+	// The read of a channel with no index holds the stamps of its clocks, which no
+	// output names.
+	for key, size := range decimated {
+		if _, ok := g.indexes[key]; !ok {
+			sizes[key] = g.limit.Aggregation.GroupSize(size)
+		}
 	}
 	return sizes, nil
 }
@@ -184,6 +192,11 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 			return framer.Frame{}, errors.Newf("no group size for channel %v", key)
 		}
 		if size < 2 || !telem.Reducible(s.DataType) {
+			// The samples before a change of the data type leave before s.
+			if prev, ok := r.waiting[key]; ok {
+				out = out.Append(key, prev.series)
+				delete(r.waiting, key)
+			}
 			out = out.Append(key, s)
 			continue
 		}
@@ -193,7 +206,9 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 		}
 		next, head, tail := s.ReduceCut(r.aggregation, size)
 		prev, ok := r.waiting[key]
-		if ok && prev.tail != nil && head != nil && prev.tail.Start() == head.Start() {
+		if ok && prev.tail != nil && head != nil &&
+			prev.tail.Start() == head.Start() &&
+			prev.series.DataType == next.DataType {
 			var merged telem.Group
 			prev.series, next, merged = prev.series.AbsorbNext(next, *prev.tail, *head)
 			if next.Len() == 0 {

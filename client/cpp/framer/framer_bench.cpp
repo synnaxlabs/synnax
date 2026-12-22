@@ -26,8 +26,8 @@ constexpr int64_t FRAMES = 2000;
 /// @brief the longest the warm-up waits for the streamer to receive a frame.
 constexpr auto WARM_UP_TIMEOUT = std::chrono::seconds(30);
 
-/// @brief a writer and a streamer on one index channel and its data channels, as the
-/// Driver opens for a read task and a control loop.
+/// @brief a writer and a streamer on data channels in one time group, as the Driver
+/// opens for a read task and a control loop.
 struct Rig {
     synnax::Synnax client = ::new_test_client();
     std::vector<channel::Key> keys;
@@ -38,19 +38,10 @@ struct Rig {
     x::telem::Timestamp last;
 
     x::errors::Error open(const std::size_t channels) {
-        auto [idx, idx_err] = this->client.channels.create(
-            ::make_unique_channel_name("bench_idx"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        );
-        if (idx_err) return idx_err;
-        this->keys.push_back(idx.key);
         for (std::size_t i = 0; i < channels; i++) {
             auto [ch, err] = this->client.channels.create(
                 ::make_unique_channel_name("bench_data"),
-                x::telem::FLOAT64_T,
-                idx.key
+                x::telem::FLOAT64_T
             );
             if (err) return err;
             this->keys.push_back(ch.key);
@@ -61,7 +52,7 @@ struct Rig {
         this->streamer_open = true;
         this->last = x::telem::Timestamp::now();
         auto [writer, w_err] = this->client.telem.open_writer(
-            ::absolute_writer_config(this->keys, this->last, "bench")
+            ::timed_writer_config(this->keys, this->last, "bench")
         );
         if (w_err) return w_err;
         this->writer = std::move(writer);
@@ -73,9 +64,9 @@ struct Rig {
     x::telem::Frame next() {
         this->last = std::max(x::telem::Timestamp::now(), this->last + 1);
         x::telem::Frame fr(this->keys.size());
-        fr.emplace(this->keys[0], x::telem::Series(this->last));
-        for (std::size_t i = 1; i < this->keys.size(); i++)
-            fr.emplace(this->keys[i], x::telem::Series(1.5));
+        fr.emplace_time(0, x::telem::Series(this->last));
+        for (const auto key: this->keys)
+            fr.emplace(key, x::telem::Series(1.5));
         return fr;
     }
 
@@ -84,9 +75,9 @@ struct Rig {
         while (true) {
             auto [fr, err] = this->streamer.read();
             if (err) return err;
-            for (std::size_t i = 0; i < fr.size(); i++)
-                if (fr.channels->at(i) == this->keys[0] &&
-                    fr.series->at(i).at<x::telem::Timestamp>(-1) >= ts)
+            if (fr.times == nullptr) continue;
+            for (const auto &time: *fr.times)
+                if (time.series.at<x::telem::Timestamp>(-1) >= ts)
                     return x::errors::NIL;
         }
     }

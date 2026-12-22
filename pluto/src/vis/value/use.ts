@@ -17,7 +17,7 @@ import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z
   .partial({ color: true })
-  .omit({ stale: true })
+  .omit({ stale: true, width: true, groupWidth: true })
   .extend({ level: text.levelZ.optional() });
 
 export interface UseProps extends z.input<typeof basePropsZ> {
@@ -26,6 +26,8 @@ export interface UseProps extends z.input<typeof basePropsZ> {
 
 export interface UseReturn {
   width: number;
+  /** The width of the host of a group. Undefined without one, or before it draws. */
+  groupWidth?: number;
   stale: boolean;
 }
 
@@ -42,11 +44,10 @@ export const use = ({
   location,
   stalenessColor,
   stalenessTimeout,
-  useWidthForBackground,
-  valueBackgroundOverScan,
-  valueBackgroundShift,
   clip,
   borderRadius,
+  placeholder,
+  group,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
@@ -60,11 +61,10 @@ export const use = ({
     stalenessColor,
     stalenessTimeout,
     location,
-    useWidthForBackground,
-    valueBackgroundOverScan,
-    valueBackgroundShift,
     clip,
     borderRadius,
+    placeholder,
+    group,
   });
   const [, state, setState] = Aether.use({
     aetherKey,
@@ -73,5 +73,9 @@ export const use = ({
     initialState: memoProps,
   });
   useEffect(() => setState((prev) => ({ ...prev, ...memoProps })), [memoProps]);
-  return { width: state.width ?? state.minWidth, stale: state.stale };
+  return {
+    width: state.width ?? state.minWidth,
+    groupWidth: state.groupWidth,
+    stale: state.stale,
+  };
 };

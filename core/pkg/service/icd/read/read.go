@@ -167,6 +167,28 @@ func (r Resolver) Hash(
 	return nil
 }
 
+// HashChannels writes to h the data type of the channel of each binding of reads, read
+// through snap, so a change to the data type of a bound channel changes the hash. A
+// binding of a channel that a client has yet to create writes nothing.
+func (r Resolver) HashChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	h *content.Hash,
+	reads []Read,
+) error {
+	var keys []channel.Key
+	for _, rd := range reads {
+		for _, rm := range rd.Messages {
+			for _, b := range rm.Bindings {
+				if b.Channel != 0 {
+					keys = append(keys, b.Channel)
+				}
+			}
+		}
+	}
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
+}
+
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the channels that each read writes.
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
@@ -403,28 +425,25 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 }
 
 // claimIndexes claims, for each message of rd, each index channel of its bound channels
-// that its index field does not bind, since the task writes its timestamps. It returns
-// the first claim error that keep, when not nil, does not go on past.
+// that no binding of the message writes, since the task writes its timestamps. It
+// returns the first claim error that keep, when not nil, does not go on past.
 func (c Checker) claimIndexes(rd Read, keep func(error) bool) error {
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
 		var (
 			// indexes holds each index channel of the bound channels, in binding order.
 			indexes []channel.Key
-			// indexChannel is the channel of the index field.
-			indexChannel channel.Key
+			bound   = make(set.Set[channel.Key], len(rm.Bindings))
 		)
 		for _, b := range rm.Bindings {
-			if rm.Index != nil && *rm.Index == b.Field {
-				indexChannel = b.Channel
-			}
+			bound.Add(b.Channel)
 			ch, ok := c.channels[b.Channel]
 			if ok && ch.IndexKey != 0 && !slices.Contains(indexes, ch.IndexKey) {
 				indexes = append(indexes, ch.IndexKey)
 			}
 		}
 		for _, key := range indexes {
-			if key == indexChannel {
+			if bound.Contains(key) {
 				continue
 			}
 			if err := pass(keep, c.claim(key, path)); err != nil {
@@ -490,9 +509,9 @@ func (c Checker) message(
 		return icd.Message{}, false, nil
 	}
 	fields := fieldsOf(msg.Payload)
-	if rm.Index != nil {
-		if err := checkIndex(rm, fields, msg.Name); err != nil {
-			if err = at(err, "index"); err != nil {
+	if rm.Time != nil {
+		if err := checkTime(*rm.Time, fields, msg.Name); err != nil {
+			if err = at(err, "time"); err != nil {
 				return icd.Message{}, false, err
 			}
 		}
@@ -514,8 +533,7 @@ func (c Checker) message(
 			}
 			continue
 		}
-		isIndex := rm.Index != nil && *rm.Index == b.Field
-		if err := c.checkBinding(b, f, isIndex, bindingPath, keep); err != nil {
+		if err := c.checkBinding(b, f, bindingPath, keep); err != nil {
 			return icd.Message{}, false, err
 		}
 	}
@@ -602,6 +620,21 @@ func selectionOf(f icd.BinaryField) selection {
 	}
 }
 
+// selectionIn returns the selection of the field key of p. It is zero for a payload
+// that is not binary, which has no multiplexors.
+func selectionIn(p icd.Payload, key icd.FieldKey) selection {
+	b, ok := p.Variant.(icd.BinaryPayload)
+	if !ok {
+		return selection{}
+	}
+	for _, f := range b.Fields {
+		if f.Base().Key == key {
+			return selectionOf(f)
+		}
+	}
+	return selection{}
+}
+
 func (s selection) equal(o selection) bool {
 	return s.multiplexor == o.multiplexor && slices.Equal(s.values, o.values)
 }
@@ -619,40 +652,31 @@ func defaulted(f icd.BinaryField) bool {
 	}
 }
 
-// checkIndex checks the index field of rm, which has one, against fields, the fields
-// of the message named message.
-func checkIndex(
-	rm icd.ReadMessage,
-	fields map[icd.FieldKey]field,
-	message string,
-) error {
-	f, ok := fields[*rm.Index]
+// checkTime checks key, the time field of a read, against fields, the fields of the
+// message named message.
+func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) error {
+	f, ok := fields[key]
 	switch {
 	case !ok:
 		return validate.Errorf(
-			"field %s does not exist in message %s", *rm.Index, message,
+			"the time field %s does not exist in message %s", key, message,
 		)
 	case f.kind != payload.KindTimestamp:
-		return validate.Errorf("the index field %s must be a timestamp field", f.name)
+		return validate.Errorf("the time field %s must be a timestamp field", f.name)
 	case f.defaulted:
 		return validate.Errorf(
-			"the index field %s cannot take a constant default", f.name,
+			"the time field %s cannot take a constant default", f.name,
 		)
-	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
-		return b.Field == *rm.Index
-	}):
-		return validate.Errorf("the index field %s has no binding", f.name)
 	}
 	return nil
 }
 
 // checkBinding checks b, at path, against f, the field it binds, and its channel, and
-// claims the channel. isIndex is true when f is the index field of its message. It
-// returns the first validation error that keep, when not nil, does not go on past.
+// claims the channel. It returns the first validation error that keep, when not nil,
+// does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
 	f field,
-	isIndex bool,
 	path []string,
 	keep func(error) bool,
 ) error {
@@ -685,7 +709,7 @@ func (c Checker) checkBinding(
 	if !ok {
 		return nil
 	}
-	if err := checkChannel(f, ch, isIndex); err != nil {
+	if err := checkChannel(f, ch); err != nil {
 		if err = at(err, "channel"); err != nil {
 			return err
 		}
@@ -693,23 +717,18 @@ func (c Checker) checkBinding(
 	return c.claimBinding(b, path, keep)
 }
 
-// checkChannel returns a validation error when f, the index field of its message when
-// isIndex is true, cannot read into ch.
-func checkChannel(f field, ch icdv0.Channel, isIndex bool) error {
+// checkChannel returns a validation error when f cannot read into ch. A field on an
+// index channel gives the time of its channels, so it cannot take a constant default.
+func checkChannel(f field, ch icdv0.Channel) error {
 	target := "channel " + ch.Name + " of data type " + string(ch.DataType)
 	if err := f.check(ch.DataType, target); err != nil {
 		return err
 	}
-	if isIndex && !ch.Index {
+	if ch.Index && f.defaulted {
 		return validate.Errorf(
-			"the index field %s must write to an index channel", f.name,
-		)
-	}
-	if !isIndex && ch.Index {
-		return validate.Errorf(
-			"field %s cannot write to index channel %s, because only the index field "+
-				"can. Bind field %s to a data channel",
-			f.name, ch.Name, f.name,
+			"field %s writes to an index channel, so it cannot take a constant "+
+				"default",
+			f.name,
 		)
 	}
 	return nil
@@ -719,8 +738,8 @@ func checkChannel(f field, ch icdv0.Channel, isIndex bool) error {
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a constant default, which cannot be
-	// the index. A now default is the time of a send, so a read ignores it.
+	// defaulted is true for a timestamp field with a constant default, which cannot
+	// give a time. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.

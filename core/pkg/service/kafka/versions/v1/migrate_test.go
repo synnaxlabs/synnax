@@ -231,7 +231,7 @@ var _ = Describe("ResolveReadConfig", func() {
 		},
 	)
 
-	It("Should lift the index field to a timestamp and point the index at it",
+	It("Should lift the index field to a timestamp and make it the time field",
 		func(ctx SpecContext) {
 			ts := storedField("ts", telem.TimestampT)
 			format := payload.TimeFormatUnixMs
@@ -247,7 +247,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(ok).To(BeTrue())
 			Expect(stamp.TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 			Expect(
-				cfg.Topics[0].Records[0].Messages[0].Index,
+				cfg.Topics[0].Records[0].Messages[0].Time,
 			).To(Equal(new(f.Base().Key)))
 		},
 	)
@@ -259,7 +259,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Fields: []v1.ReadField{storedField("level", telem.Float64T)},
 		})
 		resolve(ctx, &cfg)
-		Expect(cfg.Topics[0].Records[0].Messages[0].Index).To(BeNil())
+		Expect(cfg.Topics[0].Records[0].Messages[0].Time).To(BeNil())
 		Expect(
 			changes,
 		).To(Equal([]string{"index field gone does not exist and was dropped"}))

@@ -13,12 +13,12 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
 	"github.com/synnaxlabs/x/address"
@@ -277,7 +277,11 @@ func (s *Service) openCalculated(
 	cfg Config,
 	channels []channel.Channel,
 ) (*pacer, *groupSizer, map[channel.Key]uint32, error) {
-	channels, byOutput, err := s.retrieveCalculations(ctx, channels)
+	byOutput, err := s.cfg.Calculation.Outputs(
+		ctx,
+		s.cfg.DB,
+		channel.VirtualKeys(channels)...,
+	)
 	if err != nil || len(byOutput) == 0 {
 		return nil, nil, nil, err
 	}
@@ -303,7 +307,8 @@ func (s *Service) openCalculated(
 		sizes map[channel.Key]uint32
 	)
 	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
-		if sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph); err != nil {
+		sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph, modules)
+		if err != nil {
 			return nil, nil, nil, err
 		}
 		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
@@ -317,6 +322,7 @@ func (s *Service) openCalculated(
 		bases:     sortedBases(calcGraph, bases),
 		keep:      keep,
 		untimed:   set.New(cfg.UntimedKeys...),
+		stored:    set.New(storedCfg.Keys...),
 		bounds:    cfg.Bounds,
 		chunkSize: cfg.ChunkSize,
 	})
@@ -412,55 +418,6 @@ func refuseVirtual(channels []channel.Channel) error {
 	return nil
 }
 
-// retrieveCalculations returns channels with the calculated channels that write their
-// free indexes added, since a free index has no calculation of its own. It also returns
-// the calculations that write any of those channels, by output.
-func (s *Service) retrieveCalculations(
-	ctx context.Context,
-	channels []channel.Channel,
-) ([]channel.Channel, map[channel.Key]calculation.Calculation, error) {
-	freeIndexes := lo.FilterMap(
-		channels,
-		func(ch channel.Channel, _ int) (channel.Key, bool) {
-			return ch.Key(), ch.IsIndex && ch.Key().Free()
-		},
-	)
-	if len(freeIndexes) == 0 {
-		calcs, err := s.cfg.Calculation.Outputs(
-			ctx,
-			s.cfg.DB,
-			channel.VirtualKeys(channels)...,
-		)
-		return channels, calcs, err
-	}
-	var (
-		indexed []channel.Channel
-		calcs   map[channel.Key]calculation.Calculation
-	)
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.cfg.Channel.NewRetrieve().
-			Where(s.cfg.Channel.MatchIndexes(freeIndexes...)).
-			Entries(&indexed).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		calcs, err = s.cfg.Calculation.Outputs(
-			ctx,
-			snap,
-			channel.VirtualKeys(slices.Concat(channels, indexed))...,
-		)
-		return err
-	}); err != nil {
-		return nil, nil, err
-	}
-	for _, ch := range indexed {
-		if _, ok := calcs[ch.Key()]; ok {
-			channels = append(channels, ch)
-		}
-	}
-	return channels, calcs, nil
-}
-
 // newCalculationGraph returns a graph that holds the channels that calcs write in
 // channels, and their dependencies.
 func (s *Service) newCalculationGraph(
@@ -487,28 +444,56 @@ func (s *Service) newCalculationGraph(
 	return calcGraph, nil
 }
 
+// timeKey returns the key whose read gives the group size of ch, a stored channel: its
+// index, or ch itself when it has none, since the clocks of its segments time it.
+func timeKey(ch channel.Channel) channel.Key {
+	if idx := ch.Index(); idx != 0 {
+		return idx
+	}
+	return ch.Key()
+}
+
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
-// follows its own index. A calculated channel and its index follow the indexes of the
-// concrete channels the calculation reads.
+// follows its own index, or the clocks of its own segments when it has none. A
+// calculated channel follows the concrete channel at the end of its chain of primary
+// inputs, and so do the stamps under the clock of that channel, since they time the
+// output. A calculated channel whose chain ends at inputs that pair by arrival follows
+// every concrete channel that the calculation reads. modules holds the calculations of
+// the read.
 func (s *Service) newGroupSizer(
 	limit telem.LimitReduction,
 	requested []channel.Channel,
 	bases []channel.Channel,
 	calcGraph *graph.Graph,
+	modules []compiler.Module,
 ) (*groupSizer, error) {
+	primaries := make(map[channel.Key]channel.Key, len(modules))
+	for _, m := range modules {
+		primaries[m.Channel.Key()] = m.Primary
+	}
 	baseIndexes := make(map[channel.Key]channel.Key, len(bases))
 	for _, ch := range bases {
 		if !ch.Virtual {
-			baseIndexes[ch.Key()] = ch.Index()
+			baseIndexes[ch.Key()] = timeKey(ch)
 		}
 	}
 	indexes := make(map[channel.Key][]channel.Key, len(requested))
 	for _, ch := range requested {
 		if !calcGraph.Contains(ch.Key()) {
 			if !ch.Virtual {
-				indexes[ch.Key()] = []channel.Key{ch.Index()}
-				indexes[ch.Index()] = []channel.Key{ch.Index()}
+				idx := timeKey(ch)
+				indexes[ch.Key()] = []channel.Key{idx}
+				indexes[idx] = []channel.Key{idx}
 			}
+			continue
+		}
+		source := ch.Key()
+		for primaries[source] != 0 {
+			source = primaries[source]
+		}
+		if idx, ok := baseIndexes[source]; ok {
+			indexes[ch.Key()] = []channel.Key{idx}
+			indexes[idx] = []channel.Key{idx}
 			continue
 		}
 		baseKeys, err := calcGraph.BaseKeys(ch.Key())
@@ -522,7 +507,6 @@ func (s *Service) newGroupSizer(
 			}
 		}
 		indexes[ch.Key()] = calcIndexes
-		indexes[ch.Index()] = calcIndexes
 	}
 	return &groupSizer{
 		framer:  s.cfg.Framer,

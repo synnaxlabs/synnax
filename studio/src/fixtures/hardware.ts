@@ -27,10 +27,6 @@ export interface SimulatedDevice {
   name: string;
   make: string;
   model: string;
-  /** Where the device sits, such as an NI-DAQmx alias or an address. */
-  location: string;
-  /** Whether the user has configured the device. */
-  configured?: boolean;
   /** The fields of the device that its table stores, as the Driver once wrote them. */
   properties: record.Unknown;
   /** Message of the device status. Defaults to "Device present". */
@@ -64,7 +60,7 @@ export interface TypedStatus {
 }
 
 const identifier = ({ properties }: SimulatedDevice): string => {
-  const id = properties?.identifier;
+  const id = properties.identifier;
   return typeof id === "string" ? id : "";
 };
 
@@ -74,7 +70,6 @@ export const NI_USB_6343: SimulatedDevice = {
   name: "NI USB-6343",
   make: "NI",
   model: "USB-6343",
-  location: "Dev1",
   properties: {
     is_simulated: false,
     resource_name: "Dev1",
@@ -117,7 +112,7 @@ export const NI_USB_6343: SimulatedDevice = {
       model: dev.model,
       identifier: identifier(dev) || undefined,
       hardware: ni.device.hardwareZ.parse(
-        caseconv.snakeToCamel(dev.properties?.hardware),
+        caseconv.snakeToCamel(dev.properties.hardware),
       ),
     });
     return { owner: ni.device.resourceID(d.key), details: { device: d.key } };
@@ -130,7 +125,6 @@ export const LABJACK_T7: SimulatedDevice = {
   name: "LJM_dtT7-8422",
   make: "LabJack",
   model: "LJM_dtT7",
-  location: "LJM_ctUSB",
   properties: { identifier: "" },
   treePrefix: "labjack_device:",
   create: async (client, rack, dev) => {
@@ -153,8 +147,6 @@ export const MODBUS_PLC: SimulatedDevice = {
   name: "Pump skid PLC",
   make: "Modbus",
   model: "Modbus",
-  location: "192.168.1.20:502",
-  configured: true,
   message: "Device connected",
   properties: {
     connection: {
@@ -286,7 +278,7 @@ const createEtherCATSlave = async (
   dev: SimulatedDevice,
 ): Promise<TypedStatus> => {
   const master = await en5Master(client, rack);
-  const props = caseconv.snakeToCamel(dev.properties ?? {});
+  const props = caseconv.snakeToCamel(dev.properties);
   const slave = await client.ethercat.slaves.create({
     rack,
     master: master.key,
@@ -335,7 +327,6 @@ export const EL3102: SimulatedDevice = {
   name: "EL3102",
   make: "ethercat",
   model: "slave",
-  location: "en5.Slot 2",
   message: "Discovered (28 inputs, 0 outputs)",
   treePrefix: "ethercat_slave:",
   treeParent: EN5_TREE_PARENT,
@@ -384,7 +375,6 @@ export const EL2004: SimulatedDevice = {
   name: "EL2004",
   make: "ethercat",
   model: "slave",
-  location: "en5.Slot 3",
   message: "Discovered (0 inputs, 4 outputs)",
   treePrefix: "ethercat_slave:",
   treeParent: EN5_TREE_PARENT,
@@ -414,7 +404,6 @@ export const configured = (
 ): SimulatedDevice => ({
   ...dev,
   name,
-  configured: true,
   properties: { ...dev.properties, identifier },
 });
 

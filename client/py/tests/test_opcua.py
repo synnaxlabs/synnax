@@ -52,7 +52,6 @@ class TestOPCReadTask:
                             "node_id": "NS=2;I=8",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -72,7 +71,6 @@ class TestOPCReadTask:
                             "node_id": "NS=2;I=8",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -107,7 +105,6 @@ class TestOPCReadTask:
                             "node_name": "some-node-name",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -222,6 +219,46 @@ class TestOPCReadTask:
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
 
+    def test_time_round_trip(
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should keep the time node through a create and retrieve."""
+        time = sy.opcua.TimeNode(node_id="NS=2;I=7", node_name="Clock")
+        task = sy.opcua.ReadTask(name="test-task", device=opc_server, time=time)
+        task_targets.attach(task.config)
+        created = client.tasks.create(
+            rack=task_targets.rack,
+            name="test-task",
+            type="opc_read",
+            config=task.config,
+        )
+        retrieved = client.tasks.retrieve(key=created.key)
+        assert sy.opcua.ReadTask(retrieved).config.time == time
+
+    def test_no_time_by_default(self) -> None:
+        """Should time the reads by the Driver clock when no time node is given."""
+        assert sy.opcua.ReadTask(name="test-task").config.time is None
+
+    def test_configure_binds_no_time_node(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should bind only the read channels, not the time node."""
+        _, ch = create_indexed(client, sy.DataType.FLOAT32)
+        task = sy.opcua.ReadTask(
+            name="test-task",
+            device=opc_server,
+            time=sy.opcua.TimeNode(node_id="i=2258", node_name="CurrentTime"),
+            channels=[sy.opcua.ReadChannel(node_id="i=2256", channel=ch.key)],
+        )
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert [(r.node, r.channel) for r in server.reads] == [("i=2256", ch.key)]
+
     def test_configure_binds_the_nodes_on_the_server(
         self,
         client: sy.Synnax,
@@ -257,7 +294,6 @@ class TestOPCReadTask:
                 key=str(speed.key),
                 node="nsu=urn:test;s=Motor",
                 field="Speed",
-                index=index.key,
                 channel=speed.key,
             )
         ]
@@ -265,7 +301,6 @@ class TestOPCReadTask:
             sy.opcua.server.ReadUnresolved(
                 key=str(double.key),
                 node="NS=2;I=8",
-                index=index.key,
                 channel=double.key,
             )
         ]
@@ -632,12 +667,12 @@ class TestOPCServerResource:
                 }
             )
 
-    def test_rejects_a_read_without_an_index(self) -> None:
-        """Should require the index channel of a read."""
-        with pytest.raises(ValidationError):
-            sy.opcua.server.Server.model_validate(
-                {**self.SERVER, "reads": [{"node": "i=85", "channel": 2}]}
-            )
+    def test_parses_a_read_without_an_index(self) -> None:
+        """Should parse a read that names only its node and channel."""
+        srv = sy.opcua.server.Server.model_validate(
+            {**self.SERVER, "reads": [{"key": "2", "node": "i=85", "channel": 2}]}
+        )
+        assert srv.reads == [sy.opcua.server.Read(key="2", node="i=85", channel=2)]
 
     def test_rejects_a_server_without_a_rack(self) -> None:
         """Should require the rack of a server."""
