@@ -208,13 +208,12 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 						}
 						if len(want) > 4 && rng.IntN(2) == 0 {
 							note("delete")
-							for _, key := range []cesium.ChannelKey{shared} {
-								Expect(db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{key},
-									telem.TimeRangeMax,
-								)).To(Succeed())
-							}
+							Expect(db.DeleteTimeRange(
+								ctx,
+								[]cesium.ChannelKey{shared},
+								nil,
+								telem.TimeRangeMax,
+							)).To(Succeed())
 							want = nil
 						}
 						note("restart")
