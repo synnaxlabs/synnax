@@ -39,7 +39,7 @@ TEST(Fallback, GivesNoMessageWithNoMessageWithNoRule) {
 TEST(Fallback, GivesTheOneMessageWithNoRule) {
     Fallback f;
     ASSERT_NIL(f.add(2, {}, name, "identifier"));
-    ASSERT_EQ(f.of(), 2);
+    ASSERT_EQ(f.of(), std::size_t{2});
 }
 
 /// @brief it should give the reply that the request waits for in place of the one
@@ -47,7 +47,7 @@ TEST(Fallback, GivesTheOneMessageWithNoRule) {
 TEST(Fallback, GivesReplyInPlaceOfTheOneMessage) {
     Fallback f;
     ASSERT_NIL(f.add(2, {}, name, "identifier"));
-    ASSERT_EQ(f.of(4), 4);
+    ASSERT_EQ(f.of(4), std::size_t{4});
 }
 
 /// @brief it should give no message of a payload when two messages that requests name
@@ -67,7 +67,7 @@ TEST(Fallback, GivesReplyWhenTwoRepliesHaveNoRule) {
     const std::set<std::size_t> replies{1, 3};
     ASSERT_NIL(f.add(1, replies, name, "prefix"));
     ASSERT_NIL(f.add(3, replies, name, "prefix"));
-    ASSERT_EQ(f.of(3), 3);
+    ASSERT_EQ(f.of(3), std::size_t{3});
 }
 
 /// @brief it should refuse a second message with no rule that no request names, and
