@@ -176,17 +176,11 @@ var _ = Describe("Calculation", Ordered, func() {
 		Eventually(sOutlet.Outlet()).Should(Receive())
 		return sOutlet
 	}
-	open := func(
+	// createBases creates indexChannels and baseChannels, each stored one of the latter
+	// on the index at its position, or on the only one.
+	createBases := func(
 		ctx context.Context,
-		indexChannels,
-		baseChannels *[]channel.Channel,
-		calculations []calctestutil.Calculation,
-		streamKeys func([]channel.Channel) channel.Keys,
-	) (
-		*framer.Writer,
-		confluence.Outlet[streamer.Response],
-		[]channel.Channel,
-		context.CancelFunc,
+		indexChannels, baseChannels *[]channel.Channel,
 	) {
 		GinkgoHelper()
 		if indexChannels != nil {
@@ -208,6 +202,25 @@ var _ = Describe("Calculation", Ordered, func() {
 		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).CreateMany(ctx, baseChannels)
 		})).To(Succeed())
+	}
+
+	// open creates the channels that createBases has not created yet.
+	open := func(
+		ctx context.Context,
+		indexChannels,
+		baseChannels *[]channel.Channel,
+		calculations []calctestutil.Calculation,
+		streamKeys func([]channel.Channel) channel.Keys,
+	) (
+		*framer.Writer,
+		confluence.Outlet[streamer.Response],
+		[]channel.Channel,
+		context.CancelFunc,
+	) {
+		GinkgoHelper()
+		if (*baseChannels)[0].LocalKey == 0 {
+			createBases(ctx, indexChannels, baseChannels)
+		}
 		calcs := MustSucceed(creator.CreateMany(ctx, calculations))
 		rm := c.OpenRequestManager()
 		Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).To(Succeed())
@@ -1504,6 +1517,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 				}
+				createBases(ctx, &indexes, &bases)
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1516,6 +1530,7 @@ var _ = Describe("Calculation", Ordered, func() {
 							bases[0].Name,
 							bases[1].Name,
 						),
+						Primary: new(bases[0].Key()),
 					}},
 					func(calcs []channel.Channel) channel.Keys {
 						return channel.Keys{calcs[0].Key(), bases[0].Key()}
@@ -1603,6 +1618,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1678,6 +1695,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,
@@ -1755,6 +1774,8 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &indexes, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
 					&indexes,

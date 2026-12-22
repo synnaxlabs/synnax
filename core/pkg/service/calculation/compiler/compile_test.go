@@ -619,7 +619,7 @@ var _ = Describe("Join", func() {
 			Expect(mod.Clock).To(Equal(compiler.OwnClock(mod.Channel.Key())))
 			Expect(compiler.IsOwnClock(mod.Clock)).To(BeTrue())
 			Expect(mod.JoinInputs).To(HaveLen(2))
-			Expect(mod.Dependencies.Groups).To(Equal([]channels.Group{{
+			Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
 				Channels: []uint32{uint32(mod.Channel.Key())},
 				Clock:    uint32(mod.Clock),
 			}}))

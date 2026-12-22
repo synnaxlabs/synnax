@@ -1574,9 +1574,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 
-					v := iter.Value().Get(calc.Key())
-					Expect(v.Series).To(HaveLen(1))
-					Expect(v.Series[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+					var values []float32
+					for _, s := range iter.Value().Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[float32]()...)
+					}
+					Expect(values).To(Equal([]float32{11, 22, 33}))
 
 					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 					Expect(iter.Close()).To(Succeed())

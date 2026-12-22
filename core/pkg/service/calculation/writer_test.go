@@ -1390,7 +1390,8 @@ var _ = Describe("Writer", func() {
 		It("Should fail on an applied primary that the expression does not read", func(
 			ctx SpecContext,
 		) {
-			read, other := createVirtual(ctx, "read"), createVirtual(ctx, "other")
+			createVirtual(ctx, "read")
+			other := createVirtual(ctx, "other")
 			out := createVirtual(ctx, "doubled")
 			c := calculation.Calculation{
 				Output:     out.Key(),

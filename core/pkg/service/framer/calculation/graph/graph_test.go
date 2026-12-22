@@ -1400,7 +1400,7 @@ var _ = Describe("Graph", func() {
 			func(
 				ctx SpecContext,
 				prefix, expression string,
-				clock func(upstream, index channel.Channel) channel.Key,
+				clock func(upstream channel.Channel) channel.Key,
 			) {
 				index := channel.Channel{
 					Name:     prefix + "_time",
@@ -1452,14 +1452,19 @@ var _ = Describe("Graph", func() {
 				))
 				setExpression(ctx, &upstream, expression)
 				Expect(update(ctx, g, upstream)).To(Succeed())
-				want := clock(upstream, index)
+				want := clock(upstream)
 				Expect(clocks()).To(Equal([]channel.Key{want, want, want}))
+				setExpression(ctx, &upstream, "return "+prefix+"_a")
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				Expect(clocks()).To(Equal(
+					[]channel.Key{index.Key(), index.Key(), index.Key()},
+				))
 			},
 			Entry(
 				"to a clock of its own",
 				"clock_own",
 				"return clock_own_a + clock_own_b",
-				func(upstream, _ channel.Channel) channel.Key {
+				func(upstream channel.Channel) channel.Key {
 					return compiler.OwnClock(upstream.Key())
 				},
 			),
@@ -1467,13 +1472,7 @@ var _ = Describe("Graph", func() {
 				"to none",
 				"clock_none",
 				"return clock_none_v",
-				func(channel.Channel, channel.Channel) channel.Key { return 0 },
-			),
-			Entry(
-				"to the clock of an index",
-				"clock_index",
-				"return clock_index_time",
-				func(_, index channel.Channel) channel.Key { return index.Key() },
+				func(channel.Channel) channel.Key { return 0 },
 			),
 		)
 		It(

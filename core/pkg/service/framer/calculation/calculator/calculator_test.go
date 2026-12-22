@@ -199,10 +199,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			c, _ := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, _ := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			}, calculator.Config{
 				Until: func() telem.TimeStamp { return telem.TimeStampMax },
 			})
@@ -592,10 +594,23 @@ var _ = Describe("Calculator", Ordered, func() {
 		) {
 			GinkgoHelper()
 			own := compiler.OwnClock(clock.Key())
-			Expect(fr.Count()).To(Equal(2))
-			Expect(fr.Get(calc.Key()).Series).To(ConsistOf(MatchSeriesDataV(values...)))
-			Expect(fr.Get(own).Series).To(ConsistOf(
-				MatchSeriesData(telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)),
+			// Without a leading input, each output has a series of its own.
+			var (
+				gotValues []int64
+				gotStamps []telem.TimeStamp
+			)
+			for _, s := range fr.Get(calc.Key()).Series {
+				gotValues = append(gotValues, s.Unmarshal[int64]()...)
+			}
+			for _, s := range fr.Get(own).Series {
+				for _, stamp := range s.Unmarshal[telem.TimeStamp]() {
+					gotStamps = append(gotStamps, stamp/telem.SecondTS)
+				}
+			}
+			Expect(gotValues).To(Equal(values))
+			Expect(gotStamps).To(Equal(seconds))
+			Expect(fr.Count()).To(Equal(
+				len(fr.Get(calc.Key()).Series) + len(fr.Get(own).Series),
 			))
 			for _, s := range fr.Entries() {
 				Expect(s.Clock).To(Equal(uint32(own)))
@@ -1266,10 +1281,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Int64T,
 				},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idxData := telem.NewSeriesSecondsTSV(10, 20, 30)
 			idxData.Alignment = telem.NewAlignment(5, 2)
@@ -1304,10 +1321,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idxData := telem.NewSeriesSecondsTSV(10, 20, 30)
 			idxData.Alignment = telem.NewAlignment(5, 0)
@@ -1346,10 +1365,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idxData := telem.NewSeriesSecondsTSV(10)
 			idxData.Alignment = telem.NewAlignment(5, 0)
@@ -1373,10 +1394,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			next := func(
 				domain uint32,
@@ -1437,10 +1460,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 				},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s * %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idx1Data := telem.NewSeriesSecondsTSV(1, 2)
 			idx1Data.Alignment = telem.NewAlignment(3, 1)
@@ -1490,10 +1515,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s - %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idxData := telem.NewSeriesSecondsTSV(5, 10)
 			idxData.Alignment = telem.NewAlignment(8, 4)
@@ -1710,10 +1737,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float64T,
 				},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idx := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idx.Alignment = telem.NewAlignment(5, 1)
@@ -1766,10 +1795,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float64T,
 				},
 			}
-			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
 			})
 			idx2 := telem.NewSeriesV(
 				500*telem.MillisecondTS,
