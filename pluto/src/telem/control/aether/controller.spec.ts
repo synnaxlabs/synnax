@@ -734,6 +734,24 @@ describe("control/aether/Controller", SUITE, () => {
       expect(controller.state.status).toEqual("failed");
     });
 
+    it("should not take control when the link dies during a release of a channel", async () => {
+      let opened = 0;
+      const { controller, handle, ch } = await acquire(async (client, config) => {
+        opened++;
+        const w = await client.openWriter(config);
+        return Object.assign(Object.create(w) as framer.Writer, {
+          setAuthority: async () => {
+            throw new StreamClosed();
+          },
+          close: async () => await w.close(),
+        });
+      });
+      await controller.releaseAuthority([ch.key]);
+      expect(opened).toEqual(1);
+      expect(controller.state.status).toEqual("failed");
+      expect(statusesOf(handle)).toEqual([]);
+    });
+
     it("should release a channel whose writer still opens", async () => {
       const ch = await createIndexed();
       const authorities: (number | undefined)[] = [];

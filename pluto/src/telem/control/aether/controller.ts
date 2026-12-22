@@ -353,15 +353,28 @@ export class Controller
     );
   }
 
+  /**
+   * Gives the channels back to the authority of the controller. It never opens a
+   * writer: with no writer, the controller holds no control.
+   */
   async releaseAuthority(keys: channel.Key[]): Promise<void> {
-    // With no writer, this controller holds no control, so a release opens none.
-    if (this.writer == null && this.acquirePromise == null) return;
-    await this.withRetry(
-      async () =>
-        await this.writer?.setAuthority(
-          new Map(keys.map((k) => [k, this.state.authority])),
-        ),
-    );
+    if (this.state.disabled) return;
+    if (this.writer == null) {
+      if (this.acquirePromise == null) return;
+      // Waits as a take does, so a release never passes the take before it.
+      await this.doAcquire();
+    }
+    try {
+      await this.writer?.setAuthority(
+        new Map(keys.map((k) => [k, this.state.authority])),
+      );
+    } catch (e) {
+      // The end of the writer showed this error, so a second status would repeat it.
+      if (e === this.lostErr) return;
+      if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
+      await this.closeWriter();
+      this.setState((p) => ({ ...p, status: "failed" }));
+    }
   }
 
   deleteTelem(t: AetherControllerTelem): void {
