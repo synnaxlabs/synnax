@@ -426,17 +426,11 @@ describe("useCreateModal", () => {
       });
       createVirtual(taken.name);
       await clickCreate();
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            variant: "error",
-            name: taken.name,
-            message: "Failed to create channel",
-            description: `0.name: a channel named '${taken.name}' already exists in the same group`,
-          }),
-        ),
+      await screen.findByText(
+        `A channel named ${taken.name} already exists in the same group`,
       );
-      expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
+      expect(document.activeElement).toBe(screen.getByPlaceholderText("Channel name"));
       const named = await client.channels.retrieve({
         where: { name: { eq: taken.name } },
       });
@@ -568,14 +562,10 @@ describe("useCreateModal", () => {
       });
       createVirtual(sibling.name);
       await clickCreate();
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to create channel",
-            description: `0.name: a group named '${sibling.name}' already exists in the same group`,
-          }),
-        ),
+      await screen.findByText(
+        `A group named ${sibling.name} already exists in the same group`,
       );
+      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
     });
   });
 
