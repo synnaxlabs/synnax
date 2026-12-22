@@ -60,6 +60,7 @@ import {
   clickDeploy,
   clickListButton,
   type CommandAnswer,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -5853,6 +5854,21 @@ describe("Kafka read form", () => {
       await deploy(container, draft.key);
       const [first] = (await retrieveRecords(draft.key))[0].messages;
       expect(first.bindings[0].channel).toBe(made.channels["/temperature"]);
+    });
+
+    it("should take back the channels that a lost connection left", async () => {
+      const { container, dev, draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+      });
+      const { left } = await deployAfterLostConnection(
+        client,
+        container,
+        draft.key,
+        dev.name,
+        vi.spyOn(client.kafka.clusters, "dispatch"),
+        Kafka.Task.READ_SCHEMAS,
+      );
+      expect(left).toContain((await retrieveBindings(draft.key))[0].channel);
     });
 
     it("should keep the channel of a field that stops and starts reading", async () => {

@@ -16,7 +16,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
@@ -38,6 +38,7 @@ import {
 import {
   clickDeploy,
   clickListButton,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -2973,6 +2974,24 @@ describe("MQTT Write form", () => {
       await clickDeploy(container);
       await screen.findByText("Device must not hold /, +, or #");
       expect(screen.getByText("Tag is required")).toBeTruthy();
+    });
+
+    it("should take back the channels that a lost connection left", async () => {
+      const { container, dev, draft } = await renderWrite([
+        createTagTarget("s1", "setpoint", { tagType: "float" }),
+      ]);
+      const { created, left } = await deployAfterLostConnection(
+        client,
+        container,
+        draft.key,
+        channel.escapeInvalidName(dev.name),
+        vi.spyOn(client.mqtt.brokers, "dispatch"),
+        MQTT.Task.WRITE_SCHEMAS,
+      );
+      const [target] = created.config.targets;
+      if (target.type !== "sparkplug" || target.command.type !== "channel")
+        throw new Error("expected a bound tag");
+      expect(left).toContain(target.command.channel);
     });
 
     it("should create a command channel of the type of each tag", async () => {

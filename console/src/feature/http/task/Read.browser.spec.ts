@@ -37,6 +37,7 @@ import {
   awaitTare,
   clickDeploy,
   clickListButton,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -875,6 +876,22 @@ describe("Read", () => {
     const ch = await client.channels.retrieve(binding.channel);
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
+  });
+
+  it("should take back the channels that a lost connection left", async () => {
+    const ep = await createEndpoint({ path: "/data", fields: [createField("v")] });
+    const { container, draft, httpServer } = await renderWithServer([ep]);
+    await screen.findByRole("treeitem", { name: /\/data/ });
+    const { created, left } = await deployAfterLostConnection(
+      client,
+      container,
+      draft.key,
+      channel.escapeInvalidName(httpServer.name),
+      vi.spyOn(client.http.servers, "dispatch"),
+      HTTP.Task.READ_SCHEMAS,
+    );
+    const [binding] = created.config.endpoints[0].messages[0].bindings;
+    expect(left).toContain(binding.channel);
   });
 
   it("should not give the index to the old time field when it reads again", async () => {

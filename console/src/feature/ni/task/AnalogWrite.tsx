@@ -196,6 +196,7 @@ const configureDevice = async (
     ),
   );
   const created: channel.Key[] = [];
+  let stateIndex = found;
   let modified = false;
   try {
     const commandsToCreate: CommandedChannel[] = [];
@@ -223,7 +224,6 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
-      let stateIndex = found;
       if (primitive.isZero(stateIndex))
         stateIndex = await Task.createSharedIndex(client, stateIndexName, created);
 
@@ -252,6 +252,7 @@ const configureDevice = async (
             : `${identifier}_ao_${c.port}_cmd_time`,
         ),
         commandCreated,
+        [stateIndex],
       );
       // Left in place, the new indexes would take their names from a retry.
       const commands = await Task.createChannels(

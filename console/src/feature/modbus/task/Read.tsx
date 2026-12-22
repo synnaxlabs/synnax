@@ -192,6 +192,9 @@ const planReads = (
   const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
   planner.readNames(enabled.filter((c) => !primitive.isNonZero(c.name)).map(nameOf));
   const plan: ReadPlan = { index, channels: new Map(), creates: new Map() };
+  // Deploying takes the index that a failed deploy left only under the plain name.
+  const left = index === 0 ? planner.leftIndex(name) : null;
+  const createsOn = left?.name === name ? left.key : index;
   const keeps = (c: ReadChannel): channel.Channel | null => {
     if (!held(c, keys.get(c.key) ?? 0)) return bound.get(c.key) ?? null;
     if (index === 0) return null;
@@ -206,7 +209,13 @@ const planReads = (
     else
       plan.creates.set(
         c.key,
-        primitive.isNonZero(c.name) ? c.name : planner.claim(nameOf(c)),
+        primitive.isNonZero(c.name)
+          ? c.name
+          : planner.claim(nameOf(c), {
+              variant: "data",
+              dataType: readDataType(c) ?? DataType.UINT8.toString(),
+              index: createsOn,
+            }),
       );
   }
   return plan;

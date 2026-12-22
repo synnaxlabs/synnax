@@ -585,39 +585,47 @@ describe("Read", () => {
     expect(await client.channels.retrieve([`${dev.name}_time`])).toHaveLength(0);
   });
 
-  it("should deploy after a lost connection left the new channels", async () => {
-    const dev = await createModbusServer(client);
-    const name = uniqueName("modbus_read");
-    const draft = await createDraft(client, {
-      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
-      device: dev.key,
-      channels: [
-        {
-          ...Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
-          key: id.create(),
-          name,
-        },
-      ],
-    });
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    const error = new Error("the connection is lost");
-    const lost = [
-      vi.spyOn(client.modbus.servers, "dispatch").mockRejectedValueOnce(error),
-      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
-      // The failed cleanup logs its error.
-      vi.spyOn(console, "error").mockImplementation(() => {}),
-    ];
-    onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
-    await clickFailedDeploy(container);
-    const left = await client.channels.retrieve(name);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      Modbus.Task.READ_SCHEMAS,
-    );
-    expect(config.channels[0].channel).toBe(left.key);
-  });
+  it.each([
+    ["a custom name", () => uniqueName("modbus_read")],
+    ["the default name", () => ""],
+  ])(
+    "should deploy after a lost connection left a new channel with %s",
+    async (_, createName) => {
+      const dev = await createModbusServer(client);
+      const name = createName();
+      const draft = await createDraft(client, {
+        ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+        device: dev.key,
+        channels: [
+          {
+            ...Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
+            key: id.create(),
+            name,
+          },
+        ],
+      });
+      const { container } = await renderRead({ client, taskKey: draft.key });
+      const error = new Error("the connection is lost");
+      const lost = [
+        vi.spyOn(client.modbus.servers, "dispatch").mockRejectedValueOnce(error),
+        vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error),
+        // The failed cleanup logs its error.
+        vi.spyOn(console, "error").mockImplementation(() => {}),
+      ];
+      onTestFinished(() => lost.forEach((spy) => spy.mockRestore()));
+      await clickFailedDeploy(container);
+      const left = await client.channels.retrieve(
+        name === "" ? `${channel.escapeInvalidName(dev.name)}_coil_input_0` : name,
+      );
+      const { config } = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.READ_SCHEMAS,
+      );
+      expect(config.channels[0].channel).toBe(left.key);
+    },
+  );
 
   it("should name the index and leave it alone when another channel holds its name", async () => {
     const dev = await createModbusServer(client);

@@ -597,27 +597,35 @@ describe("Read", () => {
     expect(created.index).toBe(index.key);
   });
 
-  it("should deploy after a lost connection left the new channels", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel({ name: uniqueName("opcua_read") });
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(ch.name);
-    const error = new Error("the connection is lost");
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(error);
-    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error);
-    // The failed cleanup logs its error.
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    await clickFailedDeploy(container);
-    const left = await client.channels.retrieve(ch.name);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    expect(config.channels[0].channel).toBe(left.key);
-  });
+  it.each([
+    ["a custom name", () => uniqueName("opcua_read")],
+    ["the default name", () => ""],
+  ])(
+    "should deploy after a lost connection left a new channel with %s",
+    async (_, createName) => {
+      const dev = await createOPCServer(client);
+      const ch = createReadChannel({ name: createName() });
+      const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+      const { container } = await renderRead({ client, taskKey: draft.key });
+      await screen.findByText(new RegExp(ch.name === "" ? ch.nodeName : ch.name));
+      const error = new Error("the connection is lost");
+      vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(error);
+      vi.spyOn(client.channels, "delete").mockRejectedValueOnce(error);
+      // The failed cleanup logs its error.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await clickFailedDeploy(container);
+      const left = await client.channels.retrieve(
+        ch.name === "" ? ch.nodeName : ch.name,
+      );
+      const { config } = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        OPCUA.Task.READ_SCHEMAS,
+      );
+      expect(config.channels[0].channel).toBe(left.key);
+    },
+  );
 
   it("should number the index and leave alone the channel that holds its name", async () => {
     const dev = await createOPCServer(client);

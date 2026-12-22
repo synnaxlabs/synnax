@@ -14,7 +14,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
@@ -27,6 +27,7 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickListButton,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -674,6 +675,23 @@ describe("Write", () => {
       const [ep] = await retrieveEndpoints(draft.key);
       expect(ep).toMatchObject({ icd: textICD.key, message: { message: text.key } });
     });
+  });
+
+  it("should take back the channels that a lost connection left", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const { container, httpServer, draft } = await renderWrite([
+      createEndpoint("ep1", "/setpoint", ic, message, [value]),
+    ]);
+    const { created, left } = await deployAfterLostConnection(
+      client,
+      container,
+      draft.key,
+      channel.escapeInvalidName(httpServer.name),
+      vi.spyOn(client.http.servers, "dispatch"),
+      HTTP.Task.WRITE_SCHEMAS,
+    );
+    expect(left).toContain(firstChannels(created.config.endpoints)[0]);
   });
 
   it("should create a command channel for each field of an enabled endpoint, and store it on the server", async () => {

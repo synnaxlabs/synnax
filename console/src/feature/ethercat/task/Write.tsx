@@ -254,6 +254,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
               client,
               cmdToCreate.map(cmdIndexName),
               createdKeys,
+              [shared],
             );
             const cmdChannels = await Task.createChannels(
               client,

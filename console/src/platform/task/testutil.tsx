@@ -48,7 +48,13 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import {
+  expect,
+  type MockInstance,
+  onTestFailed,
+  onTestFinished,
+  TestRunner,
+} from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -832,6 +838,38 @@ export const deployAndAwaitTask = async <S extends task.Schemas = task.Schemas>(
     streamer.close();
   }
   return await client.tasks.retrieve({ key, schemas });
+};
+
+/**
+ * Deploys a task while lost, a spy on the bind of its channels, rejects once, then
+ * deploys it again. Asserts that the first deploy leaves channels whose names start
+ * with prefix, and that the second one adds none.
+ *
+ * @returns the persisted task, and the keys of the channels that the first deploy left.
+ */
+export const deployAfterLostConnection = async <S extends task.Schemas = task.Schemas>(
+  client: Client,
+  container: HTMLElement,
+  key: task.Key,
+  prefix: string,
+  lost: MockInstance,
+  schemas?: S,
+): Promise<{ created: task.Task<S>; left: channel.Key[] }> => {
+  const retrieveKeys = async () =>
+    (await client.channels.retrieve({ where: { name: { regex: `^${prefix}` } } }))
+      .map(({ key }) => key)
+      .sort();
+  lost.mockRejectedValueOnce(new Error("the connection is lost"));
+  try {
+    await clickFailedDeploy(container);
+  } finally {
+    lost.mockRestore();
+  }
+  const left = await retrieveKeys();
+  expect(left).not.toEqual([]);
+  const created = await deployAndAwaitTask(client, container, key, schemas);
+  expect(await retrieveKeys()).toEqual(left);
+  return { created, left };
 };
 
 /**

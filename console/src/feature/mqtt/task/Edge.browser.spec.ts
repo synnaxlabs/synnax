@@ -12,13 +12,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker } from "@/feature/mqtt/testutil";
 import {
   clickDeploy,
   createChannelReadOnlyClient,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   findChannelListItem,
   preloadForms,
@@ -400,6 +401,29 @@ describe("MQTT Edge form", () => {
       );
       expect(cmd.virtual).toBe(true);
       expect(cmd.dataType.toString()).toBe("string");
+    });
+
+    it("should take back the channels that a lost connection left", async () => {
+      const ch = await createDataChannel();
+      const name = uniqueName("a_cmd");
+      const { container, draft } = await renderEdge([
+        createTag("t1", {
+          name: "a",
+          channel: ch.key,
+          command: { type: "create", name },
+        }),
+      ]);
+      const { created, left } = await deployAfterLostConnection(
+        client,
+        container,
+        draft.key,
+        name,
+        vi.spyOn(client.mqtt.brokers, "dispatch"),
+        MQTT.Task.EDGE_SCHEMAS,
+      );
+      const [{ command }] = created.config.tags;
+      if (command.type !== "channel") throw new Error("expected a bound tag");
+      expect(left).toContain(command.channel);
     });
 
     it("should create no command channel for a disabled tag", async () => {

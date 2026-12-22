@@ -49,6 +49,7 @@ import {
 import {
   clickDeploy,
   clickFailedDeploy,
+  deployAfterLostConnection,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -3081,6 +3082,22 @@ describe("MQTT read form", () => {
     );
   });
 
+  it("should take back the channels that a lost connection left", async () => {
+    const { container, dev, draft } = await renderRead({
+      fields: [createField("temperature", "float")],
+    });
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    const { left } = await deployAfterLostConnection(
+      client,
+      container,
+      draft.key,
+      dev.name,
+      vi.spyOn(client.mqtt.brokers, "dispatch"),
+      MQTT.Task.READ_SCHEMAS,
+    );
+    expect(left).toContain((await retrieveBindings(draft.key))[0].channel);
+  });
+
   it("should reuse a channel stored under another message of a topic it adds", async () => {
     const time = await createTimeChannel();
     const flow = await client.channels.create({
@@ -5432,12 +5449,14 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead({
         fields: [time, createField("temperature", "float")],
         time: time.key,
-        beforeRender: async (dev) =>
-          await client.channels.create({
+        beforeRender: async (dev) => {
+          const taken = await client.channels.create({
             name: `${dev.name}_plant_oven_time`,
             dataType: DataType.TIMESTAMP,
             isIndex: true,
-          }),
+          });
+          await client.write(TimeStamp.now(), { [taken.key]: [TimeStamp.now()] });
+        },
       });
       fireEvent.click(
         await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }),

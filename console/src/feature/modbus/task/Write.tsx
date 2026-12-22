@@ -196,7 +196,13 @@ const planCommands = (
     } else
       plan.creates.set(
         c.key,
-        generated(c) ? planner.claim(commandName(safeName, c)) : c.name,
+        generated(c)
+          ? planner.claim(commandName(safeName, c), {
+              variant: "command",
+              dataType: commandDataType(c),
+              held: taken,
+            })
+          : c.name,
       );
   }
   return plan;

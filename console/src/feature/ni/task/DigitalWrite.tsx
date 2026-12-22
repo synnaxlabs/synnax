@@ -133,6 +133,7 @@ const configureDevice = async (
     ),
   );
   const created: channel.Key[] = [];
+  let commandIndexes: channel.Key[] = [];
   let modified = false;
   try {
     const commandsToCreate: DOChannel[] = [];
@@ -162,7 +163,7 @@ const configureDevice = async (
     if (commandsToCreate.length > 0) {
       modified = true;
       const commandCreated: channel.Key[] = [];
-      const commandIndexes = await Task.createIndexes(
+      commandIndexes = await Task.createIndexes(
         client,
         commandsToCreate.map((c) => `${digitalOutputName(c, dev)}_time`),
         commandCreated,
@@ -190,7 +191,12 @@ const configureDevice = async (
       modified = true;
       let stateIndex = found;
       if (primitive.isZero(stateIndex))
-        stateIndex = await Task.createSharedIndex(client, stateIndexName, created);
+        stateIndex = await Task.createSharedIndex(
+          client,
+          stateIndexName,
+          created,
+          commandIndexes,
+        );
 
       const states = await Task.createChannels(
         client,

@@ -499,6 +499,7 @@ describe("channels", () => {
     it("should number a new index when the channels of a message are gone", async () => {
       const prefix = uniqueName("src");
       const old = await createIndex(`${prefix}_time`);
+      await client.write(TimeStamp.now(), { [old.key]: [TimeStamp.now()] });
       const read = { src: { channels: { "/temp": MISSING_KEY } } };
       const fields = [createField("temp", "/temp")];
       await configure({
@@ -608,6 +609,65 @@ describe("channels", () => {
         [{ key: "f1", name, indexed: true }],
         [{ key: "f1", name: `${name}_2`, indexed: true }],
       ]);
+    });
+  });
+
+  describe("a read source whose channels a failed deploy left", () => {
+    const deploy = async (namePrefix: string, indexKey: string) => {
+      const fields = [createField("ts", "/ts", "timestamp"), createField("v", "/v")];
+      const used = indexKey === "" ? fields.slice(1) : fields;
+      await configure({ fields: used, namePrefix, indexKey });
+      return used.map((f) => f.channel);
+    };
+
+    it.each([
+      ["an index field", "ts"],
+      ["an index of arrival times", ""],
+    ])("should take them back with %s", async (_, indexKey) => {
+      const prefix = uniqueName("src");
+      const left = await deploy(prefix, indexKey);
+      expect(await deploy(prefix, indexKey)).toEqual(left);
+    });
+
+    it("should take back channels with numbered names", async () => {
+      const prefix = uniqueName("src");
+      await client.channels.create([
+        { name: `${prefix}_v`, dataType: "float64", virtual: true },
+        { name: `${prefix}_time`, dataType: "float64", virtual: true },
+      ]);
+      const left = await deploy(prefix, "");
+      expect((await client.channels.retrieve(left[0])).name).toBe(`${prefix}_v_2`);
+      expect(await deploy(prefix, "")).toEqual(left);
+    });
+
+    it("should leave the channels of a source that holds samples", async () => {
+      const prefix = uniqueName("src");
+      const [index, live] = await deploy(prefix, "ts");
+      const now = TimeStamp.now();
+      await client.write(now, { [index]: [now], [live]: [1] });
+      const next = await deploy(prefix, "ts");
+      const names = (await client.channels.retrieve(next)).map(({ name }) => name);
+      expect(names.sort()).toEqual([`${prefix}_ts_2`, `${prefix}_v_2`]);
+    });
+
+    it("should leave the channels when a record uses one", async () => {
+      const prefix = uniqueName("src");
+      const [index, live] = await deploy(prefix, "ts");
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      await client.schematics.create({
+        project: proj.key,
+        name: uniqueName("schematic"),
+        nodes: [
+          {
+            key: "readout",
+            position: { x: 0, y: 0 },
+            config: { variant: "readout", channel: live },
+          },
+        ],
+      });
+      const next = await deploy(prefix, "ts");
+      expect(next).not.toContain(index);
+      expect(next).not.toContain(live);
     });
   });
 
@@ -1090,12 +1150,13 @@ describe("channels", () => {
 
     it("should give a new channel the first free number when another target holds its name", async () => {
       const name = uniqueName("cmd");
-      const held = await Task.configureCommandChannel(
-        client,
-        {},
-        { propertiesKey: "/a", channel: 0, name, dataType: "float64" },
-      );
       const write: Record<string, number> = {};
+      const held = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/a",
+        channel: 0,
+        name,
+        dataType: "float64",
+      });
       const key = await Task.configureCommandChannel(client, write, {
         propertiesKey: "/b",
         channel: 0,
@@ -1103,10 +1164,32 @@ describe("channels", () => {
         dataType: "float64",
       });
       expect(key).not.toBe(held);
-      expect(write).toEqual({ "/b": key });
+      expect(write).toEqual({ "/a": held, "/b": key });
       const ch = await client.channels.retrieve(key);
       expect(ch.name).toBe(`${name}_2`);
       expect((await client.channels.retrieve(ch.index)).name).toBe(`${name}_2_time`);
+    });
+
+    it("should take the channel and index that a failed deploy left under its name", async () => {
+      const name = uniqueName("cmd");
+      const spec = { propertiesKey: "/a", channel: 0, name, dataType: "float64" };
+      const left = await Task.configureCommandChannel(client, {}, spec);
+      const write: Record<string, number> = {};
+      expect(await Task.configureCommandChannel(client, write, spec)).toBe(left);
+      expect(write).toEqual({ "/a": left });
+    });
+
+    it.each([
+      ["with another data type", "uint8", false],
+      ["whose index holds samples", "float64", true],
+    ])("should number the name of a left channel %s", async (_, dataType, samples) => {
+      const name = uniqueName("cmd");
+      const spec = { propertiesKey: "/a", channel: 0, name, dataType: "float64" };
+      const held = await Task.configureCommandChannel(client, {}, spec);
+      const { index } = await client.channels.retrieve(held);
+      if (samples) await client.write(TimeStamp.now(), { [index]: [TimeStamp.now()] });
+      const key = await Task.configureCommandChannel(client, {}, { ...spec, dataType });
+      expect((await client.channels.retrieve(key)).name).toBe(`${name}_2`);
     });
 
     it("should keep the former channel that has the name of a new one and suits", async () => {

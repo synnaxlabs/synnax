@@ -30,26 +30,6 @@ const retrieveChannel = async (
   }
 };
 
-/** @returns the channels at names in no folder, where a deploy creates its channels. */
-const retrieveTopLevel = async (
-  client: Client,
-  names: string[],
-  options: { used?: boolean; includeUses?: boolean },
-): Promise<channel.Channel[]> => {
-  if (names.length === 0) return [];
-  const { used, includeUses } = options;
-  // A name under "and" filters, so the Core leaves out a channel that the caller cannot
-  // retrieve instead of denying the request.
-  const found = await client.channels.retrieve({
-    where: {
-      and: [{ name: { in: names } }],
-      ...(used != null && { used: { eq: used } }),
-    },
-    includeUses,
-  });
-  return found.filter((ch) => ch.group == null);
-};
-
 /** @returns the keys of the channels at keys that hold no samples. */
 const retrieveEmpty = async (
   client: Client,
@@ -67,49 +47,36 @@ const retrieveEmpty = async (
 };
 
 /**
- * @returns the channels that hold names and that a failed deploy can have left, by
- * name. A deploy that lost its connection leaves channels, as its cleanup fails too. No
- * record and no other channel uses them, and they hold no samples, so they are not the
- * channels of another device, a task, or a script.
+ * @returns the channels at names or keys that a failed deploy can have left. A deploy
+ * that lost its connection leaves channels, as its cleanup fails too. Such a channel is
+ * in no folder and holds no samples, and no record uses it. No other channel is on it,
+ * except that a left index can hold channels that no record uses. A virtual channel
+ * stores no samples, so nothing tells a left one from a live one, and none returns.
  */
-export const retrieveLeftChannels = async (
+const retrieveLeft = async (
   client: Client,
-  names: string[],
-): Promise<Map<string, channel.Channel>> => {
-  const unused = (await retrieveTopLevel(client, names, { used: false })).filter(
-    (ch) => !ch.isIndex && !ch.virtual,
-  );
-  const empty = await retrieveEmpty(
-    client,
-    unused.map(({ key }) => key),
-  );
-  return new Map(unused.filter(({ key }) => empty.has(key)).map((ch) => [ch.name, ch]));
-};
-
-/**
- * @returns the key of each index that holds one of names and that a failed deploy can
- * have left, by name: it holds no samples, and nothing uses it but channels that
- * nothing uses.
- */
-export const retrieveLeftIndexes = async (
-  client: Client,
-  names: string[],
-): Promise<Map<string, channel.Key>> => {
-  const indexes = (await retrieveTopLevel(client, names, { includeUses: true })).filter(
-    (ch) => ch.isIndex && !ch.virtual,
-  );
-  // The channels to check for each index, or null when a record uses it. An index with
-  // no visible use is checked itself, as the caller can lack access to what uses it.
-  const checksOf = ({ key, uses = [] }: channel.Channel): channel.Key[] | null => {
-    if (uses.length === 0) return [key];
-    if (uses.some(({ id }) => id.type !== "channel")) return null;
-    return uses.map(({ id }) => Number(id.key));
-  };
-  const checks = indexes.flatMap((ch) => {
-    const keys = checksOf(ch);
-    return keys == null ? [] : [{ ch, keys }];
+  at: { names: string[] } | { keys: channel.Key[] },
+): Promise<channel.Channel[]> => {
+  const values = "names" in at ? at.names : at.keys;
+  if (values.length === 0) return [];
+  // A name or key under "and" filters, so the Core leaves out a channel that the caller
+  // cannot retrieve instead of denying the request.
+  const found = await client.channels.retrieve({
+    where: {
+      and: ["names" in at ? { name: { in: at.names } } : { key: { in: at.keys } }],
+    },
+    includeUses: true,
   });
-  if (checks.length === 0) return new Map();
+  const checks = found
+    .filter((ch) => ch.group == null && !ch.virtual)
+    .flatMap((ch) => {
+      const { uses = [] } = ch;
+      if (uses.length === 0) return [{ ch, keys: [ch.key] }];
+      if (!ch.isIndex || uses.some(({ id }) => id.type !== "channel")) return [];
+      return [{ ch, keys: uses.map(({ id }) => Number(id.key)) }];
+    });
+  if (checks.length === 0) return [];
+  // This also counts the records that the caller cannot retrieve.
   const unused = new Set(
     (
       await client.channels.retrieve({
@@ -125,10 +92,30 @@ export const retrieveLeftIndexes = async (
     client,
     free.map(({ ch }) => ch.key),
   );
-  return new Map(
-    free.filter(({ ch }) => empty.has(ch.key)).map(({ ch }) => [ch.name, ch.key]),
-  );
+  return free.flatMap(({ ch }) => (empty.has(ch.key) ? [ch] : []));
 };
+
+/** @returns the data channels at names that a failed deploy can have left, by name. */
+export const retrieveLeftChannels = async (
+  client: Client,
+  names: string[],
+): Promise<Map<string, channel.Channel>> =>
+  new Map(
+    (await retrieveLeft(client, { names }))
+      .filter(({ isIndex }) => !isIndex)
+      .map((ch) => [ch.name, ch]),
+  );
+
+/** @returns the key of each index at names that a failed deploy can have left. */
+export const retrieveLeftIndexes = async (
+  client: Client,
+  names: string[],
+): Promise<Map<string, channel.Key>> =>
+  new Map(
+    (await retrieveLeft(client, { names }))
+      .filter(({ isIndex }) => isIndex)
+      .map(({ name, key }) => [name, key]),
+  );
 
 /**
  * Creates an index for each of names. An index that a failed deploy left under the name
@@ -136,14 +123,18 @@ export const retrieveLeftIndexes = async (
  *
  * @param created - Gets the key of each new index, so that the caller can delete it
  * when the deploy fails.
+ * @param held - The channels that this deploy already uses, which it cannot take. No
+ * record can use them yet, so they look left.
  * @returns the key of each index, in the order of names.
  */
 export const createIndexes = async (
   client: Client,
   names: string[],
   created: channel.Key[],
+  held: channel.Key[] = [],
 ): Promise<channel.Key[]> => {
   const keys = await retrieveLeftIndexes(client, names);
+  for (const [name, key] of keys) if (held.includes(key)) keys.delete(name);
   const missing = names.filter((name) => !keys.has(name));
   if (missing.length > 0) {
     const indexes = await client.channels.create(
@@ -197,7 +188,8 @@ export const createChannels = async (
 
 /**
  * Creates a Core channel for values of dataType. A fixed-density channel gets its own
- * index named `${name}_time`; a variable-density one is virtual.
+ * index named `${name}_time`; a variable-density one is virtual. A fixed-density
+ * channel and an index that a failed deploy left take the place of new ones.
  */
 const createChannelWithIndex = async (
   client: Client,
@@ -207,7 +199,8 @@ const createChannelWithIndex = async (
   if (new DataType(dataType).isVariable)
     return await client.channels.create({ name, dataType, virtual: true });
   const [index] = await createIndexes(client, [`${name}_time`], []);
-  return await client.channels.create({ name, dataType, index });
+  const [key] = await createChannels(client, [{ name, dataType, index }]);
+  return await client.channels.retrieve(key);
 };
 
 /** The channels of one read source, as the properties of a device store them. */
@@ -276,15 +269,18 @@ export interface ReadChannelPlan {
   index: channel.Key;
   /** The name of the index that deploying creates, if it creates one. */
   newIndex?: string;
+  /** The index named newIndex that a failed deploy left, which deploying takes. */
+  leftIndex?: channel.Key;
   /** The key of the field whose channel is the index of the source. */
   indexField?: string;
   /** The existing channel of each other enabled field, by key. */
   channels: Record<string, channel.Key>;
   /**
    * The channels that deploying creates for fields, in order. An indexed one stores its
-   * samples on the index of the source.
+   * samples on the index of the source. One with left takes that channel, which a
+   * failed deploy left, instead.
    */
-  creates: { key: string; name: string; indexed: boolean }[];
+  creates: { key: string; name: string; indexed: boolean; left?: channel.Key }[];
   /** Replaced channels that deploying moves to a numbered name before it creates. */
   renames: { key: channel.Key; name: string }[];
 }
@@ -297,6 +293,14 @@ export const ARRIVAL_NAME = "time";
 
 /** Holds a name for a channel that deploying creates, which has no key yet. */
 const NEW_HOLDER = 0;
+
+/** What a channel that a failed deploy left must be to take the place of a new one. */
+export type Takes =
+  | { variant: "index" }
+  /** A data channel on index. 0 suits no channel, as the index does not exist yet. */
+  | { variant: "data"; dataType: string; index: channel.Key }
+  /** A command channel on a left index of its own, other than the channels of held. */
+  | { variant: "command"; dataType: string; held: ReadonlySet<channel.Key> };
 
 /**
  * Reads what the Core holds for a plan of channels, from what planChannels loads, and
@@ -319,9 +323,21 @@ export interface Planner {
   readNames: (names: string[]) => void;
   /**
    * @returns the name that a new channel takes for name. A taken name gets the first
-   * free number, such as `_2`.
+   * free number, such as `_2`. With takes, a name is also free when a failed deploy
+   * left a channel under it that suits takes, unless the plan reads that channel by
+   * key.
    */
-  claim: (name: string) => string;
+  claim: (name: string, takes?: Takes) => string;
+  /**
+   * @returns the index that claim gives the name of for an index named name, when a
+   * failed deploy left it. Else null.
+   */
+  leftIndex: (name: string) => channel.Channel | null;
+  /**
+   * @returns the data channel that a failed deploy left under name, or null. Use it for
+   * a name that claim returned.
+   */
+  left: (name: string) => channel.Channel | null;
   /** @returns the numbered name that ch moves to, which frees its own. */
   move: (ch: channel.Channel) => string;
 }
@@ -336,6 +352,8 @@ interface Loaded {
   names: Set<string>;
   /** The channels that hold each name. Names need not be unique. */
   holders: Map<string, channel.Key[]>;
+  /** The channels that a failed deploy left under names, and their left indexes. */
+  lefts: Map<channel.Key, channel.Channel>;
 }
 
 /** What a run of a plan read that was not loaded. */
@@ -371,10 +389,26 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   const read = (name: string): void => {
     if (!loaded.names.has(name)) misses.names.add(name);
   };
-  const free = (name: string): string => {
+  const suits = (ch: channel.Channel, takes: Takes): boolean => {
+    if (takes.variant === "index") return ch.isIndex;
+    if (ch.isIndex || !ch.dataType.equals(takes.dataType)) return false;
+    if (takes.variant === "data") return ch.index === takes.index;
+    const index = loaded.lefts.get(ch.index);
+    return index?.name === `${ch.name}_time` && !takes.held.has(ch.key);
+  };
+  const leftAt = (name: string): channel.Channel | null => {
+    const [key, ...others] = holdersOf(name);
+    return others.length > 0 ? null : (loaded.lefts.get(key) ?? null);
+  };
+  const free = (name: string, takes?: Takes): string => {
     read(name);
+    const isFree = (candidate: string): boolean => {
+      if (holdersOf(candidate).size === 0) return true;
+      const left = leftAt(candidate);
+      return takes != null && left != null && suits(left, takes);
+    };
     let candidate = name;
-    for (let n = 2; holdersOf(candidate).size > 0; n++) candidate = `${name}_${n}`;
+    for (let n = 2; !isFree(candidate); n++) candidate = `${name}_${n}`;
     return candidate;
   };
   return {
@@ -391,11 +425,16 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
       return ch ?? null;
     },
     readNames: (names) => names.forEach(read),
-    claim: (name) => {
-      const claimed = free(name);
+    claim: (name, takes) => {
+      const claimed = free(name, takes);
       holdersOf(claimed).add(NEW_HOLDER);
       return claimed;
     },
+    leftIndex: (name) => leftAt(free(name, { variant: "index" })),
+    left: (name) =>
+      [...holdersOf(name)]
+        .map((key) => loaded.lefts.get(key))
+        .find((ch) => ch?.isIndex === false) ?? null,
     move: (ch) => {
       const moved = free(ch.name);
       holdersOf(ch.name).delete(ch.key);
@@ -425,7 +464,8 @@ export const retrieveVisible = async (
 /**
  * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
  * one of names, and then one read of each kind for the indexes of the channels that it
- * loads.
+ * loads. When a channel that the plan does not read by key holds a name, more reads
+ * find if a failed deploy left it.
  */
 const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
@@ -473,13 +513,26 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
   for (const name of names) loaded.names.add(name);
   for (const { name, key } of holders)
     loaded.holders.set(name, [...(loaded.holders.get(name) ?? []), key]);
+  // A plan reads the channels of its own task and device by key, so none of them is one
+  // that a failed deploy left.
+  const lefts = await retrieveLeft(client, {
+    keys: holders.map(({ key }) => key).filter((key) => !loaded.channels.has(key)),
+  });
+  for (const ch of lefts) loaded.lefts.set(ch.key, ch);
+  const leftIndexes = await retrieveLeft(client, {
+    keys: lefts
+      .filter((ch) => !ch.isIndex && !loaded.lefts.has(ch.index))
+      .map(({ index }) => index),
+  });
+  for (const ch of leftIndexes) loaded.lefts.set(ch.key, ch);
 };
 
 /**
  * Plans with what the Core holds, in two runs of plan. The first run finds what plan
  * reads, one batch loads it with the index of each channel, and the second run gives
- * the result, so it retrieves channels at most 3 times. plan must have no side effects,
- * and must read each key and name that it can need before it branches on what it reads.
+ * the result. It retrieves channels at most 3 times, unless a channel that plan does
+ * not read by key holds one of its names. plan must have no side effects, and must read
+ * each key and name that it can need before it branches on what it reads.
  * It can also read the index of a channel that it read.
  *
  * @throws an error when the second run reads something that the first did not, which is
@@ -495,6 +548,7 @@ export const planChannels = async <P>(
     visibleOnly: new Set(),
     names: new Set(),
     holders: new Map(),
+    lefts: new Map(),
   };
   const first = createMisses();
   const planned = plan(createPlanner(loaded, first));
@@ -521,8 +575,10 @@ export const planChannels = async <P>(
  * and each new indexed channel get it, or a new index when none exists. A new channel
  * whose name is taken gets a number, such as `_2`, and fields claim their names before
  * a new index. A replaced channel that holds the name of its replacement moves to a
- * numbered name first, so the replacement keeps the plain one. The device stores the
- * channel of the index field under its pointer. Changes neither the fields nor props.
+ * numbered name first, so the replacement keeps the plain one. A channel or index that
+ * a failed deploy left under a new name takes the place of a new one. The device stores
+ * the channel of the index field under its pointer. Changes neither the fields nor
+ * props.
  */
 export const planReadChannels = <F extends ReadChannelField>({
   planner,
@@ -591,16 +647,26 @@ export const planReadChannels = <F extends ReadChannelField>({
     if (old == null || old.name !== name) continue;
     renames.push({ key: old.key, name: planner.move(old) });
   }
-  const creates: ReadChannelPlan["creates"] = unbound.map((field, i) => ({
-    key: field.key,
-    name: planner.claim(planned[i]),
-    indexed: indexed(field),
-  }));
-  const newIndex = createsIndex ? planner.claim(indexName) : undefined;
+  const leftIndex = createsIndex ? planner.leftIndex(indexName) : null;
+  const creates: ReadChannelPlan["creates"] = unbound.map((field, i) => {
+    const on = createsIndex ? (leftIndex?.key ?? 0) : index;
+    if (!indexed(field))
+      return { key: field.key, name: planner.claim(planned[i]), indexed: false };
+    const name = planner.claim(planned[i], {
+      variant: "data",
+      dataType: field.dataType,
+      index: on,
+    });
+    return { key: field.key, name, indexed: true, left: planner.left(name)?.key };
+  });
+  const newIndex = createsIndex
+    ? planner.claim(indexName, { variant: "index" })
+    : undefined;
   return {
     props: saves ? props : null,
     index: takesIndex && !createsIndex ? index : 0,
     newIndex,
+    leftIndex: leftIndex?.key,
     indexField: indexField != null && takesIndex ? indexField.key : undefined,
     channels,
     creates,
@@ -630,11 +696,15 @@ export const applyReadChannels = async (
   if (plan.props != null) save();
   let { index } = plan;
   if (plan.newIndex != null) {
-    ({ key: index } = await client.channels.create({
-      name: plan.newIndex,
-      dataType: "timestamp",
-      isIndex: true,
-    }));
+    index =
+      plan.leftIndex ??
+      (
+        await client.channels.create({
+          name: plan.newIndex,
+          dataType: "timestamp",
+          isIndex: true,
+        })
+      ).key;
     const indexField = fields.find(({ key }) => key === plan.indexField);
     if (indexField != null) props.channels[indexField.pointer] = index;
     save();
@@ -644,19 +714,26 @@ export const applyReadChannels = async (
     if (ch != null) field.channel = ch;
   }
   // With no index field, only a channel on it keeps a new index stored.
-  let unheld = plan.newIndex != null && plan.indexField == null ? index : 0;
+  let unheld =
+    plan.newIndex != null && plan.leftIndex == null && plan.indexField == null
+      ? index
+      : 0;
   try {
-    for (const { key, name, indexed } of plan.creates) {
+    for (const { key, name, indexed, left } of plan.creates) {
       const field = fields.find((f) => f.key === key);
       if (field == null) throw new Error(`no field has the key ${key}`);
-      const ch = await client.channels.create({
-        name,
-        dataType: field.dataType,
-        ...(indexed ? { index } : { virtual: true }),
-      });
+      const ch =
+        left ??
+        (
+          await client.channels.create({
+            name,
+            dataType: field.dataType,
+            ...(indexed ? { index } : { virtual: true }),
+          })
+        ).key;
       if (indexed) unheld = 0;
-      field.channel = ch.key;
-      props.channels[field.pointer] = ch.key;
+      field.channel = ch;
+      props.channels[field.pointer] = ch;
       save();
     }
   } catch (err) {
@@ -727,18 +804,21 @@ export const retrieveSharedIndex = (
 };
 
 /**
- * Creates the shared index named name for a form whose mapped channels have no index.
+ * Creates the shared index named name for a form whose mapped channels have no index,
+ * or takes the one that a failed deploy left.
  *
- * @throws an error that names the index when a channel holds its name. The form does
- * not take that channel, since it could be the index of another device.
+ * @param held - The channels that this deploy already uses, as for createIndexes.
+ * @throws an error that names the index when a channel that no failed deploy left holds
+ * its name, since it could be the index of another device.
  */
 export const createSharedIndex = async (
   client: Client,
   name: string,
   created: channel.Key[],
+  held: channel.Key[] = [],
 ): Promise<channel.Key> => {
   try {
-    return (await createIndexes(client, [name], created))[0];
+    return (await createIndexes(client, [name], created, held))[0];
   } catch (e) {
     if (!PathError.matches(e)) throw errors.fromUnknown(e);
     const taken = await client.channels.retrieve({ name: [name] });
@@ -846,7 +926,14 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  {
+    propertiesKey,
+    channel: current,
+    name,
+    dataType,
+    dataTypes,
+    former = [],
+  }: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
   const suits = (ch: channel.Channel) =>
@@ -864,7 +951,12 @@ const planCommandChannel = (
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
-  return { creates: planner.claim(name), moves };
+  // An earlier target of this deploy can have a new channel that no record uses yet.
+  const held = new Set([...Object.values(write), ...kept]);
+  return {
+    creates: planner.claim(name, { variant: "command", dataType, held }),
+    moves,
+  };
 };
 
 /** @returns the name of the channel that plan creates, or undefined if it keeps one. */
@@ -924,7 +1016,8 @@ const configure = async (
 
 /**
  * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, the former channel that has the name of a new one, or a new one. A replaced
+ * its key, the former channel that has the name of a new one, the one that a failed
+ * deploy left under that name, or a new one. A replaced
  * channel that holds the name of the new one moves to a numbered name first. Another
  * channel that holds it gives the new one the first free number, such as `_2`.
  *

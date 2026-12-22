@@ -247,8 +247,8 @@ interface ReadPlan {
   creates: Map<string, string>;
   /** The name of the index that deploying creates, when index is 0 and it creates. */
   indexName?: string;
-  /** The name of the index that a failed deploy can have left. Set with indexName. */
-  leftIndexName?: string;
+  /** The index named indexName that a failed deploy left, which deploying takes. */
+  leftIndex?: channel.Key;
   /** An entry that keeps a channel of another index, with that channel. */
   conflict?: { entry: ReadChannel; channel: channel.Channel };
 }
@@ -295,6 +295,8 @@ const planReads = (
       ? (planner.retrieve(mine.index)?.key ?? 0)
       : (planner.retrieveVisible(other?.index ?? 0)?.key ?? 0);
   const plan: ReadPlan = { index, keeps: new Map(), creates: new Map() };
+  const indexName = `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`;
+  const leftIndex = index === 0 ? planner.leftIndex(indexName)?.key : undefined;
   for (const c of enabled) {
     if (timesItself(c)) {
       plan.keeps.set(c.key, c.channel);
@@ -302,7 +304,13 @@ const planReads = (
     }
     const ch = bound.get(c.key);
     if (ch == null) {
-      const name = primitive.isNonZero(c.name) ? c.name : planner.claim(channelName(c));
+      const name = primitive.isNonZero(c.name)
+        ? c.name
+        : planner.claim(channelName(c), {
+            variant: "data",
+            dataType: c.dataType,
+            index: leftIndex ?? index,
+          });
       plan.creates.set(c.key, name);
       continue;
     }
@@ -314,8 +322,8 @@ const planReads = (
   // A channel that holds the name could be the index of another task, so the task takes
   // it only when a failed deploy left it.
   if (index === 0 && plan.creates.size > 0) {
-    plan.leftIndexName = `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`;
-    plan.indexName = planner.claim(plan.leftIndexName);
+    plan.leftIndex = leftIndex;
+    plan.indexName = planner.claim(indexName, { variant: "index" });
   }
   return plan;
 };
@@ -380,10 +388,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   );
   let { index } = plan;
   let createdIndex: channel.Key | undefined;
-  if (toCreate.length > 0 && plan.indexName != null && plan.leftIndexName != null) {
-    const { leftIndexName } = plan;
-    const left = await Task.retrieveLeftIndexes(client, [leftIndexName]);
-    index = left.get(leftIndexName) ?? 0;
+  if (toCreate.length > 0 && plan.indexName != null) {
+    index = plan.leftIndex ?? 0;
     if (index === 0) {
       const created = await client.channels.create({
         name: plan.indexName,
