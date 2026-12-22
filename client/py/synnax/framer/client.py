@@ -347,7 +347,10 @@ class Client:
             range. See the AsyncIterator documentation for more.
         """
         adapter = ReadFrameAdapter(
-            self._channels, reduction=reduction, read_clock=self._reader.read_clock
+            self._channels,
+            reduction=reduction,
+            read_clock=self._reader.read_clock,
+            blocking=False,
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
@@ -668,7 +671,9 @@ class Client:
         on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
         _warn_streamer_keep_alive(keep_alive, stacklevel=3)
-        adapter = ReadFrameAdapter(self._channels, read_clock=self._reader.read_clock)
+        adapter = ReadFrameAdapter(
+            self._channels, read_clock=self._reader.read_clock, blocking=False
+        )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         s = AsyncStreamer(

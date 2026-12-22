@@ -979,6 +979,18 @@ class TestTimeAccess:
                 fr.append(value)
         self._expect_refused(fr, idx, calc)
 
+    @pytest.mark.asyncio
+    async def test_async_iterator(
+        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
+    ) -> None:
+        """Should say that the time is refused at the first question."""
+        idx, _, calc, caller = calculated
+        async with await caller.open_async_iterator(sy.TimeRange.MAX, [calc.key]) as i:
+            fr = sy.Frame()
+            async for value in i:
+                fr.append(value)
+        self._expect_refused(fr, idx, calc)
+
     def test_stream(
         self,
         calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax],
