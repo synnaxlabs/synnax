@@ -42,7 +42,7 @@ var _ = Describe("Check: the latest read of a calculation", func() {
 
 	DescribeTable(
 		"Should give the newest stored values when newer inputs give none",
-		func(ctx SpecContext, end, count int, latest uint32) {
+		func(ctx SpecContext, end int, latest uint32) {
 			primary, other := createInput(ctx, 60), createInput(ctx, end)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
@@ -62,17 +62,17 @@ var _ = Describe("Check: the latest read of a calculation", func() {
 					Data:     encodeSamples(ctx, res, calc),
 				}.Unmarshal[float64]()
 			}
-			// The calculation holds the last value of the other input for a while.
-			want := make([]float64, count)
+			// The last value of the other input lasts until its next one.
+			want := make([]float64, 60)
 			for i := range want {
 				want[i] = float64(i + 1 + min(i+1, end))
 			}
 			Expect(samples(0)).To(Equal(want))
-			Expect(samples(latest)).To(Equal(want[count-int(latest):]))
+			Expect(samples(latest)).To(Equal(want[len(want)-int(latest):]))
 		},
-		Entry("one value, inputs that end together", 60, 60, uint32(1)),
-		Entry("one value, an input that ends early", 40, 43, uint32(1)),
-		Entry("ten values, an input that ends early", 40, 43, uint32(10)),
-		Entry("thirty values, an input that ends early", 40, 43, uint32(30)),
+		Entry("one value, inputs that end together", 60, uint32(1)),
+		Entry("one value, an input that ends early", 40, uint32(1)),
+		Entry("ten values, an input that ends early", 40, uint32(10)),
+		Entry("thirty values, an input that ends early", 40, uint32(30)),
 	)
 })
