@@ -527,7 +527,12 @@ var _ = Describe("Delete", func() {
 					)
 				})
 			})
-
+		})
+		// The specs below share one DB, so they stay out of the scope of the BeforeEach
+		// that opens a DB for each spec.
+		Context("FS: "+fsName, func() {
+			// chs holds the channel of each key that a spec writes.
+			var chs []testutil.Channel
 			Describe("Delete chunks", Ordered, func() {
 				var db *cesium.DB
 				BeforeAll(func(ctx SpecContext) {
