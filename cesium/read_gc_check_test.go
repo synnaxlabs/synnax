@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,8 +27,8 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 	"garbage collection", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
-			// Only the old layout keeps versions of an index for a read. The pointer
-			// log reads a view of the log, and its files do not shrink at a collection.
+			// The pointer log reads a view of the log, and its files do not shrink at
+			// a collection.
 			It("Should give each sample of a domain that no delete touched, with no "+
 				"error, when a delete of an earlier range and a garbage collection run "+
 				"during a chunk read of the domain",
@@ -39,15 +40,21 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 						ctx,
 						fs,
 						cesium.WithGCConfig(cesium.GCConfig{
-							MaxGoroutine: 10,
-							TryInterval:  10 * telem.Millisecond.Duration(),
-							Threshold:    math.SmallestNonzeroFloat32,
+							TryInterval: 10 * telem.Millisecond.Duration(),
+							Threshold:   math.SmallestNonzeroFloat32,
 						}),
 						cesium.WithFileSizeCap(40*telem.Byte),
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					// write writes the seconds from first to last as one domain, each
 					// with its second as its value.
 					write := func(first, last int64) {
@@ -64,6 +71,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),

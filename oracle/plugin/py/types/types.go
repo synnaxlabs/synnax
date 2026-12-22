@@ -2761,7 +2761,7 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
 {{- if .ModelConfig }}
     model_config = {{ .ModelConfig }}
 {{ end }}
-{{- if or .Fields .KeyField }}
+{{- if or .Fields .KeyField .Validators }}
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
 {{- end }}
@@ -2772,7 +2772,8 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
         return hash(self.{{ .KeyField }})
 {{- end }}
 {{- if .Validators }}
-
+{{- if or .Fields .KeyField (hasDocumentation .) }}
+{{ end }}
 {{ .Validators }}
 {{- end }}
 {{- else if not (hasDocumentation .) }}

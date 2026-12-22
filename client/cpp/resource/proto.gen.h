@@ -72,6 +72,8 @@ type_to_pb(const std::string &cpp) {
         {TYPE_CAN_BUS, ::service::resource::pb::TYPE_CAN_BUS},
         {TYPE_CALCULATION, ::service::resource::pb::TYPE_CALCULATION},
         {TYPE_WEBSOCKET_SERVER, ::service::resource::pb::TYPE_WEBSOCKET_SERVER},
+        {TYPE_RTSP_CAMERA, ::service::resource::pb::TYPE_RTSP_CAMERA},
+        {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -174,6 +176,10 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_CALCULATION, x::errors::NIL};
         case ::service::resource::pb::TYPE_WEBSOCKET_SERVER:
             return {TYPE_WEBSOCKET_SERVER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_RTSP_CAMERA:
+            return {TYPE_RTSP_CAMERA, x::errors::NIL};
+        case ::service::resource::pb::TYPE_VIDEO:
+            return {TYPE_VIDEO, x::errors::NIL};
         default:
             return {
                 {},

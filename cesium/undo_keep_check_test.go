@@ -17,7 +17,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -50,9 +52,8 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		convertAndRestore := func(start telem.TimeStamp) {
 			GinkgoHelper()
 			putBack := takeOldMeta(fs)
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, fs)
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -132,17 +133,21 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		// and commits samples from start seconds until the log writes head.
 		convert := func(start telem.TimeStamp, head string) {
 			GinkgoHelper()
+			dirs := lo.Map(
+				MustSucceed(cesium.MetaFiles(fs)),
+				func(file string, _ int) string { return path.Dir(file) },
+			)
 			putBack := takeOldMeta(fs)
 			db := openDBOnFS(
-				ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(rand.NewPCG(1, 2)),
+				ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)),
 			)
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    metaIndexCh.Key,
 				Start:    start * telem.SecondTS,
+				Types:    testutil.Types(metaIndexCh, metaDataCh),
 			}))
 			nextLog := awaitNextLog(fs, 1)
 			for i := 0; !MustSucceed(fs.Exists(head)); i++ {
@@ -166,6 +171,10 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			// Open removes a key directory that the aside files leave with no data.
+			for _, dir := range dirs {
+				MustSucceed(fs.Sub(dir))
+			}
 			putBack()
 		}
 		var undone func(dir string, into map[string][]byte)

@@ -92,11 +92,6 @@ func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	return &Tracer{config: cfg, otel: cfg.OtelProvider.Tracer("")}, nil
 }
 
-// Debug calls Trace at the debug level.
-func (t *Tracer) Debug(ctx context.Context, key string) (context.Context, Span) {
-	return t.Trace(ctx, key, EnvironmentDebug)
-}
-
 // Prod calls Trace at the production level.
 func (t *Tracer) Prod(ctx context.Context, key string) (context.Context, Span) {
 	return t.Trace(ctx, key, EnvironmentProd)

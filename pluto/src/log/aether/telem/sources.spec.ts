@@ -782,7 +782,7 @@ describe("StreamMultiChannelLog", () => {
         now: START.add(TimeSpan.seconds(STORED / 10)),
       });
       const [a] = core.data.map((c) => c.key);
-      const calculated = [core.calculated!.key, core.calculatedIndex!.key];
+      const calculated = [core.calculated!.key];
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
           if (keys.some((k) => calculated.includes(k)))
@@ -1848,7 +1848,6 @@ describe("StreamMultiChannelLog with a Core", () => {
         channel.resourceID(time.key),
         channel.resourceID(data.key),
         channel.resourceID(output.key),
-        channel.resourceID(output.index),
         framer.TYPE_RESOURCE_ID,
         user.TYPE_RESOURCE_ID,
         access.role.TYPE_RESOURCE_ID,

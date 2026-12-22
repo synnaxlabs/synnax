@@ -242,18 +242,6 @@ var _ = Describe("Old API breaker a4", func() {
 			}
 		})
 
-		It("Should give a failed index of an output its calculation's position", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			for at := range 4 {
-				inputs := batch(input)
-				createNamedChannel(ctx, inputs[at].Name+"_time", telem.Float32T)
-				Expect(pathOf(ctx, inputs)[:2]).
-					To(Equal([]string{"calculations", strconv.Itoa(at)}))
-			}
-		})
-
 		It("Should give a group error at each position its position", func(
 			ctx SpecContext,
 		) {

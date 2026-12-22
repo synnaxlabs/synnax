@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -73,6 +74,7 @@ func (e *stretchEngine) Commit(
 		Start:    stamps[0],
 		Channels: takeoverKeys,
 		Clock:    takeoverClock,
+		Types:    takeoverTypes,
 	})
 	if err != nil {
 		return 0, err
@@ -225,6 +227,7 @@ func written(
 		Start:    start,
 		Channels: takeoverKeys,
 		Clock:    takeoverClock,
+		Types:    takeoverTypes,
 	}))
 	live, _ := MustSucceed2(w.Write(ctx, fr, nil))
 	MustSucceed2(w.Commit(ctx, nil))
@@ -249,6 +252,7 @@ func openAt(ctx context.Context, db *cesium.DB, at int) *cesium.Writer {
 		Start:    telem.TimeStamp(at) * telem.SecondTS,
 		Channels: takeoverKeys,
 		Clock:    takeoverClock,
+		Types:    takeoverTypes,
 	}))
 }
 
@@ -489,6 +493,7 @@ var _ = Describe("Stretch check", func() {
 			Start:    telem.SecondTS,
 			Channels: takeoverKeys,
 			Clock:    takeoverClock,
+			Types:    takeoverTypes,
 			Unstored: true,
 		}))
 		streamed := writeSpan(ctx, w, 1, 10)
@@ -536,19 +541,6 @@ var _ = Describe("Stretch check", func() {
 		for c := range keys {
 			clock := cesium.ChannelKey(200 + 2*c)
 			keys[c] = []cesium.ChannelKey{clock, clock + 1}
-			Expect(e.db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      clock,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      clock + 1,
-					Index:    clock,
-					DataType: telem.Uint8T,
-				},
-			)).To(Succeed())
 		}
 		live := make([][]telem.Alignment, clocks)
 		var wg sync.WaitGroup
@@ -561,6 +553,18 @@ var _ = Describe("Stretch check", func() {
 						Start:    at,
 						Channels: keys[c],
 						Clock:    keys[c][0],
+						Types: testutil.Types(
+							testutil.Channel{
+								Key:      keys[c][0],
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							testutil.Channel{
+								Key:      keys[c][1],
+								Index:    keys[c][0],
+								DataType: telem.Uint8T,
+							},
+						),
 					}))
 					fr := telem.MultiFrame(keys[c], []telem.Series{
 						telem.NewSeriesV(at),

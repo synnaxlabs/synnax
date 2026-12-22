@@ -59,8 +59,8 @@ export interface WriteChannelOptions extends WriteOptions {
 }
 
 // The lookup of a property of a record in a one-shot write. No channel has a key below
-// MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is the key
-// of a channel that was never created.
+// MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is the
+// key of a channel that was never created.
 const propertyLookup = (property: string): channel.Lookup => {
   const lookup = channel.recordLookup(property);
   if (typeof lookup === "string" || lookup === 0 || lookup >= channel.MIN_KEY)

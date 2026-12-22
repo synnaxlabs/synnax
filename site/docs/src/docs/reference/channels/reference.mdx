@@ -56,16 +56,15 @@ return.
   default="false"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels). A calculation can
-  use a virtual timestamp index for its output.
+  `true` for an [index channel](/reference/channels#index-channels).
 </Field.Item>
 
 <Field.Item label="Index" field="index" type="number" changeable={false}>
   The key of the index channel that holds the timestamps of this channel. Each data
   channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index and virtual channels. For a new calculated output, Synnax
-  creates or reuses a compatible virtual index. A calculation that writes an existing
-  virtual channel does not create an index.
+  Leave it unset for index and virtual channels. A calculated channel has no index. Its
+  samples have the timestamps of its [primary
+  input](/reference/channels/calculated#primary-input).
 </Field.Item>
 
 <Field.Item

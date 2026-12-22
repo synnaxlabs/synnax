@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,6 +47,18 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					Channels: []cesium.ChannelKey{index, data},
 					Clock:    index,
 					Start:    start * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Float64T,
+						},
+					),
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{index, data},
@@ -66,7 +79,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				GinkgoHelper()
 				db := mustOpenDBOnFS(ctx, openFS(), opts...)
 				index, data := GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, index, data, telem.Float64T)
 				write(ctx, db, index, data, 10, 1, 2, 3)
 				write(ctx, db, index, data, 20, 4, 5, 6)
 				return db, index, data
@@ -129,10 +141,9 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					"on the pointer log, when the bounds start before the first domain",
 					0*telem.SecondTS,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry("on the pointer log under a limit, when the bounds start at the "+
-					"first domain", 10*telem.SecondTS, true, cesium.WithPointerLog()),
+					"first domain", 10*telem.SecondTS, true),
 			)
 
 			DescribeTable(
@@ -162,11 +173,10 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -206,7 +216,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -216,7 +225,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				func(ctx SpecContext, limited bool, opts ...cesium.Option) {
 					db, _, data := openDomains(ctx, opts...)
 					index2, data2 := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index2, data2, telem.Float64T)
 					// The sample at 10 s starts both channels at the same instant.
 					write(ctx, db, index2, data2, 10, 0)
 					write(ctx, db, index2, data2, 30, 7, 8, 9)
@@ -248,11 +256,10 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -282,10 +289,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				Entry("in spans of 10 s", 10*telem.Second, false),
 				Entry("in spans of 10 s under a limit", 10*telem.Second, true),
 				Entry("in automatic spans", cesium.AutoSpan, false),
-				Entry("on the pointer log in spans of 10 s under a limit",
-					10*telem.Second, true, cesium.WithPointerLog()),
-				Entry("on the pointer log in automatic spans", cesium.AutoSpan, false,
-					cesium.WithPointerLog()),
 			)
 		})
 	}

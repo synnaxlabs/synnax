@@ -246,16 +246,18 @@ var _ = Describe("Metrics", func() {
 		)
 
 		It(
-			"Should create its index channels in the Metrics group",
+			"Should create its index channel in the Metrics group and none for a calculated "+
+				"metric",
 			func(ctx SpecContext) {
 				DeferCleanup(open(ctx).Close)
 				metricsGroup := MustSucceed(
 					groupSvc.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
 				)
 				names := getNames(dist.Identity.HostKey)
-				for _, name := range []string{names[0], names[3] + "_time"} {
-					Expect(retrieve(ctx, name).Group).To(Equal(&metricsGroup.Key), name)
-				}
+				Expect(retrieve(ctx, names[0]).Group).To(Equal(&metricsGroup.Key))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[3]+"_time")).
+					Exists(ctx, dist.DB)).To(BeFalse())
 			},
 		)
 

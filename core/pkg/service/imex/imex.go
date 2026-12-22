@@ -286,8 +286,8 @@ type BodyExporter interface {
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
-// the top-level fields that hold Gorp references. Encode leaves them out, since they
-// hold keys local to this Core.
+// the top-level fields that hold where the record sits, such as its group. Encode
+// leaves them out, since an import places the record anew.
 func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
