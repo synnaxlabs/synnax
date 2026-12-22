@@ -335,6 +335,20 @@ var _ = Describe("Engine", func() {
 		}).Should(BeNumerically(">", start))
 	}
 
+	// liveConfig returns a config with which only the live path sends samples once the
+	// engine is live, since no checkpoint reads from storage. The connection records
+	// what the engine sends.
+	liveConfig := func() (ingest.Config, *sentConn) {
+		sent := &sentConn{
+			ClientConnInterface: conn,
+			sent:                make(map[int][]telem.TimeStamp),
+		}
+		return ingest.Config{
+			Conn:               sent,
+			CheckpointInterval: telem.Hour,
+		}, sent
+	}
+
 	Describe("DefaultConfig", func() {
 		It("Should read 100,000 index samples at a time", func() {
 			Expect(ingest.DefaultConfig.ChunkSize).To(BeEquivalentTo(100_000))
@@ -1365,20 +1379,6 @@ var _ = Describe("Engine", func() {
 				return open(ctx, keys, ingest.Config{
 					CheckpointInterval: 50 * telem.Millisecond,
 				})
-			}
-
-			// liveConfig returns a config with which only the live path sends samples
-			// once the engine is live, since no checkpoint reads from storage. The
-			// connection records what the engine sends.
-			liveConfig := func() (ingest.Config, *sentConn) {
-				sent := &sentConn{
-					ClientConnInterface: conn,
-					sent:                make(map[int][]telem.TimeStamp),
-				}
-				return ingest.Config{
-					Conn:               sent,
-					CheckpointInterval: telem.Hour,
-				}, sent
 			}
 
 			// openProbe returns a channel whose samples storage never holds, and a
@@ -2621,13 +2621,30 @@ var _ = Describe("Engine", func() {
 				idx := createIndex(ctx)
 				ch := createData(ctx, idx, telem.Float64T)
 				other := createData(ctx, idx, telem.Float64T)
-				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-					// The writes after a checkpoint must reach the engine before the
-					// next one, whose catch-up from storage would fill the gap.
-					CheckpointInterval: 250 * telem.Millisecond,
-				})
+				cfg, sent := liveConfig()
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, cfg)
 				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-				live()
+				timesOf := func(place int) func() []telem.TimeStamp {
+					return func() []telem.TimeStamp { return sent.times(place) }
+				}
+				// Storage never holds these samples, so one that the engine sends shows
+				// that it is live.
+				keys := channel.Keys{idx.Key(), other.Key()}
+				probe := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          at(1),
+					Mode:           framer.WriterModeStreamOnly,
+					ControlSubject: testSubject,
+				}))
+				ts := at(1)
+				Eventually(func(g Gomega) {
+					ts += telem.MillisecondTS
+					g.Expect(probe.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(ts), telem.NewSeriesV(0.0),
+					}))).To(BeTrue())
+					g.Expect(sent.times(1)).ToNot(BeEmpty())
+				}).Should(Succeed())
+				Expect(probe.Close()).To(Succeed())
 				writeOther := func(s int) {
 					GinkgoHelper()
 					write(
@@ -2639,28 +2656,23 @@ var _ = Describe("Engine", func() {
 						},
 					)
 				}
-				writeOther(1)
-				writeOther(2)
-				Eventually(func() []fake.Point {
-					return server.Points("stand", other.Name)
-				}).Should(HaveLen(2))
-				persist(ctx, at(1), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
+				writeOther(100)
+				Eventually(timesOf(1)).Should(ContainElement(at(100)))
+				persist(ctx, at(100), channel.Keys{ch.Key()}, telem.NewSeriesV(1.0))
 				persist(
 					ctx,
-					at(3),
+					at(101),
 					channel.Keys{idx.Key(), ch.Key()},
-					telem.NewSeriesV(at(3)),
-					telem.NewSeriesV(3.0),
+					telem.NewSeriesV(at(101)),
+					telem.NewSeriesV(2.0),
 				)
-				writeOther(4)
-				writeOther(5)
-				Eventually(func() []fake.Point {
-					return server.Points("stand", other.Name)
-				}).Should(HaveLen(4))
+				writeOther(102)
+				Eventually(timesOf(1)).Should(ContainElement(at(102)))
+				Expect(sent.times(0)).To(Equal([]telem.TimeStamp{at(100), at(101)}))
 				Expect(stop()).To(Succeed())
 				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
-					point(at(1), 1.0),
-					point(at(3), 3.0),
+					point(at(100), 1.0),
+					point(at(101), 2.0),
 				}))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
