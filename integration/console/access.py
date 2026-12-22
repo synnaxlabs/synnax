@@ -137,6 +137,20 @@ class AccessClient(ResourceClient):
             ".console-palette button", state="visible", timeout=10000
         )
 
+    def wait_for_current_user(self, name: str) -> None:
+        """Wait until the account menu names the logged-in user.
+
+        Opens the account menu, reads the name, and closes it again.
+
+        :param name: The name of the user, not the username.
+        """
+        page = self.layout.page
+        page.get_by_role("button", name="Account menu", exact=True).click(timeout=10000)
+        # The line below the name can hold the same text, as the user's role.
+        current = page.locator(".console-core-badge__person > *").first
+        expect(current).to_have_text(name, timeout=10000)
+        self.layout.press_escape()
+
     def get_current_role(self) -> str | None:
         """Get the role name shown in the account menu.
 
