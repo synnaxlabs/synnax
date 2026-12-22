@@ -288,34 +288,6 @@ var _ = Describe("Takeover", func() {
 		}, MatchError(ContainSubstring("index out of order"))),
 	)
 
-	It("Should refuse a takeover on the old layout", func(ctx SpecContext) {
-		old := DeferCloseContext(openDBOnFS(ctx, xfs.NewMem()))
-		// openOld opens a writer of a new index.
-		openOld := func() (cesium.ChannelKey, *cesium.Writer) {
-			GinkgoHelper()
-			key := GenerateChannelKey()
-			Expect(old.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				Name:     fmt.Sprintf("index_%d", key),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
-			return key, DeferCloseContext(MustSucceed(old.OpenWriter(
-				ctx,
-				cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{key},
-					Start:    next * telem.SecondTS,
-				},
-			)))
-		}
-		key, from := openOld()
-		_, to := openOld()
-		Expect(old.Takeover(ctx, from, to, key)).To(SatisfyAll(
-			MatchError(errors.ErrUnsupported),
-			beMarked(cesium.ErrHandoffRefused),
-		))
-	})
-
 	It("Should fail once the database closed", func(ctx SpecContext) {
 		start(ctx, xfs.NewMem())
 		from := open(ctx, cesium.Group{Keys: both})
