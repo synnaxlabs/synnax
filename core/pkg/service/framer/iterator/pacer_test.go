@@ -1931,6 +1931,42 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of inputs out of step", "reduced_apart", 0.5),
 		)
 
+		DescribeTable("Should keep each output of two clocks that fits the point limit",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation) {
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{every(1, 1, 10)},
+					[][]float64{every(1.5, 1, 10)},
+				)
+				// valuesOf returns the outputs of a read under a point limit.
+				valuesOf := func(limit uint32) []float32 {
+					GinkgoHelper()
+					iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{calc.Key()},
+						Bounds: telem.TimeRangeMax,
+						Reduction: telem.Reduction{Variant: telem.LimitReduction{
+							Aggregation: agg,
+							PointLimit:  limit,
+						}},
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					var values []float32
+					for _, s := range iter.Value().Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[float32]()...)
+					}
+					return values
+				}
+				// The first sample of a has no value of b beside it.
+				Expect(valuesOf(20)).To(HaveLen(19))
+				Expect(len(valuesOf(19))).To(BeNumerically("<", 19))
+			},
+			Entry("decimated", "fits_decimate", telem.AggregationDecimate),
+			Entry("with its smallest and largest values", "fits_min_max",
+				telem.AggregationMinMax),
+		)
+
 		DescribeTable("Should reduce to the point limit at each level of a chain",
 			func(ctx SpecContext, prefix string, a, b []float64) {
 				const limit = 20
