@@ -14,6 +14,8 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -38,15 +40,17 @@ var _ = Describe("Handoff", func() {
 		syncs       *atomic.Int64
 		clock, data cesium.ChannelKey
 		dataTypes   map[cesium.ChannelKey]telem.DataType
+		// files is the file system of db.
+		files fs.FS
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { db, syncs, dataTypes = nil, nil, nil })
+		DeferCleanup(func() { db, syncs, dataTypes, files = nil, nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
-		syncs = &atomic.Int64{}
+		syncs, files = &atomic.Int64{}, fs.NewMem()
 		db = mustOpenDBOnFS(
 			ctx,
-			segmentSyncFS{FS: fs.NewMem(), syncs: syncs},
+			segmentSyncFS{FS: files, syncs: syncs},
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 		clock, data = GenerateChannelKey(), GenerateChannelKey()
@@ -113,6 +117,40 @@ var _ = Describe("Handoff", func() {
 		Expect(from.Close(ctx)).To(Succeed())
 		return w
 	}
+	DescribeTable(
+		"Should start a new segment only for a write before the last stamp of the open one",
+		func(ctx SpecContext, start, first telem.TimeStamp, segments int) {
+			keys := []cesium.ChannelKey{clock, data}
+			write := func(w *cesium.Writer, at telem.TimeStamp) {
+				GinkgoHelper()
+				mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(at, at+1), telem.NewSeriesV[int64](1, 2),
+				}))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			w := handoff(ctx, committedFirst(ctx, keys...), next(keys...))
+			write(w, 20)
+			write(w, 22)
+			Expect(w.Close(ctx)).To(Succeed())
+			cfg := config(keys...)
+			cfg.Start = start * telem.SecondTS
+			w = MustSucceed(db.OpenWriter(ctx, cfg))
+			write(w, first)
+			write(w, first+2)
+			Expect(w.Close(ctx)).To(Succeed())
+			for _, key := range keys {
+				Expect(slices.DeleteFunc(
+					entryNames(files, strconv.Itoa(int(key))),
+					func(name string) bool { return !strings.HasSuffix(name, ".seg") },
+				)).To(HaveLen(segments))
+				Expect(stored(ctx, key)).To(BeEquivalentTo(12))
+			}
+		},
+		Entry("when the stamps only rise", telem.TimeStamp(30), telem.TimeStamp(30), 1),
+		Entry("when the first write comes before the start of its writer",
+			telem.TimeStamp(30), telem.TimeStamp(2), 2),
+	)
+
 	DescribeTable(
 		"Should let a waiting writer go on after a writer that got the channels back and "+
 			"committed nothing",
