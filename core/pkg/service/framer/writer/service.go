@@ -150,6 +150,7 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 			cfg.Clocks,
 			cfg.DataTypes,
 			*s.cfg.PointerLogEnabled,
+			lo.FromPtr(cfg.Aligned),
 		),
 	)
 	pipe.SetSegment[Request, Response](distributionAddr, dist)

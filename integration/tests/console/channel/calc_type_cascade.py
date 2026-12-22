@@ -232,10 +232,7 @@ class CalcTypeCascade(ConsoleCase):
         calc_keys = []
         for name in calc_names:
             try:
-                ch = self.client.channels.retrieve(name)
-                calc_keys.append(ch.key)
-                if ch.index != 0:
-                    calc_keys.append(ch.index)
+                calc_keys.append(self.client.channels.retrieve(name).key)
             except sy.NotFoundError:
                 pass
         if calc_keys:

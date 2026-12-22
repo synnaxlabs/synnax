@@ -74,22 +74,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 			return nil
 		})
 	}
-	// calculated returns the output of a calculation named name in the folder g, which
-	// a create with channel.FreeIndex gives a free index.
-	calculated := func(name string, g *group.Key) channel.Channel {
-		return channel.Channel{
-			Name:        name,
-			DataType:    telem.Float64T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			Group:       g,
-		}
-	}
-	createCalculated := func(ctx context.Context, ch *channel.Channel) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, ch, channel.FreeIndex())
-		})
-	}
 	pathOf := func(err error) []string {
 		GinkgoHelper()
 		pe, ok := errors.AsType[validate.PathError](err)
@@ -119,17 +103,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 			return err
 		})
 	}
-
-	It("Should name a position in the request when a folder refuses the name of a "+
-		"calculated channel's index", func(ctx SpecContext) {
-		parent := folder(ctx, UniqueChannelName(), nil)
-		name := UniqueChannelName()
-		folder(ctx, name+"_time", &parent.Key)
-		calc := calculated(name, &parent.Key)
-		err := createCalculated(ctx, &calc)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(pathOf(err)[0]).To(Equal("0"), err.Error())
-	})
 
 	It("Should name the holder and the place of a clash in the error", func(
 		ctx SpecContext,
@@ -256,25 +229,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		})).To(MatchError(ContainSubstring(
 			"a channel named " + root.Name + " already exists",
 		)))
-	})
-
-	It("Should keep the name when a move fails after the rename is staged", func(
-		ctx SpecContext,
-	) {
-		name := UniqueChannelName()
-		calc := calculated(name, nil)
-		Expect(createCalculated(ctx, &calc)).To(Succeed())
-		dest := folder(ctx, UniqueChannelName(), nil)
-		folder(ctx, name+"_time", &dest.Key)
-		renamed := UniqueChannelName()
-		Expect(apply(ctx, calc.Key(), renameTo(renamed), moveTo(&dest.Key))).
-			To(MatchError(ContainSubstring("already exists in the same group")))
-		got := stored(ctx, calc.Key())
-		Expect(got.Name).To(Equal(name))
-		Expect(got.Group).To(BeNil())
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchNames(renamed)).
-			Exists(ctx, db)).To(BeFalse())
 	})
 
 	It("Should keep a channel's name free in a folder after the channel leaves it",

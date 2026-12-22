@@ -1918,6 +1918,93 @@ var _ = Describe("Task", func() {
 		})
 	})
 
+	It(
+		"Should fire once on each stamp of an index that a calculation repeats after a gap",
+		func(ctx SpecContext) {
+			idx, _ := createIndexed(ctx, "repeat")
+			calc := createVirtualCh(ctx, "repeat_calc", telem.Float64T)
+			fired := createVirtualCh(ctx, "repeat_fired", telem.Int64T)
+			calcOut := createVirtualCh(ctx, "repeat_calc_out", telem.Float64T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{idx.Key(), fired.Key(), calcOut.Key()},
+				10,
+			)
+			defer closeStreamer()
+			t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(`
+				func tally() {t i64 ns} i64 {
+				    n i64 $= 0
+				    n = n + 1
+				    return n
+				}
+
+				%[1]s -> tally() -> %[2]s
+				%[3]s -> %[4]s
+			`, idx.Name, fired.Name, calc.Name, calcOut.Name)}))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+
+			var (
+				stretches []telem.Series
+				count     int64
+				results   int64
+			)
+			receive := func(done func() bool) {
+				GinkgoHelper()
+				for !done() {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					stretches = append(stretches, res.Frame.Get(idx.Key()).Series...)
+					for _, s := range res.Frame.Get(fired.Key()).Series {
+						count = s.ValueAt[int64](-1)
+					}
+					results += res.Frame.Get(calcOut.Key()).Len()
+				}
+			}
+			// Each writer opens a new stretch of the index.
+			writeStretch := func(stamps ...telem.TimeStamp) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{idx.Key()},
+					Start:          stamps[0],
+					ControlSubject: testSubject,
+				}))
+				Expect(
+					w.Write(frame.NewUnary(idx.Key(), telem.NewSeries(stamps))),
+				).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			start := telem.Now()
+			writeStretch(start, start+1)
+			receive(func() bool { return count == 2 && len(stretches) == 1 })
+			writeStretch(start.Add(telem.Minute))
+			receive(func() bool { return count == 3 && len(stretches) == 2 })
+			first := stretches[0]
+			Expect(stretches[1].Alignment.DomainIndex()).
+				ToNot(Equal(first.Alignment.DomainIndex()))
+
+			// A calculation gives its result of the first stretch late.
+			session := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{calc.Key()},
+				Start:          start,
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			late := telem.NewSeriesV[float64](1, 2)
+			late.Alignment, late.TimeRange = first.Alignment, first.TimeRange
+			late.Clock, first.Clock = uint32(idx.Key()), uint32(idx.Key())
+			Expect(session.Write(frame.NewMulti(
+				[]channel.Key{calc.Key(), idx.Key()},
+				[]telem.Series{late, first},
+			))).To(BeTrue())
+			receive(func() bool { return results == 2 })
+			Expect(session.Close()).To(Succeed())
+			writeStretch(start.Add(2 * telem.Minute))
+			receive(func() bool { return count > 3 })
+			Expect(count).To(Equal(int64(4)))
+		},
+	)
+
 	Describe("User function named like a module member", func() {
 		It("Should run the user function and the module member", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "user_set_trig", telem.Uint8T)

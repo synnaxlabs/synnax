@@ -12,6 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -32,8 +32,6 @@ import (
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
-
-const freeIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It creates
 // storage channels when the transaction commits, before the channel records reach the
@@ -63,9 +61,6 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 type createOptions struct {
 	retrieveIfNameExists bool
-	// freeIndex is true when the create gives each virtual, free channel with no index
-	// a free index of its own.
-	freeIndex bool
 	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
 	builtin bool
@@ -77,25 +72,6 @@ func (o createOptions) limited(ch Channel) bool { return !o.builtin && !ch.Virtu
 // CreateOption configures the behavior of a Create or CreateMany call.
 type CreateOption func(*createOptions)
 
-// FreeIndex returns a CreateOption that gives each virtual, free channel with no index
-// a free index named for it in its folder, adopting a free index of that name that a
-// deleted channel left there.
-func FreeIndex() CreateOption {
-	return func(o *createOptions) { o.freeIndex = true }
-}
-
-// ErrIndexTaken marks the error of a FreeIndex create when a folder, or a channel that
-// cannot serve as an index, holds the name of the free index that the create gives a
-// channel. The error also matches validate.ErrValidation. Only errors.Is of x/errors
-// finds the mark; the standard library's errors.Is does not.
-var ErrIndexTaken = errors.New("index name taken")
-
-// needsFreeIndex reports whether a create with opts gives ch a free index.
-func needsFreeIndex(ch Channel, opts createOptions) bool {
-	return ch.LocalIndex == 0 && opts.freeIndex && ch.Virtual &&
-		ch.Leaseholder == node.KeyFree
-}
-
 // RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
 // in the same folder already exists, populates the provided channel from the existing
 // record instead of returning an error. A channel with no group matches a channel at
@@ -106,25 +82,11 @@ func RetrieveIfNameExists() CreateOption {
 }
 
 // SetGroup applies a set of the group to each channel with keys, moving it into g, or
-// out of its group when g is nil. It first deletes each free index that
-// Service.Displaced reports for the move.
+// out of its group when g is nil.
 func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	moves := make(map[Key]*group.Key, len(keys))
-	for _, k := range keys {
-		moves[k] = g
-	}
-	gone, err := w.svc.Displaced(ctx, w.tx, moves)
-	if err != nil {
-		return err
-	}
-	if len(gone) > 0 {
-		if err = w.deleteMany(ctx, gone, false); err != nil {
-			return err
-		}
-	}
 	act := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
 	for _, k := range keys {
-		if _, err = w.apply(ctx, k, false, act); err != nil {
+		if _, err := w.Apply(ctx, k, act); err != nil {
 			return err
 		}
 	}
@@ -133,22 +95,9 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w, with any actions it computes, which it returns. A rename writes
-// only the channel record. A move of a channel takes its free index along unless
-// another channel uses it, and deletes each free index that Service.Displaced reports.
-// Apply returns an error wrapping validate.ErrValidation for an invalid action or
-// result, and query.ErrNotFound when no channel has the key.
+// only the channel record. Apply returns an error wrapping validate.ErrValidation for
+// an invalid action or result, and query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
-	return w.apply(ctx, key, true, acts...)
-}
-
-// apply applies acts to the channel with key, as Apply does. It deletes the free
-// indexes that a move displaces only when displace is true.
-func (w Writer) apply(
-	ctx context.Context,
-	key Key,
-	displace bool,
-	acts ...Action,
-) ([]Action, error) {
 	var prev Channel
 	if err := gorp.BindValue(w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Channel](key)), &prev).
@@ -182,27 +131,7 @@ func (w Writer) apply(
 	}
 	// One write of the name and the group checks the name in the new group.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-		return nil, nameTaken(err, siblings([]Channel{next}), nil)
-	}
-	takes, err := w.svc.takesIndex(ctx, w.tx, key, prev.Group, next)
-	if err != nil {
-		return nil, err
-	}
-	if takes {
-		if displace {
-			var gone Keys
-			if gone, err = w.svc.displaced(ctx, w.tx, next, nil); err != nil {
-				return nil, err
-			}
-			if len(gone) > 0 {
-				if err = w.deleteMany(ctx, gone, false); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
-			return nil, err
-		}
+		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
 	var computed []Action
 	if typed && !setsDataType(acts) {
@@ -302,27 +231,6 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
 }
 
-// takesIndex reports whether a move of ch, the channel with key, from the folder from
-// to its own folder takes its index along, as snap sees it: ch has a free index, and no
-// other channel uses that index.
-func (s *Service) takesIndex(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-	from *group.Key,
-	ch Channel,
-) (bool, error) {
-	idx, ok := freeIndexOf(ch)
-	if !ok || sameGroup(from, ch.Group) {
-		return false, nil
-	}
-	used, err := s.usedIndexes(ctx, snap, set.New(idx), set.New(key))
-	if err != nil {
-		return false, err
-	}
-	return !used.Contains(ch.Index()), nil
-}
-
 // dataTypeAction returns the action that sets the data type of a channel to dt.
 func dataTypeAction(dt telem.DataType) Action {
 	return NewSetAction(SetPayload{Path: []string{"data_type"}, Value: dt})
@@ -389,16 +297,41 @@ func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
 
-// deleteMany deletes the channels with the given keys, along with their storage. It
-// also deletes the free index of each deleted channel when no other channel uses it.
+// deleteMany deletes the channels with the given keys, along with their storage.
 // Unless allowBuiltin is true, deleting any built-in channel returns an error and no
 // channels are deleted.
 func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltin bool) error {
-	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltin)
-	if err != nil {
+	if err := w.svc.checkDeletion(ctx, w.tx, keys, allowBuiltin); err != nil {
 		return err
 	}
 	return w.delete(ctx, keys, nil)
+}
+
+// Replace moves each record that holds a channel that moves maps from, through a
+// reference that only accepts, onto the channel that moves maps it to. It then deletes
+// each channel that moves maps from, as Delete does. A record that holds a deleted
+// channel through another reference keeps it or loses it by the delete rule of that
+// reference. An empty moves does nothing. Replace returns an error wrapping
+// validate.ErrValidation when a channel maps to itself, when moves maps from a built-in
+// channel, or when only accepts a reference that cannot move its holders. It returns an
+// error wrapping query.ErrNotFound when a channel in moves does not exist, and it fails
+// as Delete does.
+func (w Writer) Replace(
+	ctx context.Context,
+	moves map[Key]Key,
+	only func(gorp.ReferenceID) bool,
+) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	from := slices.Sorted(maps.Keys(moves))
+	if err := w.svc.checkDeletion(ctx, w.tx, from, false); err != nil {
+		return err
+	}
+	if err := w.retarget(ctx, moves, only); err != nil {
+		return err
+	}
+	return w.delete(ctx, from, nil)
 }
 
 // DeletePlanned deletes the channels with keys and their storage by applying effects,
@@ -435,76 +368,34 @@ func (w Writer) DeleteManyByNames(
 	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltin)
 }
 
-// deletion returns the keys of the channels that a delete of keys removes, as snap
-// holds them: keys and the free index of each channel in keys that no channel outside
-// keys uses. Unless allowBuiltin is true, it fails with a validation error when keys
-// holds a built-in channel.
-func (s *Service) deletion(
+// checkDeletion fails with a validation error when keys holds a built-in channel, as
+// snap holds them, unless allowBuiltin is true.
+func (s *Service) checkDeletion(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys Keys,
 	allowBuiltin bool,
-) (Keys, error) {
+) error {
+	if allowBuiltin {
+		return nil
+	}
 	var deleted []Channel
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		SkipMissingKeys(), &deleted).
 		Exec(ctx, snap); err != nil {
-		return nil, err
+		return err
 	}
-	deleting := set.New(keys...)
-	indexes := set.New[Key]()
 	for _, c := range deleted {
-		if !allowBuiltin && s.IsBuiltin(c.Key()) {
-			return nil, errors.Wrapf(
+		if s.IsBuiltin(c.Key()) {
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"can't delete built-in channel %q",
 				c.Name,
 			)
 		}
-		if idx, ok := freeIndexOf(c); ok && !deleting.Contains(idx) {
-			indexes.Add(idx)
-		}
 	}
-	used, err := s.usedIndexes(ctx, snap, indexes, deleting)
-	if err != nil {
-		return nil, err
-	}
-	return slices.Concat(keys, indexes.Difference(used).Slice()), nil
-}
-
-// freeIndexOf returns the free index of ch, which the Core made for ch alone, and false
-// when ch has none.
-func freeIndexOf(ch Channel) (Key, bool) {
-	return ch.Index(), ch.Free() && !ch.IsIndex && ch.LocalIndex != 0
-}
-
-// usedIndexes returns the keys in indexes that a channel outside exclude uses as its
-// index. The Core keeps such an index where it is when it moves or deletes the channel
-// that owns it.
-func (s *Service) usedIndexes(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	indexes set.Set[Key],
-	exclude set.Set[Key],
-) (set.Set[Key], error) {
-	used := set.New[Key]()
-	if len(indexes) == 0 {
-		return used, nil
-	}
-	var users []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(s.index.Filter(indexes.Slice()...)).
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return !exclude.Contains(c.Key()), nil
-		})), &users).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	for _, c := range users {
-		used.Add(c.Index())
-	}
-	return used, nil
+	return nil
 }
 
 // Rename renames the channel with the given key to newName, and checks only newName, as
@@ -539,8 +430,8 @@ func (w Writer) RenameMany(
 }
 
 // create orchestrates channel creation: it validates names, resolves existing channels,
-// makes free indexes, allocates keys through the distribution allocator, and writes the
-// rich channel records to the table.
+// allocates keys through the distribution allocator, and writes the rich channel
+// records to the table.
 func (w Writer) create(
 	ctx context.Context,
 	_channels *[]Channel,
@@ -561,8 +452,8 @@ func (w Writer) create(
 		stored set.Set[int]
 		err    error
 	)
-	// Reset channels that already exist to their stored records before index
-	// synthesis, so an existing channel keeps its stored index.
+	// Reset channels that already exist to their stored records, so an existing
+	// channel keeps its stored index.
 	if opts.retrieveIfNameExists {
 		if stored, err = w.svc.resetStored(ctx, w.tx, channels, keys); err != nil {
 			return err
@@ -574,42 +465,15 @@ func (w Writer) create(
 	if err = validateLeasedVirtual(channels, stored); err != nil {
 		return err
 	}
-	// Make a free index for each channel that needs one and has none, new or stored.
-	indexChannels, calcNeedingIndex, owners, err := synthesizeIndexes(channels, opts)
-	if err != nil {
-		return err
-	}
-	// An error names a position in the request, so an index channel takes the position
-	// of its channel.
-	requested := make([]int, len(channels), len(channels)+len(owners))
-	for i := range requested {
-		requested[i] = i
-	}
-	requested = append(requested, owners...)
-	if err = w.adoptIndexes(ctx, indexChannels); err != nil {
-		return err
-	}
-	channels = append(channels, indexChannels...)
-	written, err := w.allocateNew(ctx, channels, requested, opts)
+	written, err := w.allocateNew(ctx, channels, opts)
 	if err != nil {
 		return err
 	}
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
-	if err != nil {
-		return err
-	}
-	written = append(written, linked...)
 	*_channels = channels
-	if err = w.attachCreates(ctx, lo.Uniq(written)); err != nil {
-		return err
-	}
-	if len(linked) == 0 || w.svc.cfg.AnnounceLinked == nil {
-		return nil
-	}
-	return w.svc.cfg.AnnounceLinked(ctx, w.tx, w, linked...)
+	return w.attachCreates(ctx, written)
 }
 
 // validateDescription returns a validation error when the description of ch is not
@@ -773,99 +637,11 @@ func (s *Service) resetStored(
 	return reset, nil
 }
 
-// synthesizeIndexes returns a new index channel for each channel that needs a free
-// index and has none, the positions of those channels in channels, and the position of
-// the channel of each new index channel.
-func synthesizeIndexes(
-	channels []Channel,
-	opts createOptions,
-) ([]Channel, []int, []int, error) {
-	indexChannels := make([]Channel, 0, len(channels))
-	calcNeedingIndex := make([]int, 0)
-	var owners []int
-	batchPositions := make(map[group.Sibling]int, len(channels))
-	for i, ch := range channels {
-		batchPositions[siblingOf(ch.Group, ch.Name)] = i
-	}
-	for i, ch := range channels {
-		if !needsFreeIndex(ch, opts) {
-			continue
-		}
-		indexName := ch.Name + freeIndexNameSuffix
-		if bi, inBatch := batchPositions[siblingOf(ch.Group, indexName)]; inBatch {
-			// An in-batch channel can only serve as the index if it satisfies the same
-			// predicate as an adopted existing index. Adopting a host-leased or
-			// persisted index would graft its LocalKey into the free keyspace of the
-			// channel, producing an index key that resolves to the wrong channel.
-			if !isFreeIndex(channels[bi]) {
-				return nil, nil, nil, errors.Wrapf(
-					validate.ErrValidation,
-					"channel %q in the same request cannot serve as the index for calculated channel %q",
-					indexName,
-					ch.Name,
-				)
-			}
-			calcNeedingIndex = append(calcNeedingIndex, i)
-			continue
-		}
-		indexChannels = append(indexChannels, Channel{
-			Name:        indexName,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			Group:       ch.Group,
-		})
-		calcNeedingIndex = append(calcNeedingIndex, i)
-		owners = append(owners, i)
-	}
-	return indexChannels, calcNeedingIndex, owners, nil
-}
-
-// isFreeIndex reports whether ch can serve as the index of a free channel.
-func isFreeIndex(ch Channel) bool {
-	return ch.IsIndex && ch.Virtual && ch.Leaseholder == node.KeyFree &&
-		ch.DataType == telem.TimestampT
-}
-
-// adoptIndexes resolves each of indexChannels against the channel of its name in its
-// folder. A compatible index, such as one left behind by a deleted free channel,
-// replaces its entry in indexChannels. An incompatible channel is a validation error
-// marked with ErrIndexTaken.
-func (w Writer) adoptIndexes(ctx context.Context, indexChannels []Channel) error {
-	if len(indexChannels) == 0 {
-		return nil
-	}
-	places := siblings(indexChannels)
-	var existing []Channel
-	if err := w.svc.NewRetrieve().
-		Where(MatchSiblings(places...)).
-		Entries(&existing).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	at := positions(places)
-	for _, ex := range existing {
-		if !isFreeIndex(ex) {
-			return errors.Mark(errors.Wrapf(
-				validate.ErrValidation,
-				"channel %q already exists and cannot serve as the index for a "+
-					"calculated channel",
-				ex.Name,
-			), ErrIndexTaken)
-		}
-		indexChannels[at[siblingOf(ex.Group, ex.Name)][0]] = ex
-	}
-	return nil
-}
-
 // allocateNew allocates local keys for the channels without one through the
-// distribution allocator, writes them, and returns their keys. An error names the
-// position in requested of the channel that a name index refuses.
+// distribution allocator, writes them, and returns their keys.
 func (w Writer) allocateNew(
 	ctx context.Context,
 	channels []Channel,
-	requested []int,
 	opts createOptions,
 ) (Keys, error) {
 	newIndices := make([]int, 0, len(channels))
@@ -879,7 +655,6 @@ func (w Writer) allocateNew(
 	if err := w.allocateAndWrite(
 		ctx,
 		channels,
-		requested,
 		newIndices,
 		minimal,
 		opts,
@@ -891,41 +666,6 @@ func (w Writer) allocateNew(
 		written = append(written, channels[i].Key())
 	}
 	return written, nil
-}
-
-// linkStoredIndexes persists the index of each stored free channel at the positions
-// calcNeedingIndex whose index channel was just created. It returns the keys of the
-// channels it updates.
-func (w Writer) linkStoredIndexes(
-	ctx context.Context,
-	channels []Channel,
-	calcNeedingIndex []int,
-) (Keys, error) {
-	var linked Keys
-	for _, idx := range calcNeedingIndex {
-		ch := channels[idx]
-		if ch.LocalKey == 0 || ch.LocalIndex == 0 {
-			continue
-		}
-		exists, err := w.svc.NewRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			continue
-		}
-		if err = w.svc.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, *Channel](ch.Key())).
-			Change(func(_ gorp.Context, c *Channel) *Channel {
-				c.LocalIndex = ch.LocalIndex
-				return c
-			}).
-			Exec(ctx, w.tx); err != nil {
-			return nil, err
-		}
-		linked = append(linked, ch.Key())
-	}
-	return linked, nil
 }
 
 func validateConcurrency(ch Channel) error {
@@ -981,17 +721,15 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
 // and writes them to the table. When the transaction commits, it creates their storage
-// channels and records them in the external non-virtual set. An error names the
-// position in requested of the channel that a name index refuses.
+// channels and records them in the external non-virtual set.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
-	requested []int,
 	newIndices []int,
 	minimal []channel.Channel,
 	opts createOptions,
 ) error {
-	if err := w.refuseTakenNames(ctx, channels, requested, newIndices); err != nil {
+	if err := w.refuseTakenNames(ctx, channels, newIndices); err != nil {
 		return err
 	}
 	if err := w.checkLimit(channels, newIndices, opts); err != nil {
@@ -1011,8 +749,6 @@ func (w Writer) allocateAndWrite(
 		}
 	}
 
-	linkFreeIndexes(channels, toCreate, opts)
-
 	externalCreatedKeys := make(Keys, 0, len(toCreate))
 	for _, ch := range toCreate {
 		if opts.limited(ch) {
@@ -1030,7 +766,7 @@ func (w Writer) allocateAndWrite(
 		Exec(ctx, w.tx); err != nil {
 		// A request repeats no name in a folder (validateRepeatedNames), so a clash
 		// sits at one position.
-		return nameTaken(err, siblings(channels), requested)
+		return nameTaken(err, siblings(channels))
 	}
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
@@ -1117,13 +853,11 @@ func validateStoredShape(ch Channel) error {
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
 // a folder holds in its folder, before any key is allocated, so that the create uses no
-// key. It marks the error of a free index that the create makes with ErrIndexTaken. A
-// made index takes the position in requested of its channel. It returns the error that
-// the sibling index returns at commit, which stays the rule for every write path.
+// key. It returns the error that the sibling index returns at commit, which stays the
+// rule for every write path.
 func (w Writer) refuseTakenNames(
 	ctx context.Context,
 	channels []Channel,
-	requested []int,
 	newIndices []int,
 ) error {
 	for _, i := range newIndices {
@@ -1135,15 +869,11 @@ func (w Writer) refuseTakenNames(
 		if !found {
 			continue
 		}
-		clash := nameTaken(gorp.UniqueError{
+		return nameTaken(gorp.UniqueError{
 			Space:  group.SiblingSpace(resource.TypeChannel),
 			Holder: holder,
 			Value:  s,
-		}, siblings(channels), requested)
-		if requested[i] != i {
-			return errors.Mark(clash, ErrIndexTaken)
-		}
-		return clash
+		}, siblings(channels))
 	}
 	return nil
 }
@@ -1169,31 +899,6 @@ func (w Writer) checkLimit(
 	count := w.svc.mu.externalNonVirtualSet.Size()
 	w.svc.mu.RUnlock()
 	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
-}
-
-// linkFreeIndexes links each channel in toCreate that needs a free index to its index
-// channel in channels, by setting the LocalIndex of the channel to the LocalKey of the
-// index.
-func linkFreeIndexes(channels, toCreate []Channel, opts createOptions) {
-	indexKeys := make(map[group.Sibling]LocalKey, len(channels))
-	for _, ch := range channels {
-		if ch.IsIndex {
-			indexKeys[siblingOf(ch.Group, ch.Name)] = ch.LocalKey
-		}
-	}
-	link := func(chs []Channel) {
-		for i := range chs {
-			if !needsFreeIndex(chs[i], opts) {
-				continue
-			}
-			index := siblingOf(chs[i].Group, chs[i].Name+freeIndexNameSuffix)
-			if k, ok := indexKeys[index]; ok {
-				chs[i].LocalIndex = k
-			}
-		}
-	}
-	link(toCreate)
-	link(channels)
 }
 
 // indexesFirst orders an index channel before a channel that is not an index.
@@ -1269,10 +974,9 @@ func siblings(channels []Channel) []group.Sibling {
 
 // nameTaken returns err as a validation error at the request position of the channel
 // whose name clashes when err is a clash of sibling names, and returns err unchanged
-// otherwise. places holds the place of each channel of the request, and requested holds
-// the request position of each, or is nil when they match. errors.As finds the
-// gorp.UniqueError of the clash in the error.
-func nameTaken(err error, places []group.Sibling, requested []int) error {
+// otherwise. places holds the place of each channel of the request, at its position.
+// errors.As finds the gorp.UniqueError of the clash in the error.
+func nameTaken(err error, places []group.Sibling) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
 		return err
@@ -1284,9 +988,6 @@ func nameTaken(err error, places []group.Sibling, requested []int) error {
 	i := slices.Index(places, s)
 	if i < 0 {
 		return err
-	}
-	if requested != nil {
-		i = requested[i]
 	}
 	return validate.PathedError(group.SiblingError(err), strconv.Itoa(i))
 }
@@ -1387,7 +1088,7 @@ func (w Writer) rename(
 		return err
 	}
 	if err := checkChainedRenames(renamed, keys, places); err != nil {
-		return nameTaken(err, places, nil)
+		return nameTaken(err, places)
 	}
 	at := make(map[Key]int, len(keys))
 	for i, key := range keys {
@@ -1405,7 +1106,7 @@ func (w Writer) rename(
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nameTaken(err, places, nil)
+		return nameTaken(err, places)
 	}
 	return nil
 }
