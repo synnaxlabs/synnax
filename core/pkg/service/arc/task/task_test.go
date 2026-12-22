@@ -4752,11 +4752,15 @@ var _ = Describe("Task", func() {
 					))).To(BeTrue())
 					Expect(person.Close()).To(Succeed())
 					receive(valve, 1)
-					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
-						"%s -> %s\n%s -> %s\n",
-						sensor.Name, valve.Name,
-						repeat.Name, valve.Name,
-					)}, "test-old")
+					t := startWith(ctx, newTextFactory(
+						ctx,
+						arc.Text{Raw: fmt.Sprintf(
+							"%s -> %s\n%s -> %s\n",
+							sensor.Name, valve.Name,
+							repeat.Name, valve.Name,
+						)},
+						arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+					), "test-old")
 					old := click.Add(-2 * telem.Second)
 					next := click.Add(telem.Millisecond)
 					write := openSensors(ctx, old, sensor)
