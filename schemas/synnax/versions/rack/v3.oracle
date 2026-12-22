@@ -60,6 +60,9 @@ Integration enum {
     pagerduty = "pagerduty" {
         @doc value "sends alerts to PagerDuty."
     }
+    rtsp      = "rtsp" {
+        @doc value "reads RTSP cameras."
+    }
     serial    = "serial" {
         @doc value "reads and writes serial ports."
     }

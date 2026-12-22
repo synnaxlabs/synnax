@@ -194,6 +194,7 @@ markers = [
     "ranger: mark test as a ranger test",
     "resource: mark test as a resource test",
     "role: mark test as a role test",
+    "rtsp: mark test as an rtsp test",
     "sequence: mark test as a sequence test",
     "schematic: mark test as a schematic test",
     "secret: mark test as a secret test",

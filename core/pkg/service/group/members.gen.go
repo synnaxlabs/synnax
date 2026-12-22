@@ -43,6 +43,7 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypePanel:           {scope: resource.TypeProject},
 	resource.TypeProject:         {scope: resource.TypeProject, pinned: true},
 	resource.TypeRack:            {scope: resource.TypeDevice, pinned: true},
+	resource.TypeRTSPCamera:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeSchematic:       {scope: resource.TypeProject},
 	resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol},
 	resource.TypeSerialPort:      {scope: resource.TypeDevice, pinned: true},

@@ -351,6 +351,7 @@ func (m *monitor) handleChange(
 			resource.TypeSerialPort,
 			resource.TypeCANBus,
 			resource.TypeWebsocketServer,
+			resource.TypeRTSPCamera,
 			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		default:

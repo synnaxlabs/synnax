@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import http, kafka, mqtt, schematic, sift
+from synnax import http, kafka, mqtt, rtsp, schematic, sift
 from tests.bus import new_port, new_server, new_socket, new_websocket_server
 from tests.test_ethercat_client import _create_master
 from tests.test_labjack_device import new_device
@@ -29,9 +29,9 @@ class _Env:
 
     def __init__(self, client: sy.Synnax) -> None:
         self.client = client
-        # Kafka, MQTT, and Sift records need a rack that runs their integration.
+        # Kafka, MQTT, RTSP, and Sift records need a rack that runs their integration.
         self.rack = client.racks.create(
-            sy.Rack(name=str(uuid4()), integrations=["kafka", "mqtt", "sift"])
+            sy.Rack(name=str(uuid4()), integrations=["kafka", "mqtt", "rtsp", "sift"])
         )
         self.project = client.projects.create(name=str(uuid4()))
 
@@ -147,6 +147,14 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
         "opcua.servers",
         lambda e: e.client.opcua.servers.create(new_opcua_server(e.rack)),
     ),
+    "rtsp_camera": _device(
+        "rtsp.cameras",
+        lambda e: e.client.rtsp.cameras.create(
+            rtsp.camera.Camera(
+                rack=e.rack.key, name="RTSP", address=net.Address(host="127.0.0.1")
+            )
+        ),
+    ),
     "serial_port": _device(
         "serial.ports", lambda e: e.client.serial.ports.create(new_port(e.rack))
     ),
@@ -173,6 +181,7 @@ DEVICES = {
     "ni_chassis",
     "ni_device",
     "opcua_server",
+    "rtsp_camera",
     "serial_port",
     "sift_environment",
     "tcp_server",

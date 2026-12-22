@@ -57,6 +57,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -933,6 +934,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/websocket/server/delete",
+		),
+
+		// RTSP CAMERA
+		RTSPCameraCreate: unary[rtspcamera.CreateRequest, rtspcamera.CreateResponse](
+			router,
+			"/api/v1/rtsp/camera/create",
+		),
+		RTSPCameraRetrieve: unary[
+			rtspcamera.RetrieveRequest,
+			rtspcamera.RetrieveResponse,
+		](router, "/api/v1/rtsp/camera/retrieve"),
+		RTSPCameraDispatch: unary[rtspcamera.DispatchRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/dispatch",
+		),
+		RTSPCameraDelete: unary[rtspcamera.DeleteRequest, struct{}](
+			router,
+			"/api/v1/rtsp/camera/delete",
 		),
 
 		// ACCESS
