@@ -31,7 +31,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 	// clock, to a writer of the type of after, which writes after in the same stretch.
 	handOver := func(ctx context.Context, before, after telem.Series) *cesium.DB {
 		GinkgoHelper()
-		db := openDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := openDBOnFS(ctx, xfs.NewMem())
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(db.Run))
 		n := telem.TimeStamp(before.Len())
@@ -77,7 +77,7 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 	// with a new writer of the type of after.
 	writeAgain := func(ctx context.Context, before, after telem.Series) *cesium.DB {
 		GinkgoHelper()
-		db := openDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := openDBOnFS(ctx, xfs.NewMem())
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(db.Run))
 		start := 10 * s

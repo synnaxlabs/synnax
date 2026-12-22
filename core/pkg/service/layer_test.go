@@ -13,6 +13,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -88,6 +92,7 @@ import (
 	projectv0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicv0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -1955,6 +1960,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Rack", resource.TypeRack),
 		Entry("Range", resource.TypeRange),
 		Entry("Role", resource.TypeRole),
+		Entry("RTSPCamera", resource.TypeRTSPCamera),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -1967,6 +1973,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("TCPServer", resource.TypeTCPServer),
 		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
+		Entry("Video", resource.TypeVideo),
 		Entry("View", resource.TypeView),
 	)
 
@@ -2096,6 +2103,27 @@ var _ = Describe("Resource search", Ordered, func() {
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(b.ResourceID()))
+	})
+
+	It("Should find RTSP cameras by name", func(ctx SpecContext) {
+		var c camera.Camera
+		c.SetDefaults()
+		c.Key = uuid.New()
+		c.Rack = layer.Rack.EmbeddedKey
+		c.Name = "Flame Trench Camera"
+		c.Address.Host = "camera.example.com"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[camera.Key, *camera.Camera]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "flame trench",
+			Types: []resource.Type{resource.TypeRTSPCamera},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
 	})
 
 	It("Should find Sift environments by name", func(ctx SpecContext) {
@@ -2502,6 +2530,44 @@ var _ = Describe("Auth methods", func() {
 			auth.MethodOIDC,
 			auth.MethodPassword,
 		}))
+	})
+	It("Should copy the picture of an OIDC login", func(ctx SpecContext) {
+		const redirect = "http://127.0.0.1:4242/callback"
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{OIDCProviders: []oidc.Provider{{
+				Name:     "idp",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
+			}}},
+		))
+		StartRun(layer.Run)
+		picture := idp.Serve("/ada.png", func(
+			w nethttp.ResponseWriter,
+			_ *nethttp.Request,
+		) {
+			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
+		})
+		idp.Grant("code", oidctestutil.Grant{
+			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+		})
+		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
+			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
+				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+			}},
+		}))
+		Eventually(func(g Gomega) {
+			var a avatar.Avatar
+			g.Expect(layer.Avatar.NewRetrieve().
+				Where(avatar.MatchSubjects(identity.Subject)).
+				Entry(&a).
+				Exec(ctx, node.DB)).To(Succeed())
+			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
+		}).Should(Succeed())
 	})
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,

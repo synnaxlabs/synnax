@@ -58,7 +58,6 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						syncFaultFS{FS: base, faults: &faults},
 					),
 					heldIdentity(base),
-					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
 						defer mu.Unlock()

@@ -45,12 +45,11 @@ public:
     /// @brief constructs the default version fo the error with TYPE_NIL.
     Error() = default;
 
-    /// @brief constructs the error from a particular string data and data.
+    /// @brief constructs an error of the given type with the given data.
     Error(std::string type, std::string data):
         payload(make(std::move(type), std::move(data))) {}
 
-    /// @brief constructs the error from a particular string freighter:Error and
-    /// data.
+    /// @brief constructs an error of the type of err with the given data.
     Error(const Error &err, std::string data):
         payload(make(err.type(), std::move(data))) {}
 
@@ -102,7 +101,6 @@ public:
         return {*this, context + ": " + this->data()};
     }
 
-    /// @brief copy constructor.
     Error(const Error &other) = default;
 
     /// @returns true if the error if of TYPE_NIL, and false otherwise.

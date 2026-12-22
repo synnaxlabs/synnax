@@ -790,7 +790,7 @@ describe("line", () => {
           expect(m.bridges()).toEqual([1]);
         });
 
-        it("should leave a gap at a y sample past the hold limit of x", () => {
+        it("should draw y across a pause of x", () => {
           expect(
             drawn(
               [1, 2, 3, 80, 90],
@@ -798,10 +798,7 @@ describe("line", () => {
               [0, 0, 0, 0, 0],
               [3, 5, 6.5, 8, 9],
             ),
-          ).toEqual([
-            [0, 2],
-            [3, 2],
-          ]);
+          ).toEqual([[0, 5]]);
         });
 
         it("should draw nothing while the time of x is unknown", () => {
@@ -887,27 +884,15 @@ describe("line", () => {
             expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
           });
 
-          it("should keep x's bounds when the look-back is past its hold limit", () => {
-            const m = mountBack([0, 0.1, 0.2]);
-            lineTest.frame(m.line, PROPS);
-            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
-          });
-
           it("should narrow x's bounds when a new look-back holds no y sample", () => {
             const m = mountBack([0, 0.5, 1]);
             lineTest.frame(m.line, PROPS);
             expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
             m.xSource.lookBack = {
               ...m.xSource.lookBack!,
-              time: stamps([0, 0.1, 0.2], 1),
+              end: TimeStamp.seconds(1.1),
             };
             expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
-          });
-
-          it("should leave a gap where x's look-back is past its hold limit", () => {
-            const m = mountBack([0, 0.1, 0.2]);
-            lineTest.frame(m.line, PROPS);
-            expect(rendered(m)).toEqual([[2, 2]]);
           });
 
           it("should ask x for its look-back only while it holds x", () => {
@@ -936,16 +921,21 @@ describe("line", () => {
               return m;
             };
 
-            // x stops for 14 s after 6 s, so the y sample at 10 s is past the hold
-            // limit of 3 s and holds NaN. x resumes before its last stamp, so the NaN
-            // sits inside one op.
+            // The look-back ends at 7 s and x starts at 20 s, as after a pan, so the y
+            // sample at 10 s holds NaN. The NaN sits inside one op.
             const mountGap = () => {
               const m = mount(
-                [onClock([10, 20, 30, 40, 50, 60, 70, 80], 1)],
+                [onClock([70, 10], 1)],
                 [onClock([1, 2, 3, 4, 5, 6, 100, 8], 2)],
               );
-              m.xSource.time = stamps([1, 2, 3, 4, 5, 6, 20, 21], 1);
+              m.xSource.time = stamps([20, 21], 1);
               m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 10, 20.5], 2);
+              m.xSource.lookBack = {
+                data: new MultiSeries([onClock([10, 20, 30, 40, 50, 60], 1)]),
+                time: stamps([1, 2, 3, 4, 5, 6], 1),
+                end: TimeStamp.seconds(7),
+              };
+              lineTest.frame(m.line, PROPS);
               return m;
             };
 
@@ -954,18 +944,18 @@ describe("line", () => {
               expect(m.line.findByXValue(PROPS, 10).value).toEqual({ x: 10, y: 3 });
             });
 
-            it("should find the first point of x after a gap past its limit", () => {
+            it("should find the first point of x after a gap", () => {
               const m = mountGap();
               expect(m.line.findByXValue(PROPS, 65).value).toEqual({ x: 70, y: 8 });
             });
 
             it("should take the last point of x for a target past every sample", () => {
-              // The y sample at 30 s is past the hold limit of x's last sample.
+              // The y sample at 30 s holds x's last sample, which is NaN.
               const m = mount(
-                [onClock([10, 20, 30, 40], 1)],
+                [onClock([10, 20, 30, 40, NaN], 1)],
                 [onClock([1, 2, 3, 4, 5], 2)],
               );
-              m.xSource.time = stamps([1, 2, 3, 4], 1);
+              m.xSource.time = stamps([1, 2, 3, 4, 20], 1);
               m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 30], 2);
               expect(m.line.findByXValue(PROPS, 40.01).value).toEqual({ x: 40, y: 4 });
             });
@@ -1050,7 +1040,7 @@ describe("line", () => {
             expect(m.runs()).toEqual([[0, 10]]);
           });
 
-          it("should draw y across a pause of x past its hold limit", () => {
+          it("should draw y across a pause of x", () => {
             const m = mountTime([1, 2, 3, 8, 9, 10]);
             lineTest.frame(m.line, showing(0, 11));
             expect(m.runs()).toEqual([[0, 10]]);

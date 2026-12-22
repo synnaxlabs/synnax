@@ -33,7 +33,6 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))

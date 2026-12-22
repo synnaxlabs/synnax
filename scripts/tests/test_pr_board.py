@@ -9,14 +9,13 @@
 
 import copy
 import json
-import os
 import re
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH, write_stubs
+from scripts_common import FakeGH, stub_env, write_stubs
 
 from agent import pr_board
 from agent.pr_board import Cache, RateLimited, Transient, Unreachable
@@ -663,7 +662,7 @@ class TestGhQuery:
     @pytest.fixture
     def gh(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGH:
         fake = FakeGH(tmp_path)
-        monkeypatch.setenv("PATH", f"{fake.bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(fake.bin_dir)["PATH"])
         return fake
 
     def test_it_returns_the_data(self, gh: FakeGH) -> None:
@@ -718,7 +717,7 @@ class TestGhQuery:
             'echo \'{"data": {"ok": true}}\'\n'
         )
         bin_dir = write_stubs(tmp_path / "hint", {"gh": gh})
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(bin_dir)["PATH"])
         assert pr_board.gh_query("{}") == {"ok": True}
 
     def test_a_graphql_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:

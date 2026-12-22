@@ -190,17 +190,14 @@ Channel struct {
   `channel`. Other folder types take no rule, as on `main`.
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
-- **Until the quotes land** (§5): Channel folder names take the rule from Phase 6.
-  Channel names keep `main`'s rule and message, `^[a-zA-Z_][a-zA-Z0-9_]*$`, on a default
-  Core. A Core that runs with name validation off checks no syntax, as on `main`, except
-  that a name holds no `.` and is valid UTF-8, which paths need (§4.9). Its flag also
-  switches the dashed-name lexer of Arc (`core/cmd/start/flags.go:38`,
-  `arc/go/parser/parser.go:47-49`, `:62-86`). No name is refused for being an Arc
-  keyword. Phase 6 checks only a name that a write sets or changes, so a stored name
-  that breaks a rule stays writable, and Phase 7 renames only what paths and uniqueness
-  need (§4.9). With the quotes, channel names take the rule, and the flag and the dashed
-  lexer go (Phase 8), after Phase 7 quotes stored dashed text. From Phase 6 the LSP
-  rename writes the Form of §4.5.
+- **One rule for every Core**: Channel folder names take the rule from Phase 6, and
+  channel names from Phase 8, with the quotes of Arc (§5). The
+  `--disable-channel-name-validation` flag stays hidden: a true value fails the start
+  with a clear message, and a stored `false` still starts. The dashed-name lexer of Arc
+  (`parser.Config.AllowDashedNames`) reads only the text of v0.62 during the upgrade. No
+  name is refused for being an Arc keyword. The Core checks only a name that a write
+  sets or changes, so a stored name that breaks a rule stays writable, and Phase 7
+  renames only what paths and uniqueness need (§4.9).
 - **`gorp.UniqueIndex`** (NEW, on `index.Lookup`,
   `gorp/internal/index/lookup.go:22-30`): `Name`, `Space`, and
   `Value func(*E) (V, bool)`, where false exempts an entry. Every index of one `Space`
@@ -320,7 +317,17 @@ Channel struct {
   of such a channel, or of its folder, lists each Arc and calculation whose text holds
   the bare name, since that name can bind another channel at the next compile. The guard
   and the warning land with Phase 31. With the quotes, the text pass writes each such
-  token as the quoted path, and the guard goes.
+  token as the quoted path, and the warning goes. The guard then covers only a name that
+  the pass keeps: a path that a raw format string cannot hold, or a name that a local
+  takes. The pass keeps such a name at every place in the Arc or calculation, so no part
+  of it reads another channel unseen. The guard refuses a bare name that binds a channel
+  outside the lists in place of a listed channel in a folder. The pass does not edit a
+  name that the guard refuses: an edit to the new path of the channel that the name
+  binds would end the refusal. After a delete or a rename of the listed channel, the
+  guard has no channel of that name to compare. So the plan of each still lists the Arc
+  or calculation that keeps its name without its folder, bare or in quotes, in a raw
+  format string, unless the name reads a channel that the Arc or calculation also lists.
+  The plan of a move does not, since the guard still refuses the name.
 
 ### 4.3 References
 
@@ -479,15 +486,16 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
 ### 4.5 Arc and calculation text
 
 - **Quoting** (the quotes group, §5): One single-quoted token holds a whole path:
-  `'stand_a.Stand A.pt-01'`. Inside it, `\'` is a quote and `\\` is a backslash. `'` is
-  free today (`arc/go/parser/ArcLexer.g4:135-143`). A quoted token always means a
-  channel, and every site that names a channel takes one: a flow node, an expression, an
-  assignment target, and an authority entry. The parser puts channel tokens in NFC, and
-  the text pass matches tokens after NFC.
+  `'stand_a.Stand A.pt-01'`. Inside it, `\'` is a quote, `\\` is a backslash, `\n` is a
+  line feed, and `\r` is a carriage return, since a folder name of a stable release can
+  hold a line break. `'` is free today (`arc/go/parser/ArcLexer.g4:135-143`). A quoted
+  token always means a channel, and every site that names a channel takes one: a flow
+  node, an expression, an assignment target, and an authority entry. The parser puts
+  channel tokens in NFC, and the text pass matches tokens after NFC.
 - **Bare paths**: `qualifiedIdentifier` takes any number of identifier segments (today
   two, `arc/go/parser/ArcParser.g4:220-224`). A bare dotted name that matches a module
-  member and a channel path fails compile and names both. The fixes: an `as` alias or a
-  rename, and the quoted form once the quotes land.
+  member and a channel path fails compile and names both. The fixes: an `as` alias, a
+  rename, or the quoted form.
 - **Keys**: The symbol resolver gains a lookup by key (NEW) for graph mode, and
   `Resolve` stops reading digits as a key (`arc/go/symbol/symbol.go:745`).
 - **Key lists**: A calculation stores `reads`, and an Arc stores `reads` and `writes`,
@@ -526,33 +534,33 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   compiles, then the API.
 - **The flip**: Phase 31 ships one migration step with a durable done marker. Before the
   Core-wide index goes, it rewrites bare names to paths by the Core-wide rule, and sets
-  the marker after the last record. A bare name whose channel's path holds a segment
-  that Arc cannot read bare stays as it is (§4.2). For each such token, the step writes
-  the key that `core/v0.62.0` bound into the Arc's lists or the calculation's `reads`,
-  so the guard of §4.2 holds from the first start. A bare name that matches channels in
-  several folders takes the path of the channel that `core/v0.62.0` resolved, the last
-  match in Gorp's key order, so a stored program keeps its channel. A warning status
-  gives the count of channels that hold the name and names no path, since the text holds
-  the path it took. The same PR makes a bare name the root channel and rewrites to paths
-  the text that the Core itself writes, such as its metrics
-  (`core/pkg/service/metrics/metrics.go:80-93`).
+  the marker after the last record. A path with a segment that Arc cannot read bare gets
+  the quoted form. A bare name stays as it is only when the text cannot take the path
+  (§4.2). For each such token, the step writes the key that `core/v0.62.0` bound into
+  the Arc's lists or the calculation's `reads`, so the guard of §4.2 holds from the
+  first start. A bare name that matches channels in several folders takes the path of
+  the channel that `core/v0.62.0` resolved, the last match in Gorp's key order, so a
+  stored program keeps its channel. A warning status gives the count of channels that
+  hold the name and names no path, since the text holds the path it took. The same PR
+  makes a bare name the root channel and rewrites to paths the text that the Core itself
+  writes, such as its metrics (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every text-mode
   Arc and calculation outside the write lock, so a holder whose last compile failed is
   still found. The function bodies of a graph keep their paths, since no action edits
   them, and fail at the next compile. A token whose path no channel holds after the
   action gets an edit. A holder with an edit gets `update_text`, and a holder with only
-  notes, such as an edit that waits for the quotes or text that does not parse, gets
-  `keep` with its notes. Neither offers a choice. A tombstone's path counts as held: a
-  token that names it follows the tombstone when the action changes that path, so the
-  text binds at the heal. All edits of one holder come from one lex. The helper is a
-  pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service
-  writes text actions, as the Core already does (`core/pkg/service/arc/actions.go:106`).
+  notes, such as an edit that a raw format string cannot hold, gets `keep` with its
+  notes. Neither offers a choice. A tombstone's path counts as held: a token that names
+  it follows the tombstone when the action changes that path, so the text binds at the
+  heal. All edits of one holder come from one lex. The helper is a pure function in
+  `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service writes text actions,
+  as the Core already does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
-  variable or a module member. Until the quotes land, an edit of any other path is not
-  made, and the plan notes `unreadable_path` on the holder. With the quotes, it writes
-  the quoted form, with `\` and `'` escaped. A quoted token stays quoted. Two entries of
-  one key merge into one.
+  variable or a module member. Any other path gets the quoted form, with `\`, `'`, and
+  line breaks escaped. A quoted token stays quoted. A raw format string cannot hold its
+  own quote, so an edit of a path with that quote is not made there, and the plan notes
+  `format_split` on the holder. Two entries of one key merge into one.
 - **Text that does not parse**: An edit rewrites its lexer tokens, and the plan notes
   it. An LSP rename of a channel goes through the channel dispatch route, which edits
   stored text this way (§4.11).
@@ -670,18 +678,24 @@ change:
   It runs the live lexer and analyzer with the parser config of `core/v0.62.0`, takes
   only bare identifiers, and rewrites a token only where `core/v0.62.0` bound it to the
   renamed channel. It writes each changed name in the bare form. A golden corpus spec
-  pins its answers, and no frozen parser is kept until a grammar change breaks one. The
-  quoting of dashed tokens comes with the quotes (§5), in the same pass. The last pass
-  deletes the list in its transaction. An import of an Arc file from `core/v0.62.0` (Arc
-  version 4) runs the same pass and no other, with the names of the importing Core and
-  of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the same
-  exception but its own pick. Before that rewrite writes paths, the import binds each
-  bare token once, over live channels and the retired index entries of RFC 0120 §4.10.
-  The keys of the file are another Core's, so they cannot pick between channels of one
-  name. A token that one channel holds binds it, and a live one takes its path. A token
-  that several channels hold keeps its text, so it reads the top-level channel of the
-  name or none, and the import writes a warning status that gives the count of channels
-  that hold the name and names no path.
+  pins its answers, and no frozen parser is kept until a grammar change breaks one. With
+  the quotes (§5), a step before that pass reads each dashed token as `core/v0.62.0`
+  could compile it: as a name when the text declares a dashed name, or when each dashed
+  token is a channel or a declared name, and as a subtraction when the parts of each one
+  resolve. It quotes a channel, and writes `_` for `-` in the name of a local, a
+  function, a parameter, or a stage, with a suffix when that name is taken. A warning
+  status names each token that also has the other reading, and each graph function that
+  it leaves as it was, because its name and parameters are stored in the graph. The last
+  pass deletes the list in its transaction. An import of an Arc file from `core/v0.62.0`
+  (Arc version 4) runs the same pass and no other, with the names of the importing Core
+  and of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the
+  same exception but its own pick. Before that rewrite writes paths, the import binds
+  each bare token once, over live channels and the retired index entries of RFC 0120
+  §4.10. The keys of the file are another Core's, so they cannot pick between channels
+  of one name. A token that one channel holds binds it, and a live one takes its path. A
+  token that several channels hold keeps its text, so it reads the top-level channel of
+  the name or none, and the import writes a warning status that gives the count of
+  channels that hold the name and names no path.
 - **Phase 3: Calculations.** The channel chain copies each v1 record that holds an
   expression under a staging prefix, then writes v2. The calculation chain builds one
   record per copy, with a UUIDv5 of the channel key, empty `reads`, and each
@@ -703,17 +717,17 @@ and calculation migrates forward. No client, Driver, or script of `core/v0.62.0`
 older works with this Core, and none is owed (founder, 2026-11-21): `APIChannel` keeps
 no old field, and its `virtual` filter means the stored field from Phase 3. Five breaks
 go in the release notes, and the first, second, and last come with the quotes (§5). A
-start with the old flag fails. A digit-only string no longer means a key, except that a
-frame record still reads an all-digit key as a key unless the writer holds a channel by
-that name. A string with no `.` names only the root channel of that name, where `main`
-matched the name in any folder. A Core with name validation off refuses a `.` and
-invalid UTF-8 in a new channel name. On a Core that ran with the old flag, an Arc
-program or calculation that gives a dashed name to a variable, function, parameter, or
-stage fails its compile, and the error names the place: the one exception to the rule
-that stored data migrates (founder, 2026-11-22). The release notes also say that every
-client and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31
-also notes that it refuses a second channel with a taken name anywhere in the Core, with
-or without the flag.
+start with the old flag set to true fails. A digit-only string no longer means a key,
+except that a frame record still reads an all-digit key as a key unless the writer holds
+a channel by that name. A write whose digits can mean two channels fails, and a one-shot
+write reads digits below the lowest key, 1048576, as a name. A string with no `.` names
+only the root channel of that name, where `main` matched the name in any folder. Every
+Core follows the name rule (§4.1), so one that had name validation off now refuses a
+`.`, an invisible character, and invalid UTF-8 in a new channel name. The release notes
+also say that the upgrade writes `_` for a dash in a local name, and that every client
+and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31 also
+notes that it refuses a second channel with a taken name anywhere in the Core, also when
+the Core had name validation off.
 
 ### 4.10 Amendments to prior RFCs
 
@@ -762,11 +776,11 @@ or without the flag.
   heal link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
   `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
   resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
-  entry's `notes` are a closed list of what the plan saw in a text holder:
-  `unreadable_path` (an edit that the Form refuses), `unparsed`, `bare_rebind` (a bare
-  name whose channel's path Arc cannot read bare), and `format_split`, which waits for
-  the quotes. A note never sets the effect, a holder with notes and no edit keeps its
-  text with no choice, and the token holds the notes. Clients show each note in words.
+  entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
+  `format_split` (an edit that a raw format string cannot hold), and `bare_rebind` (the
+  name of a deleted or renamed channel in a folder, without its folder). A note never
+  sets the effect, a holder with notes and no edit keeps its text with no choice, and
+  the token holds the notes. Clients show each note in words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The

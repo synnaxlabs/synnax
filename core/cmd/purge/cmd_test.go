@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -51,7 +52,7 @@ func createKept(ctx SpecContext) string {
 	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -115,6 +116,7 @@ func createClocked(ctx SpecContext) string {
 		ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 			return []cesium.ChannelKey{endedClock}, nil
 		},
+		LogFileSize: LogFileSize,
 	}))
 	stop := StartRun(l.Run)
 	// No channel records, so no key is a recorded index.
@@ -148,7 +150,7 @@ func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 		Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{key}}).
@@ -162,7 +164,7 @@ func recordIndex(ctx SpecContext, dir string, key channel.Key) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 		Entry(&channel.Channel{
@@ -244,7 +246,11 @@ var _ = Describe("Purge", func() {
 		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 		l := MustSucceed(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		stop := StartRun(l.Run)
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{

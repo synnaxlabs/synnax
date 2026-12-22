@@ -109,14 +109,12 @@ var _ = Describe("Switch at open", func() {
 			i32: telem.NewSeries(ints[:count]).Data,
 		}
 	}
-	// switched waits until fs holds a whole head of generation, and checks that its
-	// sealed segment records are within the part size and that fs holds a part.
-	switched := func(fs xfs.FS, generation uint64) {
+	// switched waits until the state of the DB on fs, which logs to logs, takes the
+	// parts of the head of generation. It checks that the sealed segment records of the
+	// head are within the part size and that fs holds a part.
+	switched := func(fs xfs.FS, logs *observer.ObservedLogs, generation uint64) {
 		GinkgoHelper()
-		Eventually(func() error {
-			_, _, err := checkpoint.Read(fs, generation)
-			return err
-		}).Should(Succeed())
+		(&heads{logs: logs}).await(generation)
 		_, s := MustSucceed2(checkpoint.Read(fs, generation))
 		_, over := checkpoint.Oversized(s, int(partSize))
 		Expect(over).To(BeFalse())
@@ -129,7 +127,7 @@ var _ = Describe("Switch at open", func() {
 	It("Should move the sealed segment records of a converted head over the part "+
 		"size to a part after the first open, and ask for no switch at a reopen",
 		func(ctx SpecContext) {
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB := openConverted(
 				ctx,
 				disk,
@@ -150,10 +148,10 @@ var _ = Describe("Switch at open", func() {
 					),
 				),
 			))
-			switched(disk, 2)
+			switched(disk, logs, 2)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
 			closeDB()
-			ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB = openConverted(
 				ctx,
 				disk,
@@ -167,11 +165,10 @@ var _ = Describe("Switch at open", func() {
 
 	It("Should ask for the switch again at the open after a crash before the switch "+
 		"of the first open", func(ctx SpecContext) {
-		ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		db := openDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithPartSize(partSize),
 			cesium.WithInstrumentation(ins),
 		)
@@ -181,7 +178,7 @@ var _ = Describe("Switch at open", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(image.Exists(checkpoint.Name(1))).To(BeTrue())
 		Expect(image.Exists(checkpoint.Name(2))).To(BeFalse())
-		ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
+		ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 		db, closeDB := openConverted(
 			ctx,
 			image,
@@ -189,14 +186,14 @@ var _ = Describe("Switch at open", func() {
 			cesium.WithInstrumentation(ins),
 		)
 		Expect(logs.FilterMessage(asked).Len()).To(Equal(1))
-		switched(image, 2)
+		switched(image, logs, 2)
 		Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
 		closeDB()
 	})
 
 	It("Should ask for no switch at the open of a converted head within the part size",
 		func(ctx SpecContext) {
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB := openConverted(ctx, disk, cesium.WithInstrumentation(ins))
 			Expect(logs.FilterMessage(asked).Len()).To(BeZero())
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
@@ -231,7 +228,7 @@ var _ = Describe("Switch at open", func() {
 			more(5)
 			writePair(ctx, db, stamps[n:], ints[n:])
 			closeDB()
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB = openConverted(
 				ctx,
 				disk,
@@ -255,7 +252,7 @@ var _ = Describe("Switch at open", func() {
 			))
 			more(5)
 			writePair(ctx, db, stamps[n+5:], ints[n+5:])
-			switched(disk, 2)
+			switched(disk, logs, 2)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n + 10)))
 			closeDB()
 			mu.Lock()

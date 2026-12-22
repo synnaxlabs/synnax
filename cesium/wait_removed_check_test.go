@@ -84,7 +84,6 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		StartRun(db.Run)

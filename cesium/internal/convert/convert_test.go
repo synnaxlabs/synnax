@@ -2753,6 +2753,16 @@ var _ = Describe("Skips", func() {
 		Entry("of a virtual channel", func(r oldRoot) {
 			r.channel(channel.Channel{Key: 2, DataType: telem.StringT, Virtual: true})
 		}, uint32(2), false),
+		// Before version 3, a virtual channel could carry the index flag, and older
+		// files hold the Go field names.
+		Entry("of an old virtual channel with the index flag", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
+				`"IsIndex":true,"Virtual":true,"version":2}`))
+		}, uint32(2), false),
+		Entry("of an old index with Go field names", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
+				`"IsIndex":true,"Virtual":false,"version":1}`))
+		}, uint32(2), false),
 	)
 
 	It("Should return the error of a meta.json that it cannot read", func() {

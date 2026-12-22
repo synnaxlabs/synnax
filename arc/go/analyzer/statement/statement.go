@@ -254,7 +254,7 @@ func copyOrigin[T antlr.ParserRuleContext](
 	}
 	if variable == nil {
 		// Only a call knows the stage or sequence that a parameter names.
-		if param := ctx.Scope.BodyInput(name.Head); param != nil {
+		if param := ctx.Scope.BodyInput(name); param != nil {
 			return param, name.Tail
 		}
 		return nil, ""

@@ -226,6 +226,19 @@ var _ = Describe("Owed clocks", func() {
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedClock}))
 	})
 
+	It("Should mark the frames of a calculation", func() {
+		_, res := stream(channel.Keys{owedOther}, nil)
+		writes.Inlet() <- relay.Response{
+			Frame:   frame.NewUnary(owedOther, values(at(1, 0), 1)),
+			Aligned: true,
+		}
+		Eventually(res.Outlet()).Should(Receive(HaveField("Aligned", BeTrue())))
+		writes.Inlet() <- relay.Response{
+			Frame: frame.NewUnary(owedOther, values(at(1, 1), 1)),
+		}
+		Eventually(res.Outlet()).Should(Receive(HaveField("Aligned", BeFalse())))
+	})
+
 	Describe("Repeats of owed stamps", func() {
 		It("Should drop the stamps that a streamer got because it was owed them from "+
 			"a repeat that comes after the clock reached the owed end", func() {
@@ -239,6 +252,33 @@ var _ = Describe("Owed clocks", func() {
 			repeat(values(at(1, 5), 1), stamps(at(1, 3), 13, 14))
 			Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedData}))
 		})
+
+		It(
+			"Should keep the stamps that a streamer got because it was owed them in the "+
+				"frame of a calculation",
+			func() {
+				_, res := stream(channel.Keys{owedData, owedOther}, nil)
+				write(values(at(1, 0), 2), telem.Series{})
+				Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedData}))
+				write(telem.Series{}, stamps(at(1, 0), 10, 11))
+				Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedClock}))
+				writes.Inlet() <- relay.Response{
+					Frame: frame.NewMulti(
+						channel.Keys{owedOther, owedClock},
+						[]telem.Series{values(at(1, 0), 2), stamps(at(1, 0), 10, 11)},
+					),
+					Repeats: channel.Keys{owedClock},
+					Aligned: true,
+				}
+				calculated := receive(res)
+				Expect(calculated.KeysSlice()).To(ConsistOf(owedOther, owedClock))
+				Expect(calculated.Get(owedClock).Series).
+					To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11))))
+				// A writer of data alone still repeats no stamp that the streamer got.
+				repeat(values(at(1, 2), 1), stamps(at(1, 0), 10, 11))
+				Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedData}))
+			},
+		)
 
 		It("Should keep the stamps of a repeat that the streamer did not get", func() {
 			_, res := stream(channel.Keys{owedData}, nil)
@@ -382,8 +422,7 @@ var _ = Describe("Owed clocks", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-				InMemory:          new(true),
-				PointerLogEnabled: new(true),
+				InMemory: new(true),
 			}))
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },

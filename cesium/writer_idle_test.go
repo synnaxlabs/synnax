@@ -70,7 +70,7 @@ type idleFixture struct {
 	gate *logGate
 }
 
-func newIdleFixture(opts ...cesium.Option) *idleFixture {
+func newIdleFixture() *idleFixture {
 	f := &idleFixture{}
 	BeforeEach(func(ctx SpecContext) {
 		DeferCleanup(func() { *f = idleFixture{} })
@@ -81,7 +81,7 @@ func newIdleFixture(opts ...cesium.Option) *idleFixture {
 			FS:     logGateFS{FS: xfs.NewMem(), gate: f.gate},
 			dir:    strconv.Itoa(int(f.data)),
 			before: &f.beforeWrite,
-		}, opts...)
+		})
 	})
 	return f
 }
@@ -156,8 +156,8 @@ func (f *idleFixture) expectStored(ctx context.Context, values ...int64) {
 	Expect(stored).To(Equal(values))
 }
 
-var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option) {
-	f := newIdleFixture(opts...)
+var _ = Describe("Writer with no start", func() {
+	f := newIdleFixture()
 
 	It("Should store late data while it has written nothing", func(ctx SpecContext) {
 		live := f.open(ctx, cesium.WriterConfig{})
@@ -231,13 +231,10 @@ var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option)
 		Expect(live.Close(ctx)).To(Succeed())
 		f.expectStored(ctx, 2)
 	})
-},
-	Entry("on the default layout"),
-	Entry("on the pointer log", cesium.WithPointerLog()),
-)
+})
 
 var _ = Describe("Writer with no start on the pointer log", func() {
-	f := newIdleFixture(cesium.WithPointerLog())
+	f := newIdleFixture()
 
 	It("Should fail, and hold no time, when ctx ends while its first write waits for "+
 		"a delete", func(ctx SpecContext) {

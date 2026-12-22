@@ -112,7 +112,6 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		return db, GoRun(ctx, db.Run)

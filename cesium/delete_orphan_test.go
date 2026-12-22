@@ -33,7 +33,6 @@ var _ = Describe("Orphan pass before a delete", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
 		}

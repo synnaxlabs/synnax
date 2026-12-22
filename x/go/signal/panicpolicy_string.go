@@ -18,13 +18,12 @@ func _() {
 	// Re-run the stringer command to generate them again.
 	var x [1]struct{}
 	_ = x[propagatePanic-0]
-	_ = x[recoverNoErr-1]
-	_ = x[recoverErr-2]
+	_ = x[recoverErr-1]
 }
 
-const _panicPolicy_name = "propagatePanicrecoverNoErrrecoverErr"
+const _panicPolicy_name = "propagatePanicrecoverErr"
 
-var _panicPolicy_index = [...]uint8{0, 14, 26, 36}
+var _panicPolicy_index = [...]uint8{0, 14, 24}
 
 func (i panicPolicy) String() string {
 	idx := int(i) - 0

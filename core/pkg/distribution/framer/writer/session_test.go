@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,7 +33,7 @@ import (
 
 var _ = Describe("Session", func() {
 	var (
-		fs    *xfs.MemFS
+		fs    *fault.FS
 		db    *testDB
 		clock *timetestutil.Clock
 		svc   *writer.Service
@@ -44,11 +44,11 @@ var _ = Describe("Session", func() {
 		keysA = channel.Keys{idxA, dataA}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fs = xfs.NewMem()
+		fs = MustSucceed(fault.New(fault.Config{}))
 		db = &testDB{DB: MustOpenContext(
 			cesium.Open(
 				ctx,
-				"db",
+				"",
 				cesium.WithFS(fs),
 				cesium.WithLogFileSize(logFileSize),
 			),
@@ -92,16 +92,14 @@ var _ = Describe("Session", func() {
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// durable returns the number of samples of key that a DB opened on a copy of the
-	// files sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a crash image of
+	// the files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		image := xfs.NewMem()
-		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
 		probe := MustSucceed(cesium.Open(
 			ctx,
-			"db",
-			cesium.WithFS(image),
+			"",
+			cesium.WithFS(MustSucceed(fs.Crash(fault.CrashConfig{}))),
 			cesium.WithIdentity(db.Identity().DB),
 			cesium.WithLogFileSize(logFileSize),
 		))
@@ -250,14 +248,13 @@ var _ = Describe("Session", func() {
 	})
 
 	Describe("Persist on a shared clock", func() {
-		var tsFS *xfs.MemFS
+		var tsFS *fault.FS
 		BeforeEach(func(ctx SpecContext) {
-			tsFS = xfs.NewMem()
+			tsFS = MustSucceed(fault.New(fault.Config{}))
 			db = &testDB{DB: MustOpenContext(cesium.Open(
 				ctx,
-				"db",
+				"",
 				cesium.WithFS(tsFS),
-				cesium.WithPointerLog(),
 			))}
 			StartRun(db.Run)
 			Expect(db.CreateChannel(
@@ -274,11 +271,10 @@ var _ = Describe("Session", func() {
 				},
 			)).To(Succeed())
 			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db.DB,
-				Writes:            confluence.NewStream[relay.Response](100),
-				RelayStopped:      make(chan struct{}),
-				Clock:             clock,
-				PointerLogEnabled: new(true),
+				TS:           db.DB,
+				Writes:       confluence.NewStream[relay.Response](100),
+				RelayStopped: make(chan struct{}),
+				Clock:        clock,
 			}))
 			svc.SetChannelResolver(db)
 		})
@@ -286,13 +282,10 @@ var _ = Describe("Session", func() {
 		// at this step.
 		stored := func(ctx SpecContext) int64 {
 			GinkgoHelper()
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
 			probe := MustSucceed(cesium.Open(
 				ctx,
-				"db",
-				cesium.WithFS(image),
-				cesium.WithPointerLog(),
+				"",
+				cesium.WithFS(MustSucceed(tsFS.Crash(fault.CrashConfig{}))),
 				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)

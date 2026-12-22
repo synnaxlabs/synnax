@@ -42,7 +42,6 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			// A chunk of a fixed span holds two samples of one key.
@@ -209,7 +208,6 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))

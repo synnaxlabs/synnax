@@ -82,7 +82,7 @@ func newScanCase(ctx context.Context) *scanCase {
 		counted: channelKeyToPath(c.data),
 		reads:   c.reads,
 	}
-	c.db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithReadsChecked())
+	c.db = mustOpenDBOnFS(ctx, fs, cesium.WithReadsChecked())
 	return c
 }
 

@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/http/AuthField.css";
-
 import type { http, rack } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -16,7 +14,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
 import { Secret } from "@/platform/secret";
 
 /** The auth choices the field shows. An API key is one choice sent two ways. */
@@ -87,22 +84,12 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
         <Secret.Field path={bearer.token} label="Token" {...secretField("token")} />
       )}
       {authType === "basic" && (
-        <Form.Field<string>
-          path={basic.username}
-          label="Username"
-          padHelpText={false}
-          emptiable
-        >
-          {({ value, onChange }) => (
-            <LoginField
-              value={value}
-              onChange={onChange}
-              password={basic.password}
-              rack={rack}
-              name={name}
-            />
-          )}
-        </Form.Field>
+        <Secret.LoginField
+          username={basic.username}
+          password={basic.password}
+          rack={rack}
+          name={name}
+        />
       )}
       {kindOf(authType) === "api_key" && (
         <>
@@ -131,33 +118,6 @@ export const AuthField = ({ path, rack, name }: AuthFieldProps): ReactElement =>
     </>
   );
 };
-
-interface LoginFieldProps extends Input.Control<string> {
-  password: deep.Path<string>;
-  rack: rack.Key;
-  name: string;
-}
-
-/** The basic auth username and password, equally wide on one line. */
-const LoginField = ({
-  value,
-  onChange,
-  password,
-  rack,
-  name,
-}: LoginFieldProps): ReactElement => (
-  <div className={CSS.BE("http-auth", "login")}>
-    <Input.Text value={value} onChange={onChange} />
-    <Secret.Field
-      path={password}
-      label="Password"
-      defaultName={`${name} password`}
-      rack={rack}
-      padHelpText={false}
-      allowNone={false}
-    />
-  </div>
-);
 
 const SelectAuthKind = (props: Select.ButtonsProps<AuthKind>) => (
   <Select.Buttons<AuthKind> {...props}>

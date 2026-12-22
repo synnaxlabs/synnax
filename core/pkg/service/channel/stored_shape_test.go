@@ -48,12 +48,12 @@ var _ = Describe("The stored shape of a created channel", func() {
 		},
 	)
 
-	It("Should refuse a data channel with no index", func(ctx SpecContext) {
+	It("Should create a stored data channel with no index", func(ctx SpecContext) {
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(create(ctx, &ch)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("non-indexed channel must have an index")),
-		))
+		Expect(create(ctx, &ch)).To(Succeed())
+		Expect(ch.Key()).ToNot(BeZero())
+		Expect(ch.Virtual).To(BeFalse())
+		Expect(ch.Index()).To(BeZero())
 	})
 
 	It(

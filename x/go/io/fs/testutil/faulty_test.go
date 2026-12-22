@@ -156,7 +156,9 @@ var _ = Describe("FaultyFS", func() {
 	It("Should fail Close on the paths it names and still close the file", func() {
 		fs, f := openWrapped()
 		other := MustSucceed(fs.Open("b.bin", os.O_CREATE|os.O_RDWR))
-		fs.SetOptions(WithFailClose("a.bin"))
+		fs.SetOptions(WithFailWhere(FaultOpClose, func(name string) bool {
+			return name == "a.bin"
+		}))
 		Expect(f.Close()).To(MatchError(ErrFault))
 		Expect(other.Close()).To(Succeed())
 		Expect(fs.OpenFiles()).To(BeZero())
@@ -167,15 +169,6 @@ var _ = Describe("FaultyFS", func() {
 		DeferClose(f)
 		fs.SetOptions(WithFailStat())
 		Expect(fs.Stat("anything.bin")).Error().To(MatchError(ErrFault))
-	})
-
-	It("Should hold a failure back until the operation it follows has run", func() {
-		fs, f := openWrapped()
-		DeferClose(f)
-		fs.SetOptions(WithFailStat("a.bin"), WithFailAfter(FaultOpRemove))
-		Expect(MustSucceed(fs.Stat("a.bin")).Name()).To(Equal("a.bin"))
-		Expect(fs.Remove("b.bin")).To(Succeed())
-		Expect(fs.Stat("a.bin")).Error().To(MatchError(ErrFault))
 	})
 
 	It("Should make a write wait for the function given to WithBeforeWrite", func() {

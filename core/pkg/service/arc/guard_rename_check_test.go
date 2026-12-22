@@ -24,13 +24,13 @@ import (
 )
 
 var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
-	It("Should keep refusing the bare name of the one channel that holds it after a "+
-		"rename makes its folder readable and a top-level channel takes the name",
+	It("Should keep refusing a bare name in a raw format string that cannot hold its "+
+		"path, after its folder is renamed and a top-level channel takes the name",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(
 				ctx,
-				"Stand "+rand.Text(),
+				`rig "`+rand.Text()+`"`,
 				resource.TypeChannel,
 			))
 			createChannels(ctx, []channel.Channel{{
@@ -40,11 +40,11 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				Leaseholder: node.KeyFree,
 				Group:       &stand.Key,
 			}})
-			raw := "func f() f32 { return " + name + " }"
+			raw := `func f() str { return rf"{` + name + `}" }`
 			key := importOlderArc(ctx, "arc", "paths", raw)
 			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
-				To(storedGuard(name, false, stand.Name))
+				To(storedHint(name, stand.Name))
 			renamed := "stand_" + rand.Text()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Rename(ctx, stand.Key, renamed)

@@ -60,8 +60,10 @@ type Channel struct {
 	// Index is true when the channel is an index channel.
 	Index bool
 	// IndexKey is the key of the index channel of the channel: its own key for an
-	// index channel, or 0 for a virtual channel.
+	// index channel, or 0 for a channel with none.
 	IndexKey channel.Key
+	// Virtual is true when the Core does not store the channel.
+	Virtual bool
 }
 
 // Channels returns the channels among keys, read through snap. A key with no channel is

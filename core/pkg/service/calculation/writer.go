@@ -115,11 +115,11 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 }
 
 // CreateOutput creates c with a new output: a virtual channel with the name, group, and
-// description of output, at the root when output has no group, typed by the expression
-// of c, with a free index that timestamps it. It sets every other field of output. It
-// returns the output, then its index. It returns an error wrapping
-// validate.ErrValidation when c names an output or the output is not valid, with the
-// path of the field at fault, and fails as Create does.
+// description of output, at the root when output has no group, and typed by the
+// expression of c. The output has no index: it carries the clock of the primary input
+// of c. It sets every other field of output, and returns the output alone. It returns
+// an error wrapping validate.ErrValidation when c names an output or the output is not
+// valid, with the path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,
@@ -151,16 +151,14 @@ func (w Writer) CreateOutput(
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
-	created := []channel.Channel{output}
-	if err = w.channelWriter().
-		CreateMany(ctx, &created, channel.FreeIndex()); err != nil {
+	if err = w.channelWriter().Create(ctx, &output); err != nil {
 		return nil, withoutPosition(err)
 	}
-	c.Output = created[0].Key()
+	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
-	return created, nil
+	return []channel.Channel{output}, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
@@ -385,18 +383,18 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
-		Unclocked:      unclocked,
+		Clocks:         clocks,
 	}), "operations"); err != nil {
 		return err
 	}
@@ -518,7 +516,7 @@ func (w Writer) checkCycle(
 			return err
 		}
 		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c, true)
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

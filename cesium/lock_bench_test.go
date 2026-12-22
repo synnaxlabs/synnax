@@ -35,7 +35,7 @@ func BenchmarkOpenWriter(b *testing.B) {
 // open segments of an index and a string channel, whose last session wrote 30,000
 // one-byte strings, and closes it.
 func BenchmarkOpenWriterTakeover(b *testing.B) {
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	chs := withIndex(keys[0], keys[1], telem.StringT)
 	const n = 30_000

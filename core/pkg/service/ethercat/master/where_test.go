@@ -10,43 +10,24 @@
 package master_test
 
 import (
-	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/gorp"
+	"context"
+
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Where", Ordered, func() {
-	var (
-		v       vectors.Vectors[master.Master, master.Where]
-		whereDB *gorp.DB
-		svc     *master.Service
-	)
-	v = MustSucceed(vectors.Read[master.Master, master.Where]("ethercat_masters"))
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		env := racktestutil.OpenServices(ctx)
-		whereDB = env.DB
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     whereDB,
+var _ = racktestutil.DescribeWhere(
+	"ethercat_masters",
+	master.MatchWhere,
+	"interface",
+	func(c master.Master) rack.Key { return c.Rack },
+	func(ctx context.Context, env *racktestutil.Services) func() master.Retrieve {
+		svc := MustOpen(master.OpenService(ctx, master.ServiceConfig{
+			DB:     env.DB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, vectors.Distinct(v, func(c master.Master) rack.Key {
-			return c.Rack
-		})...)
-		vectors.Create(ctx, whereDB, v)
-	})
-
-	vectors.DescribeCases(
-		v,
-		master.MatchWhere,
-		func() master.Retrieve { return svc.NewRetrieve() },
-		func() gorp.Snapshot { return whereDB },
-	)
-
-	vectors.ItRejectsInvalidLines(master.MatchWhere, "interface")
-})
+		return svc.NewRetrieve
+	},
+)

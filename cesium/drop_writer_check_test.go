@@ -100,8 +100,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
 		Expect(fr.Get(index).Len()).To(Equal(int64(4)))
 	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable("Should keep the files of a deleted index and its data until their "+
@@ -123,8 +122,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		Eventually(fs.Exists).WithArguments(dir(index)).Should(BeFalse())
 		Eventually(func() []cesium.ChannelKey { return stored(db) }).Should(BeEmpty())
 	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable("Should refuse a new writer and a read of a deleted channel at once "+
@@ -147,8 +145,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -180,20 +177,13 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Eventually(func() []cesium.ChannelKey { return stored(re) }).
 				Should(Equal([]cesium.ChannelKey{index}))
 		},
-		Entry("that keeps nothing unsynced, on the old layout", fault.CrashConfig{}),
 		Entry(
 			"that keeps nothing unsynced, on the pointer log",
 			fault.CrashConfig{},
-			cesium.WithPointerLog(),
-		),
-		Entry(
-			"that keeps all of it, on the old layout",
-			fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
 		),
 		Entry(
 			"that keeps all of it, on the pointer log",
 			fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
-			cesium.WithPointerLog(),
 		),
 	)
 	DescribeTable("Should keep the committed samples of the index of a deleted "+
@@ -227,7 +217,6 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, index))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))
 	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 })

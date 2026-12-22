@@ -109,7 +109,7 @@ ToggleConfig struct extends v9.ToggleConfig {
         @doc value "is the control state display configuration."
     }
     on_click_delay  telem.TimeSpan = 0s {
-        @doc value    "is the debounce delay applied to clicks."
+        @doc value    "is how long a press lasts before its click runs."
         @validate max 2147483647ms
         @validate min 0s
     }
@@ -156,7 +156,7 @@ NodeConfig union on variant extends v10.NodeConfig {
             @doc value "is the control state display configuration."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }
@@ -254,7 +254,7 @@ NodeConfig union on variant extends v10.NodeConfig {
             @validate min 1
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }
@@ -287,7 +287,7 @@ NodeConfig union on variant extends v10.NodeConfig {
             @validate min 1
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }
@@ -321,7 +321,7 @@ NodeConfig union on variant extends v10.NodeConfig {
             @validate min 1
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }

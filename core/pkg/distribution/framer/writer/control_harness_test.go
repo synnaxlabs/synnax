@@ -105,36 +105,30 @@ func createClock(
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true, opts...)
+	return openTestDB(ctx, fsys, opts...)
 }
 
-// mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
+// mustOpenLogDBOnFS opens a test DB as mustOpenDBOnFS does.
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true)
+	return openTestDB(ctx, fsys)
 }
 
-func openTestDB(
-	ctx context.Context,
-	fsys fs.FS,
-	pointerLog bool,
-	extra ...cesium.Option,
-) *testDB {
+func openTestDB(ctx context.Context, fsys fs.FS, extra ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, pointerLog, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, newTestRelay(10_000), extra...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
 // frames through r, which a spec can hook and stop.
-func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
+func mustOpenRelayDB(ctx context.Context, r *testRelay) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fs.NewMem(), pointerLog, r)
+	return openTestDBOn(ctx, fs.NewMem(), r)
 }
 
 func openTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
-	pointerLog bool,
 	r *testRelay,
 	extra ...cesium.Option,
 ) *testDB {
@@ -142,24 +136,20 @@ func openTestDBOn(
 	// The DB takes the identity of the files in fsys, as the Core keeps it.
 	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
 	opts := append(
-		[]cesium.Option{cesium.WithFS(fsys), cesium.WithIdentity(id)},
+		[]cesium.Option{
+			cesium.WithFS(fsys),
+			cesium.WithIdentity(id),
+			cesium.WithLogFileSize(logFileSize),
+		},
 		extra...,
 	)
-	if pointerLog {
-		opts = append(
-			opts,
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(logFileSize),
-		)
-	}
 	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-		TS:                db,
-		Writes:            r,
-		RelayStopped:      r.stopped,
-		Clock:             xtime.Real,
-		PointerLogEnabled: new(pointerLog),
+		TS:           db,
+		Writes:       r,
+		RelayStopped: r.stopped,
+		Clock:        xtime.Real,
 	}))
 	tdb := &testDB{
 		DB:      db,

@@ -29,7 +29,8 @@ started=$(date +%s)
 pnpm install --frozen-lockfile
 uv sync --all-packages --frozen
 # The jobs of a host share apt and the browser cache of the runner user.
-flock /tmp/agent-browsers.lock pnpm install-browsers:client --with-deps
+flock /tmp/agent-browsers.lock \
+    .github/scripts/apt_lock_retry.sh pnpm install-browsers:client --with-deps
 
 # The jobs of one run start together on a host, and parallel builds of the Core take
 # them over 20 minutes. One job builds the Core of a revision, and the others wait for

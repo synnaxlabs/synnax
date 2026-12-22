@@ -35,7 +35,7 @@ var _ = Describe("Data type changes", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, closeDB = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db = openDBOnFS(ctx, fs)
 		stop := StartRun(db.Run)
 		closeDB = func() {
 			GinkgoHelper()

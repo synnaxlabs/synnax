@@ -97,9 +97,7 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/clean",
 				"storage_fault/checkpoint",
 				"storage_fault/metadata/7",
-				"storage_fault/place/9",
-				"storage_fault/torn/9",
-				"storage_fault/missing_file/9",
+				"storage_fault/metadata/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
 				"storage_fault/converted",
@@ -129,7 +127,7 @@ var _ = Describe("Reporter", func() {
 		}).Should(MatchError(query.ErrNotFound))
 		for _, key := range []string{
 			"storage_fault/clean",
-			"storage_fault/place/9",
+			"storage_fault/metadata/9",
 			"storage_fault/converted",
 			"storage_fault/moved_aside",
 		} {
@@ -142,10 +140,6 @@ var _ = Describe("Reporter", func() {
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
-		Expect(raised(ctx, "storage_fault/torn/9")).
-			To(HaveField("Message", "From an earlier run"))
-		Expect(raised(ctx, "storage_fault/missing_file/9")).
-			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/other")).
@@ -161,27 +155,30 @@ var _ = Describe("Reporter", func() {
 		}).Should(MatchError(query.ErrNotFound))
 	})
 
-	It("Should raise one status for each channel whose truncation failed, and delete "+
-		"them at a start that reports none", func(ctx SpecContext) {
-		reporter.Bind(store.db, store.statuses)
-		reporter.Handle(truncateFailed(7))
-		reporter.Handle(truncateFailed(9))
-		Eventually(raised).WithArguments(ctx, "storage_fault/truncate/7").
-			Should(HaveField("Description", ContainSubstring("channel 7")))
-		Eventually(raised).WithArguments(ctx, "storage_fault/truncate/9").
-			Should(HaveField("Description", ContainSubstring("channel 9")))
-		next := fault.New(fault.Config{})
-		DeferCleanup(StartRun(next.Run))
-		next.Bind(store.db, store.statuses)
-		gone := func(ctx context.Context, key string) error {
-			_, err := raised(ctx, key)
-			return err
-		}
-		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/7").
-			Should(MatchError(query.ErrNotFound))
-		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/9").
-			Should(MatchError(query.ErrNotFound))
-	})
+	It(
+		"Should raise one status for each skipped channel directory, and delete them at "+
+			"a start that reports none",
+		func(ctx SpecContext) {
+			reporter.Bind(store.db, store.statuses)
+			reporter.Handle(metaInvalid(7))
+			reporter.Handle(metaInvalid(9))
+			Eventually(raised).WithArguments(ctx, "storage_fault/metadata/7").
+				Should(HaveField("Description", ContainSubstring("channel 7")))
+			Eventually(raised).WithArguments(ctx, "storage_fault/metadata/9").
+				Should(HaveField("Description", ContainSubstring("channel 9")))
+			next := fault.New(fault.Config{})
+			DeferCleanup(StartRun(next.Run))
+			next.Bind(store.db, store.statuses)
+			gone := func(ctx context.Context, key string) error {
+				_, err := raised(ctx, key)
+				return err
+			}
+			Eventually(gone).WithArguments(ctx, "storage_fault/metadata/7").
+				Should(MatchError(query.ErrNotFound))
+			Eventually(gone).WithArguments(ctx, "storage_fault/metadata/9").
+				Should(MatchError(query.ErrNotFound))
+		},
+	)
 
 	It("Should raise one status for each channel of a drop that takes samples from "+
 		"several channels", func(ctx SpecContext) {
@@ -382,22 +379,6 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
-			"domains that a crash left torn",
-			cesium.ChannelError{
-				Key: 7,
-				Err: errors.Mark(
-					errors.New("dropped 1 of 2 domain pointers"),
-					cesium.ErrTornDomains,
-				),
-			},
-			"storage_fault/torn/7",
-			"Dropped data that a crash left incomplete",
-			SatisfyAll(
-				ContainSubstring("channel 7 without the data"),
-				ContainSubstring("dropped 1 of 2 domain pointers"),
-			),
-		),
-		Entry(
 			"samples that the index has no stamps for",
 			samplesDropped(7, 3),
 			"storage_fault/samples_dropped/7",
@@ -405,56 +386,6 @@ var _ = Describe("Reporter", func() {
 			SatisfyAll(
 				ContainSubstring("samples of channel 7"),
 				ContainSubstring("count 3"),
-			),
-		),
-		Entry(
-			"a data file that does not exist",
-			cesium.ChannelError{
-				Key: 7,
-				Err: errors.Mark(
-					errors.New("data file 2.domain does not exist"),
-					cesium.ErrFileMissing,
-				),
-			},
-			"storage_fault/missing_file/7",
-			"Data file missing",
-			SatisfyAll(
-				ContainSubstring("part of the data of channel 7"),
-				ContainSubstring("reads of the time ranges below fail"),
-				ContainSubstring("a backup made after the last delete on this channel"),
-				ContainSubstring("or delete those time ranges"),
-				ContainSubstring("also restart the Core"),
-				ContainSubstring("Then delete this status"),
-				ContainSubstring("data file 2.domain does not exist"),
-			),
-		),
-		Entry(
-			"a failed truncation of a channel to its index",
-			truncateFailed(7),
-			"storage_fault/truncate/7",
-			"Failed to truncate a channel to its index",
-			SatisfyAll(
-				ContainSubstring("cut channel 7 to the samples"),
-				ContainSubstring("tries again at each start"),
-				ContainSubstring("disk failed a copy"),
-			),
-		),
-		Entry(
-			"a failed place of the domains of a channel",
-			errors.Mark(
-				errors.Wrap(
-					cesium.ChannelError{Key: 7, Err: errors.New("disk failed a read")},
-					"failed to place the domains of a channel",
-				),
-				cesium.ErrPlaceFailed,
-			),
-			"storage_fault/place/7",
-			"Failed to recover data that an old delete hid",
-			SatisfyAll(
-				ContainSubstring("read such data of channel 7"),
-				ContainSubstring("tries again at each start"),
-				ContainSubstring("then restart the Core"),
-				ContainSubstring("disk failed a read"),
 			),
 		),
 		Entry(
@@ -580,16 +511,13 @@ var _ = Describe("Reporter", func() {
 	)
 })
 
-// truncateFailed returns the error that Cesium's Open hands to its error handler when
-// it fails to truncate channel key to its index.
-func truncateFailed(key cesium.ChannelKey) error {
-	return errors.Mark(
-		errors.Wrap(
-			cesium.ChannelError{Key: key, Err: errors.New("disk failed a copy")},
-			"failed to truncate a channel to the samples its index has stamps for",
-		),
-		cesium.ErrTruncateFailed,
-	)
+// metaInvalid returns the error that Cesium's Open hands to its error handler when it
+// skips the directory of channel key.
+func metaInvalid(key cesium.ChannelKey) error {
+	return cesium.ChannelError{
+		Key: key,
+		Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
+	}
 }
 
 // checkpointFailed returns the error that Cesium hands to its error handler when a log

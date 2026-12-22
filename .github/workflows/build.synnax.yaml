@@ -838,7 +838,7 @@ jobs:
         if:
           inputs.console && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
-        run: cp -r console/dist/* core/pkg/console/dist/
+        run: cp -R console/dist/* core/pkg/console/dist/
 
       - name: Copy Console to assets (Windows)
         if:
@@ -928,9 +928,9 @@ jobs:
         run: |
           info=$(go version -m "synnax-v$VERSION$EXE")
           echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
-          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
-          echo "$info" | grep -q -- "-tags=.*tlsoverlay"
-          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
+          grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
+          grep -q -- "-tags=.*tlsoverlay" <<< "$info"
+          grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1017,6 +1017,28 @@ jobs:
         allow-jit allow-unsigned-executable-memory disable-library-validation
     steps: &sign_macos_steps
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -1233,6 +1255,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the download action
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

@@ -99,7 +99,6 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 			GinkgoHelper()
 			db := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithClock(clock),
 			}, opts...)...))

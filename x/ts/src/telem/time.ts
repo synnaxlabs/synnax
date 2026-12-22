@@ -1322,14 +1322,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    */
   static readonly boundedZ = TimeRange.z
     .refine(({ isValid }) => isValid, {
-      message: "Time range start time must be before or equal to time range end time",
+      error: "Time range start time must be before or equal to time range end time",
     })
     .refine(({ end }) => end.valueOf() <= math.MAX_INT64, {
-      message:
+      error:
         "Time range end time must be less than or equal to the maximum value of an int64",
     })
     .refine(({ start }) => start.valueOf() >= math.MIN_INT64, {
-      message:
+      error:
         "Time range start time must be greater than or equal to the minimum value of an int64",
     });
 

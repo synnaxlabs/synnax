@@ -43,8 +43,14 @@ class _FullBus(StationCase):
             self.create_write(counter, sender).run(timeout=TASK_TIMEOUT),
         ):
             self.send([counter], values, _RATE, chunk=int(_RATE) // 4)
-            self.expect(counter, values, since)
+            got = self.receive(counter, values, since)
             health = {bus.name: self.details(bus) for bus in (sender, reader)}
+            for name, d in health.items():
+                self.log(
+                    f"{name}: the host lost {d.dropped} frames and the adapter lost "
+                    f"{d.overruns}, with {d.error_frames} error frames"
+                )
+            self.check(got, values)
         times = self.client.read(
             sy.TimeRange(since, sy.Timestamp.MAX),
             self.client.channels.retrieve(counter.received).index,

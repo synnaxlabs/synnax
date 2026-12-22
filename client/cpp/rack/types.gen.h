@@ -63,13 +63,14 @@ constexpr const char *INTEGRATION_MQTT = "mqtt";
 constexpr const char *INTEGRATION_NI = "ni";
 constexpr const char *INTEGRATION_OPC = "opc";
 constexpr const char *INTEGRATION_PAGERDUTY = "pagerduty";
+constexpr const char *INTEGRATION_RTSP = "rtsp";
 constexpr const char *INTEGRATION_SERIAL = "serial";
 constexpr const char *INTEGRATION_SIFT = "sift";
 constexpr const char *INTEGRATION_TCP = "tcp";
 constexpr const char *INTEGRATION_UDP = "udp";
 constexpr const char *INTEGRATION_WEBSOCKET = "websocket";
 /// @brief INTEGRATION_VALUES holds the value of each Integration member.
-inline constexpr std::array<std::string_view, 17> INTEGRATION_VALUES = {
+inline constexpr std::array<std::string_view, 18> INTEGRATION_VALUES = {
     INTEGRATION_ARC,
     INTEGRATION_CAN,
     INTEGRATION_ETHERCAT,
@@ -82,6 +83,7 @@ inline constexpr std::array<std::string_view, 17> INTEGRATION_VALUES = {
     INTEGRATION_NI,
     INTEGRATION_OPC,
     INTEGRATION_PAGERDUTY,
+    INTEGRATION_RTSP,
     INTEGRATION_SERIAL,
     INTEGRATION_SIFT,
     INTEGRATION_TCP,
@@ -100,7 +102,8 @@ constexpr bool is_integration(const std::string_view v) {
                    v == INTEGRATION_OPC || v == INTEGRATION_TCP || v == INTEGRATION_UDP;
         case 4:
             return v == INTEGRATION_FILE || v == INTEGRATION_HTTP ||
-                   v == INTEGRATION_MQTT || v == INTEGRATION_SIFT;
+                   v == INTEGRATION_MQTT || v == INTEGRATION_RTSP ||
+                   v == INTEGRATION_SIFT;
         case 5:
             return v == INTEGRATION_KAFKA;
         case 6:

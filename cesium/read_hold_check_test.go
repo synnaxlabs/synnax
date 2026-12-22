@@ -49,9 +49,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 						ctx,
 						fs,
 						cesium.WithGCConfig(cesium.GCConfig{
-							MaxGoroutine: 10,
-							TryInterval:  10 * telem.Millisecond.Duration(),
-							Threshold:    math.SmallestNonzeroFloat32,
+							TryInterval: 10 * telem.Millisecond.Duration(),
+							Threshold:   math.SmallestNonzeroFloat32,
 						}),
 						cesium.WithFileSizeCap(16*telem.Byte),
 					)

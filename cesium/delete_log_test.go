@@ -163,7 +163,6 @@ var _ = Describe("Delete on the pointer log", func() {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
@@ -1322,7 +1321,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.Close()).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db = mustOpenDBOnFS(ctx, fs)
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", data)))
 	})
 
@@ -1439,7 +1438,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should leave the files to the next Open, and remove no file when an "+
 			"idle read closes after it", func(ctx SpecContext) {
-			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, fs)
 			Expect(fs.Exists(dir)).To(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 			write(ctx, 20, 21)
@@ -1458,7 +1457,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(iter.Close()).To(Succeed())
 			f := MustSucceed(fs.Open(dir+"/note", os.O_CREATE|os.O_WRONLY))
 			Expect(f.Close()).To(Succeed())
-			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, fs)
 			Expect(fs.Exists(dir + "/note")).To(BeTrue())
 			Expect(db.Keys()).To(ContainElement(HaveField("Key", data)))
 		})
@@ -1472,7 +1471,6 @@ var _ = Describe("Delete on the pointer log", func() {
 			refused := DeferCloseContext(openDBOnFS(
 				ctx,
 				refuse,
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
@@ -1482,7 +1480,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(fs.Exists(dir)).To(BeTrue())
 			Expect(refused.Keys()).To(ContainElement(HaveField("Key", data)))
 			Expect(refused.Close(ctx)).To(Succeed())
-			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, fs)
 			Expect(fs.Exists(dir)).To(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
@@ -1494,7 +1492,6 @@ var _ = Describe("Delete on the pointer log", func() {
 			opened := DeferCloseContext(openDBOnFS(
 				ctx,
 				syncRefuseFS{FS: fs, target: dir, removed: &atomic.Bool{}},
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
@@ -1555,7 +1552,7 @@ var _ = Describe("Range deletes and channel deletes on the pointer log", func() 
 	It("Should remove the files of a key that a channel Delete takes while a range "+
 		"delete reads its cuts, once the range delete ends", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		chs := withIndex(idx, data, telem.StringT)
@@ -1603,7 +1600,6 @@ var _ = Describe("Range deletes across clock segments on the pointer log", func(
 		db := mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithFileSizeCap(800*telem.Byte),
 		)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -1659,7 +1655,6 @@ var _ = Describe("Delete on the pointer log of a key whose directory is gone", f
 		db := mustOpenDBOnFS(
 			ctx,
 			mem,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		)
 		chs := []testutil.Channel{{Key: key, IsIndex: true, DataType: telem.TimestampT}}

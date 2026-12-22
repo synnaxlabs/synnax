@@ -44,7 +44,6 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			db := mustOpenDBOnFS(
 				ctx,
 				xfs.NewMem(),
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) {
 					mu.Lock()
 					defer mu.Unlock()

@@ -38,7 +38,6 @@ var _ = Describe("WaitRemoved", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop = StartRun(db.Run)
@@ -199,21 +198,5 @@ var _ = Describe("WaitRemoved", func() {
 			cancel()
 			Eventually(waited).Should(Receive(MatchError(context.Canceled)))
 		})
-	})
-
-	It("Should return nil on the old layout", func(ctx SpecContext) {
-		old := DeferCloseContext(openDBOnFS(ctx, xfs.NewMem()))
-		StartRun(old.Run)
-		key := GenerateChannelKey()
-		Expect(writeSeries(
-			ctx,
-			old,
-			key,
-			telem.SecondTS,
-			telem.NewSeriesSecondsTSV(1),
-			testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
-		Expect(old.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		Expect(old.WaitRemoved(ctx, []cesium.ChannelKey{key})).To(Succeed())
 	})
 })

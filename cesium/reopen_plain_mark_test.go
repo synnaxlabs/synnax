@@ -75,7 +75,6 @@ var _ = Describe("Clean pointer log recovery", func() {
 		func(ctx SpecContext) {
 			root := xfs.NewMem()
 			opts := []cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(
 					telem.Size(log.MinFileSizeAt(log.MinDeleteReserve)),

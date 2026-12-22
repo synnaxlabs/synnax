@@ -67,7 +67,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -110,7 +109,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -164,7 +162,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -218,7 +215,6 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -253,7 +249,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should look a stamp up in its clock with 8-byte reads", func(ctx SpecContext) {
 		rec := NewRecorder(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, rec)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		chs := withIndex(idx, data, telem.Float32T)
 		// 100,000 stamps take 13 blocks, so a whole-block read differs from a stamp.
@@ -283,7 +279,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should refuse a segment file shorter than its pointer as corrupt, not as the "+
 		"end of the range", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		chs := withIndex(idx, data, telem.Int64T)
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
