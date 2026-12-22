@@ -9,7 +9,9 @@
 
 import { type label, ranger } from "@synnaxlabs/client";
 import {
+  createProxiedTestClient,
   createTestClient,
+  FAST_RETRY,
   holdResponses,
   rejectRequests,
   spyOnSend,
@@ -838,6 +840,24 @@ describe("useList", () => {
       expect(result.current.variant).toEqual("success");
       expect(result.current.data).toEqual([a.key]);
     });
+  });
+
+  it("should answer once the Core comes back after the first page fails", async () => {
+    const a = await create("a");
+    const { proxy, client: local } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+    });
+    await local.connect();
+    proxy.sever();
+    const { result } = renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName(), eager: true }),
+      { wrapper: createSynnaxWrapper({ client: local }) },
+    );
+    await waitFor(() => expect(result.current.variant).toEqual("error"));
+    expect(result.current.answered).toBe(false);
+    proxy.restore();
+    await waitFor(() => expect(result.current.answered).toBe(true));
+    expect(result.current.data).toEqual([a.key]);
   });
 
   it("should read nothing on more while a read runs", async () => {
