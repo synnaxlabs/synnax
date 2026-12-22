@@ -900,37 +900,27 @@ var _ = Describe("Pause moves", func() {
 
 		DescribeTable("Should refuse a frame of a moved key before its newest sample",
 			func(ctx SpecContext, before bool) {
-				const newest telem.TimeStamp = 1000
-				first := next
-				next = newest
-				ahead := open(ctx, cesium.WriterConfig{Inheriting: true}, d1)
-				step(ctx, ahead, d1)
-				mustCommit(ctx, ahead)
-				Expect(ahead.Close(ctx)).To(Succeed())
-				next = first
-				w := open(
-					ctx,
-					cesium.WriterConfig{SkipsLate: true, Inheriting: true},
-					d1, d2,
-				)
-				declared := w.Clocks()[0]
+				w := open(ctx, cesium.WriterConfig{SkipsLate: true}, d1, d2)
+				declared, moved := w.Clocks()[0], firstLeased+1
+				w.SetNewestOnly(declared, before)
 				step(ctx, w, d1, d2)
-				if before {
-					// The next frame of d1 makes the move.
-					pause(ctx, w, 63, keys(d1), d2)
-					step(ctx, w, d2)
-				} else {
-					Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).
-						ToNot(Equal(declared))
+				Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).To(Equal(moved))
+				if !before {
+					w.SetNewestOnly(declared, true)
 				}
+				gap := next
+				next++
+				newest := next
+				step(ctx, w, d1)
 				mustCommit(ctx, w)
-				w.SetNewestOnly(declared, true)
-				Expect(w.Write(ctx, frameAt(declared, next, d1), nil)).Error().
+				// A new stretch can go before the last sample of the one before it.
+				Expect(w.EndDomain(ctx, skipping(moved), declared)).To(BeFalse())
+				Expect(w.Write(ctx, frameAt(declared, gap, d1), nil)).Error().
 					To(WithTransform(func(err error) []telem.TimeStamp {
 						late, _ := errors.AsType[cesium.LateError](err)
 						return []telem.TimeStamp{late.Stamp, late.Last}
 					}, Equal([]telem.TimeStamp{
-						next * telem.SecondTS, newest * telem.SecondTS,
+						gap * telem.SecondTS, newest * telem.SecondTS,
 					})))
 				Expect(w.Close(ctx)).To(Succeed())
 			},
