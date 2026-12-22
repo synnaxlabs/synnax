@@ -54,7 +54,6 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
     synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
-    std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
     /// @brief ends a reopen of the Core half that waits on the Core.
     std::shared_ptr<freighter::Canceler>
@@ -107,13 +106,11 @@ public:
         std::unique_ptr<::driver::pipeline::Streamer> core,
         const x::errors::Error &open_err,
         std::shared_ptr<Subscription> subscription,
-        std::shared_ptr<Bus> bus,
         const x::breaker::Config &breaker_config
     ):
         factory(std::move(factory)),
         config(std::move(config)),
         subscription(std::move(subscription)),
-        bus(std::move(bus)),
         breaker(breaker_config),
         core(std::move(core)),
         channels(this->config.channels) {
@@ -371,7 +368,6 @@ public:
                 std::move(core),
                 open_err,
                 std::move(subscription),
-                this->bus,
                 this->breaker_config
             ),
             x::errors::NIL,
