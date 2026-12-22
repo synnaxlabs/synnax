@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"sync/atomic"
@@ -44,12 +45,24 @@ type lateModel struct {
 	gone    map[int64]bool
 	stored  map[int64]bool
 	log     []string
-	last    int64
-	front   int64
-	write   int64
+	// sessions holds the first and last stamp that each session of another writer
+	// wrote.
+	sessions [][2]int64
+	last     int64
+	front    int64
+	write    int64
 	// moves is true when control can move during a write, so a frame can hold fewer
 	// samples of a data channel than of the clock.
 	moves bool
+}
+
+// between reports whether stamp is between two samples of one session of another
+// writer,
+// where the storage has no room for it.
+func (m *lateModel) between(stamp int64) bool {
+	return slices.ContainsFunc(m.sessions, func(s [2]int64) bool {
+		return s[0] <= stamp && stamp <= s[1]
+	})
 }
 
 func (m *lateModel) note(format string, args ...any) {
@@ -355,7 +368,7 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 				}
 				last := m.last
 				for _, stamp := range stamps {
-					if stamp > last && !m.stored[stamp] {
+					if stamp > last && !m.stored[stamp] && !m.between(stamp) {
 						Expect(sent[key]).To(ContainElement(stamp),
 							"channel %d leaves out %d s, which fits%s",
 							i, stamp, m.story())
@@ -391,6 +404,7 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 				AutoIndexPersistInterval: writer.AlwaysIndexPersistOnAutoCommit,
 			}))
 			otherLast = start - 1
+			m.sessions = append(m.sessions, [2]int64{math.MaxInt64, 0})
 		case pick < 8 && slices.Contains(otherKeys, m.clock):
 			stamps := make([]int64, 1+rng.IntN(3))
 			for i := range stamps {
@@ -399,6 +413,9 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 				stamps[i] = otherLast
 			}
 			m.note("other writes %v", stamps)
+			session := &m.sessions[len(m.sessions)-1]
+			session[0] = min(session[0], stamps[0])
+			session[1] = otherLast
 			Expect(other.Write(m.frame(otherKeys, stamps))).To(BeTrue(), m.story())
 			m.accept(m.drain())
 		case pick == 8:
