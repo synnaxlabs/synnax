@@ -1015,7 +1015,7 @@ protected:
         auto res = read_once(source, this->fr);
         EXPECT_NIL(res.error);
         EXPECT_EQ(this->fr.size(), 1);
-        if (!this->fr.empty()) EXPECT_EQ(this->fr.series->at(0).size(), 2);
+        if (!this->fr.empty()) { EXPECT_EQ(this->fr.series->at(0).size(), 2); }
         return res;
     }
 
