@@ -53,9 +53,12 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
-const DELETE_DESCRIPTION =
-  "This deletes only the layout, not the components in it. " +
-  "This action cannot be undone.";
+const CONFIRM_DELETE = {
+  type: "Panel",
+  description:
+    "This deletes only the layout, not the components in it. " +
+    "This action cannot be undone.",
+};
 
 // A view tab, such as Settings or an explorer, opens again from its button or command.
 // A draft of only view tabs holds nothing to lose, so it goes with no prompt, as it
@@ -69,10 +72,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   const owned = Panel.useOwned({ key: keys.length === 1 ? keys[0] : null });
   const canUpdate = Access.useUpdateGranted(ids) || owned;
   const canDelete = Access.useDeleteGranted(ids) || owned;
-  const confirm = Modals.useConfirmDelete({
-    type: "Panel",
-    description: DELETE_DESCRIPTION,
-  });
+  const confirm = Modals.useConfirmDelete(CONFIRM_DELETE);
   const dispatch = useDispatch();
   const client = Synnax.use();
   const openWindow = useOpenWindow();
