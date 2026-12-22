@@ -11,7 +11,10 @@ package state_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,6 +36,70 @@ var _ = Describe("Load", func() {
 		Expect(s.Count()).To(Equal(count))
 		Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		Eventually(s.Count).ShouldNot(Equal(count))
+	})
+
+	It("Should give one state of a clock and its key while their writer and a writer "+
+		"of other keys commit", func(ctx SpecContext) {
+		s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
+		run(s)
+		var (
+			stop    atomic.Bool
+			writers sync.WaitGroup
+		)
+		// Each commit of a writer adds one sample to its clock and to its key.
+		for _, keys := range [][2]uint32{{1, 2}, {3, 4}} {
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+				Keys: []state.WriterKey{
+					{Key: keys[0], DataType: 4}, {Key: keys[1], DataType: 4},
+				},
+				Clock: keys[0],
+				Start: 1,
+			}))
+			clock, data := MustSucceed(w.NewSegment(keys[0])),
+				MustSucceed(w.NewSegment(keys[1]))
+			number := MustSucceed(w.NewAlignment())
+			writers.Go(func() {
+				defer GinkgoRecover()
+				for i := uint32(0); !stop.Load(); i++ {
+					Expect(w.Commit(nil, &log.Commit{
+						Samples:   1,
+						Alignment: uint64(telem.NewAlignment(number, i)),
+						First:     int64(i + 1),
+						Last:      int64(i + 1),
+						Slots: []log.Slot{
+							{Segment: clock, Length: 8 * (i + 1)},
+							{Segment: data, Length: 4 * (i + 1)},
+						},
+					})).Error().To(Succeed())
+				}
+				Expect(w.Close()).To(Succeed())
+			})
+		}
+		chs := make([]*state.Channel, 2)
+		Eventually(func() bool { return s.Channel(2) != nil }).Should(BeTrue())
+		last := telem.TimeStampMin
+		for range 20000 {
+			before := s.Count()
+			if count := s.Load([]uint32{1, 2}, chs); count < before || count%2 != 0 {
+				Fail(
+					fmt.Sprintf(
+						"the load returned %d after a count of %d",
+						count,
+						before,
+					),
+				)
+			}
+			at := chs[0].Last()
+			if at != chs[1].Last() || at < last {
+				Fail(fmt.Sprintf(
+					"the clock ends at %d and its key at %d, after a load at %d",
+					at, chs[1].Last(), last,
+				))
+			}
+			last = at
+		}
+		stop.Store(true)
+		writers.Wait()
 	})
 
 	It("Should set the Channel of a key with no segment to nil", func() {

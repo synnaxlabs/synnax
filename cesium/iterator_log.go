@@ -80,16 +80,15 @@ type logView struct {
 	// maxScannedClocks clocks.
 	clocks  []*viewClock
 	byClock map[ChannelKey]*viewClock
-	// spare holds the data sources after first that the open of the read has yet to
-	// take. The open sizes it once, and it never moves, since the cursors keep their
-	// sources. A key that joins after the open gets a source of its own.
-	first logSource
-	spare []logSource
+	// sources holds the source of each data key, also of one that joins after the open.
+	// The open sizes it, and it never moves, since the cursors keep their sources.
+	sources []logSource
 	// The arrays back keys, chs, and next for a clock and one key, loads for two loads,
-	// cursors for one data cursor, and clocks for the clock clock0, so a view that fits
-	// allocates none of them. A view must not be copied.
+	// cursors for one data cursor, sources for its source, and clocks for the clock
+	// clock0, so a view that fits allocates none of them. A view must not be copied.
 	clock0    viewClock
 	clockArr  [1]*viewClock
+	sourceArr [1]logSource
 	keyArr    [2]ChannelKey
 	chArr     [2]viewKey
 	nextArr   [2]*state.Channel
@@ -155,28 +154,52 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 		panic("cesium: the engine pools a pointer log view that its free did not clear")
 	}
 	v.e, v.ins = e, ins
-	v.keys = slices.Grow(v.keyArr[:0], keys+1)
-	v.chs = slices.Grow(v.chArr[:0], keys+1)
-	v.next = slices.Grow(v.nextArr[:0], keys+1)
-	v.loads, v.clocks = v.loadArr[:0], v.clockArr[:0]
-	v.cursors = slices.Grow(v.cursorArr[:0], keys)
-	if keys > 1 {
-		v.spare = make([]logSource, keys-1)
+	if v.keys == nil {
+		v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
+		v.loads, v.cursors, v.sources = v.loadArr[:0], v.cursorArr[:0], v.sourceArr[:0]
+		v.clockArr[0] = &v.clock0
+		v.clocks = v.clockArr[:0]
 	}
+	v.keys = slices.Grow(v.keys, keys+1)
+	v.chs = slices.Grow(v.chs, keys+1)
+	v.next = slices.Grow(v.next, keys+1)
+	v.cursors = slices.Grow(v.cursors, keys)
+	v.sources = slices.Grow(v.sources, keys)[:keys]
 	return v
 }
 
 // free clears v and gives it back to its engine. The iterators of the read must be
-// closed, and v must not be used after it.
+// closed, and v must not be used after it. v keeps its empty arrays and its cleared
+// clocks for the next read.
 func (v *logView) free() {
 	e := v.e
-	*v = logView{}
+	clear(v.chs)
+	clear(v.next)
+	clear(v.loads)
+	clear(v.cursors)
+	clear(v.sources)
+	clear(v.byClock)
+	for _, x := range v.clocks {
+		*x = viewClock{}
+	}
+	*v = logView{
+		keys:    v.keys[:0],
+		chs:     v.chs[:0],
+		next:    v.next[:0],
+		loads:   v.loads[:0],
+		cursors: v.cursors[:0],
+		sources: v.sources[:0],
+		clocks:  v.clocks[:0],
+		byClock: v.byClock,
+		// clocks can still be on the array, which holds clock0.
+		clockArr: [1]*viewClock{&v.clock0},
+	}
 	e.views.Put(v)
 }
 
 // clock returns the clock of v with key, or nil.
 func (v *logView) clock(key ChannelKey) *viewClock {
-	if v.byClock != nil {
+	if len(v.byClock) > 0 {
 		return v.byClock[key]
 	}
 	for _, x := range v.clocks {
@@ -193,10 +216,12 @@ func (v *logView) addClock(key ChannelKey) *viewClock {
 	if x := v.clock(key); x != nil {
 		return x
 	}
-	x := &v.clock0
-	if len(v.clocks) > 0 {
-		x = &viewClock{}
+	n := len(v.clocks)
+	v.clocks = slices.Grow(v.clocks, 1)[:n+1]
+	if v.clocks[n] == nil {
+		v.clocks[n] = &viewClock{}
 	}
+	x := v.clocks[n]
 	x.src = logSource{view: v, nth: len(v.keys), clock: true}
 	x.start = v.bounds.Start
 	x.idx = index.Domain{
@@ -207,12 +232,13 @@ func (v *logView) addClock(key ChannelKey) *viewClock {
 	v.keys = append(v.keys, key)
 	v.chs = append(v.chs, viewKey{})
 	v.live++
-	v.clocks = append(v.clocks, x)
 	switch {
-	case v.byClock != nil:
+	case len(v.byClock) > 0:
 		v.byClock[key] = x
 	case len(v.clocks) > maxScannedClocks:
-		v.byClock = make(map[ChannelKey]*viewClock, 2*len(v.clocks))
+		if v.byClock == nil {
+			v.byClock = make(map[ChannelKey]*viewClock, 2*len(v.clocks))
+		}
 		for _, x := range v.clocks {
 			v.byClock[v.keys[x.src.nth]] = x
 		}
@@ -238,12 +264,7 @@ func (v *logView) join(key, clock ChannelKey) (*logSource, *index.Domain) {
 	for _, x := range v.clocks {
 		x.src.nth++
 	}
-	s := &v.first
-	if i > 0 && len(v.spare) == 0 {
-		s = &logSource{}
-	} else if i > 0 {
-		s, v.spare = &v.spare[0], v.spare[1:]
-	}
+	s := &v.sources[i]
 	*s = logSource{view: v, nth: i}
 	return s, &v.addClock(clock).idx
 }

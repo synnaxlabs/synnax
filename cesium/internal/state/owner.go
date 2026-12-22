@@ -544,23 +544,52 @@ func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
 // request of the owner, or to nil for a key that the state does not hold. It loads them
-// all again while the owner publishes between its loads. It returns the publish count
-// of the loads, which is at or past a Count read before the call. chs must be as long
-// as keys.
+// again while the owner publishes one of them between its loads. A publish of other
+// keys costs one more pass over keys, and no more. It returns the publish count of the
+// loads,
+// which is at or past a Count read before the call. chs must be as long as keys.
 func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
+	count := s.Count()
+	held, _ := s.loadAll(keys, chs)
 	for {
-		count := s.core.count.n.Load()
-		if count%2 == 1 {
+		now := s.Count()
+		if now == count && now%2 == 0 {
+			return now
+		}
+		for now%2 == 1 {
 			runtime.Gosched()
-			continue
+			now = s.Count()
 		}
-		for i, key := range keys {
-			chs[i] = s.Channel(key)
+		// No request publishes at now. Each publish stores a new Channel, so a key with
+		// the same Channel before and after now had it at now. A key with none had none
+		// at now when the map of keys, which a Create and a Drop replace, is the same.
+		count = now
+		m, same := s.loadAll(keys, chs)
+		if same && (m == held || !slices.Contains(chs[:len(keys)], nil)) {
+			return now
 		}
-		if s.core.count.n.Load() == count {
-			return count
+		held = m
+	}
+}
+
+// loadAll sets each of chs to the visible state of the key of keys at its index. It
+// returns the map of keys that it read, and true when each of chs held that state
+// before.
+func (s *State) loadAll(
+	keys []uint32,
+	chs []*Channel,
+) (held *map[uint32]*keyEntry, same bool) {
+	held, same = s.keys.Load(), true
+	for i, key := range keys {
+		var ch *Channel
+		if k, ok := (*held)[key]; ok {
+			ch = k.pub.Load()
+		}
+		if chs[i] != ch {
+			chs[i], same = ch, false
 		}
 	}
+	return held, same
 }
 
 // Count returns the publish count of the owner, which is odd while a request publishes
