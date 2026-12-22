@@ -229,7 +229,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				third, more := openChain(less.Name + " + " + sum.Name)
 
 				// chunk is a chunk of both inputs, whose stamps are equal.
-				const n = 50
+				const n, begin = 50, 10
 				chunk := func(from int) frame.Frame {
 					stamps, data := make([]telem.TimeStamp, n), make([]int64, n)
 					for i := range stamps {
@@ -262,7 +262,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					}
 					return 10
 				}
-				var seen telem.Alignment
+				var (
+					seen telem.Alignment
+					// starts holds the alignment of the sample at begin of each output.
+					starts = make([]telem.Alignment, len(outputs))
+				)
 				for from := 0; from < 2*n; from += n {
 					var (
 						fr  = chunk(from)
@@ -279,11 +283,18 @@ var _ = Describe("Calculator", Ordered, func() {
 					at := fr.Get(sum.Key()).Series[0].Alignment
 					Expect(at).To(BeNumerically(">", seen))
 					seen = at
-					restored := split.Apart(
-						out.Frame(),
-						keys.Alignments(out.Frame()),
-					)
-					for _, o := range outputs {
+					if from == 0 {
+						for _, o := range outputs {
+							own := uint32(compiler.OwnClock(o.ch.Key()))
+							Expect(keys.Start(own, fr, 0, (n+1)*telem.SecondTS)).
+								To(BeFalse())
+							Expect(keys.Start(own, fr, 0, begin*telem.SecondTS)).
+								To(BeTrue())
+						}
+					}
+					alignments, visits := keys.Alignments(out.Frame())
+					restored := split.Apart(out.Frame(), alignments)
+					for k, o := range outputs {
 						var (
 							values = restored.Get(o.ch.Key()).Series
 							times  = restored.Get(compiler.OwnClock(o.ch.Key())).Series
@@ -304,6 +315,16 @@ var _ = Describe("Calculator", Ordered, func() {
 							}
 						}
 						own := uint32(compiler.OwnClock(o.ch.Key()))
+						if from == 0 {
+							starts[k] = values[begin-1].Alignment
+						}
+						for i, key := range out.Frame().RawKeys() {
+							if key == o.ch.Key() || uint32(key) == own {
+								Expect(visits[i]).To(HaveExactElements(
+									calculator.Visit{First: starts[k], Count: n},
+								))
+							}
+						}
 						domain := values[0].Alignment.DomainIndex()
 						Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
 						if from > 0 {

@@ -64,16 +64,27 @@ var _ = Describe("Contiguous", func() {
 		Expect(all(out[5])).To(Equal(all(numbered(3, 8, 9))))
 	})
 
-	It("Should start a count at a new domain and where a number falls", func() {
-		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3, 4, 5, 6)
-		a := append(
-			numbered(3, 5, 7),
-			append(numbered(4, 1, 3), numbered(3, 1, 4)...)...)
+	It("Should start a count at a new domain", func() {
+		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3)
+		a := append(numbered(3, 5, 7), numbered(4, 1, 3)...)
 		out := split.Contiguous(fr, []telem.Alignments{a, a})
-		want := append(
-			numbered(3, 5, 6),
-			append(numbered(4, 1, 2), numbered(3, 1, 2)...)...)
+		want := append(numbered(3, 5, 6), numbered(4, 1, 2)...)
 		Expect(all(out[0])).To(Equal(all(want)))
+	})
+
+	It("Should keep a repeated number, whose samples have one stamp", func() {
+		// A converted clock can hold a stamp more than once.
+		fr := timed(framer.Frame{}, value, clock, 0, 1, 1, 2)
+		a := append(numbered(3, 5, 7), numbered(3, 7, 9)...)
+		alignments := split.Contiguous(fr, []telem.Alignments{a, a})
+		Expect(all(alignments[0])).
+			To(Equal(all(append(numbered(3, 5, 6), numbered(3, 7, 8)...))))
+		out := split.Apart(fr, alignments)
+		Expect(out.Get(value).Series).To(HaveLen(2))
+		times := out.Get(clock).Series
+		Expect(times).To(HaveLen(2))
+		Expect(times[0].ValueAt[telem.TimeStamp](1)).
+			To(Equal(times[1].ValueAt[telem.TimeStamp](0)))
 	})
 
 	It("Should keep nil for a series with its own alignments", func() {

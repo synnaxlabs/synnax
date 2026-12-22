@@ -1917,6 +1917,16 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(seek()).To(BeTrue())
 					for move(iterator.AutoSpan) {
 						fr := iter.Value()
+						if reduction.Variant != nil {
+							// A stride leaves a series with none of its samples empty.
+							var filled framer.Frame
+							for key, s := range fr.Entries() {
+								if s.Len() > 0 {
+									filled = filled.Append(key, s)
+								}
+							}
+							fr = filled
+						}
 						for i, ch := range calcs {
 							// outputsOf takes the stamps from the times of the frame.
 							got := outputsOf(ch, fr)
@@ -2536,6 +2546,169 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(out[calc.Key()][1].Unmarshal[string]()).To(Equal(words[4:8]))
 				Expect(out[calc.Key()][2].Unmarshal[string]()).To(Equal(words[8:]))
 			},
+		)
+	})
+	Describe("Reduced reads of two calculations on one clock", func() {
+		const n, limit = 600, 20
+		every := func(first, step float64) []float64 {
+			var out []float64
+			for s := first; s <= n; s += step {
+				out = append(out, s)
+			}
+			return out
+		}
+		// createBoth returns two calculations on one clock with an output each second:
+		// lead, and one that multiplies it by an input with the stamps other. The clock
+		// is one of their own when own is true, or else a stored one. With gap, the
+		// inputs have two samples each second, and the first input has none for a
+		// while,
+		// so the clock leaves its stretch and comes back to it.
+		createBoth := func(
+			ctx SpecContext,
+			prefix string,
+			own, gap bool,
+			other []float64,
+		) (lead, second channel.Channel) {
+			GinkgoHelper()
+			first, next := every(1, 1), every(1, 1)
+			if gap {
+				first = slices.DeleteFunc(every(1, 0.5), func(s float64) bool {
+					return s > 200 && s < 400
+				})
+				next = every(1.25, 0.5)
+			}
+			a, _ := create(ctx, prefix+"_a", first, seconds)
+			calc := calctestutil.Calculation{
+				Name:       prefix + "_lead",
+				Expression: "return " + prefix + "_a * 2",
+			}
+			if own {
+				create(ctx, prefix+"_b", next, tens)
+				calc.Expression = "return " + prefix + "_a + " + prefix + "_b"
+			} else {
+				calc.Primary = new(a.Key())
+			}
+			lead = MustSucceed(creator.Create(ctx, calc))
+			create(ctx, prefix+"_e", other, tens)
+			second = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       prefix + "_second",
+				Expression: "return " + lead.Name + " * " + prefix + "_e",
+				Primary:    new(lead.Key()),
+			}))
+			return lead, second
+		}
+		readAll := func(
+			ctx SpecContext,
+			chunk int64,
+			reduction telem.Reduction,
+			calcs ...channel.Channel,
+		) framer.Frame {
+			GinkgoHelper()
+			cfg := iterator.Config{
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: chunk,
+				Reduction: reduction,
+			}
+			for _, ch := range calcs {
+				cfg.Keys = append(cfg.Keys, ch.Key())
+			}
+			iter := MustSucceed(iteratorSvc.Open(ctx, cfg))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			return fr
+		}
+		reduction := telem.Reduction{Variant: telem.LimitReduction{
+			Aggregation: telem.AggregationMinMax,
+			PointLimit:  limit,
+		}}
+		// numbersOf returns the alignment of each sample or point of key in fr.
+		numbersOf := func(fr framer.Frame, key channel.Key) []telem.Alignment {
+			var out []telem.Alignment
+			for _, s := range fr.Get(key).Series {
+				for i := range uint32(s.Len()) {
+					out = append(out, s.Alignment.AddSamples(i*s.Multiple()))
+				}
+			}
+			return out
+		}
+
+		DescribeTable("Should start the groups of both at the same alignments",
+			func(ctx SpecContext, prefix string, own, gap, together bool) {
+				lead, second := createBoth(ctx, prefix, own, gap, every(250.5, 1))
+				var first, other framer.Frame
+				if together {
+					first = readAll(ctx, 0, reduction, lead, second)
+					other = first
+				} else {
+					first = readAll(ctx, 0, reduction, lead)
+					other = readAll(ctx, 0, reduction, second)
+				}
+				points := numbersOf(other, second.Key())
+				Expect(len(points)).To(BeNumerically(">", 8))
+				Expect(numbersOf(first, lead.Key())).To(ContainElements(points))
+			},
+			Entry("in one read of a clock of their own",
+				"phase_own_one", true, false, true),
+			Entry("in two reads of a clock of their own",
+				"phase_own_two", true, false, false),
+			Entry("in one read of a clock that comes back to a stretch",
+				"phase_gap_one", true, true, true),
+			Entry("in two reads of a clock that comes back to a stretch",
+				"phase_gap_two", true, true, false),
+			Entry("in one read of a stored clock",
+				"phase_stored_one", false, false, true),
+			Entry("in two reads of a stored clock",
+				"phase_stored_two", false, false, false),
+		)
+
+		DescribeTable("Should give each group of both the times of its samples",
+			func(ctx SpecContext, prefix string, own bool, other []float64) {
+				lead, second := createBoth(ctx, prefix, own, false, other)
+				full := readAll(ctx, 0, telem.Reduction{}, lead)
+				numbers := numbersOf(full, lead.Key())
+				var stamps []telem.TimeStamp
+				for _, s := range full.TimeOf(lead.Key()).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+				}
+				Expect(stamps).To(HaveLen(n))
+				fr := readAll(ctx, 7, reduction, lead, second)
+				for _, ch := range []channel.Channel{lead, second} {
+					values, times := fr.Get(ch.Key()).Series, fr.TimeOf(ch.Key()).Series
+					Expect(times).To(HaveLen(len(values)), ch.Name)
+					for i, s := range values {
+						Expect(
+							times[i].AlignmentBounds(),
+						).To(Equal(s.AlignmentBounds()))
+						at := times[i].Unmarshal[telem.TimeStamp]()
+						for k := 0; k+1 < len(at); k += 2 {
+							start := s.Alignment.AddSamples(uint32(k) * s.Multiple())
+							end := start.AddSamples(2 * s.Multiple())
+							from, _ := slices.BinarySearch(numbers, start)
+							to, _ := slices.BinarySearch(numbers, end)
+							if ch.Key() == second.Key() && i == 0 && k == 0 {
+								// The second calculation can start inside its first
+								// group.
+								Expect(at[0]).To(BeNumerically(">=", stamps[from]))
+								Expect(at[1]).To(BeNumerically("<=", stamps[to-1]))
+								continue
+							}
+							Expect(at[k:k+2]).To(Equal([]telem.TimeStamp{
+								stamps[from], stamps[to-1],
+							}), "%s, group %d of series %d", ch.Name, k/2, i)
+						}
+					}
+				}
+			},
+			Entry("when the second starts late on a clock of their own",
+				"times_own_late", true, every(250.5, 1)),
+			Entry("when the second is behind on a clock of their own",
+				"times_own_behind", true, every(1, 0.25)),
+			Entry("when the second starts late on a stored clock",
+				"times_stored_late", false, every(250.5, 1)),
+			Entry("when the second is behind on a stored clock",
+				"times_stored_behind", false, every(1, 0.25)),
 		)
 	})
 })

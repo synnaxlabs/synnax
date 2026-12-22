@@ -30,7 +30,25 @@ type numbers struct {
 // stretch is a stretch of outputs that the calculators see from seen on.
 type stretch struct {
 	seen telem.Alignment
+	// visit is the First of the Visit that the outputs belong to.
+	visit telem.Alignment
 	telem.AlignmentStretch
+}
+
+// before reports whether an output at a continues the visit of s.
+func (s *stretch) before(a telem.Alignment) bool {
+	return a.DomainIndex() == s.First.DomainIndex() &&
+		a > s.First+telem.Alignment(s.Count-1)*s.Step
+}
+
+// Visit is a part of a series whose samples the clock gave in one stay in a domain,
+// with no output in another domain between them.
+type Visit struct {
+	// First is the alignment of the first output of the stay in the bounds of the
+	// read. It is the same for every calculation on the clock.
+	First telem.Alignment
+	// Count is the number of samples.
+	Count int
 }
 
 // give adds outputs and returns what the calculators see at the first.
@@ -43,27 +61,47 @@ func (n *numbers) give(outputs telem.Alignments) telem.Alignment {
 	seen := n.next
 	for _, s := range outputs {
 		if last := len(n.stretches) - 1; last < 0 || !n.stretches[last].Extend(s) {
-			n.stretches = append(
-				n.stretches,
-				stretch{seen: n.next, AlignmentStretch: s},
-			)
+			next := stretch{seen: n.next, visit: s.First, AlignmentStretch: s}
+			if last >= 0 && n.stretches[last].before(s.First) {
+				next.visit = n.stretches[last].visit
+			}
+			n.stretches = append(n.stretches, next)
 		}
 		n.next += telem.Alignment(s.Count)
 	}
 	return seen
 }
 
-// given returns the alignments of the samples of s. The calculators must have seen
-// every sample of s.
-func (n *numbers) given(s telem.Series) telem.Alignments {
+// at returns the position of the stretch of the output that the calculators see at
+// seen.
+func (n *numbers) at(seen telem.Alignment) int {
+	return sort.Search(len(n.stretches), func(k int) bool {
+		return n.stretches[k].seen > seen
+	}) - 1
+}
+
+// start makes the output that the calculators see at seen the first one of its visit.
+func (n *numbers) start(seen telem.Alignment) {
 	var (
-		out   telem.Alignments
-		step  = telem.Alignment(s.Multiple())
-		count = int(s.Len())
-		seen  = s.Alignment
-		at    = sort.Search(len(n.stretches), func(k int) bool {
-			return n.stretches[k].seen > seen
-		}) - 1
+		at    = n.at(seen)
+		in    = n.stretches[at]
+		first = in.First + (seen-in.seen)*in.Step
+	)
+	for ; at < len(n.stretches) && n.stretches[at].visit == in.visit; at++ {
+		n.stretches[at].visit = first
+	}
+}
+
+// given returns the alignments of the samples of s, and their visits. The calculators
+// must have seen every sample of s. No stretch of the alignments is of two visits.
+func (n *numbers) given(s telem.Series) (telem.Alignments, []Visit) {
+	var (
+		out    telem.Alignments
+		visits []Visit
+		step   = telem.Alignment(s.Multiple())
+		count  = int(s.Len())
+		seen   = s.Alignment
+		at     = n.at(seen)
 	)
 	for ; count > 0; at++ {
 		in := n.stretches[at]
@@ -73,15 +111,22 @@ func (n *numbers) given(s telem.Series) telem.Alignments {
 			continue
 		}
 		held = min(held, count)
-		out = out.Append(telem.AlignmentStretch{
+		next := telem.AlignmentStretch{
 			First: in.First + (seen-in.seen)*in.Step,
 			Step:  step * in.Step,
 			Count: held,
-		})
+		}
+		if last := len(visits) - 1; last >= 0 && visits[last].First == in.visit {
+			visits[last].Count += held
+			out = out.Append(next)
+		} else {
+			visits = append(visits, Visit{First: in.visit, Count: held})
+			out = append(out, next)
+		}
 		seen += telem.Alignment(held) * step
 		count -= held
 	}
-	return out
+	return out, visits
 }
 
 // give is the Give of the join of a calculation with the clock own.
@@ -117,28 +162,67 @@ func (k *TimeKeys) given(s telem.Series) telem.Alignments {
 	if !ok {
 		return nil
 	}
-	return n.given(s)
+	alignments, _ := n.given(s)
+	return alignments
+}
+
+// Start makes the first output at or after start in the raw series of fr from position
+// from on the first one of its visit in the read. The series are those that the last
+// Next of the calculation of clock wrote. It returns false when clock has no such
+// output there.
+func (k *TimeKeys) Start(
+	clock uint32,
+	fr framer.Frame,
+	from int,
+	start telem.TimeStamp,
+) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	n, ok := k.mu.numbers[clock]
+	if !ok {
+		return false
+	}
+	for i := from; i < len(fr.RawKeys()); i++ {
+		if uint32(fr.RawKeyAt(i)) != clock || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		var (
+			t     = fr.RawSeriesAt(i)
+			count = int(t.Len())
+			first = sort.Search(count, func(k int) bool {
+				return t.ValueAt[telem.TimeStamp](k) >= start
+			})
+		)
+		if first < count {
+			n.start(t.Alignment.AddSamples(uint32(first)))
+			return true
+		}
+	}
+	return false
 }
 
 // Alignments returns the alignments of the samples of each raw series of fr, which
-// calculators of a history read that share k wrote. A series whose own alignments hold
-// has nil.
-func (k *TimeKeys) Alignments(fr framer.Frame) []telem.Alignments {
+// calculators of a history read that share k wrote, and their visits. A series whose
+// own alignments hold has nil.
+func (k *TimeKeys) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(k.mu.numbers) == 0 {
-		return nil
+		return nil, nil
 	}
-	out := make([]telem.Alignments, len(fr.RawKeys()))
+	var (
+		alignments = make([]telem.Alignments, len(fr.RawKeys()))
+		visits     = make([][]Visit, len(fr.RawKeys()))
+	)
 	for i, s := range fr.RawSeries() {
 		if fr.ShouldExcludeRaw(i) || len(s.Data) == 0 {
 			continue
 		}
 		if n, ok := k.mu.numbers[s.Clock]; ok {
-			out[i] = n.given(s)
+			alignments[i], visits[i] = n.given(s)
 		}
 	}
-	return out
+	return alignments, visits
 }
 
 // Sum returns the sum of the values that of gives for the clocks of the stored samples

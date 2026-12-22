@@ -230,7 +230,7 @@ func addCalculationSegments(
 	routeInletsTo = "calculation"
 	p.SetSegment(routeInletsTo, calcs)
 	if sizer != nil {
-		r := newReducer(sizer.limit.Aggregation, sizes, calcs.timeKeys)
+		r := newReducer(sizer, sizes, calcs.timeKeys)
 		p.SetSegment("reducer", r)
 		p.MustConnect[paced](routeInletsTo, "reducer", 25)
 		p.SetSegment("planner", newRequestPlanner(sizer, r))
@@ -467,11 +467,9 @@ func timeKey(ch channel.Channel) channel.Key {
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
 // follows its own index, or the clocks of its own segments when it has none. A
 // calculated channel follows the concrete channel at the end of its chain of primary
-// inputs, and so do the stamps under the clock of that channel, since they time the
-// output. A calculated channel whose chain ends at a calculation with no primary
-// follows every concrete channel under that calculation, and so do the stamps under the
-// clock of its own that the calculation can have. modules holds the calculations of the
-// read.
+// inputs. A calculated channel whose chain ends at a calculation with no primary
+// follows every concrete channel under that calculation. modules holds the calculations
+// of the read.
 func (s *Service) newGroupSizer(
 	limit telem.LimitReduction,
 	requested []channel.Channel,
@@ -492,9 +490,7 @@ func (s *Service) newGroupSizer(
 	for _, ch := range requested {
 		if !calcGraph.Contains(ch.Key()) {
 			if !ch.Virtual {
-				idx := timeKey(ch)
-				indexes[ch.Key()] = []channel.Key{idx}
-				indexes[idx] = []channel.Key{idx}
+				indexes[ch.Key()] = []channel.Key{timeKey(ch)}
 			}
 			continue
 		}
@@ -504,7 +500,6 @@ func (s *Service) newGroupSizer(
 		}
 		if idx, ok := baseIndexes[source]; ok {
 			indexes[ch.Key()] = []channel.Key{idx}
-			indexes[idx] = []channel.Key{idx}
 			continue
 		}
 		baseKeys, err := calcGraph.BaseKeys(source)
@@ -518,9 +513,6 @@ func (s *Service) newGroupSizer(
 			}
 		}
 		indexes[ch.Key()] = calcIndexes
-		if own := byOutput[source].Clock; own != 0 {
-			indexes[own] = calcIndexes
-		}
 	}
 	return &groupSizer{
 		framer:  s.cfg.Framer,

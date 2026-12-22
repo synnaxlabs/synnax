@@ -37,14 +37,14 @@ import (
 type groupSizer struct {
 	framer *framer.Service
 	limit  telem.LimitReduction
-	// indexes maps each output channel to the index channels its group size follows.
+	// indexes maps each channel of the read to the index channels its group size
+	// follows.
 	indexes map[channel.Key][]channel.Key
 }
 
 // groupSizes holds the group sizes of a reduced read.
 type groupSizes struct {
-	// channels holds the size of each output channel, and of each clock that times a
-	// channel with no index.
+	// channels holds the size of each output channel.
 	channels map[channel.Key]uint32
 	// decimated holds the size that storage picks for each clock when it decimates.
 	decimated map[channel.Key]uint32
@@ -66,13 +66,6 @@ func (g *groupSizer) resolve(
 			size = max(size, decimated[idx])
 		}
 		sizes[key] = g.limit.Aggregation.GroupSize(size)
-	}
-	// The read of a channel with no index holds the stamps of its clocks, which no
-	// output names.
-	for key, size := range decimated {
-		if _, ok := g.indexes[key]; !ok {
-			sizes[key] = g.limit.Aggregation.GroupSize(size)
-		}
 	}
 	return groupSizes{channels: sizes, decimated: decimated}, nil
 }
@@ -124,10 +117,15 @@ func (g *groupSizer) decimate(
 // points of a group cut between the two responses. A read split into chunks therefore
 // reduces the same as one read. The reducer sends the waiting series before any
 // response that is not data.
+//
+// The stamps of a series reduce with it, so channels on one clock can have samples at
+// other places of it.
 type reducer struct {
 	confluence.AbstractUnarySink[paced]
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
+	// indexes is that of the group sizer. Its keys are the channels of the read.
+	indexes map[channel.Key][]channel.Key
 	// timeKeys holds what the alignments on the clocks of calculations count.
 	timeKeys *calculator.TimeKeys
 	// groupSizes holds the group sizes. The request path replaces them before it
@@ -136,88 +134,147 @@ type reducer struct {
 	groupSizes atomic.Pointer[groupSizes]
 	// waiting holds the last reduced series of each channel.
 	waiting map[channel.Key]waitingSeries
+	// order holds the keys of waiting in the order in which they began to wait.
+	order []channel.Key
+}
+
+// samples are samples of a channel to reduce.
+type samples struct {
+	key            channel.Key
+	values, stamps telem.Series
+	// timed is true when the read takes the stamps. It takes those of a clock that it
+	// names as a channel of its own instead.
+	timed bool
+	at    telem.Alignments
+	// visit is an alignment at which a group starts. Samples with another one are not
+	// the next of these. It is the First of the visit of samples on the clock of a
+	// calculation, or else the start of the domain.
+	visit telem.Alignment
+}
+
+// points is a reduced series.
+type points struct {
+	telem.Series
+	// head and tail summarize the first and the last group of the series when it holds
+	// only a part of them.
+	head, tail *telem.Group
+}
+
+// absorb has p take the points of the group that p and next each hold a part of. It
+// returns true when next has no other points. Then next becomes the whole series.
+func (p *points) absorb(next *points) bool {
+	var merged telem.Group
+	p.Series, next.Series, merged = p.AbsorbNext(next.Series, *p.tail, *next.head)
+	if next.Len() > 0 {
+		return false
+	}
+	if next.tail != nil {
+		next.tail = &merged
+	}
+	next.Series = p.Series
+	return true
 }
 
 // waitingSeries is a reduced series that waits for the series after it.
 type waitingSeries struct {
-	series telem.Series
-	// tail summarizes the last group of the series when the series holds only part of
-	// it.
-	tail *telem.Group
-	// tailStart is the stamp of the first sample of tail, for a series on the clock of
-	// a calculation.
+	values points
+	// stamps holds the points of the stamps when timed is true.
+	stamps points
+	timed  bool
+	// tailStart is the stamp of the first sample of the last group, when the series
+	// holds only a part of it and own is true.
 	tailStart telem.TimeStamp
 	// own is true for a series on the clock of a calculation.
 	own bool
-	// shift is the place of the first sample of the stretch in a group that starts at
-	// a multiple of the group size, for a series on the clock of a calculation.
-	shift uint32
+	// visit is that of the samples.
+	visit telem.Alignment
 	// end is the alignment past the last sample that the series stands for.
 	end telem.Alignment
 }
 
-// waitOf returns the wait of samples of key on clock that start at the alignment first
-// and reduce in groups of size, without its reduced series and its end. It also reports
-// whether they are the next samples of the stretch that prev ends with. prev is nil
-// when no series waits.
-func waitOf(
-	key, clock channel.Key,
-	first telem.Alignment,
-	size uint32,
-	prev *waitingSeries,
-) (w waitingSeries, continues bool) {
-	w.own = compiler.IsOwnClock(key) || compiler.IsOwnClock(clock)
-	continues = prev != nil &&
-		first.DomainIndex() == prev.end.DomainIndex() && first >= prev.end
-	switch {
-	case !w.own:
-	case continues:
-		w.shift = prev.shift
-	default:
-		// The groups of a stretch start at its first sample.
-		w.shift = first.SampleIndex() % size
+// cutLast returns the points of s before the last group of w, and those of the group.
+// s holds the values or the stamps of w, which has only a part of the group.
+func (w *waitingSeries) cutLast(
+	s telem.Series,
+	perGroup int64,
+) (before, last telem.Series) {
+	density := int64(s.DataType.Density())
+	before, last = s, s
+	whole := int64(len(s.Data)) - perGroup*density
+	before.Data = s.Data[:whole:whole]
+	if whole > 0 {
+		before.TimeRange.End = w.tailStart
+		last.Data, last.TimeRange.Start = s.Data[whole:], w.tailStart
+		last.Alignment = w.values.tail.Start()
 	}
-	return w, continues
+	count := uint32(w.end - last.Alignment)
+	if last.Len() > int64(count) {
+		// The two points of a group of one sample are equal.
+		last.Data = last.Data[:int64(count)*density]
+	}
+	last.AlignmentMultiple = min(s.Multiple(), count/uint32(last.Len()))
+	return before, last
 }
 
-// appendLast appends the series of w to out when no series continues it. The clock of a
-// calculation can leave a stretch in the middle of a group and come back to it later,
+// reducedFrame is a frame of reduced series, each with its stamps.
+type reducedFrame struct {
+	framer.Frame
+	times set.Set[timePart]
+}
+
+// timePart names a series of stamps in a frame.
+type timePart struct {
+	clock  uint32
+	bounds telem.AlignmentBounds
+}
+
+func newReducedFrame(count int) *reducedFrame {
+	return &reducedFrame{Frame: frame.Alloc(count), times: make(set.Set[timePart])}
+}
+
+// add adds values, a series of key, and its stamps, which are empty when the read does
+// not take them. It leaves out stamps for alignments that f has stamps for already.
+func (f *reducedFrame) add(key channel.Key, values, stamps telem.Series) {
+	f.Frame = f.Append(key, values)
+	part := timePart{clock: values.Clock, bounds: values.AlignmentBounds()}
+	if len(stamps.Data) == 0 || f.times.Contains(part) {
+		return
+	}
+	f.times.Add(part)
+	f.Frame = f.Append(channel.Key(values.Clock), stamps)
+}
+
+// addLast adds the series of key that w holds when no series continues it. The clock of
+// a calculation can leave a stretch in the middle of a group and come back to it later,
 // so there the points of that group are a series of their own, and take no alignment
 // past the last sample.
-func (r *reducer) appendLast(
-	out framer.Frame,
-	key channel.Key,
-	w waitingSeries,
-) framer.Frame {
-	s := w.series
-	if !w.own || w.tail == nil {
-		return out.Append(key, s)
+func (r *reducer) addLast(out *reducedFrame, key channel.Key, w waitingSeries) {
+	if !w.own || w.values.tail == nil {
+		out.add(key, w.values.Series, w.stamps.Series)
+		return
 	}
-	size := int(r.aggregation.PointsPerGroup()) * int(s.DataType.Density())
-	if whole := len(s.Data) - size; whole > 0 {
-		before := s
-		before.Data = s.Data[:whole:whole]
-		before.TimeRange.End = w.tailStart
-		out = out.Append(key, before)
-		s.Data, s.TimeRange.Start = s.Data[whole:], w.tailStart
-		s.Alignment = w.tail.Start()
+	var (
+		perGroup             = r.aggregation.PointsPerGroup()
+		before, last         = w.cutLast(w.values.Series, perGroup)
+		beforeStamps, stamps telem.Series
+	)
+	if w.timed {
+		beforeStamps, stamps = w.cutLast(w.stamps.Series, perGroup)
 	}
-	samples := uint32(w.end - s.Alignment)
-	if s.Len() > int64(samples) {
-		// The two points of a group of one sample are equal.
-		s.Data = s.Data[:int64(samples)*int64(s.DataType.Density())]
+	if len(before.Data) > 0 {
+		out.add(key, before, beforeStamps)
 	}
-	s.AlignmentMultiple = min(s.Multiple(), samples/uint32(s.Len()))
-	return out.Append(key, s)
+	out.add(key, last, stamps)
 }
 
 func newReducer(
-	agg telem.Aggregation,
+	sizer *groupSizer,
 	sizes groupSizes,
 	timeKeys *calculator.TimeKeys,
 ) *reducer {
 	r := &reducer{
-		aggregation: agg,
+		aggregation: sizer.limit.Aggregation,
+		indexes:     sizer.indexes,
 		timeKeys:    timeKeys,
 		waiting:     make(map[channel.Key]waitingSeries),
 	}
@@ -283,177 +340,201 @@ func (r *reducer) process(ctx context.Context, res paced) error {
 // reduce reduces the series of res and returns the series that no longer wait.
 func (r *reducer) reduce(res paced) (framer.Frame, error) {
 	var (
-		fr         = res.Frame
-		alignments = res.alignments
-		sizes      = r.groupSizes.Load().channels
-		out        = frame.Alloc(fr.Count())
-		times      []telem.Series
-	)
-	if alignments != nil {
+		fr    = res.Frame
 		times = fr.Times()
-	}
+		sizes = r.groupSizes.Load().channels
+		out   = newReducedFrame(fr.Count())
+	)
 	for i, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) || slices.Contains(res.hidden, key) {
+		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		s := fr.RawSeriesAt(i)
-		if alignments != nil && alignments[i] != nil {
-			out = r.reduceOutputs(out, key, s, times[i], alignments[i])
+		var (
+			in       = samples{key: key, values: fr.RawSeriesAt(i), stamps: times[i]}
+			clock    = channel.Key(in.values.Clock)
+			_, named = r.indexes[clock]
+		)
+		if key == clock && !named {
+			// The stamps go with the values that they time.
+			continue
+		}
+		in.timed = !named && in.stamps.DataType != "" &&
+			!slices.Contains(res.hidden, clock)
+		if res.alignments != nil && res.alignments[i] != nil {
+			in.at = res.alignments[i]
+			r.reduceOutputs(out, in, res.visits[i])
 			continue
 		}
 		size, ok := sizes[key]
 		if !ok {
 			return framer.Frame{}, errors.Newf("no group size for channel %v", key)
 		}
-		if size < 2 || !telem.Reducible(s.DataType) {
-			out = r.release(out, key).Append(key, s)
+		if size < 2 || !telem.Reducible(in.values.DataType) {
+			r.release(out, key)
+			if !in.timed {
+				in.stamps = telem.Series{}
+			}
+			out.add(key, in.values, in.stamps)
 			continue
 		}
 		// An empty series would end the wait of the series before it.
-		if s.Len() > 0 {
-			out = r.reduceSeries(out, key, s, telem.Series{}, telem.Alignments{{
-				First: s.Alignment,
-				Step:  1,
-				Count: int(s.Len()),
-			}}, size)
+		if count := in.values.Len(); count > 0 {
+			first := in.values.Alignment
+			in.at = telem.Alignments{{First: first, Step: 1, Count: int(count)}}
+			in.visit = telem.NewAlignment(first.DomainIndex(), 0)
+			r.reduceSeries(out, in, size)
 		}
 	}
-	return out, nil
+	return out.Frame, nil
 }
 
-// release appends the waiting series of key to out, for a series after it that does not
+// release adds the waiting series of key to out, for a series after it that does not
 // reduce.
-func (r *reducer) release(out framer.Frame, key channel.Key) framer.Frame {
+func (r *reducer) release(out *reducedFrame, key channel.Key) {
 	if prev, ok := r.waiting[key]; ok {
-		out = r.appendLast(out, key, prev)
+		r.addLast(out, key, prev)
 		delete(r.waiting, key)
+		r.order = slices.DeleteFunc(r.order, func(k channel.Key) bool {
+			return k == key
+		})
 	}
-	return out
 }
 
-// reduceOutputs reduces s, the outputs of a calculation on a clock of its own or their
-// stamps, and appends the series of key that no longer wait to out. t holds the stamps
-// of the outputs and at their alignments. The outputs of each domain have a group size
-// of their own.
+// reduceOutputs reduces in, outputs of a calculation on the clock of one, and adds the
+// series of its channel that no longer wait to out. visits holds the visits of the
+// samples. The outputs of each domain have a group size of their own.
 func (r *reducer) reduceOutputs(
-	out framer.Frame,
-	key channel.Key,
-	s, t telem.Series,
-	at telem.Alignments,
-) framer.Frame {
-	for len(at) > 0 {
-		var (
-			domain = at[0].First.DomainIndex()
-			// n and count are the stretches and the samples in domain.
-			n, count int
-		)
-		for n < len(at) && at[n].First.DomainIndex() == domain {
-			count += at[n].Count
-			n++
+	out *reducedFrame,
+	in samples,
+	visits []calculator.Visit,
+) {
+	rest := in
+	for i, visit := range visits {
+		in, in.visit = rest, visit.First
+		stretches := 0
+		for count := 0; count < visit.Count; stretches++ {
+			count += in.at[stretches].Count
 		}
-		part, piece, stamps := at[:n], s, t
-		at = at[n:]
-		if len(at) > 0 {
-			next := t.ValueAt[telem.TimeStamp](count)
-			piece, s = split.Cut(s, count, next)
-			stamps, t = split.Cut(t, count, next)
-			end := stamps.ValueAt[telem.TimeStamp](count-1) + 1
-			piece.TimeRange.End, stamps.TimeRange.End = end, end
+		in.at, rest.at = rest.at[:stretches], rest.at[stretches:]
+		if i < len(visits)-1 {
+			next := in.stamps.ValueAt[telem.TimeStamp](visit.Count)
+			in.values, rest.values = split.Cut(in.values, visit.Count, next)
+			in.stamps, rest.stamps = split.Cut(in.stamps, visit.Count, next)
+			end := in.stamps.ValueAt[telem.TimeStamp](visit.Count-1) + 1
+			in.values.TimeRange.End, in.stamps.TimeRange.End = end, end
 		}
-		size := r.sizeAt(piece.Clock, domain)
-		if size >= 2 && telem.Reducible(s.DataType) {
-			out = r.reduceSeries(out, key, piece, stamps, part, size)
+		size := r.sizeAt(in.values.Clock, visit.First.DomainIndex())
+		if size >= 2 && telem.Reducible(in.values.DataType) {
+			r.reduceSeries(out, in, size)
 			continue
 		}
-		out = r.release(out, key)
-		for _, whole := range split.AppendPieces(nil, piece, stamps, part) {
-			out = out.Append(key, whole)
-		}
-	}
-	return out
-}
-
-// reduceSeries reduces s, which has the stamps t and the alignments of at, in groups of
-// size, and appends the series of key that no longer wait to out. It does not use t for
-// a series that is on no clock of a calculation and whose alignments follow each other.
-func (r *reducer) reduceSeries(
-	out framer.Frame,
-	key channel.Key,
-	s, t telem.Series,
-	at telem.Alignments,
-	size uint32,
-) framer.Frame {
-	for {
-		var prev *waitingSeries
-		if held, ok := r.waiting[key]; ok {
-			prev = &held
-		}
-		var (
-			w, continues = waitOf(key, channel.Key(s.Clock), at[0].First, size, prev)
-			last         telem.Alignment
-			more         bool
-		)
-		next, count, head, tail := s.ReduceCutAt(r.aggregation, size, w.shift, at)
-		if w.own && tail != nil {
-			w.tailStart = t.ValueAt[telem.TimeStamp](count - int(tail.Len()))
-		}
-		last, at = at.Take(count)
-		if w.end, more = last+1, len(at) > 0; more {
-			_, s = split.Cut(s, count, t.ValueAt[telem.TimeStamp](count))
-			next.TimeRange.End = t.ValueAt[telem.TimeStamp](count-1) + 1
-			_, t = split.Cut(t, count, s.TimeRange.Start)
-		}
-		out = r.wait(out, key, next, head, tail, w, continues && prev != nil)
-		if !more {
-			return out
-		}
-	}
-}
-
-// wait has next, a reduced series of key with the wait w, wait in place of the waiting
-// series, which it appends to out unless next becomes a part of it. head and tail are
-// those of next, and continues is as in waitOf.
-func (r *reducer) wait(
-	out framer.Frame,
-	key channel.Key,
-	next telem.Series,
-	head, tail *telem.Group,
-	w waitingSeries,
-	continues bool,
-) framer.Frame {
-	prev, waits := r.waiting[key]
-	if waits && (continues || !w.own) && prev.tail != nil && head != nil &&
-		prev.tail.Start() == head.Start() &&
-		prev.series.DataType == next.DataType {
-		var merged telem.Group
-		prev.series, next, merged = prev.series.AbsorbNext(next, *prev.tail, *head)
-		if next.Len() == 0 {
-			if tail != nil {
-				tail, w.tailStart = &merged, prev.tailStart
+		r.release(out, in.key)
+		var stamps telem.Series
+		pieces := split.AppendPieces(nil, in.stamps, in.stamps, in.at)
+		for k, s := range split.AppendPieces(nil, in.values, in.stamps, in.at) {
+			if in.timed {
+				stamps = pieces[k]
 			}
-			next, waits = prev.series, false
+			out.add(in.key, s, stamps)
 		}
 	}
-	switch {
-	case !waits:
-	case continues:
-		out = out.Append(key, prev.series)
-	default:
-		out = r.appendLast(out, key, prev)
+}
+
+// reduceSeries reduces in in groups of size, and adds the series of its channel that no
+// longer wait to out. It needs the stamps of in only when in is timed or on the clock
+// of a calculation.
+func (r *reducer) reduceSeries(out *reducedFrame, in samples, size uint32) {
+	for {
+		var (
+			last  telem.Alignment
+			count int
+			shift = in.visit.SampleIndex() % size
+			first = in.at[0].First
+			w     = waitingSeries{
+				timed: in.timed,
+				own:   compiler.IsOwnClock(channel.Key(in.values.Clock)),
+				visit: in.visit,
+			}
+		)
+		w.values.Series, count, w.values.head, w.values.tail = in.values.
+			ReduceCutAt(r.aggregation, size, shift, in.at)
+		if in.timed {
+			w.stamps.Series, _, w.stamps.head, w.stamps.tail = in.stamps.
+				ReduceCutAt(r.aggregation, size, shift, in.at)
+		}
+		if w.own && w.values.tail != nil {
+			w.tailStart = in.stamps.
+				ValueAt[telem.TimeStamp](count - int(w.values.tail.Len()))
+		}
+		last, in.at = in.at.Take(count)
+		w.end = last + 1
+		more := len(in.at) > 0
+		if more {
+			var (
+				next = in.stamps.ValueAt[telem.TimeStamp](count)
+				end  = in.stamps.ValueAt[telem.TimeStamp](count-1) + 1
+			)
+			_, in.values = split.Cut(in.values, count, next)
+			_, in.stamps = split.Cut(in.stamps, count, next)
+			w.values.TimeRange.End, w.stamps.TimeRange.End = end, end
+		}
+		r.wait(out, in.key, first, w)
+		if !more {
+			return
+		}
 	}
-	w.series, w.tail = next, tail
+}
+
+// wait has w, a reduced series of key whose first sample is at first, wait in place of
+// the waiting series, which it adds to out unless w becomes a part of it.
+func (r *reducer) wait(
+	out *reducedFrame,
+	key channel.Key,
+	first telem.Alignment,
+	w waitingSeries,
+) {
+	prev, waits := r.waiting[key]
+	if !waits {
+		r.order = append(r.order, key)
+		r.waiting[key] = w
+		return
+	}
+	var (
+		sameClock = prev.values.Clock == w.values.Clock
+		// continues is true when w holds the next samples of the stretch of prev.
+		continues = sameClock && prev.visit == w.visit && first >= prev.end
+	)
+	if (continues || (sameClock && !w.own)) && prev.timed == w.timed &&
+		prev.values.tail != nil && w.values.head != nil &&
+		prev.values.tail.Start() == w.values.head.Start() &&
+		prev.values.DataType == w.values.DataType {
+		whole := prev.values.absorb(&w.values)
+		if w.timed {
+			prev.stamps.absorb(&w.stamps)
+		}
+		if whole {
+			w.tailStart = prev.tailStart
+			r.waiting[key] = w
+			return
+		}
+	}
+	if continues {
+		out.add(key, prev.values.Series, prev.stamps.Series)
+	} else {
+		r.addLast(out, key, prev)
+	}
 	r.waiting[key] = w
-	return out
 }
 
 // flush returns and clears every waiting series.
 func (r *reducer) flush() framer.Frame {
-	out := frame.Alloc(len(r.waiting))
-	for key, w := range r.waiting {
-		out = r.appendLast(out, key, w)
+	out := newReducedFrame(len(r.waiting))
+	for _, key := range r.order {
+		r.addLast(out, key, r.waiting[key])
 	}
 	clear(r.waiting)
-	return out
+	r.order = r.order[:0]
+	return out.Frame
 }
 
 // requestPlanner adapts the requests of a reduced read that runs calculations. It
