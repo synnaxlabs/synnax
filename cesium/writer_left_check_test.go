@@ -186,9 +186,13 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 			}
 			expectMoved(ctx, late, 50*s, 50*s+1, 100*s)
 		},
-		Entry("from before the stored 100 s", 0*s, false),
-		Entry("from after the stored 100 s", 101*s, false),
-		Entry("from before the stored 100 s, with a handoff", 0*s, true),
-		Entry("from after the stored 100 s, with a handoff", 101*s, true),
+		// Only a writer that starts after the stored 100 s goes on with their segment.
+		// One with no start starts now.
+		Entry("that started before the stored 100 s", 1*s, false),
+		Entry("that started after the stored 100 s", 101*s, false),
+		Entry("that had no start", 0*s, false),
+		Entry("that started before the stored 100 s and handed off", 1*s, true),
+		Entry("that started after the stored 100 s and handed off", 101*s, true),
+		Entry("that had no start and handed off", 0*s, true),
 	)
 })
