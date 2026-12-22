@@ -126,15 +126,15 @@ func readPaced(j *join.Join, size int, inputs ...[]float64) join.Output {
 	}
 	last := inputs[0][len(inputs[0])-1]
 	for {
-		pick := -1
+		pick, found := 0, false
 		for i, in := range inputs {
 			done := next[i] == len(in) || (i != 0 && next[0] == len(inputs[0]) &&
 				newest[i] >= last)
-			if !done && (pick < 0 || newest[i] < newest[pick]) {
-				pick = i
+			if !done && (!found || newest[i] < newest[pick]) {
+				pick, found = i, true
 			}
 		}
-		if pick < 0 {
+		if !found {
 			break
 		}
 		end := min(next[pick]+size, len(inputs[pick]))
