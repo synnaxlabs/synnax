@@ -2683,12 +2683,13 @@ var _ = Describe("Task", func() {
 			)))).To(BeTrue())
 			Expect(holder.Close()).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{trig.Key()},
-				Start: telem.Now(),
+				Keys:           channel.Keys{trig.Key()},
+				Start:          telem.Now(),
+				ControlSubject: named("Trigger"),
 			}))
-			MustSucceed(w.Write(
+			Expect(MustSucceed(w.Write(
 				frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](2)),
-			))
+			))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			Eventually(func(g Gomega) {
 				values, _ := readStored(ctx, idx, data)
