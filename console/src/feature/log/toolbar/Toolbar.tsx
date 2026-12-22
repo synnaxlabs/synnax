@@ -54,7 +54,7 @@ const Internal = (): ReactElement => {
                 resourceID={log.resourceID(key)}
               />
             </Flex.Box>
-            <Tabs.Selector>
+            <Tabs.Selector sizing="content">
               <Tabs.Tab itemKey="channels">Channels</Tabs.Tab>
               <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
             </Tabs.Selector>

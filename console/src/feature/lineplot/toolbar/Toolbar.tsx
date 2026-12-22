@@ -78,7 +78,7 @@ const Internal = (): ReactElement => {
               />
             </Flex.Box>
             {hasUpdatePermission && (
-              <Tabs.Selector>
+              <Tabs.Selector sizing="content">
                 <Tabs.Tab itemKey="data">Data</Tabs.Tab>
                 <Tabs.Tab itemKey="lines">Lines</Tabs.Tab>
                 <Tabs.Tab itemKey="axes">Axes</Tabs.Tab>
