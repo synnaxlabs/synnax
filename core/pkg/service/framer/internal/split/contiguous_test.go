@@ -104,7 +104,8 @@ var _ = Describe("Contiguous", func() {
 			To(Equal(make([]telem.Alignments, 2)))
 	})
 
-	It("Should share no alignment between frames of one clock in order", func() {
+	It("Should give no alignment past its own, and share none between frames of one "+
+		"clock in order", func() {
 		r := rand.New(rand.NewPCG(1, 2))
 		for range 500 {
 			numbers, next := make([]uint32, 40), uint32(0)
@@ -126,6 +127,9 @@ var _ = Describe("Contiguous", func() {
 				Expect(got[0]).To(Equal(a[0].First))
 				Expect(got[0]).To(BeNumerically(">", last))
 				Expect(slices.IsSorted(got)).To(BeTrue())
+				for i, own := range all(a) {
+					Expect(got[i]).To(BeNumerically("<=", own))
+				}
 				last, from = got[len(got)-1], to
 			}
 		}
