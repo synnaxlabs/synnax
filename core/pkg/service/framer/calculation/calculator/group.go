@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,6 +23,11 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
+
+// missingSteps is how many steps must find an input missing, with no output between
+// them, before Group reports it. The first frames of a live open can lack an input that
+// is still starting.
+const missingSteps = 4
 
 type Status = calculation.Status
 
@@ -59,9 +63,9 @@ func (g Group) WriteTo() channel.Keys {
 // Next runs every calculator in the group on input, and returns the series that the
 // calculators wrote: their outputs and the time of each output under its clock. It
 // reports an error status for each calculator whose step fails, and a warning status
-// for each calculator whose step finds a set of stale inputs other than the one it
-// last reported. After a failed step or a stale input, it reports a success status on
-// each clean step with output until report saves the success.
+// that names the inputs with no value for each calculator that has given no output for
+// missingSteps steps because of them. After either, it reports a success status on each
+// clean step with output until report saves the success.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
@@ -74,7 +78,7 @@ func (g Group) Next(
 		from := len(shared.RawKeys())
 		next, changedLocal, err := c.Next(ctx, shared, shared)
 		if err != nil {
-			c.failed, c.stale = true, nil
+			c.failed, c.missing, c.waited = true, nil, 0
 			report(ctx, c.Channel().Key(), c.expression(), Status{
 				Name:        c.Channel().Name,
 				Variant:     status.VariantError,
@@ -85,20 +89,12 @@ func (g Group) Next(
 		}
 		shared = next
 		output = c.AppendWritten(output, shared, from)
-		stale := c.join.stale
-		if len(stale) > 0 && !sameInputs(stale, c.stale) && report(
-			ctx,
-			c.Channel().Key(),
-			c.expression(),
-			c.staleStatus(stale),
-		) {
-			c.stale = slices.Clone(stale)
-		}
 		if !changedLocal {
+			c.reportMissing(ctx, report)
 			continue
 		}
-		changed = true
-		if len(stale) == 0 && (c.failed || len(c.stale) > 0) && report(
+		changed, c.waited = true, 0
+		if (c.failed || len(c.missing) > 0) && report(
 			ctx,
 			c.Channel().Key(),
 			c.expression(),
@@ -108,7 +104,7 @@ func (g Group) Next(
 				Message: "Calculation running",
 			},
 		) {
-			c.failed, c.stale = false, nil
+			c.failed, c.missing = false, nil
 		}
 	}
 	return output, changed
@@ -138,42 +134,32 @@ func (c *Calculator) AppendWritten(out, fr framer.Frame, from int) framer.Frame 
 	return out
 }
 
-func sameInputs(a, b []join.Stale) bool {
-	return len(a) == len(b) && !slices.ContainsFunc(a, func(st join.Stale) bool {
-		return !slices.ContainsFunc(b, func(other join.Stale) bool {
-			return other.Input == st.Input
-		})
-	})
-}
-
-// staleStatus returns the status that reports the stale inputs of c.
-func (c *Calculator) staleStatus(stale []join.Stale) Status {
-	var description strings.Builder
-	for i, st := range stale {
-		if i > 0 {
-			description.WriteString(" ")
-		}
-		name := c.cfg.Module.JoinInputs[st.Input].Name
-		if st.Limit == 0 {
-			fmt.Fprintf(
-				&description,
-				"%s has no sample before the output's stamps.",
-				name,
-			)
-		} else {
-			fmt.Fprintf(
-				&description,
-				"%s has no sample within its hold limit of %s.",
-				name,
-				st.Limit,
-			)
-		}
+// reportMissing counts a step with no output that found an input missing, and from
+// missingSteps on saves a status that names the missing inputs, once for each set.
+func (c *Calculator) reportMissing(ctx context.Context, report Report) {
+	missing := c.join.missing
+	if len(missing) == 0 {
+		return
 	}
-	return Status{
+	c.waited++
+	if c.waited < missingSteps || slices.Equal(missing, c.missing) {
+		return
+	}
+	sentences := make([]string, len(missing))
+	for i, in := range missing {
+		sentences[i] = fmt.Sprintf(
+			"%s has no value yet, so %s has no output.",
+			c.cfg.Module.JoinInputs[in].Name,
+			c.Channel().Name,
+		)
+	}
+	if report(ctx, c.Channel().Key(), c.expression(), Status{
 		Name:        c.Channel().Name,
 		Variant:     status.VariantWarning,
-		Message:     "Input stale",
-		Description: description.String(),
+		Message:     "Input has no value",
+		Description: strings.Join(sentences, " "),
+	}) {
+		c.missing = slices.Clone(missing)
 	}
 }
 

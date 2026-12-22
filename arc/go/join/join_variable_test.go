@@ -57,12 +57,10 @@ func joinedTexts(out join.Output, i int) ([]float64, []string) {
 }
 
 var _ = Describe("Variable-density inputs", func() {
-	var now telem.TimeStamp
-	BeforeEach(func() { now = 0 })
 	newTextJoin := func(live bool, inputs ...join.Input) *join.Join {
 		GinkgoHelper()
 		return MustSucceed(
-			join.New(join.Config{Inputs: inputs, Live: live, Now: at(&now)}),
+			join.New(join.Config{Inputs: inputs, Live: live}),
 		)
 	}
 	numberAndText := func(dt telem.DataType) []join.Input {
@@ -193,6 +191,20 @@ var _ = Describe("Variable-density inputs", func() {
 		j.Next(telem.TimeStamp(17*telem.Second), &out)
 		_, samples := joinedTexts(out, 1)
 		Expect(samples).To(Equal([]string{loaded[16], "new"}))
+	})
+
+	It("Should take loaded samples after a push, up to the first pushed one", func() {
+		j := newTextJoin(true, numberAndText(telem.StringT)...)
+		Expect(j.Push(1, texts(telem.StringT, "ccc", "", "e"), stamps(0, 3, 4, 5))).
+			To(Succeed())
+		Expect(j.Load(1, texts(telem.StringT, "a", "bb", "x"), stamps(0, 1, 2, 3))).
+			To(Succeed())
+		Expect(j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5))).
+			To(Succeed())
+		var out join.Output
+		j.Next(telem.TimeStamp(5*telem.Second), &out)
+		_, samples := joinedTexts(out, 1)
+		Expect(samples).To(Equal([]string{"a", "bb", "ccc", "", "e"}))
 	})
 
 	It("Should refuse a different count of samples and stamps", func() {

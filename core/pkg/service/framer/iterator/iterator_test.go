@@ -3645,7 +3645,11 @@ var _ = Describe("Read failure", func() {
 		It("Should stop reading storage when its context ends", func(ctx SpecContext) {
 			create(ctx, "mawson_fast", 40)
 			create(ctx, "mawson_slow", 3)
-			calc := calculate(ctx, "mawson", "mawson_fast + mawson_slow")
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "mawson",
+				Expression: "if mawson_fast <= 6.0 " +
+					"{ return mawson_fast + mawson_slow }",
+			})).Key()
 			// count returns how many times a latest read reads storage when its context
 			// ends at read stop.
 			count := func(stop int) int {

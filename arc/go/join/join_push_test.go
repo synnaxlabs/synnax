@@ -53,7 +53,7 @@ var _ = Describe("Join", func() {
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
 			Expect(got).To(Equal([]sample{{3, 1, []float64{2, 40}}}))
-			Expect(out.Dropped).To(Equal(1))
+			Expect(out.Missing).To(Equal([]int{1}))
 		})
 
 		It("Should refuse a primary stamp before one that Next passed", func() {
@@ -80,11 +80,9 @@ var _ = Describe("Join", func() {
 				MatchError(join.BacklogError{Input: 1, Limit: most}),
 				MatchError(ContainSubstring("input 1 ")),
 			))
-			var now telem.TimeStamp
 			live := MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),
 				Live:   true,
-				Now:    at(&now),
 			}))
 			Expect(live.Push(1, values(make([]float64, most+1)...), stamps(0, ss...))).
 				To(Succeed())
