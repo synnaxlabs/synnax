@@ -247,7 +247,8 @@ func (w Writer) checkDataType(
 
 // checkTypeChange returns a path error on the data type, wrapping
 // validate.ErrValidation, when the data type of c cannot change to dt: c is an index
-// channel or a built-in channel, or dt is not a known data type.
+// channel or a built-in channel, dt is not a known data type, or validateVideo refuses
+// c with dt.
 func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	var err error
 	switch {
@@ -266,7 +267,8 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
 		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
 	default:
-		return nil
+		c.DataType = dt
+		return validateVideo(c)
 	}
 	return validate.PathedError(err, "data_type")
 }
@@ -358,7 +360,8 @@ func (w Writer) CreateMany(
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
 // a calculated channel. It returns an error wrapping validate.ErrValidation for an
-// index channel, a built-in channel, or an unknown data type.
+// index channel, a built-in channel, an unknown data type, or a stored channel that
+// would become a video channel.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
