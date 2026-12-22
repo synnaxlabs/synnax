@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -448,7 +449,7 @@ var _ = Describe("Metrics", func() {
 			// The writer stamps each frame with the current time, which this stored
 			// domain covers, so its first write fails.
 			tr := telem.Now().SpanRange(telem.Hour)
-			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			w := MustSucceed(dist.Framer.OpenWriter(ctx, distframer.WriterConfig{
 				Start:          tr.Start,
 				Keys:           channel.Keys{ch.Key()},
 				ControlSubject: testSubject,
