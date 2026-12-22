@@ -1088,6 +1088,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			ctx SpecContext,
 			src func(name string) string,
 			toFolder bool,
+			failure string,
 		) {
 			ch, a := keepText(ctx, src)
 			top := createData(ctx, ch.Name, nil)
@@ -1109,12 +1110,12 @@ var _ = Describe("Text pass", Ordered, func() {
 			}
 			Expect(arcText(ctx, a)).To(Equal(src(ch.Name)))
 			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
-				To(MatchError(ContainSubstring("undefined symbol")))
+				To(MatchError(ContainSubstring(failure)))
 		},
-			Entry("a bare name, by a rename", rawFn, false),
-			Entry("a bare name, by a move", rawFn, true),
-			Entry("a name in quotes, by a rename", rawQuoted, false),
-			Entry("a name in quotes, by a move", rawQuoted, true),
+			Entry("a bare name, by a rename", rawFn, false, "undefined symbol"),
+			Entry("a bare name, by a move", rawFn, true, "undefined symbol"),
+			Entry("a name in quotes, by a rename", rawQuoted, false, "does not exist"),
+			Entry("a name in quotes, by a move", rawQuoted, true, "does not exist"),
 		)
 
 		It("Should edit the name when the text also reads the kept channel by its path",
