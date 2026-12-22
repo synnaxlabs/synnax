@@ -281,7 +281,7 @@ void Join::emit_together(size_t n, Output &out) {
         1,
         {.clock = p.clocks[p.first], .alignment = p.alignments[p.first]}
     );
-    const auto alignment = number_of(a.counted);
+    const auto alignment = number_of(a.counted, {});
     // The samples past the last sample index of the domain are for the next call.
     n = std::min<std::uint64_t>(n, LOW + 1 - (alignment & LOW));
     const auto *stamps = p.stamps.data() + p.first;
@@ -414,28 +414,37 @@ bool Join::on_one_clock(const std::int64_t stamp) const {
 
 std::uint64_t Join::number(const std::optional<Running> &lead) {
     auto &a = *this->automatic;
-    a.counted.clear();
-    if (lead.has_value()) {
-        a.counted.push_back(a.inputs[lead->place].held);
-        return number_of(a.counted);
-    }
     a.newest.clear();
+    a.counted.clear();
+    a.clocks.clear();
     const auto clock_of = [&](const size_t i) { return a.inputs[i].held.clock; };
     for (size_t i = 0; i < this->inputs.size(); i++) {
         const auto &in = this->inputs[i];
         if (in.arrival_timed) continue;
+        a.clocks.push_back(clock_of(i));
+        if (lead.has_value() && clock_of(i) != clock_of(lead->place)) continue;
         const auto at = std::ranges::lower_bound(a.newest, clock_of(i), {}, clock_of);
-        if (at == a.newest.end() || clock_of(*at) != clock_of(i))
+        if (at == a.newest.end() || clock_of(*at) != clock_of(i)) {
             a.newest.insert(at, i);
-        else if (in.held_stamp > this->inputs[*at].held_stamp)
+            continue;
+        }
+        // Samples that repeat a stamp are 1 ns apart in a calculation that one of them
+        // leads, so its output of the first is beside the last of an input.
+        const auto stamp = this->inputs[*at].held_stamp;
+        if (in.held_stamp > stamp ||
+            (in.held_stamp == stamp &&
+             a.inputs[i].held.alignment < a.inputs[*at].held.alignment))
             *at = i;
     }
     for (const auto i: a.newest)
         a.counted.push_back(a.inputs[i].held);
-    return number_of(a.counted);
+    return number_of(a.counted, a.clocks);
 }
 
-std::uint64_t Join::number_of(const std::vector<Counted> &counted) {
+std::uint64_t Join::number_of(
+    const std::vector<Counted> &counted,
+    const std::vector<std::uint32_t> &clocks
+) {
     std::uint64_t hash = 14695981039346656037U;
     std::uint64_t samples = 0;
     std::uint64_t leading = 0;
@@ -449,6 +458,9 @@ std::uint64_t Join::number_of(const std::vector<Counted> &counted) {
         samples += alignment & LOW;
         leading |= alignment & LEADING;
     }
+    if (counted.size() > 1)
+        for (const auto clock: clocks)
+            add(clock);
     auto domain = mix(hash);
     samples += domain & ((1U << 28) - 1);
     // Past the last sample index, a new domain starts at index 0.
