@@ -247,10 +247,14 @@ describe("Schematic.Node.itemsOf", () => {
     expect(keysOf({ commandChannel: 9, control: { hidden: true } })).toEqual(["label"]);
   });
 
-  it("should leave out the label of a button, which is its face", () => {
-    const button = Node.createConfig({ variant: "button" });
-    expect(Node.itemsOf(button, specOf).map((i) => i.itemKey)).not.toContain("label");
-  });
+  it.each(["button", "off_page_reference", "text_box"] as const)(
+    "should leave out the label of a %s, which is its face",
+    (variant) => {
+      const config = schematic.nodeConfigZ.parse({ variant });
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      expect(Node.itemsOf(config, specOf).map((i) => i.itemKey)).not.toContain("label");
+    },
+  );
 });
 
 describe("Schematic.Node.withReadoutShown", () => {

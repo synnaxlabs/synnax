@@ -411,6 +411,13 @@ const bindsReadout = (config: schematic.SymbolNodeConfig, specOf: SpecOf): boole
   return source?.type === "channel" && source.key != null;
 };
 
+// These draw their text as their face, so no label sits around them.
+const FACES: ReadonlySet<Variant> = new Set([
+  "button",
+  "off_page_reference",
+  "text_box",
+]);
+
 /**
  * @returns the items that the node draws around its symbol, in their start order. An
  * item that hides, or that has no channel to show, is left out.
@@ -420,8 +427,7 @@ export const itemsOf = (
   specOf: SpecOf,
 ): Places.Placeable[] => {
   const items: Places.Placeable[] = [];
-  // The label of a button is its face.
-  if (config.variant !== "button" && !config.label.hidden)
+  if (!FACES.has(config.variant) && !config.label.hidden)
     items.push({ itemKey: "label", location: labelStart(config) });
   if (
     config.variant === SYMBOL_VARIANT &&
