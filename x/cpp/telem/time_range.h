@@ -86,6 +86,6 @@ TimeRange::from_proto(const pb::TimeRange &pb) {
     TimeRange cpp{};
     cpp.start = Timestamp::from_proto(pb.start());
     cpp.end = Timestamp::from_proto(pb.end());
-    return {std::move(cpp), x::errors::NIL};
+    return {cpp, x::errors::NIL};
 }
 }
