@@ -58,6 +58,7 @@ export const TYPES = [
   "can_bus",
   "calculation",
   "websocket_server",
+  "video",
 ] as const;
 const typeZSchema = z.enum(TYPES);
 type TypeZSchema = typeof typeZSchema;

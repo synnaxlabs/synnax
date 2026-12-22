@@ -104,6 +104,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -345,6 +346,8 @@ type Layer struct {
 	ICD *icd.Service
 	// Log is for working with log visualizations.
 	Log *log.Service
+	// Video is for working with video views.
+	Video *video.Service
 	// Table is for working with table visualizations.
 	Table *table.Service
 	// Panel is for working with Panels.
@@ -614,6 +617,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Schematic.MoveGroups,
 				l.LinePlot.MoveGroups,
 				l.Log.MoveGroups,
+				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Panel.MoveGroups,
 			} {
@@ -1247,6 +1251,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Log) {
 		return nil, err
 	}
+	if l.Video, err = video.OpenService(ctx, video.ServiceConfig{
+		Instrumentation: cfg.Child("video"),
+		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
+		ImEx:            l.ImEx,
+	}); !ok(err, l.Video) {
+		return nil, err
+	}
 	if l.Panel, err = panel.OpenService(ctx, panel.ServiceConfig{
 		Instrumentation: cfg.Child("panel"),
 		DB:              cfg.Distribution.DB,
@@ -1601,6 +1613,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
+			resource.TypeVideo:           l.Video.Resources(),
 			resource.TypeView:            l.View.Resources(),
 			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
 		},
@@ -1912,7 +1925,8 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the channels of line plots and logs, the display fields of schematics and tables, the
+// the channels of line plots, logs, and video views, the display fields of schematics
+// and tables, the
 // lists and read inputs of Arcs, and the reads, primary, and reset of calculations move
 // onto the channel that takes the path, while schematic command fields, the Arc inputs
 // that can write, the records that holders names, typed devices, Kafka clusters, the
@@ -1935,6 +1949,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "video", Name: "channel"}:                                retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,

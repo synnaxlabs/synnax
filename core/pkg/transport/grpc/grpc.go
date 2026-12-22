@@ -57,6 +57,7 @@ import (
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -357,6 +358,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LogRetrieve = noop.UnaryServer[log.RetrieveRequest, log.RetrieveResponse]{}
 	t.LogDelete = noop.UnaryServer[log.DeleteRequest, struct{}]{}
 	t.LogDispatch = noop.UnaryServer[log.DispatchRequest, log.DispatchResponse]{}
+
+	// VIDEO
+	t.VideoCreate = noop.UnaryServer[video.CreateRequest, video.CreateResponse]{}
+	t.VideoRetrieve = noop.UnaryServer[video.RetrieveRequest, video.RetrieveResponse]{}
+	t.VideoDelete = noop.UnaryServer[video.DeleteRequest, struct{}]{}
+	t.VideoDispatch = noop.UnaryServer[video.DispatchRequest, video.DispatchResponse]{}
 
 	// VIEW
 	t.ViewCreate = noop.UnaryServer[view.CreateRequest, view.CreateResponse]{}

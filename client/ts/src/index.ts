@@ -110,6 +110,7 @@ export { tcp } from "@/tcp";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
+export { video } from "@/video";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
 export {

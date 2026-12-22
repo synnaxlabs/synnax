@@ -79,6 +79,7 @@ import (
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -224,6 +225,11 @@ type Transport struct {
 	LogRetrieve freighter.UnaryServer[log.RetrieveRequest, log.RetrieveResponse]
 	LogDelete   freighter.UnaryServer[log.DeleteRequest, struct{}]
 	LogDispatch freighter.UnaryServer[log.DispatchRequest, log.DispatchResponse]
+	// VIDEO
+	VideoCreate   freighter.UnaryServer[video.CreateRequest, video.CreateResponse]
+	VideoRetrieve freighter.UnaryServer[video.RetrieveRequest, video.RetrieveResponse]
+	VideoDelete   freighter.UnaryServer[video.DeleteRequest, struct{}]
+	VideoDispatch freighter.UnaryServer[video.DispatchRequest, video.DispatchResponse]
 	// TABLE
 	TableCreate   freighter.UnaryServer[table.CreateRequest, table.CreateResponse]
 	TableRetrieve freighter.UnaryServer[table.RetrieveRequest, table.RetrieveResponse]
@@ -540,6 +546,7 @@ type Layer struct {
 	KV           *kv.Service
 	Group        *group.Service
 	Log          *log.Service
+	Video        *video.Service
 	Auth         *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
@@ -763,6 +770,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.LogRetrieve,
 		t.LogDelete,
 		t.LogDispatch,
+
+		// VIDEO
+		t.VideoCreate,
+		t.VideoRetrieve,
+		t.VideoDelete,
+		t.VideoDispatch,
 
 		// TABLE
 		t.TableCreate,
@@ -1171,6 +1184,12 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.LogRetrieve, l.Log.Retrieve)
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
+
+	// VIDEO
+	bind.Create(l.binder, t.VideoCreate, l.Video.Create, l.Video.Replay())
+	bind.Retrieve(l.binder, t.VideoRetrieve, l.Video.Retrieve)
+	t.VideoDelete.BindHandler(bind.Write(l.binder, l.Video.Delete))
+	t.VideoDispatch.BindHandler(bind.Write(l.binder, l.Video.Dispatch))
 
 	// TABLE
 	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
@@ -1811,6 +1830,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Log, err = log.NewService(log.ServiceConfig{
 		Log: cfg.Service.Log,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Video, err = video.NewService(video.ServiceConfig{
+		Video: cfg.Service.Video,
 	}); err != nil {
 		return nil, err
 	}

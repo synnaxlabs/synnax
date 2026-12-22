@@ -84,6 +84,7 @@ import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
+import { video } from "@/video";
 import { view } from "@/view";
 import { websocket } from "@/websocket";
 
@@ -377,6 +378,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
+  video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
   websocket_server: changes(
     websocket.server.SET_CHANNEL_NAME,
@@ -442,6 +444,7 @@ export default class Synnax extends framer.Client {
   readonly lineplots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
+  readonly videos: video.Client;
   readonly tables: table.Client;
   readonly groups: group.Client;
   readonly batch: batch.Client;
@@ -661,6 +664,7 @@ export default class Synnax extends framer.Client {
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        video: (keys, to) => this.videos.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
@@ -793,6 +797,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.logs = new log.Client({ unary, cache });
+    this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
   }
