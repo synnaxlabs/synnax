@@ -169,6 +169,82 @@ TEST(JoinConformance, HoldsEachVectorLiveAsInHistory) {
     EXPECT_GE(checked, 18U);
 }
 
+/// @brief it should give the answer of each live case that the Go join shares. Each
+/// step loads, pushes, or calls next at the arrival now, in seconds. A refused load or
+/// push fails with a validation error. An answer holds only what its own next gives,
+/// and dropped, settled, and stale only where the case checks them.
+TEST(JoinConformance, GivesTheAnswerOfEachLiveCase) {
+    std::ifstream file("x/testdata/hold/live.json");
+    ASSERT_TRUE(file.is_open());
+    const auto doc = nlohmann::json::parse(file);
+    ASSERT_FALSE(doc["cases"].empty());
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        Clock clock;
+        Config cfg{
+            .inputs = {},
+            .primary = c["primary"].get<size_t>(),
+            .now = clock.func()
+        };
+        for (const auto &in: c["inputs"])
+            cfg.inputs.push_back({
+                .data_type = x::telem::FLOAT64_T,
+                .arrival_timed = in.value("arrival_timed", false),
+            });
+        const auto j = ASSERT_NIL_P(Join::create(cfg));
+        std::vector<std::uint64_t> pushed(cfg.inputs.size(), 0);
+        for (size_t s = 0; s < c["steps"].size(); s++) {
+            SCOPED_TRACE("step " + std::to_string(s));
+            const auto &step = c["steps"][s];
+            clock.now = secs(step["now"].get<double>());
+            if (step.contains("next")) {
+                const auto &want = step["next"];
+                Output out;
+                j->next(secs(want["until"].get<double>()), out);
+                std::vector<std::pair<std::int64_t, std::vector<double>>> got;
+                for (const auto &g: samples(out))
+                    got.emplace_back(g.stamp, g.values);
+                std::vector<std::pair<std::int64_t, std::vector<double>>> expected;
+                for (const auto &w: want["out"])
+                    expected.emplace_back(
+                        secs(w["seconds"].get<double>()),
+                        doubles(w["values"])
+                    );
+                EXPECT_EQ(got, expected);
+                if (want.contains("dropped"))
+                    EXPECT_EQ(out.dropped, want["dropped"].get<size_t>());
+                if (want.contains("settled"))
+                    EXPECT_EQ(out.settled, want["settled"].get<bool>());
+                if (want.contains("stale")) {
+                    ASSERT_EQ(out.stale.size(), want["stale"].size());
+                    for (size_t k = 0; k < out.stale.size(); k++) {
+                        const auto &w = want["stale"][k];
+                        EXPECT_EQ(out.stale[k].input, w["input"].get<size_t>());
+                        EXPECT_EQ(
+                            out.stale[k].limit.nanoseconds(),
+                            secs(w["limit"].get<double>())
+                        );
+                    }
+                }
+                continue;
+            }
+            const bool load = step.contains("load");
+            ASSERT_TRUE(load || step.contains("push"));
+            const auto &act = step[load ? "load" : "push"];
+            const auto i = act["input"].get<size_t>();
+            const auto data = values(doubles(act["values"]));
+            const auto time = stamps(pushed[i], doubles(act["seconds"]));
+            const auto err = load ? j->load(i, data, time) : j->push(i, data, time);
+            if (act.value("refused", false)) {
+                ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+                continue;
+            }
+            ASSERT_NIL(err);
+            pushed[i] += data.size();
+        }
+    }
+}
+
 /// @brief it should hold an input that stops for three frame gaps, then drop it. Two
 /// 1 kHz inputs in frames of 40 samples. The other input's last frame arrives at
 /// 180 ms, and its frames come 40 ms apart, so it holds for up to 120 ms after that:
