@@ -568,13 +568,6 @@ var _ = Describe("Preloads", func() {
 				},
 				uint32(6),
 			),
-			Entry("to an idle writer",
-				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					idle := func(cfg *state.WriterConfig) { cfg.Idle = true }
-					return moving(ctx), target(ctx, 31, idle, 6)
-				},
-				uint32(6),
-			),
 			Entry("of a key that the writer does not claim",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
 					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
@@ -626,6 +619,19 @@ var _ = Describe("Preloads", func() {
 				inside,
 			),
 		)
+
+		It("Should give an idle writer a claim that starts at its ClaimFrom", func(
+			ctx SpecContext,
+		) {
+			from := moving(ctx)
+			to := target(ctx, 31, func(cfg *state.WriterConfig) { cfg.Idle = true }, 6)
+			Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+			Expect(to.Unclaimed(6)).To(Succeed())
+			Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+			Expect(to.ClaimFrom(ctx, 40)).To(Succeed())
+			_, err := s.OpenWriter(ctx, clockWriter(45, false, 6))
+			Expect(err).To(MatchError(claim.ErrHeld))
+		})
 
 		It(
 			"Should keep the data type of a target that lists the key with another one, "+

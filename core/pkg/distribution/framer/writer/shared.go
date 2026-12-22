@@ -74,12 +74,13 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 // returned. The caller holds the entries' locks to read.
 func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
+		// A write of data without its clock also returns the stamps of the data.
+		stamps := holdsSamples(st, c.clock) && holdsSamples(written, c.clock)
 		if holds(written, c.member.keys) {
 			c.member.writes.Add(1)
+			s.markStored(c.member, stamps)
 		}
-		// A write of data without its clock also returns the stamps of the data.
-		if holdsSamples(st, c.clock) && holdsSamples(written, c.clock) {
-			s.markStored(c.member)
+		if stamps {
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true
@@ -118,7 +119,12 @@ func (s *session) handOff(
 	}
 	// One hold of the lock covers the reads of the leads and the move, so no transfer
 	// lands between the reads of two keys to move the index without its data.
-	c.entry.mu.Lock()
+	entries := []*clockEntry{c.entry}
+	if c.entry.data {
+		// Another session can hold a key of c in a group with another first channel.
+		entries = s.controls.unindexedEntries(c.member.keys)
+	}
+	unlock := lockAll(entries)
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -134,11 +140,20 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
-		c.entry.mu.Unlock()
+		unlock()
 		return true, nil
 	}
-	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
-	c.entry.mu.Unlock()
+	var (
+		wait    <-chan struct{}
+		members bool
+		hErr    error
+	)
+	if c.entry.data {
+		wait, members, hErr = takeOver(ctx, s.ts, entries, c.member, held, keys)
+	} else {
+		wait, members, hErr = c.entry.handOff(ctx, s.ts, c.member, held, keys)
+	}
+	unlock()
 	switch {
 	case hErr != nil:
 		return false, hErr

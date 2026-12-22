@@ -332,30 +332,30 @@ func (s *Service) checkTimeOf(
 				"is an index channel, so it cannot take the time of another channel",
 			)
 		}
-		if ch.Index() != source.Index() {
-			return channel.Error{Key: key, Err: errors.Wrap(
-				channel.Error{Key: ch.Index(), Err: errors.Wrap(
-					channelInvalid(
-						source.Index(),
-						"is the index channel of the time_of source. Both need the "+
-							"same index channel",
-					),
-					"is its index channel",
-				)},
-				"has another index channel than the time_of source",
-			)}
+		// Storage picks the clock of a channel with no index, so it takes any clock.
+		if ch.Index() == source.Index() || ch.Index() == 0 {
+			continue
 		}
+		if source.Index() == 0 {
+			return channelInvalid(
+				key,
+				"has an index channel, and the time_of source has none. Both need the "+
+					"same index channel",
+			)
+		}
+		return channel.Error{Key: key, Err: errors.Wrap(
+			channel.Error{Key: ch.Index(), Err: errors.Wrap(
+				channelInvalid(
+					source.Index(),
+					"is the index channel of the time_of source. Both need the same "+
+						"index channel",
+				),
+				"is its index channel",
+			)},
+			"has another index channel than the time_of source",
+		)}
 	}
 	return nil
-}
-
-// withTimeOf returns g with the stamps of source in place of its index, or g when
-// source is zero.
-func withTimeOf(g cesium.Group, source channel.Key) cesium.Group {
-	if source != 0 {
-		g.Index, g.TimeOf = 0, uint32(source)
-	}
-	return g
 }
 
 // timeOfError returns err, an error of a writer with the time_of source source, with a

@@ -33,8 +33,9 @@ import (
 const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with their stamps: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
+// exist, with their stamps: the samples that a join holds for ch at its first stamp,
+// which rate ch by their 16 intervals. A sample from before a change of the data type
+// of ch does not count, nor does one before it. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -48,11 +49,31 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(
-			fr.Get(ch.Key()),
-		), flatten(
-			telem.MultiSeries{Series: stampsOf(fr, ch)},
-		), nil
+	// A read gives each segment in its stored type, and a join takes one type.
+	values := fr.Get(ch.Key())
+	first := len(values.Series)
+	for first > 0 && values.Series[first-1].DataType == ch.DataType {
+		first--
+	}
+	values.Series = values.Series[first:]
+	data = flatten(values)
+	time = flatten(telem.MultiSeries{Series: stampsOf(fr, ch)})
+	return data, lastOf(time, data.Len()), nil
+}
+
+// lastOf returns the last n samples of s, a series of stamps, or s when it holds no
+// more than n.
+func lastOf(s telem.Series, n int64) telem.Series {
+	drop := s.Len() - n
+	if drop <= 0 {
+		return s
+	}
+	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
+	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
+	if n > 0 {
+		s.TimeRange.Start = s.ValueAt[telem.TimeStamp](0)
+	}
+	return s
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
@@ -95,23 +116,39 @@ func flatten(m telem.MultiSeries) telem.Series {
 }
 
 // medianInterval returns the median interval between the stamps of series, a read of an
-// index, in the stretch of its newest sample: the samples whose alignments share the
-// domain of that sample. It returns false when the stretch holds fewer than 2 samples.
+// index, or of the clocks of a channel with no index, in the stretch of its newest
+// sample: the samples on the clock of the newest stamp whose alignments share the
+// domain of the newest sample there. It returns false when the stretch holds fewer than
+// 2 samples.
 func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	var (
 		newest telem.Alignment
+		last   telem.TimeStamp
+		clock  uint32
 		found  bool
 	)
+	// Alignments on two clocks do not compare, so the stamps pick the clock.
 	for _, s := range series {
-		if s.Len() > 0 {
-			newest, found = max(newest, s.AlignmentBounds().Upper-1), true
+		if s.Len() == 0 {
+			continue
+		}
+		if at := s.ValueAt[telem.TimeStamp](-1); !found || at > last {
+			last, clock, found = at, s.Clock, true
 		}
 	}
 	if !found {
 		return 0, false
 	}
+	for _, s := range series {
+		if s.Len() > 0 && s.Clock == clock {
+			newest = max(newest, s.AlignmentBounds().Upper-1)
+		}
+	}
 	var stamps []telem.TimeStamp
 	for _, s := range series {
+		if s.Clock != clock {
+			continue
+		}
 		for i := range int(s.Len()) {
 			if s.Alignment.AddSamples(uint32(i)).DomainIndex() == newest.DomainIndex() {
 				stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
@@ -214,104 +251,36 @@ func (s *Service) pick(
 	return nil, nil
 }
 
-// Unclocked returns the calculations among keys whose reads, through other
-// calculations, reach no channel that is not virtual, and the virtual indexes among
-// keys that time only such calculations. Such a channel stamps on arrival, so it has no
-// clock to time another calculation. A channel that resets an operation times no
-// output, so it does not count. Unclocked reads through snap.
-func (s *Service) Unclocked(
+// readsStored returns true when the reads of the calculation that writes output,
+// through other calculations, reach a channel that is not virtual. A channel that
+// resets an operation times no output, so it does not count.
+func (s *Service) readsStored(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys channel.Keys,
-) (set.Set[channel.Key], error) {
-	indexes, timed, err := s.virtualIndexes(ctx, snap, keys)
-	if err != nil {
-		return nil, err
+	output channel.Key,
+) (bool, error) {
+	reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
+	if err != nil || len(reads) == 0 {
+		return false, err
 	}
-	calcs, err := s.Outputs(
-		ctx,
-		snap,
-		slices.Concat(keys, channel.KeysFromChannels(timed))...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	unclocked := set.New[channel.Key]()
-	for output := range calcs {
-		reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
-		if err != nil {
-			return nil, err
-		}
-		var chs []channel.Channel
-		if len(reads) > 0 {
-			if err = s.channels.NewRetrieve().
-				Where(channel.MatchKeys(reads...)).
-				Entries(&chs).
-				Exec(ctx, snap); err != nil {
-				return nil, err
-			}
-		}
-		if !slices.ContainsFunc(chs, func(ch channel.Channel) bool {
-			return !ch.Virtual
-		}) {
-			unclocked.Add(output)
-		}
-	}
-	out := set.New[channel.Key]()
-	for _, k := range keys {
-		if unclocked.Contains(k) {
-			out.Add(k)
-		}
-	}
-	for _, idx := range indexes {
-		if !slices.ContainsFunc(timed, func(ch channel.Channel) bool {
-			return ch.Index() == idx && !unclocked.Contains(ch.Key())
-		}) {
-			out.Add(idx)
-		}
-	}
-	return out, nil
-}
-
-// virtualIndexes returns the virtual indexes among keys and the channels that they
-// time. A key with no channel is not an index.
-func (s *Service) virtualIndexes(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys channel.Keys,
-) (channel.Keys, []channel.Channel, error) {
 	var chs []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
+	if err = s.channels.NewRetrieve().
+		Where(channel.MatchKeys(reads...)).
 		Entries(&chs).
 		Exec(ctx, snap); err != nil {
-		return nil, nil, err
+		return false, err
 	}
-	var indexes channel.Keys
-	for _, ch := range chs {
-		if ch.IsIndex && ch.Virtual {
-			indexes = append(indexes, ch.Key())
-		}
-	}
-	if len(indexes) == 0 {
-		return nil, nil, nil
-	}
-	var timed []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(s.channels.MatchIndexes(indexes...)).
-		Entries(&timed).
-		Exec(ctx, snap); err != nil {
-		return nil, nil, err
-	}
-	return indexes, timed, nil
+	return slices.ContainsFunc(chs, func(ch channel.Channel) bool {
+		return !ch.Virtual
+	}), nil
 }
 
 // Clocks returns the clock of each channel among keys, as snap sees them: the index of
 // a channel that no calculation writes, or zero when it has none. A calculated channel
-// takes the clock of the channel at the end of its chain of primary inputs, or zero
-// when Unclocked holds it, since its stamps then come from arrival. A key with no
-// channel has no entry.
+// takes the clock of the channel at the end of its chain of primary inputs, which is
+// compiler.PickedClock for a stored channel with no index. It takes zero when its
+// reads, through other calculations, reach no channel that is not virtual, since its
+// stamps then come from arrival. A key with no channel has no entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -332,24 +301,28 @@ func (s *Service) Clocks(
 	if err != nil {
 		return nil, err
 	}
-	unclocked, err := s.Unclocked(ctx, snap, keys)
-	if err != nil {
-		return nil, err
-	}
 	clocks := make(map[channel.Key]channel.Key, len(chs))
 	for _, ch := range chs {
 		c, calculated := calcs[ch.Key()]
-		switch {
-		case !calculated:
+		if !calculated {
 			clocks[ch.Key()] = ch.Index()
-		case unclocked.Contains(ch.Key()):
+			continue
+		}
+		stored, err := s.readsStored(ctx, snap, ch.Key())
+		if err != nil {
+			return nil, err
+		}
+		if !stored {
 			clocks[ch.Key()] = 0
-		default:
-			source, err := s.primarySource(ctx, snap, c)
-			if err != nil {
-				return nil, err
-			}
-			clocks[ch.Key()] = source.Index()
+			continue
+		}
+		source, err := s.primarySource(ctx, snap, c)
+		if err != nil {
+			return nil, err
+		}
+		clocks[ch.Key()] = source.Index()
+		if source.Key() != 0 && !source.Virtual && source.Index() == 0 {
+			clocks[ch.Key()] = compiler.PickedClock
 		}
 	}
 	return clocks, nil

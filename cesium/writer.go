@@ -45,6 +45,8 @@ type Writer struct {
 	// err is the error that broke the writer.
 	err    error
 	closed bool
+	// closing is true while a Close closes the groups, which can release the lock.
+	closing bool
 	// writes counts the Writes on the pointer log layout. A pause marks the Write that
 	// found it, since a Write can check a frame more than once.
 	writes int
@@ -119,7 +121,9 @@ func (w *Writer) check() error {
 // fail breaks the writer with err when err is not nil, and returns err. Callers run
 // check first.
 func (w *Writer) fail(err error) error {
-	if err != nil {
+	if w.closing {
+		w.err = errors.Join(w.err, err)
+	} else if err != nil {
 		w.err = err
 	}
 	return err
@@ -166,18 +170,20 @@ func (w *Writer) Sync(ctx context.Context) error {
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every
 // clock. Another session can call it while the session of the writer uses the writer,
 // as the SyncClock of a Group that writes data against the stamps of clock. It syncs
-// nothing when the writer has no group of clock. An error other than the end of ctx
-// breaks the writer, and the next call of its session then returns it.
+// nothing when the writer has no group of clock. While a Close runs, it syncs each
+// group of clock that is not closed yet and waits for no other group, so two writers
+// that close can sync each other. An error other than the end of ctx breaks the writer,
+// and the next call of its session, or the Close that runs, then returns it.
 func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 	w.guard.check()
 	w.lock.Lock()
 	defer w.lock.Unlock()
-	if err := w.check(); err != nil {
+	if err := w.check(); err != nil && !w.closing {
 		return err
 	}
 	var ended, failed error
 	for _, g := range w.groups {
-		if g.named() != clock {
+		if g.closed || g.named() != clock {
 			continue
 		}
 		if err := g.sync(ctx); waitEnded(err) {
@@ -268,9 +274,13 @@ func (w *Writer) Close(ctx context.Context) error {
 	w.closed = true
 	if len(w.groups) > 0 {
 		broken := w.err != nil
+		w.closing = true
 		for _, g := range w.groups {
-			w.err = errors.Join(w.err, g.close(ctx, broken))
+			// A SyncClock can set err while a group waits with the lock released.
+			err := g.close(ctx, broken)
+			g.closed, w.err = true, errors.Join(w.err, err)
 		}
+		w.closing = false
 		return w.err
 	}
 	err := errors.Join(w.idx.persist(), w.idx.Close(ctx))

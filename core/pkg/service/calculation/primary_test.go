@@ -137,6 +137,88 @@ var _ = Describe("LastSamples", func() {
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
 		})
 
+	It("Should pair each sample with its stamp when a channel with no index moves to "+
+		"another clock inside the last 17 samples", func(ctx SpecContext) {
+		data := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		// write stores the values from first to last, each at the stamp of its seconds,
+		// through a session that stays open, and returns the clock of the session.
+		write := func(name string, auth control.Authority, first, last int) channel.Key {
+			GinkgoHelper()
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{data.Key()},
+				Start:          seconds(first, first)[0],
+				Sync:           new(true),
+				Authorities:    []control.Authority{auth},
+				ControlSubject: control.Subject{Name: name, Key: name},
+			}))
+			clock := w.Clocks()[data.Key()]
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{clock, data.Key()},
+				[]telem.Series{
+					telem.NewSeries(seconds(first, last)),
+					telem.NewSeries(values(first, last)),
+				},
+			))).To(BeTrue())
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			return clock
+		}
+		Expect(write("first", 10, 1, 12)).ToNot(Equal(write("second", 200, 13, 20)))
+		d, t := MustSucceed2(
+			calculation.LastSamples(ctx, node.Framer, data, telem.TimeStampMax),
+		)
+		Expect(d.Unmarshal[float64]()).To(Equal(values(4, 20)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
+	})
+
+	DescribeTable(
+		"Should return only the samples since the last change of the data type",
+		func(ctx SpecContext, after int) {
+			data, index := stored(ctx, 20)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).
+					ChangeDataType(ctx, data.Key(), telem.Int64T)
+			})).To(Succeed())
+			data.DataType = telem.Int64T
+			samples := make([]int64, after)
+			for i := range samples {
+				samples[i] = int64(21 + i)
+			}
+			if after > 0 {
+				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{index.Key(), data.Key()},
+					Start:          21 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: control.Subject{Name: "after_change"},
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{index.Key(), data.Key()},
+					[]telem.Series{
+						telem.NewSeries(seconds(21, 20+after)),
+						telem.NewSeries(samples),
+					},
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			d, t := MustSucceed2(
+				calculation.LastSamples(ctx, node.Framer, data, telem.TimeStampMax),
+			)
+			Expect(d.Unmarshal[int64]()).To(HaveExactElements(samples))
+			Expect(t.Unmarshal[telem.TimeStamp]()).
+				To(HaveExactElements(seconds(21, 20+after)))
+		},
+		Entry("with samples after it", 3),
+		Entry("with no samples after it", 0),
+	)
+
 	It("Should return no samples for a virtual channel", func(ctx SpecContext) {
 		virtual := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),

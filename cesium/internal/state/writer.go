@@ -2086,7 +2086,7 @@ func (w *Writer) HandTo(
 // closes, and to takes the later of the last pointers of w and of that segment. When to
 // holds no open segment of a key, it then takes one over as an open does.
 func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
-	if w.cfg.Bounded || to.cfg.Bounded || to.cfg.Idle {
+	if w.cfg.Bounded || to.cfg.Bounded {
 		return nil, false, nil
 	}
 	if err := s.core.liveIntent(keys); err != nil {
@@ -2099,6 +2099,9 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		}
 		if _, ok = to.claims[key]; ok {
 			return nil, false, nil
+		}
+		if to.cfg.Idle {
+			continue
 		}
 		start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
 		if released := s.core.deleting(key, start, end); released != nil {
@@ -2135,13 +2138,14 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 
 // MoveTo moves the claim of w on each of keys to to, a writer of another clock that
 // lists them and claims none of them, as an inheriting open of to does. Each claim
-// starts at the start of to, or at the end of the last commit of w when that is later.
-// w keeps the open segment of each key, which it still seals or releases at Close. When
-// to holds no open segment of a key, it takes one over as an open does. MoveTo checks
-// and waits as HandTo does, and returns the errors of that open. It returns false, and
-// moves nothing, when w or to is bounded, when to is idle, when w does not claim one of
-// keys, or when to claims one. After a move, Unclaimed returns the refusal of a write
-// of each moved key on w. Neither writer may be in use during MoveTo.
+// starts at the start of to, or at the end of the last commit of w when that is later,
+// or at the ClaimFrom of to while it is idle. w keeps the open segment of each key,
+// which it still seals or releases at Close. When to holds no open segment of a key, it
+// takes one over as an open does. MoveTo checks and waits as HandTo does, and returns
+// the errors of that open. It returns false, and moves nothing, when w or to is
+// bounded, when w does not claim one of keys, or when to claims one. After a move,
+// Unclaimed returns the refusal of a write of each moved key on w. Neither writer may
+// be in use during MoveTo.
 func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
 	return w.move(ctx, to, keys, true)
 }

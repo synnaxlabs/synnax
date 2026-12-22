@@ -996,7 +996,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Float64T,
 					Expression: fmt.Sprintf("return %s * 2", base.Name),
 				})
-				Expect(clockOf(calc)).To(BeZero())
+				Expect(clockOf(calc)).To(Equal(compiler.PickedClock))
 				// next sends the samples of base at seconds on clock, as a writer that
 				// storage gave clock sends them, and returns the output.
 				next := func(
@@ -1869,6 +1869,41 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(keys).To(ContainElements(idx[0].Key(), b1[0].Key(), b2[0].Key()))
 			},
 		)
+
+		It("Should return one time series for calculations on one clock", func(
+			ctx SpecContext,
+		) {
+			idx := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}}
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}}
+			calc1, c1 := open(ctx, &idx, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+			})
+			calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s * 2", base[0].Name),
+			})
+			g := calculator.Group{calc1, calc2}
+			stamps := telem.NewSeriesSecondsTSV(1, 2)
+			output, changed := g.Next(ctx, clocked(frame.NewMulti(
+				[]channel.Key{idx[0].Key(), base[0].Key()},
+				[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+			)), saveReport)
+			Expect(changed).To(BeTrue())
+			Expect(output.Get(c1.Key()).Series).To(HaveLen(1))
+			Expect(output.Get(c2.Key()).Series).To(HaveLen(1))
+			Expect(output.Get(idx[0].Key()).Series).
+				To(ConsistOf(MatchSeriesData(stamps)))
+		})
 
 		It(
 			"Should execute all calculators and aggregate results",
