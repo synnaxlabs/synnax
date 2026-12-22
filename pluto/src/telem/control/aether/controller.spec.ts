@@ -18,7 +18,7 @@ import {
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { StreamClosed } from "@synnaxlabs/freighter";
+import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import { color, DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
@@ -229,7 +229,7 @@ const gateWriter = () => {
  * from `close`.
  */
 const failClose =
-  (Kind: new (message: string) => Error): control.OpenWriter =>
+  (createError: () => Error): control.OpenWriter =>
   async (client, config) => {
     const w = await client.openWriter(config);
     const wrapped = Object.create(w) as framer.Writer;
@@ -237,7 +237,7 @@ const failClose =
     return Object.assign(wrapped, {
       close: async () => {
         await close();
-        throw new Kind("close failed");
+        throw createError();
       },
     });
   };
@@ -349,11 +349,15 @@ describe("control/aether/Controller", SUITE, () => {
   });
 
   it.each([
-    ["session ended", SessionEndedError],
-    ["connection dropped, as in a Core restart", StreamClosed],
-  ])("should release without an error when the writer's %s", async (_, Kind) => {
+    ["session ended", () => new SessionEndedError("close failed")],
+    ["connection dropped, as in a Core restart", () => new StreamClosed()],
+    ["connection stalled", () => new Unreachable({ message: "close failed" })],
+  ])("should release without an error when the writer's %s", async (_, createError) => {
     const ch = await createIndexed();
-    const { controller, source, handle } = await setup([ch.key], failClose(Kind));
+    const { controller, source, handle } = await setup(
+      [ch.key],
+      failClose(createError),
+    );
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
@@ -364,7 +368,10 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should report an error when closing the writer fails", async () => {
     const ch = await createIndexed();
-    const { controller, source, handle } = await setup([ch.key], failClose(Error));
+    const { controller, source, handle } = await setup(
+      [ch.key],
+      failClose(() => new Error("close failed")),
+    );
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
