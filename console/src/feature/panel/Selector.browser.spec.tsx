@@ -571,8 +571,6 @@ describe("Panel.Selector", () => {
       expect(Session.Panel.selectSelected(store.getState())).toEqual(pan.key);
     };
 
-    // Each test visits the far end of the strip first, so the neighbor and the
-    // most recently used panel are different panels.
     it("should say that the components in the panel stay", async () => {
       const { row } = await createStrip();
       fireEvent.contextMenu(screen.getByText(row[0].name));
@@ -611,6 +609,8 @@ describe("Panel.Selector", () => {
       ).toBeTruthy();
     });
 
+    // Each test visits the far end of the strip first, so the neighbor and the
+    // most recently used panel are different panels.
     it("should select the panel to the right of the deleted one", async () => {
       const { store, row } = await createStrip();
       await select(store, row[2]);
