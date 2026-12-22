@@ -20,3 +20,17 @@
     height: 6rem;
     flex-shrink: 0;
 }
+
+/* The size a user gave the drawer stays for the next toolbar that has a body. */
+.console-nav__drawer.lyra--location-bottom:has(.console-toolbar--compact) {
+    height: auto !important;
+
+    > .lyra-resize__handle {
+        display: none;
+    }
+}
+
+.console-toolbar__message {
+    flex-shrink: 0;
+    padding-right: 2rem;
+}

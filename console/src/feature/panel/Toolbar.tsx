@@ -12,7 +12,6 @@ import { Errors, Flux, Panel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { isNotFound } from "@/feature/panel/Mosaic";
-import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Toolbar } from "@/platform/toolbar";
@@ -25,14 +24,14 @@ interface EmptyContentProps {
 const EmptyContent = ({
   message = "No component selected",
 }: EmptyContentProps): ReactElement => (
-  <Toolbar.Content>
-    <Toolbar.Header>
+  <Toolbar.Content compact>
+    <Toolbar.Header bordered={false}>
       <Toolbar.Title>
         <Icon.Component />
         Component
       </Toolbar.Title>
+      <Toolbar.Message>{message}</Toolbar.Message>
     </Toolbar.Header>
-    <Empty.Action x message={message} />
   </Toolbar.Content>
 );
 
@@ -50,17 +49,17 @@ const NotFoundFallback = (props: Errors.FallbackProps): ReactElement => {
 };
 
 // Header for a focused component without its own toolbar: the tab's Name (icon +
-// name) with an explanatory empty body. Renames stay with the tab itself.
+// name) with a note that it has nothing to set. Renames stay with the tab itself.
 const NoToolbarContent = (): ReactElement => {
   const { Name } = PlatformPanel.useTab();
   return (
-    <Toolbar.Content>
-      <Toolbar.Header>
+    <Toolbar.Content compact>
+      <Toolbar.Header bordered={false}>
         <Toolbar.Title>
           <Name allowRename={false} level="h5" weight={500} color={10} />
         </Toolbar.Title>
+        <Toolbar.Message>No properties to configure</Toolbar.Message>
       </Toolbar.Header>
-      <Empty.Action x message="No properties to configure" />
     </Toolbar.Content>
   );
 };

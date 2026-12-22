@@ -18,10 +18,24 @@ import type { ReactElement } from "react";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
 
-export interface ContentProps extends Flex.BoxProps {}
+export interface ContentProps extends Flex.BoxProps {
+  /** Set when the toolbar has only a header. The bottom drawer shrinks to fit it. */
+  compact?: boolean;
+}
 
-export const Content = (props: ContentProps): ReactElement => (
-  <Flex.Box empty y pack full {...props} />
+export const Content = ({
+  compact = false,
+  className,
+  ...rest
+}: ContentProps): ReactElement => (
+  <Flex.Box
+    empty
+    y
+    pack
+    full
+    className={CSS.cls(compact && CSS.BM("toolbar", "compact"), className)}
+    {...rest}
+  />
 );
 
 export interface BodyProps extends Errors.SuspenseBoundaryProps {}
