@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -45,6 +46,7 @@ func diskConfig(disk xfs.FS, version string) storage.LayerConfig {
 		Version:         version,
 		KVFS:            pebblefs.New(disk),
 		TSFS:            disk,
+		LogFileSize:     LogFileSize,
 	}
 }
 
