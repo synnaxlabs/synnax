@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -48,7 +49,22 @@ const (
 	takeoverText
 )
 
-var takeoverKeys = []cesium.ChannelKey{takeoverClock, takeoverData, takeoverText}
+var (
+	takeoverKeys  = []cesium.ChannelKey{takeoverClock, takeoverData, takeoverText}
+	takeoverTypes = testutil.Types(
+		testutil.Channel{Key: takeoverClock, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{
+			Key:      takeoverData,
+			Index:    takeoverClock,
+			DataType: telem.Uint8T,
+		},
+		testutil.Channel{
+			Key:      takeoverText,
+			Index:    takeoverClock,
+			DataType: telem.StringT,
+		},
+	)
+)
 
 // takeoverEngine adapts Cesium on the pointer log to the crash harness, with each
 // record in its own writer session on one clock, so each session takes over the open
@@ -114,23 +130,6 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 		return err
 	}
 	e.db, e.stop = db, GoRun(ctx, db.Run)
-	for _, ch := range []cesium.Channel{
-		{Key: takeoverClock, IsIndex: true, DataType: telem.TimestampT},
-		{Key: takeoverData, Index: takeoverClock, DataType: telem.Uint8T},
-		{
-			Key:      takeoverText,
-			Index:    takeoverClock,
-			DataType: telem.StringT,
-		},
-	} {
-		_, err = db.RetrieveChannel(ctx, ch.Key)
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			err = db.CreateChannel(ctx, ch)
-		}
-		if err != nil {
-			return errors.Combine(err, e.Close(ctx))
-		}
-	}
 	return nil
 }
 
@@ -169,6 +168,7 @@ func session(ctx context.Context, db *cesium.DB, r crash.Record) error {
 		Start:    start,
 		Channels: takeoverKeys,
 		Clock:    takeoverClock,
+		Types:    takeoverTypes,
 	})
 	if err != nil {
 		return err
@@ -522,6 +522,7 @@ var _ = Describe("Takeover check", func() {
 			Start:    start,
 			Channels: takeoverKeys,
 			Clock:    takeoverClock,
+			Types:    takeoverTypes,
 		}))
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, []byte{1, 2}), nil))
 		Expect(w.Close(ctx)).To(Succeed())
@@ -550,6 +551,7 @@ var _ = Describe("Takeover check", func() {
 			Start:    at,
 			Channels: takeoverKeys,
 			Clock:    takeoverClock,
+			Types:    takeoverTypes,
 		}))
 		half := len(live.Payload) / 2
 		MustSucceed2(w.Write(ctx, takeoverFrame(at, live.Payload[:half]), nil))
@@ -562,6 +564,7 @@ var _ = Describe("Takeover check", func() {
 			Start:    start,
 			Channels: takeoverKeys,
 			Clock:    takeoverClock,
+			Types:    takeoverTypes,
 			Bounded:  true,
 		}))
 		MustSucceed2(b.Write(ctx, takeoverFrame(start, bounded.Payload), nil))
@@ -599,6 +602,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    at,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			}))
 			for _, n := range lengths {
 				starts = append(starts, stream)
@@ -671,6 +675,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    start,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			}))
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, r.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -756,6 +761,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    at,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			}))
 			// The first commit is durable. The second takes the text segment past the
 			// cap. Its Commit returns while every file sync fails, and the Sync before
@@ -827,6 +833,7 @@ var _ = Describe("Takeover check", func() {
 					Start:    at,
 					Channels: takeoverKeys,
 					Clock:    takeoverClock,
+					Types:    takeoverTypes,
 				}))
 				// The second commit rolls the text segment, and its sync makes the Seal
 				// durable. Only the third commit fails its sync.
@@ -886,6 +893,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    start,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			}))
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -927,6 +935,7 @@ var _ = Describe("Takeover check", func() {
 			Start:    start,
 			Channels: takeoverKeys,
 			Clock:    takeoverClock,
+			Types:    takeoverTypes,
 		}))
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -951,6 +960,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    telem.TimeStamp(second.ID) * telem.SecondTS,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			})
 			opened <- err
 			if err == nil {
@@ -1045,6 +1055,7 @@ var _ = Describe("Takeover check", func() {
 				Start:    start,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
+				Types:    takeoverTypes,
 			}))
 			at := start
 			for c := range commits {
@@ -1278,6 +1289,7 @@ func stretches(ctx context.Context, db *cesium.DB, first, n uint64) error {
 		Start:    telem.TimeStamp(first) * telem.SecondTS,
 		Channels: takeoverKeys,
 		Clock:    takeoverClock,
+		Types:    takeoverTypes,
 	})
 	if err != nil {
 		return err

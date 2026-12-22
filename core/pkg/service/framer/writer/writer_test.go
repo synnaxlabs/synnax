@@ -422,6 +422,76 @@ var _ = Describe("Writer", func() {
 					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 			},
 		)
+		It("Should store a channel with no index on the clock that storage picked",
+			func(ctx SpecContext) {
+				n, channels, writers := openServices(ctx, true)
+				free := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &free)
+				})).To(Succeed())
+				w := MustSucceed(writers.Open(ctx, writer.Config{
+					ControlSubject:   testSubject,
+					Keys:             channel.Keys{free.Key()},
+					Start:            10 * telem.SecondTS,
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{channel.Key(freeClock), free.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+				Expect(w.Close()).To(Succeed())
+				stored := MustSucceed(n.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					cesium.ChannelKey(free.Key()),
+				)).Get(cesium.ChannelKey(free.Key()))
+				Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(stored.Series[0].Clock).To(Equal(freeClock))
+			},
+		)
+		It("Should return from NewTimedStream the clock that storage picked for a "+
+			"channel with no index", func(ctx SpecContext) {
+			n, channels, writers := openServices(ctx, true)
+			free := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &free)
+			})).To(Succeed())
+			s, picked := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          10 * telem.SecondTS,
+			}))
+			Expect(picked).To(Equal(writer.PickedClocks{
+				free.Key(): channel.Key(freeClock),
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			in, _ := confluencetestutil.Attach(s, 1)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			in.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+		})
+		It("Should return no clocks from NewTimedStream for a key with no channel",
+			func(ctx SpecContext) {
+				_, _, writers := openServices(ctx, true)
+				Expect(writers.NewTimedStream(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{distchannel.NewKey(1, 9999)},
+					Start:          10 * telem.SecondTS,
+				})).Error().To(MatchError(query.ErrNotFound))
+			},
+		)
 		It("Should refuse a series of the clock of the wrong data type on the "+
 			"pointer log", func(ctx SpecContext) {
 			_, idx, data, w := open(ctx, true, true)
@@ -707,6 +777,74 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		It("Should refuse a series of the channel's data type when the writer "+
+			"names another",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					DataTypes: map[channel.Key]telem.DataType{
+						dataCh.Key(): telem.Float64T,
+					},
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh.Key(), dataCh.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](1),
+					},
+				))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: expected data type float64, got int64: "+
+						"validation error",
+					dataCh.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+
+		It("Should keep the data type that it opened with after the data type of its "+
+			"channel changes",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Float32T)
+				keys := channel.Keys{idxCh.Key(), dataCh.Key()}
+				open := func(start telem.TimeStamp) *writer.Writer {
+					GinkgoHelper()
+					return MustSucceed(writerSvc.Open(ctx, writer.Config{
+						ControlSubject: testSubject,
+						Keys:           keys,
+						Start:          start,
+						Sync:           new(true),
+					}))
+				}
+				w := open(10 * telem.SecondTS)
+				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						dataCh.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.Float64T,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[float32](1),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				w = open(20 * telem.SecondTS)
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(20),
+					telem.NewSeriesV[float64](2),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			},
+		)
+
 		DescribeTable("Should reject series that are invalid for their channel",
 			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
 				idxCh, dataCh := createIndexed(ctx, dataType)
@@ -900,5 +1038,92 @@ var _ = Describe("Writer", func() {
 				Expect(writtenIdx.Alignment).To(Equal(writtenData.Alignment))
 			},
 		)
+	})
+
+	Describe("Calculation Sessions", func() {
+		// open creates a stored index and a free output with no index, and opens a
+		// calculation session on the output.
+		open := func(
+			ctx SpecContext,
+		) (channel.Channel, channel.Channel, *writer.Writer) {
+			GinkgoHelper()
+			idxCh, _ := createIndexed(ctx, telem.Float32T)
+			outCh := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.Float32T,
+				Leaseholder: node.KeyFree,
+				Virtual:     true,
+			}
+			Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &outCh)
+			})).To(Succeed())
+			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{outCh.Key()},
+				Start:          10 * telem.SecondTS,
+				Aligned:        new(true),
+				Sync:           new(true),
+			}))
+			return idxCh, outCh, w
+		}
+		// clockedBy returns s with the clock key and the alignment at.
+		clockedBy := func(
+			s telem.Series,
+			key channel.Key,
+			at telem.Alignment,
+		) telem.Series {
+			s.Clock, s.Alignment = uint32(key), at
+			return s
+		}
+
+		It("Should relay the clock, the alignment, and the time of each output, and "+
+			"store no time under the clock", func(ctx SpecContext) {
+			idxCh, outCh, w := open(ctx)
+			out := openStreamer(ctx, channel.Keys{outCh.Key(), idxCh.Key()})
+			at := telem.NewAlignment(7, 3)
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			values := telem.NewSeriesV[float32](1, 2)
+			Expect(w.Write(frame.NewMulti(
+				[]channel.Key{outCh.Key(), idxCh.Key()},
+				[]telem.Series{
+					clockedBy(values, idxCh.Key(), at),
+					clockedBy(stamps, idxCh.Key(), at),
+				},
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(out.Outlet()).Should(Receive(&res))
+			for k, want := range map[channel.Key]telem.Series{
+				outCh.Key(): values,
+				idxCh.Key(): stamps,
+			} {
+				got := res.Frame.Get(k).Series[0]
+				Expect(got).To(MatchSeriesData(want))
+				Expect(got.Clock).To(Equal(uint32(idxCh.Key())))
+				Expect(got.Alignment).To(Equal(at))
+			}
+			Expect(w.Close()).To(Succeed())
+			Expect(MustSucceed(mockNode.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(idxCh.Key()),
+			)).Get(cesium.ChannelKey(idxCh.Key())).Len()).To(BeZero())
+		})
+
+		It("Should refuse a series of a key outside the writer that is not a time "+
+			"series of its own clock", func(ctx SpecContext) {
+			idxCh, outCh, w := open(ctx)
+			other := createVirtual(ctx)
+			Expect(w.Write(frame.NewMulti(
+				[]channel.Key{outCh.Key(), idxCh.Key()},
+				[]telem.Series{
+					clockedBy(telem.NewSeriesV[float32](1), idxCh.Key(), 0),
+					clockedBy(telem.NewSeriesSecondsTSV(10), other.Key(), 0),
+				},
+			))).Error().To(MatchError(fmt.Sprintf(
+				"channel <%d>: not opened by the writer: validation error",
+				idxCh.Key(),
+			)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		})
 	})
 })

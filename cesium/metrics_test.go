@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -48,17 +49,10 @@ var _ = Describe("Metrics", Ordered, func() {
 						indexKey := GenerateChannelKey()
 						dataKey := GenerateChannelKey()
 
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      indexKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						})).To(Succeed())
-
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      dataKey,
-							Index:    indexKey,
-							DataType: telem.Int64T,
-						})).To(Succeed())
+						chs := []testutil.Channel{
+							{Key: indexKey, IsIndex: true, DataType: telem.TimestampT},
+							{Key: dataKey, Index: indexKey, DataType: telem.Int64T},
+						}
 
 						m := subDB.Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
@@ -69,7 +63,7 @@ var _ = Describe("Metrics", Ordered, func() {
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 								telem.NewSeriesV[int64](10, 20, 30, 40, 50),
 							},
-						))).To(Succeed())
+						), chs...)).To(Succeed())
 
 						m = subDB.Metrics()
 						// 5 timestamps (8 bytes each) + 5 int64s (8 bytes each) = 80

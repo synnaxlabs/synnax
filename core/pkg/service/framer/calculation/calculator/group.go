@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 type Status = calculation.Status
@@ -42,7 +43,7 @@ func (g Group) ReadFrom() channel.Keys {
 	calcKeys := make(set.Set[channel.Key])
 	for _, c := range g {
 		keys.Add(c.ReadFrom()...)
-		calcKeys.Add(c.Channel().Key(), c.Channel().Index())
+		calcKeys.Add(c.Channel().Key())
 	}
 	return keys.Difference(calcKeys).Slice()
 }
@@ -55,11 +56,12 @@ func (g Group) WriteTo() channel.Keys {
 	return keys.Slice()
 }
 
-// Next runs every calculator in the group on input. It reports an error status for each
-// calculator whose step fails, and a warning status for each calculator whose step
-// finds a set of stale inputs other than the one it last reported. After a failed step
-// or a stale input, it reports a success status on each clean step with output until
-// report saves the success.
+// Next runs every calculator in the group on input, and returns the series that the
+// calculators wrote: their outputs and the time of each output under its clock. It
+// reports an error status for each calculator whose step fails, and a warning status
+// for each calculator whose step finds a set of stale inputs other than the one it
+// last reported. After a failed step or a stale input, it reports a success status on
+// each clean step with output until report saves the success.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
@@ -105,7 +107,29 @@ func (g Group) Next(
 			c.failed, c.stale = false, nil
 		}
 	}
-	return output, changed
+	return AppendWritten(framer.Frame{}, output, len(input.RawKeys())), changed
+}
+
+// AppendWritten appends to out the series of fr from raw position from on, which
+// calculators wrote, except each time series whose clock out holds with the same
+// alignment bounds. Calculations on one clock write the same time for one alignment.
+func AppendWritten(out, fr framer.Frame, from int) framer.Frame {
+	for i := from; i < len(fr.RawKeys()); i++ {
+		if fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
+		if s.Clock == uint32(key) && slices.ContainsFunc(
+			out.Get(key).Series,
+			func(held telem.Series) bool {
+				return held.AlignmentBounds() == s.AlignmentBounds()
+			},
+		) {
+			continue
+		}
+		out = out.Append(key, s)
+	}
+	return out
 }
 
 func sameInputs(a, b []join.Stale) bool {

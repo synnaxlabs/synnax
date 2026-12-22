@@ -135,6 +135,57 @@ var _ = Describe("Actions", Ordered, func() {
 		},
 	)
 
+	It("Should change the data type of a channel that stores its samples", func(
+		ctx SpecContext,
+	) {
+		idx := create(ctx, index)
+		ch := create(ctx, channel.Channel{
+			DataType:   telem.Float32T,
+			LocalIndex: idx.LocalKey,
+		})
+		act := set("data_type", "float64")
+		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
+		Expect(retrieve(ctx, ch.Key()).DataType).To(Equal(telem.Float64T))
+		frames := rec.Snapshot()
+		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{act}))
+	})
+
+	DescribeTable("Should refuse a data type edit, with a path error on the data type",
+		func(
+			ctx SpecContext,
+			open func(context.Context) channel.Channel,
+			value string,
+			reason string,
+		) {
+			ch := open(ctx)
+			recorded := len(rec.Snapshot())
+			Expect(apply(ctx, ch.Key(), set("data_type", value))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+				MatchError(ContainSubstring(reason)),
+			))
+			Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+			Expect(rec.Snapshot()).To(HaveLen(recorded))
+		},
+		Entry("of a built-in channel", func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &ch)
+			})).To(Succeed())
+			return retrieve(ctx, ch.Key())
+		}, "float32", "built-in channel"),
+		Entry("to an unknown data type", func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			return create(ctx, virtual)
+		}, "double", `unknown data type "double"`),
+	)
+
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, index)
 		name := UniqueChannelName()
@@ -206,18 +257,46 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(rec.Snapshot()).To(HaveLen(recorded))
 	},
 		Entry(
-			"a remove of data_type",
-			channel.NewRemoveAction(channel.RemovePayload{Key: "data_type"}),
+			"a remove of name",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "name"}),
 		),
 		Entry(
 			"a remove of is_index",
 			channel.NewRemoveAction(channel.RemovePayload{Key: "is_index"}),
 		),
 		Entry(
-			"a move in data_type",
+			"a move in is_index",
+			channel.NewMoveAction(
+				channel.MovePayload{Path: []string{"is_index"}, Key: "a"},
+			),
+		),
+	)
+
+	DescribeTable("Should refuse a remove or move of the data type", func(
+		ctx SpecContext,
+		act channel.Action,
+		msg string,
+	) {
+		ch := create(ctx, virtual)
+		recorded := len(rec.Snapshot())
+		Expect(apply(ctx, ch.Key(), act)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(msg)),
+		))
+		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+		Expect(rec.Snapshot()).To(HaveLen(recorded))
+	},
+		Entry(
+			"a remove",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "data_type"}),
+			"[data_type]: the document requires a value",
+		),
+		Entry(
+			"a move",
 			channel.NewMoveAction(
 				channel.MovePayload{Path: []string{"data_type"}, Key: "a"},
 			),
+			"[data_type]: the value is not a list",
 		),
 	)
 

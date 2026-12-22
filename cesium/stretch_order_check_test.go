@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -65,7 +66,6 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.StringT)
 	}
 	ms := func(v int64) telem.TimeStamp {
 		return telem.TimeStamp(v) * telem.MillisecondTS
@@ -87,6 +87,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Channels: keys,
 			Start:    ms(start),
 			Clock:    idx,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.StringT},
+			),
 		}))
 	}
 	// values returns the value of each sample of the series of fr.

@@ -687,27 +687,18 @@ func (s *Service) renamePaths(
 }
 
 // movePaths returns the change of the move of the channels keys to the folder to, or to
-// the top for nil, with each index that a moved channel takes along, as snap sees it. A
-// bare reference to a channel that the move puts in a folder takes the channel's new
-// path. When Arc cannot read that path, the reference keeps its text and takes the
-// unreadable_path note.
+// the top for nil, as snap sees it. A bare reference to a channel that the move puts in
+// a folder takes the channel's new path. When Arc cannot read that path, the reference
+// keeps its text and takes the unreadable_path note.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
 ) (change, error) {
-	moves := make(map[channel.Key]*group.Key, len(keys))
-	for _, k := range keys {
-		moves[k] = to
-	}
-	moving, err := s.cfg.Channel.Moving(ctx, snap, moves)
-	if err != nil {
-		return change{}, err
-	}
 	var channels []channel.Channel
-	if err = s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(slices.Collect(maps.Keys(moving))...)).
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return change{}, err
@@ -730,7 +721,7 @@ func (s *Service) movePaths(
 		if err != nil {
 			return change{}, err
 		}
-		next, err := dirOf(moving[ch.Key()])
+		next, err := dirOf(to)
 		if err != nil {
 			return change{}, err
 		}

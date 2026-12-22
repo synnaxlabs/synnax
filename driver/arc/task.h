@@ -1057,7 +1057,6 @@ public:
                     return common::last_samples(
                         client->telem,
                         ch.key,
-                        ch.index,
                         x::telem::Timestamp::now()
                     );
                 },
@@ -1147,6 +1146,7 @@ public:
                     .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                     .time_groups = task->runtime->time_groups,
+                    .data_types = task->runtime->data_types,
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),

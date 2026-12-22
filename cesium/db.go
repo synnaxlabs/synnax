@@ -36,11 +36,8 @@ import (
 )
 
 type (
-	Channel    = channel.Channel
 	ChannelKey = channel.Key
 	Frame      = channel.Frame
-	// Concurrency is the concurrency of a channel's writers, kept in its metadata.
-	Concurrency = channel.Concurrency
 	// ChannelError is an error of one channel. It carries the key of the channel, so a
 	// caller that holds channel records can name it.
 	ChannelError = channel.Error
@@ -74,10 +71,11 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Handoff because the first writer cannot give
-	// its keys: on the old layout, or when it failed, closed, or is bounded, or when
-	// the commit or the sync of the handoff breaks it. Handoff moved nothing. Once that
-	// writer closes, a write of the next writer claims its keys.
+	// ErrHandoffRefused marks an error of Handoff or Takeover because the first writer
+	// cannot give its keys: on the old layout, or when it failed, closed, or is
+	// bounded, or when the commit or the sync of the move breaks it. Handoff moved
+	// nothing, and Takeover moved no key of the clock that failed. Once that writer
+	// closes, a write of the next writer claims its keys.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrPlaceFailed marks an error of the error handler: Open failed to read a domain
 	// that a delete of v0.62.0 stored with a wrong start or end, or to save the right
@@ -160,9 +158,6 @@ type DB struct {
 	// releasing counts the removals that are releasing their retain on an index, so
 	// that the free of that index starts its removal also after Close starts.
 	releasing atomic.Int32
-	// creates tracks the CreateChannel calls that started before Close, which Close
-	// waits for, since they write files with no lock held.
-	creates sync.WaitGroup
 	*options
 	// intents makes each delete durable until the files of its channels are gone. It is
 	// nil on the pointer log layout, whose log keeps the intents.
@@ -195,8 +190,6 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
-		// channels is the channel list of the pointer log layout.
-		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
 		// segment that the state names and no channel file that passes its check: a
 		// directory that Open finds with a file other than a segment or check file,
@@ -227,14 +220,12 @@ type DB struct {
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
 		virtualDirs set.Set[ChannelKey]
+		// recorded holds the clocks that SetRecordedClocks named last, or nil before
+		// its first call.
+		recorded set.Set[ChannelKey]
 		// skippedDirs holds the keys of the channel directories that Open skipped.
 		// Their files stay until a Delete of their key.
 		skippedDirs set.Set[ChannelKey]
-		// indexDeletes holds a record for each DeleteTimeRange running on an index.
-		indexDeletes []*indexDelete
-		// creating holds the keys of the channels that a CreateChannel writes with no
-		// lock held, so no other call creates them meanwhile.
-		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }
@@ -318,8 +309,10 @@ func (db *DB) Metrics() Metrics {
 	defer db.mu.RUnlock()
 	var size telem.Size
 	if db.engine != nil {
-		for key := range db.mu.channels {
-			size += storedSize(db.engine.state.Channel(key))
+		for key := range db.engine.state.Keys() {
+			if !db.mu.deleting.Contains(key) {
+				size += storedSize(db.engine.state.Channel(key))
+			}
 		}
 		return Metrics{DiskSize: size}
 	}
@@ -397,7 +390,6 @@ func (db *DB) Close(ctx context.Context) error {
 	db.mu.Lock()
 	db.closed.Store(true)
 	db.mu.Unlock()
-	db.creates.Wait()
 	if db.engine != nil {
 		if !first {
 			return nil

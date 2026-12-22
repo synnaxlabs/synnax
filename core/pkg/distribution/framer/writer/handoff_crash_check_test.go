@@ -39,8 +39,8 @@ import (
 const takerAt = 500 * telem.MillisecondTS
 
 // handoffChannels holds the clock and the two data channels of the handoff engine,
-// which the first open of a run creates and each later open makes again in Cesium. kv
-// is the disk of the key-value store of the first open, which no crash reaches.
+// which the first open of a run creates. kv is the disk of the key-value store of the
+// first open, which no crash reaches.
 type handoffChannels struct {
 	channels []channel.Channel
 	kv       *vfs.MemFS
@@ -134,37 +134,28 @@ func openHandoffEngine(
 	}
 }
 
-// create makes the channels of e on the first open of a run, and makes the storage
-// channels again on a later open when a crash lost them.
+// create makes the channels of e on the first open of a run. A later open makes
+// nothing: the writer takes the type of each channel from the records of e.channels.
 func (e *handoffEngine) create(ctx context.Context) error {
-	if len(e.channels.channels) == 0 {
-		clock, err := e.node.CreateChannels(ctx, []channel.Channel{{
-			Name:     "handoff_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}})
-		if err != nil {
-			return err
-		}
-		data, err := e.node.CreateChannels(ctx, []channel.Channel{
-			{Name: "bytes", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
-			{Name: "mirror", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
-		})
-		if err != nil {
-			return err
-		}
-		e.channels.channels = slices.Concat(clock, data)
+	if len(e.channels.channels) > 0 {
 		return nil
 	}
-	for _, ch := range channel.ToStorage(e.channels.channels) {
-		_, err := e.layer.TS.RetrieveChannel(ctx, ch.Key)
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			err = e.layer.TS.CreateChannel(ctx, ch)
-		}
-		if err != nil {
-			return err
-		}
+	clock, err := e.node.CreateChannels(ctx, []channel.Channel{{
+		Name:     "handoff_time",
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}})
+	if err != nil {
+		return err
 	}
+	data, err := e.node.CreateChannels(ctx, []channel.Channel{
+		{Name: "bytes", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
+		{Name: "mirror", DataType: telem.Uint8T, LocalIndex: clock[0].LocalKey},
+	})
+	if err != nil {
+		return err
+	}
+	e.channels.channels = slices.Concat(clock, data)
 	return nil
 }
 

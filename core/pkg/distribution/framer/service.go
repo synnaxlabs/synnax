@@ -179,6 +179,15 @@ func (s *Service) NewStreamWriter(
 	return s.writer.NewStream(ctx, cfg)
 }
 
+// NewTimedStreamWriter returns a writer as NewStreamWriter does, and also the clock
+// that storage picked for each stored channel of the writer with no index channel.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context,
+	cfg WriterConfig,
+) (StreamWriter, PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
+}
+
 // NewStreamer returns a streamer that delivers live writes to the channels in cfg as
 // they occur. The returned Streamer is a confluence.Segment that uses a channel-based
 // interface, where requests are sent through an input stream, and responses are
@@ -187,11 +196,11 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the writer and deleter services use to
-// look up the records of channels that Cesium does not store. It must be called before
-// opening writers on such channels or deleting time ranges of channels that are not
-// free.
+// SetChannelResolver injects the resolver that the iterator, writer, and deleter
+// services use to look up the records of channels. It must be called before opening
+// iterators or writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)
 }

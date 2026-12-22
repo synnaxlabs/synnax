@@ -134,9 +134,23 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-	storageTS = DeferCloseContext(MustSucceed(
-		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-	))
+	// Each clock key that storage picks counts down from the last channel key of the
+	// node, so it names no channel.
+	var clockKeys atomic.Uint32
+	storageTS = DeferCloseContext(MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(faultyFS),
+		cesium.WithClockKeys(
+			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i] = 1<<20 | (1<<20 - clockKeys.Add(1))
+				}
+				return keys, nil
+			},
+		),
+	)))
 	StartRun(storageTS.Run)
 	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
@@ -1620,11 +1634,29 @@ var _ = Describe("Task", func() {
 		It(
 			"Should name the channel of a storage error that fails a start",
 			func(ctx SpecContext) {
-				_, out := createIndexed(ctx, "lost_out")
+				idx, out := createIndexed(ctx, "lost_out")
 				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
-				Expect(storageTS.Delete([]cesium.ChannelKey{
-					uint32(out.Key()),
-				})).To(Succeed())
+				ix, key := uint32(idx.Key()), uint32(out.Key())
+				w := MustSucceed(storageTS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{ix, key},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						ix:  telem.TimestampT,
+						key: telem.Uint8T,
+					},
+					Clock: ix,
+					Start: telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{ix, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1),
+						telem.NewSeriesV[uint8](1),
+					},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				// The open writer claims out, so the delete of out runs through the
+				// start.
+				Expect(storageTS.Delete([]cesium.ChannelKey{key})).To(Succeed())
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
@@ -1649,6 +1681,7 @@ var _ = Describe("Task", func() {
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
+				Expect(w.Close(ctx)).To(Succeed())
 			},
 		)
 
@@ -6294,6 +6327,72 @@ START => main()
 			Expect(got.DataType).To(Equal(telem.UUIDT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
+
+		DescribeTable(
+			"Should report a read of text from a channel that changed to string",
+			func(ctx SpecContext, source string) {
+				in := createVirtualCh(ctx, "retyped_in", telem.Float32T)
+				out := createVirtualCh(ctx, "retyped_out", telem.Float32T)
+				prog := arc.Text{Raw: strings.ReplaceAll(
+					strings.ReplaceAll(source, "IN", in.Name),
+					"OUT",
+					out.Name,
+				)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-retyped-read",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						in.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.StringT,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				in.DataType = telem.StringT
+				write(ctx, in, telem.NewSeriesV("hot"))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(in.Name),
+						ContainSubstring("cannot convert a string series to float32"),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+			Entry("in a function body", `
+				func double() {
+					OUT = IN * 2.0
+				}
+				interval(period=50ms) -> double()
+			`),
+			Entry("through a flow", `
+				func double() {v f32} f32 {
+					return v * 2.0
+				}
+				IN -> double() -> OUT
+			`),
+		)
 
 		It("Should report a function body write that does not convert and run on",
 			func(ctx SpecContext) {

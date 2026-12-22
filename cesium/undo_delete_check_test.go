@@ -53,7 +53,6 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		putBack := takeOldMeta(fs)
 		db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, start, keys...)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
@@ -135,12 +134,11 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 				Expect(entryNames(image, dir)).To(ConsistOf(names), dir)
 			}
 			for _, key := range keys {
-				Expect(db.RetrieveChannel(ctx, key)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+				Expect(fr.Get(key).Len()).To(BeZero(), "key %d", key)
 			}
 			Expect(db.Keys()).To(BeEmpty())
 			stop = StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, 30, keys...)
 			read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 			values := make([]float64, 0, 3)

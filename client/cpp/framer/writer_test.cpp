@@ -170,6 +170,46 @@ TEST(WriterTests, testWriteSeriesWithMismatchedDataType) {
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 
+/// @brief it should write a series in the data type that the writer names for a
+/// channel, and store it in that type.
+TEST(WriterTests, testWriteNamedDataType) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto cfg = absolute_writer_config({time.key, data.key}, start);
+    cfg.data_types = {{data.key, x::telem::UINT32_T}};
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    auto frame = x::telem::Frame(2);
+    frame.emplace(time.key, x::telem::Series(start));
+    frame.emplace(data.key, x::telem::Series(std::vector<uint32_t>{7}));
+    ASSERT_NIL(writer.write(frame));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key},
+            .bounds = x::telem::TimeRange(start, start + x::telem::SECOND),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND)));
+    ASSERT_EQ(iter.value.size(), 1);
+    const auto &got = iter.value.series->at(0);
+    ASSERT_EQ(got.data_type(), x::telem::UINT32_T);
+    ASSERT_EQ(got.values<uint32_t>(), std::vector<uint32_t>{7});
+    ASSERT_NIL(iter.close());
+}
+
+/// @brief it should refuse to open a writer that names another data type for an index
+/// channel.
+TEST(WriterTests, testOpenWriterRefusesAnotherTypeForAnIndex) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto cfg = absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now());
+    cfg.data_types = {{time.key, x::telem::INT64_T}};
+    ASSERT_OCCURRED_AS_P(client.telem.open_writer(cfg), x::errors::VALIDATION);
+}
+
 /// @brief it should return an error when attempting to open a writer on channels that
 /// are already being written to and err_on_unauthorized is true.
 TEST(WriterTests, testWriteErrOnUnauthorized) {

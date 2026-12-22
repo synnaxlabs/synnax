@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -55,10 +56,16 @@ func (m *handoffModel) config() cesium.WriterConfig {
 	at := m.rng.IntN(len(m.starts))
 	m.next = m.starts[at]
 	m.starts = slices.Delete(m.starts, at, at+1)
+	idx := m.keys[0]
 	return cesium.WriterConfig{
-		Clock:    m.keys[0],
+		Clock:    idx,
 		Channels: m.keys,
 		Start:    telem.TimeStamp(m.next) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: m.keys[1], Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: m.keys[2], Index: idx, DataType: telem.StringT},
+		),
 	}
 }
 
@@ -215,13 +222,6 @@ var _ = Describe("Check: a writer that goes to other starts with a channel held 
 				for i := range 100 {
 					m.starts = append(m.starts, (i+1)*handoffSlot)
 				}
-				idx := m.keys[0]
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: m.keys[1], Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: m.keys[2], Index: idx, DataType: telem.StringT},
-				)).To(Succeed())
 				m.w = MustSucceed(db.OpenWriter(ctx, m.config()))
 				for range 80 {
 					switch n := m.rng.IntN(16); {

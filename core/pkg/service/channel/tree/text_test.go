@@ -424,31 +424,6 @@ var _ = Describe("Text pass", Ordered, func() {
 			).To(Equal("return " + g.Name + "." + ch.Name))
 		})
 
-		It("Should edit a reference to the index that a calculation takes along", func(
-			ctx SpecContext,
-		) {
-			f := createFolder(ctx, UniqueChannelName(), nil)
-			g := createFolder(ctx, UniqueChannelName(), nil)
-			calc := createCalculation(ctx, "return "+createIn(ctx, nil).Name)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Output)
-			})).To(Succeed())
-			var output, idx channel.Channel
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(calc.Output)).
-				Entry(&output).
-				Exec(ctx, db)).To(Succeed())
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(output.Index())).
-				Entry(&idx).
-				Exec(ctx, db)).To(Succeed())
-			Expect(idx.Group).To(Equal(&f.Key))
-			a := createArc(ctx, fn(f.Name+"."+idx.Name))
-			planned := move(ctx, []channel.Key{calc.Output}, &g)
-			Expect(planned.Entries).To(ConsistOf(updateText(a)))
-			Expect(arcText(ctx, a)).To(Equal(fn(g.Name + "." + idx.Name)))
-		})
-
 		It("Should note, and keep, a bare name that a move into a folder whose path "+
 			"Arc cannot read would edit, and refuse its next compile", func(
 			ctx SpecContext,

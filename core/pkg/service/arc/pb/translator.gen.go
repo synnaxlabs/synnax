@@ -389,6 +389,7 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 	}
 	pb := &Calculation{
 		Channel: uint32(r.Channel),
+		Primary: uint32(r.Primary),
 		Program: programVal,
 	}
 	return pb, nil
@@ -406,6 +407,7 @@ func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 		return arc.Calculation{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
+	r.Primary = channel.Key(pb.Primary)
 	return r, nil
 }
 

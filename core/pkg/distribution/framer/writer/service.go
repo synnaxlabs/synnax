@@ -14,7 +14,9 @@ package writer
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"uuid"
 
@@ -128,9 +130,13 @@ type Config struct {
 	// time, so a frame holds all channels of a group or none of them. Groups whose
 	// channels share an index form one set, which takes its time once, under its clock:
 	// the index of the first channel of its first group. The writer copies that time
-	// under each other index of the set. Each stored data channel of Keys is in exactly
-	// one group, and no group holds an index or a virtual channel. Each index of a set
-	// is a clock outside Keys, unless Keys names it, and ArrivalTimed stamps the sets.
+	// under each other index of the set. Each stored data channel of Keys with no index
+	// is in exactly one group, and no group holds an index or a virtual channel. A
+	// stored data channel with an index in no group takes the time of its index. Each
+	// index of a set is a clock outside Keys, unless Keys names it, and ArrivalTimed
+	// stamps the sets. With no TimeGroups and no TimeOf, the channels of Keys with no
+	// index share one time, and a frame can hold some of them. One that frames leave
+	// out often then moves to another clock.
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
@@ -146,9 +152,18 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
-	// Aligned marks a writer whose caller sets the alignment of each series of a free
-	// channel. The writer keeps those alignments, where it otherwise numbers each
-	// series in a domain of its own.
+	// DataTypes names the data type that the writer writes for a channel of Keys, by
+	// key. A channel with no entry takes its data type at the open. The data type of an
+	// index channel never changes, so its entry must name the type of the index.
+	//
+	// [OPTIONAL] - Defaults to the data type of each channel at the open.
+	DataTypes map[channel.Key]telem.DataType
+	// Aligned marks a calculation session, a writer whose caller sets the alignment,
+	// the time range, and the clock of each series of a free channel. The writer keeps
+	// them, where it otherwise numbers and stamps each series in a domain of its own.
+	// The frames of such a writer may also hold the time series of each clock that a
+	// series names, which go to the relay only. Such a writer holds no channel that
+	// Cesium stores.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Aligned *bool
@@ -232,7 +247,34 @@ func (c Config) Validate() error {
 		"authorities must be a single authority or a slice of authorities with the same length as keys",
 	)
 	v.Exec(c.validateTime)
+	v.Exec(c.validateDataTypes)
 	return v.Error()
+}
+
+// validateDataTypes checks that each entry of c.DataTypes names a known data type for a
+// channel of c.Keys.
+func (c Config) validateDataTypes() error {
+	for _, key := range slices.Sorted(maps.Keys(c.DataTypes)) {
+		var err error
+		switch {
+		case !c.Keys.Contains(key):
+			err = channelInvalid(
+				key,
+				"has a data type, but the writer does not open it",
+			)
+		case c.DataTypes[key] == "":
+			err = channelInvalid(key, "has an empty data type")
+		case telem.CodeOf(c.DataTypes[key]) == telem.DataTypeCodeUnknown:
+			err = channelInvalid(
+				key,
+				"has an unknown data type "+strconv.Quote(string(c.DataTypes[key])),
+			)
+		}
+		if err != nil {
+			return validate.PathedError(err, "data_types")
+		}
+	}
+	return nil
 }
 
 // Override implements config.Config.
@@ -266,6 +308,7 @@ func (c Config) Override(other Config) Config {
 	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
+	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	return c
 }
 
@@ -414,7 +457,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	seg, err := s.NewStream(ctx, cfg)
+	seg, picked, err := s.NewTimedStream(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -434,121 +477,146 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	)
 	return &Writer{
 		cfg:       cfg,
+		picked:    picked,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),
 	}, nil
 }
 
+// PickedClocks maps each stored data channel of a writer that has no index channel to
+// the clock that storage picked for its group at the open. A frame holds the time of
+// such a group under that clock.
+type PickedClocks map[channel.Key]channel.Key
+
 // NewStream opens a new StreamWriter using the given configuration. The provided
 // context is only used for opening the stream and is not used for concurrent flow
 // control. The context for managing flow control must be provided to StreamWriter.Flow.
+// It is NewTimedStream for a caller that writes no channel with no index channel.
 func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, error) {
+	w, _, err := s.NewTimedStream(ctx, cfgs...)
+	return w, err
+}
+
+// NewTimedStream opens a new StreamWriter as NewStream does, and also returns the clock
+// that storage picked for each stored data channel of the writer with no index channel.
+func (s *Service) NewTimedStream(
+	ctx context.Context,
+	cfgs ...Config,
+) (StreamWriter, PickedClocks, error) {
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var virtualKeys set.Set[channel.Key]
-	if len(virtual) > 0 {
-		virtualKeys = make(set.Set[channel.Key], len(virtual))
-		for _, ch := range virtual {
-			virtualKeys.Add(channel.Key(ch.Key))
-		}
-	}
+	virtualKeys := keysOf(virtual)
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var (
-		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
-		hasStorage                  = len(storedCfg.Keys) > 0
-		// A writer with stored channels gates and writes its leased virtual channels in
-		// its session, so that each command makes one control update.
-		freeLeased        = !hasStorage && len(leased.Keys) > 0
-		hasFree           = len(freeKeys) > 0 || freeLeased
-		pipe              = plumber.New()
-		receiverAddresses []address.Address
-		routeSequencerTo  address.Address
-		freeIndexes       map[channel.Key]channel.Key
-		alignments        map[channel.Key]telem.Alignment
-		releaseLeased     func()
-	)
+	if err = checkIndexTypes(cfg, stored); err != nil {
+		return nil, nil, err
+	}
+	p := streamParts{cfg: cfg, stored: stored, virtual: virtual}
+	p.storedCfg, p.leased, p.freeKeys = cfg.split(virtualKeys)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
 	// failure requires no cleanup.
-	if len(freeKeys) > 0 {
-		freeIndexes = freeIndexesOf(freeKeys, records)
-	}
-	if len(freeKeys) > 0 || len(leased.Keys) > 0 {
-		if alignments, err = s.freeWriteAlignments.reserve(
-			slices.Concat(freeKeys, leased.Keys),
-			freeIndexes,
-		); err != nil {
-			return nil, err
-		}
+	if p.freeIndexes, p.alignments, err = s.reserveFree(
+		p.freeKeys,
+		p.leased.Keys,
+		records,
+	); err != nil {
+		return nil, nil, err
 	}
 	// The hold comes before the Cesium open, and the gates after it, so that no other
 	// session's transfer or write waits on either.
-	if len(leased.Keys) > 0 {
-		if releaseLeased, err = s.holdLeased(ctx, leased); err != nil {
-			return nil, err
+	if len(p.leased.Keys) > 0 {
+		if p.releaseLeased, err = s.holdLeased(ctx, p.leased); err != nil {
+			return nil, nil, err
 		}
 	}
+	return s.openPipeline(ctx, p)
+}
 
+// streamParts are what NewTimedStream resolves, reserves, and holds for a writer before
+// it opens the pipeline of the writer.
+type streamParts struct {
+	cfg             Config
+	storedCfg       Config
+	leased          Config
+	stored, virtual []channel.Channel
+	freeKeys        channel.Keys
+	freeIndexes     map[channel.Key]channel.Key
+	alignments      map[channel.Key]telem.Alignment
+	// releaseLeased releases the hold on the channels of leased.
+	releaseLeased func()
+}
+
+// leasedChannels returns the leased virtual channels of p, which the storage session of
+// the writer gates and writes.
+func (p streamParts) leasedChannels() leasedChannels {
+	return leasedChannels{
+		keys:     p.leased.Keys,
+		channels: p.virtual,
+		aligner:  newAligner(p.leased.Keys, nil, p.alignments),
+		release:  p.releaseLeased,
+	}
+}
+
+// openPipeline opens the writers of p and connects them into one segment. It releases
+// the hold on the leased channels of p when it fails.
+func (s *Service) openPipeline(
+	ctx context.Context,
+	p streamParts,
+) (StreamWriter, PickedClocks, error) {
+	var (
+		hasStorage = len(p.storedCfg.Keys) > 0
+		// A writer with stored channels gates and writes its leased virtual channels in
+		// its session, so that each command makes one control update.
+		freeLeased        = !hasStorage && len(p.leased.Keys) > 0
+		hasFree           = len(p.freeKeys) > 0 || freeLeased
+		pipe              = plumber.New()
+		receiverAddresses []address.Address
+		routeSequencerTo  address.Address
+		picked            PickedClocks
+	)
 	pipe.SetSegment(sequencerAddr, &sequencer{})
 	pipe.SetSegment(synchronizerAddr, newSynchronizer(
 		lo.Ternary(hasStorage, 1, 0)+lo.Ternary(hasFree, 1, 0),
-		*cfg.Sync,
+		*p.cfg.Sync,
 		s.cfg.Instrumentation,
 	))
 
 	if hasStorage {
 		routeSequencerTo = storageWriterAddr
-		w, err := s.newStorage(ctx, storedCfg, cfg.controlled(), stored, leasedChannels{
-			keys:     leased.Keys,
-			channels: virtual,
-			aligner:  newAligner(leased.Keys, nil, alignments),
-			release:  releaseLeased,
-		})
+		w, clocks, err := s.newStorage(
+			ctx,
+			p.storedCfg,
+			p.cfg.controlled(),
+			p.stored,
+			p.leasedChannels(),
+		)
 		if err != nil {
-			if releaseLeased != nil {
-				releaseLeased()
+			if p.releaseLeased != nil {
+				p.releaseLeased()
 			}
-			return nil, timeOfError(storedCfg.TimeOf, err)
+			return nil, nil, timeOfError(p.storedCfg.TimeOf, err)
 		}
+		picked = clocks
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)
 	}
 
 	if hasFree {
 		routeSequencerTo = freeWriterAddr
-		var (
-			keys = freeKeys
-			g    *gates
-		)
-		if freeLeased {
-			keys = slices.Concat(freeKeys, leased.Keys)
-			var transfers []transfer
-			if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
-				releaseLeased()
-				return nil, err
-			}
-			s.controls.notify(transfers)
+		w, err := s.openFree(p, freeLeased)
+		if err != nil {
+			return nil, nil, err
 		}
-		a := newAligner(keys, freeIndexes, alignments)
-		a.kept = *cfg.Aligned
-		w := s.newFree(
-			cfg.Mode,
-			*cfg.Sync,
-			a,
-			cfg.ControlSubject.Group,
-			g,
-			lo.Ternary(freeLeased, releaseLeased, nil),
-		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
 	}
@@ -558,7 +626,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		routeSequencerTo = switchAddr
 		sw = switchFree
 	}
-	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
+	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), picked, nil
 }
 
 // holdLeased holds the channels of leased against a delete. The hold waits out a delete
@@ -577,67 +645,132 @@ func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error)
 	return release, nil
 }
 
-// resolve returns the Cesium channels of the keys that Cesium stores, the channels of
-// the leased virtual keys, and the records of the free and leased virtual keys.
+// resolve returns the records of the stored keys of keys, the records of the leased
+// virtual keys, and the records of all keys. A key with no record fails as not found.
 func (s *Service) resolve(
 	ctx context.Context,
 	keys channel.Keys,
 ) (
-	stored, virtual []cesium.Channel,
+	stored, virtual []channel.Channel,
 	records map[channel.Key]channel.Channel,
 	err error,
 ) {
-	var (
-		unresolved channel.Keys
-		unstored   map[channel.Key]error
-	)
-	stored = make([]cesium.Channel, 0, len(keys))
-	for _, k := range keys {
-		if k.Free() {
-			unresolved = append(unresolved, k)
-			continue
-		}
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		// Storage reads no channel from a directory that it skipped, so the record of
-		// the key decides, as it does for a key with no directory.
-		if errors.Is(err, cesium.ErrChannelNotFound) ||
-			errors.Is(err, cesium.ErrMetaInvalid) {
-			if unstored == nil {
-				unstored = make(map[channel.Key]error)
-			}
-			unresolved = append(unresolved, k)
-			unstored[k] = err
-			continue
-		}
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		stored = append(stored, ch)
-	}
-	if len(unresolved) == 0 {
-		return stored, nil, nil, nil
-	}
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
 		return nil, nil, nil, errors.New(
-			"cannot open a writer on free or virtual channels: no channel resolver " +
-				"configured",
+			"cannot open a writer: no channel resolver configured",
 		)
 	}
-	if records, err = (*rp).Resolve(ctx, unresolved); err != nil {
+	if records, err = (*rp).Resolve(ctx, keys); err != nil {
 		return nil, nil, nil, err
 	}
-	for _, k := range unresolved {
-		if k.Free() {
-			continue
-		}
+	stored = make([]channel.Channel, 0, len(keys))
+	for _, k := range keys {
 		r, ok := records[k]
-		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, unstored[k]
+		switch {
+		case !ok:
+			return nil, nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+		case k.Free():
+		case r.Virtual:
+			// A session gates a leased virtual channel as shared and unindexed,
+			// whatever an old record holds.
+			virtual = append(virtual, channel.Channel{
+				Leaseholder: r.Leaseholder,
+				LocalKey:    r.LocalKey,
+				Virtual:     true,
+			})
+		default:
+			stored = append(stored, r)
 		}
-		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}
 	return stored, virtual, records, nil
+}
+
+// keysOf returns the keys of channels, or nil when there are none.
+func keysOf(channels []channel.Channel) set.Set[channel.Key] {
+	if len(channels) == 0 {
+		return nil
+	}
+	keys := make(set.Set[channel.Key], len(channels))
+	for _, ch := range channels {
+		keys.Add(ch.Key())
+	}
+	return keys
+}
+
+// reserveFree reserves the write alignments of the free channels freeKeys and the
+// leased channels leasedKeys. It returns them with the index of each free channel in
+// records that has one.
+func (s *Service) reserveFree(
+	freeKeys, leasedKeys channel.Keys,
+	records map[channel.Key]channel.Channel,
+) (map[channel.Key]channel.Key, map[channel.Key]telem.Alignment, error) {
+	var indexes map[channel.Key]channel.Key
+	if len(freeKeys) > 0 {
+		indexes = freeIndexesOf(freeKeys, records)
+	}
+	if len(freeKeys) == 0 && len(leasedKeys) == 0 {
+		return indexes, nil, nil
+	}
+	alignments, err := s.freeWriteAlignments.reserve(
+		slices.Concat(freeKeys, leasedKeys),
+		indexes,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return indexes, alignments, nil
+}
+
+// openFree opens the writer of the free channels of p. When withLeased is true, the
+// writer also gates and writes the leased virtual channels of p, and openFree releases
+// the hold on them when the gates fail to open.
+func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error) {
+	var (
+		keys    = p.freeKeys
+		g       *gates
+		release func()
+	)
+	if withLeased {
+		keys = slices.Concat(p.freeKeys, p.leased.Keys)
+		gs, transfers, err := s.controls.openGates(p.leased, p.virtual)
+		if err != nil {
+			p.releaseLeased()
+			return nil, err
+		}
+		s.controls.notify(transfers)
+		g, release = gs, p.releaseLeased
+	}
+	a := newAligner(keys, p.freeIndexes, p.alignments)
+	a.kept = *p.cfg.Aligned
+	group := p.cfg.ControlSubject.Group
+	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
+}
+
+// checkIndexTypes checks that cfg.DataTypes names the type of each index channel of
+// stored that it names, since the data type of an index never changes.
+func checkIndexTypes(cfg Config, stored []channel.Channel) error {
+	for _, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok && ch.IsIndex && dt != ch.DataType {
+			return validate.PathedError(channel.Error{Key: ch.Key(), Err: errors.Wrapf(
+				validate.ErrValidation,
+				"is an index of type %s, so the writer cannot write it as %s",
+				ch.DataType,
+				dt,
+			)}, "data_types")
+		}
+	}
+	return nil
+}
+
+// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
+// names for it, so that storage opens each key with the type that the writer writes.
+func withDataTypes(cfg Config, stored []channel.Channel) {
+	for i, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
+			stored[i].DataType = dt
+		}
+	}
 }
 
 // freeIndexesOf returns the index of each free channel in keys whose record has one.

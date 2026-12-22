@@ -15,6 +15,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,7 +43,10 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -51,6 +55,7 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 				Start:    10 * telem.SecondTS,
 				// The writer of data commits by hand in each case.
 				EnableAutoCommit: new(autoCommit && key == idx),
+				Types:            types,
 			}))
 		}
 		clock, w := open(idx), open(data)

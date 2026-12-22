@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -110,16 +111,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a, b}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
+					types := testutil.Types(
+						testutil.Channel{
 							Key:      idx,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-						cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+						testutil.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+					)
 					values := func(n int, base int64) []int64 {
 						v := make([]int64, n)
 						for i := range v {
@@ -138,6 +138,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -313,7 +314,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -329,6 +337,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -471,7 +480,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -486,6 +502,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -570,7 +587,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					createWithIndex(ctx, db, idx, str, telem.StringT)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+					)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.
@@ -589,6 +613,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),

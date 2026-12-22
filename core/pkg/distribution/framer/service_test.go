@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -93,15 +94,23 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should not block a write once the relay stops",
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
+				resolved := records{key: {
+					Leaseholder: node.KeyFree,
+					LocalKey:    1,
+					Virtual:     true,
+					DataType:    telem.TimestampT,
+				}}
 				if stored {
 					key = channel.NewKey(1, 1)
-					Expect(store.TS.CreateChannel(ctx, cesium.Channel{
-						Key:      cesium.ChannelKey(key),
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					})).To(Succeed())
+					resolved = records{key: {
+						Leaseholder: 1,
+						LocalKey:    1,
+						LocalIndex:  1,
+						IsIndex:     true,
+						DataType:    telem.TimestampT,
+					}}
 				}
-				svc.SetChannelResolver(noRecords{})
+				svc.SetChannelResolver(resolved)
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -129,6 +138,45 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("NewTimedStreamWriter", func() {
+		It("Should return the clock that storage picked for a channel with no index",
+			func(ctx SpecContext) {
+				clock := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
+				store := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+					ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+						return []cesium.ChannelKey{clock}, nil
+					},
+				}))
+				store.TS.SetRecordedClocks(nil)
+				svc := MustSucceed(
+					framer.OpenService(framer.ServiceConfig{TS: store.TS}),
+				)
+				key := channel.NewKey(1, 1)
+				svc.SetChannelResolver(records{key: {
+					Leaseholder: 1,
+					LocalKey:    key.LocalKey(),
+					DataType:    telem.Int64T,
+				}})
+				StartRun(svc.Run)
+				w, picked := MustSucceed2(svc.NewTimedStreamWriter(
+					ctx,
+					framer.WriterConfig{
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						ControlSubject: testSubject,
+					},
+				))
+				Expect(picked).To(Equal(framer.PickedClocks{key: channel.Key(clock)}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				in, _ := confluencetestutil.Attach(w, 1)
+				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				in.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			},
+		)
+	})
+
 	Describe("Control", func() {
 		var (
 			idx  = channel.NewKey(1, 1)
@@ -137,21 +185,22 @@ var _ = Describe("Service", func() {
 			low  = control.Subject{Key: "low", Name: "Low"}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
-		BeforeEach(func(ctx SpecContext) {
-			Expect(store.TS.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(idx),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
+		BeforeEach(func() {
+			svc.SetChannelResolver(records{
+				idx: {
+					Leaseholder: 1,
+					LocalKey:    idx.LocalKey(),
+					LocalIndex:  idx.LocalKey(),
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
 				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(data),
-					Index:    cesium.ChannelKey(idx),
-					DataType: telem.Int64T,
+				data: {
+					Leaseholder: 1,
+					LocalKey:    data.LocalKey(),
+					LocalIndex:  idx.LocalKey(),
+					DataType:    telem.Int64T,
 				},
-			)).To(Succeed())
-			svc.SetChannelResolver(noRecords{})
+			})
 		})
 		open := func(
 			ctx SpecContext,
@@ -309,14 +358,4 @@ func (r records) Resolve(
 		}
 	}
 	return resolved, nil
-}
-
-// noRecords resolves no channel to a record.
-type noRecords struct{}
-
-func (noRecords) Resolve(
-	context.Context,
-	channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	return nil, nil
 }

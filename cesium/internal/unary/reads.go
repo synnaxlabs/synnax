@@ -18,8 +18,9 @@ import (
 )
 
 // Reads opens the iterators of one channel on the pointer log layout, and holds the
-// offset tables that they share. It lives as long as the channel. Reads is safe for
-// concurrent use.
+// offset tables that they share. Each range is read in the type of its segment, so the
+// segments of the channel can hold several types. It lives as long as the channel.
+// Reads is safe for concurrent use.
 type Reads struct {
 	ins      alamos.Instrumentation
 	ch       channel.Channel
@@ -28,8 +29,18 @@ type Reads struct {
 
 // NewReads returns the Reads of ch.
 func NewReads(ins alamos.Instrumentation, ch channel.Channel) *Reads {
-	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins, nil)}
+	return &Reads{ins: ins, ch: ch, resolver: newRangeResolver(ch.DataType, ins)}
 }
+
+// CheckIteratorConfig returns the error that OpenIterator returns for cfgs, or nil
+// when OpenIterator takes them.
+func CheckIteratorConfig(cfgs ...IteratorConfig) error {
+	_, err := config.New(defaultIteratorConfig, cfgs...)
+	return err
+}
+
+// defaultIteratorConfig is the config that the configs of an open override.
+var defaultIteratorConfig = IteratorConfig{AutoChunkSize: 1e5}
 
 // OpenIterator opens an iterator over the channel, whose cursors src opens, and which
 // takes its stamps from idx.
@@ -38,7 +49,7 @@ func (r *Reads) OpenIterator(
 	idx *index.Domain,
 	cfgs ...IteratorConfig,
 ) (*Iterator, error) {
-	cfg, err := config.New(IteratorConfig{AutoChunkSize: 1e5}, cfgs...)
+	cfg, err := config.New(defaultIteratorConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
