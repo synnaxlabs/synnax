@@ -267,14 +267,17 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 	DescribeTable(
 		"Should leave the channel to a third writer when the writer that got "+
 			"it back closes",
-		func(ctx SpecContext, commits, fails bool) {
+		func(ctx SpecContext, indexed, commits, fails bool) {
 			var (
-				faults   syncFaults
-				lease    = &clockLease{}
-				handled  = &handledErrors{}
-				shared   = GenerateChannelKey()
-				own      = []cesium.ChannelKey{shared + 1, shared + 2, shared + 3}
-				chTypes  = map[cesium.ChannelKey]telem.DataType{shared: telem.Int64T}
+				faults  syncFaults
+				lease   = &clockLease{}
+				handled = &handledErrors{}
+				shared  = GenerateChannelKey()
+				clock   = GenerateChannelKey()
+				own     = []cesium.ChannelKey{shared + 1, shared + 2, shared + 3}
+				chTypes = map[cesium.ChannelKey]telem.DataType{
+					shared: telem.Int64T, clock: telem.TimestampT,
+				}
 				db       *cesium.DB
 				mem      = xfs.NewMem()
 				ws       [3]*cesium.Writer
@@ -284,17 +287,24 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				ctx, syncFaultFS{FS: mem, faults: &faults}, cesium.WithPointerLog(),
 				cesium.WithClockKeys(lease.take), cesium.WithErrorHandler(handled.add),
 			)
-			db.SetRecordedClocks(nil)
+			db.SetRecordedClocks([]cesium.ChannelKey{clock})
 			stop := StartRun(db.Run)
 			for _, key := range own {
 				chTypes[key] = telem.Int64T
 			}
 			open := func(i int, start telem.TimeStamp) {
 				GinkgoHelper()
-				ws[i] = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				cfg := cesium.WriterConfig{
 					Types: chTypes, Start: start * telem.SecondTS, Inheriting: true,
-					Groups: []cesium.Group{{Keys: []cesium.ChannelKey{own[i], shared}}},
-				}))
+				}
+				if indexed {
+					cfg.Channels, cfg.Clock = []cesium.ChannelKey{clock, shared}, clock
+				} else {
+					cfg.Groups = []cesium.Group{
+						{Keys: []cesium.ChannelKey{own[i], shared}},
+					}
+				}
+				ws[i] = MustSucceed(db.OpenWriter(ctx, cfg))
 			}
 			write := func(i int, from, to telem.TimeStamp) {
 				GinkgoHelper()
@@ -306,21 +316,27 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 					stamps = append(stamps, at*telem.SecondTS)
 					values = append(values, int64(at))
 				}
-				MustSucceed2(ws[i].Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{ws[i].Clocks()[0], own[i], shared},
-					[]telem.Series{
-						telem.NewSeries(stamps),
-						telem.NewSeries(values),
-						telem.NewSeries(slices.Clone(values)),
-					},
-				), nil))
+				keys := []cesium.ChannelKey{clock, shared}
+				series := []telem.Series{
+					telem.NewSeries(stamps), telem.NewSeries(values),
+				}
+				if !indexed {
+					keys = append(keys, own[i])
+					keys[0] = ws[i].Clocks()[0]
+					series = append(series, telem.NewSeries(slices.Clone(values)))
+				}
+				MustSucceed2(ws[i].Write(ctx, telem.MultiFrame(keys, series), nil))
 			}
 			open(0, 10)
 			open(1, 10)
 			open(2, 25)
 			write(0, 10, 12)
 			mustCommit(ctx, ws[0])
-			Expect(db.Takeover(ctx, ws[0], ws[1], shared)).To(Succeed())
+			if indexed {
+				Expect(db.Handoff(ctx, clock, ws[0], ws[1])).To(Succeed())
+			} else {
+				Expect(db.Takeover(ctx, ws[0], ws[1], shared)).To(Succeed())
+			}
 			write(1, 20, 30)
 			mustCommit(ctx, ws[1])
 			Expect(ws[1].Close(ctx)).To(Succeed())
@@ -357,8 +373,11 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		},
-		Entry("after a commit", true, false),
-		Entry("with no commit", false, false),
-		Entry("after a sync that failed", true, true),
+		Entry("after a commit", false, true, false),
+		Entry("with no commit", false, false, false),
+		Entry("after a sync that failed", false, true, true),
+		Entry("after a commit, on an index", true, true, false),
+		Entry("with no commit, on an index", true, false, false),
+		Entry("after a sync that failed, on an index", true, true, true),
 	)
 })
