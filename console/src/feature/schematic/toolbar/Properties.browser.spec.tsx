@@ -479,6 +479,25 @@ describe("Schematic toolbar Properties", () => {
         .toEqual(["label bottom", "readout bottom"]);
     });
 
+    it("moves only the dragged item of every symbol", async () => {
+      const key = await openPlaces({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (node) => ({
+          ...createLiveValve(),
+          places: schematic.placesZ.parse({
+            items: node === "n2" ? [{ item: "readout", side: "right" }] : [],
+          }),
+        }),
+      });
+      await dragToReadout();
+      await expect
+        .poll(async () => (await sidesOf(key, "n1")).toSorted())
+        .toEqual(["label bottom", "readout bottom"]);
+      await expect
+        .poll(async () => (await sidesOf(key, "n2")).toSorted())
+        .toEqual(["label bottom", "readout right"]);
+    });
+
     it("puts the item back on Escape and stores nothing", async () => {
       const key = await openPlaces();
       const drag = pressItem("Name");

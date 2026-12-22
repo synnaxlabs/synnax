@@ -19,12 +19,12 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { OS, Schematic } from "@synnaxlabs/pluto";
 import {
+  bounds,
   box,
   deep,
   dimensions,
   type direction,
   location,
-  unique,
   xy,
 } from "@synnaxlabs/x";
 import {
@@ -36,8 +36,12 @@ import {
   useState,
 } from "react";
 
-import { Category } from "@/feature/schematic/category";
-import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
+import {
+  Reach,
+  type TabProps,
+  useChange,
+  useSpecOf,
+} from "@/feature/schematic/toolbar/tab";
 import { CSS } from "@/platform/css";
 
 type Labeled = Schematic.Node.LabeledNodeConfig;
@@ -53,7 +57,7 @@ const PICTURE: dimensions.Dimensions = { width: 240, height: 114 };
 const SPACING: Schematic.Node.Places.Spacing = { offset: 6, gap: 4 };
 const MAX_BODY = 44;
 const MIN_BODY = 18;
-const MAX_NUDGE = 24;
+const NUDGE_BOUNDS: bounds.Bounds = { lower: -24, upper: 24 };
 
 const NAMES: Record<string, string> = {
   label: "Name",
@@ -67,8 +71,8 @@ const SIZES: ReadonlyMap<string, dimensions.Dimensions> = new Map([
 ]);
 
 const clampNudge = ({ x, y }: xy.XY): xy.XY => ({
-  x: Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, x)),
-  y: Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, y)),
+  x: bounds.clamp(NUDGE_BOUNDS, x),
+  y: bounds.clamp(NUDGE_BOUNDS, y),
 });
 
 const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
@@ -163,7 +167,7 @@ interface PictureProps {
   sides: Sides;
   picked: string;
   onPick: (itemKey: string) => void;
-  onDrop: (side: Side) => void;
+  onDrop: (itemKey: string, to: Side) => void;
 }
 
 const Picture = ({
@@ -226,8 +230,9 @@ const Picture = ({
       setDrag(null);
       if (cancelled || e.type === "pointercancel") return;
       const offset = xy.construct(box.signedDims(pointer));
-      const { target } = landingOf({ itemKey: pressed.current, offset });
-      if (target != null) onDrop(target.side);
+      const itemKey = pressed.current;
+      const { target } = landingOf({ itemKey, offset });
+      if (target != null) onDrop(itemKey, target.side);
     },
   });
   const handlePointerDown = (e: PointerEvent, itemKey: string): void => {
@@ -297,17 +302,6 @@ const ALIGNS = {
   ],
 } as const;
 
-const useSpecOf = (configs: Labeled[]): Schematic.Node.SpecOf => {
-  const keys = unique.unique(
-    configs.map(Category.customSymbolOf).filter((key) => key != null),
-  );
-  const { data } = Schematic.Symbol.useResultMultiple(
-    keys.length === 0 ? null : { keys },
-  );
-  const specs = new Map(data?.map(({ key, data }) => [key, data]));
-  return (key) => specs.get(key);
-};
-
 /**
  * PlacesSection places the items around the selected symbols. The symbol with the most
  * items stands for the rest in the picture, and a change goes to every symbol. It shows
@@ -366,19 +360,25 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     );
   const side = sideWith(sides);
 
-  const handleDrop = (to: Side): void => {
-    const before = Schematic.Node.Places.layoutKey(sides);
-    const after = Schematic.Node.Places.arrange(
-      shown.items,
-      withSide(shown.base, to).places,
-      Schematic.Node.Places.frameOf(shown.base),
-      Schematic.Node.insideOf(shown.base).holds,
-    );
-    if (Schematic.Node.Places.layoutKey(after) === before) return;
-    update(({ base }) =>
-      to.side === "center" && !Schematic.Node.insideOf(base).holds
-        ? base
-        : withSide(base, to),
+  // Only the dragged item moves, so every other item of a symbol keeps its side.
+  const dropOn = (symbol: (typeof symbols)[number], itemKey: string, to: Side) => ({
+    ...symbol.base,
+    places: Schematic.Node.Places.drop(
+      symbol.base.places,
+      Schematic.Node.Places.frameOf(symbol.base),
+      sidesOf(symbol),
+      itemKey,
+      to,
+    ),
+  });
+  const handleDrop = (itemKey: string, to: Side): void => {
+    const after = sidesOf({ ...shown, base: dropOn(shown, itemKey, to) });
+    const { layoutKey } = Schematic.Node.Places;
+    if (layoutKey(after) === layoutKey(sides)) return;
+    update((symbol) =>
+      to.side === "center" && !Schematic.Node.insideOf(symbol.base).holds
+        ? symbol.base
+        : dropOn(symbol, itemKey, to),
     );
   };
   // Each symbol keeps its items on their sides. Only the side of the picked item
