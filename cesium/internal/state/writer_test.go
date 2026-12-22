@@ -2454,6 +2454,63 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		DescribeTable(
+			"Should claim from the last commit of the key after writers that "+
+				"committed nothing",
+			func(ctx SpecContext, silent func(SpecContext, *state.Writer)) {
+				first := open(clockWriter(100, false, 5))
+				between, w := inheriting(20, 5), inheriting(105, 5)
+				id := MustSucceed(first.NewSegment(5))
+				n := MustSucceed(first.NewAlignment())
+				c := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(first.Commit(nil, c)).Error().To(Succeed())
+				seal := MustSucceed(first.Seal(5))
+				durable(create(id, 5, 5), c, &seal)
+				Expect(first.Close()).To(Succeed())
+				Expect(between.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				silent(ctx, between)
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			},
+			Entry("after a close", func(_ SpecContext, w *state.Writer) {
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a close, and a handoff of the next writer", func(
+				ctx SpecContext,
+				w *state.Writer,
+			) {
+				Expect(w.Close()).To(Succeed())
+				from, to := inheriting(200, 5), inheriting(105, 5)
+				Expect(from.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+			}),
+			Entry("after a handoff and a close", func(
+				ctx SpecContext,
+				w *state.Writer,
+			) {
+				to := inheriting(105, 5)
+				Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a move and a close", func(ctx SpecContext, w *state.Writer) {
+				to := inheriting(105, 5)
+				Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a commit that it took back", func(
+				_ SpecContext,
+				w *state.Writer,
+			) {
+				id := MustSucceed(w.NewSegment(5))
+				n := MustSucceed(w.NewAlignment())
+				c := commit(3, n, 0, 120, 130, slot(id, 16))
+				Expect(w.Commit(nil, c)).Error().To(Succeed())
+				Expect(w.TakeBack()).Error().To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+		)
+
 		It("Should leave a key that another writer holds, with its refusal", func(
 			ctx SpecContext,
 		) {

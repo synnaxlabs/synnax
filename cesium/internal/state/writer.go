@@ -487,7 +487,8 @@ func (s *State) holder(w *Writer, key uint32) *claim {
 	return nil
 }
 
-// lastEnd returns the end of the last commit of w that key still holds, or zero.
+// lastEnd returns the end of the last commit of key, which w claims: that of w, or left
+// while w holds none since its claim.
 func (w *Writer) lastEnd(key uint32) telem.TimeStamp {
 	p := w.last[key]
 	end := telem.TimeStamp(0)
@@ -498,6 +499,10 @@ func (w *Writer) lastEnd(key uint32) telem.TimeStamp {
 		if p, ok := seg.vis.Pointers.Last(); ok {
 			end = max(end, p.Last+1)
 		}
+	}
+	// A claim starts at or after the end of a segment or a pointer that w got with it.
+	if c := w.claims[key]; c.idle || end <= c.start {
+		return w.s.core.channels[key].left
 	}
 	return end
 }
@@ -2023,8 +2028,9 @@ func moveClaim(w, to *Writer, key uint32) {
 
 // passClaim moves the claim of w on key to to.
 func passClaim(w, to *Writer, key uint32) {
-	c := w.claims[key]
-	start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+	c, ch := w.claims[key], w.s.core.channels[key]
+	ch.left = w.lastEnd(key)
+	start, end := to.claimFrom(max(to.cfg.Start, ch.left))
 	refusal := heldBy(
 		to,
 		key,
