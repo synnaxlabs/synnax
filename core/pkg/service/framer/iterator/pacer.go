@@ -1307,7 +1307,8 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	if p.pass.from < p.pass.start {
 		_, given = split.At(given, p.pass.start)
 	}
-	// A clock that a calculation reads past the end can also time another one.
+	// A clock that a calculation reads past the end can also time another one, and an
+	// output at a stamp that repeats moves past it.
 	given, _ = split.At(given, p.pass.end)
 	return given, nil
 }
