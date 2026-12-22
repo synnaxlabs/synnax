@@ -25,11 +25,10 @@ import psutil
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from synnax import modbus
 from tests.driver.modbus_read import ModbusReadInputRegister
 from tests.driver.opcua_task import OPCUAReadTaskCase
-from tests.driver.task import create_channel, create_index
 
 DEADLOCK_DURATION = 1 * sy.TimeSpan.SECOND
 HEALTH_TIMEOUT = 30 * sy.TimeSpan.SECOND
@@ -37,15 +36,13 @@ STOP_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
 def _create_read_channels(client: sy.Synnax, prefix: str) -> list[sy.opcua.ReadChannel]:
-    idx = create_index(client, f"{prefix}_index")
     return [
         sy.opcua.ReadChannel(
             channel=create_channel(
                 client,
                 name=f"{prefix}_float_{i}",
                 data_type=sy.DataType.FLOAT32,
-                index=idx.key,
-            ),
+            ).key,
             node_id=f"NS=2;I={8 + i}",
             data_type=sy.DataType.FLOAT32,
         )

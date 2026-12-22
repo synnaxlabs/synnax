@@ -15,8 +15,7 @@ from console.table import Table
 from framework.utils import (
     assert_envelope,
     assert_link_format,
-    create_indexed_channel,
-    create_time_index,
+    create_channel,
     get_fixture_path,
 )
 from x import random_name
@@ -26,7 +25,6 @@ class TableLifecycle(ConsoleCase):
     """Test table lifecycle operations."""
 
     suffix: str
-    idx_name: str
     data_name: str
     main_table_name: str | None
     main_table_link: str
@@ -50,15 +48,12 @@ class TableLifecycle(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create test channels for value cell telemetry."""
-        self.idx_name = f"table_test_idx_{self.suffix}"
         self.data_name = f"table_test_data_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -119,7 +114,7 @@ class TableLifecycle(ConsoleCase):
         finally:
             interaction.close()
 
-        self.client.channels.delete([self.idx_name, self.data_name])
+        self.client.channels.delete(self.data_name)
 
     def test_add_rows_and_columns(self, table: Table) -> None:
         """Test adding rows and columns to a table."""

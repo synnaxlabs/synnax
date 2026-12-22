@@ -19,6 +19,7 @@ import pytest
 from nptdms import TdmsChannel, TdmsFile, TdmsGroup, types
 
 import synnax as sy
+from tests.user import create_user_client
 from x.strings import random_name
 from x.telem import seconds_linspace
 
@@ -898,3 +899,116 @@ def _write_pair(
         start=1 * sy.TimeSpan.SECOND, channels=[idx_ch.key, data_ch.key]
     ) as w:
         w.write({idx_ch.key: seconds_linspace(1, count=len(data)), data_ch.key: data})
+
+
+@pytest.mark.framer
+@pytest.mark.access
+class TestTimeAccess:
+    """Reads by a caller that may read a calculation and its input, but not the index
+    that holds their time."""
+
+    @pytest.fixture
+    def calculated(
+        self, client: sy.Synnax
+    ) -> tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]:
+        """The index, the input, the calculation, and the client of the caller."""
+        idx = _create_index(client)
+        data = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        calc = client.channels.retrieve(
+            client.calculations.create(
+                name=f"test_{random_name()}", expression=f"return {data.name} * 2"
+            ).output
+        )
+        client.write(
+            1 * sy.TimeSpan.SECOND,
+            {idx.key: seconds_linspace(1, count=5), data.key: np.arange(5.0)},
+        )
+        role = client.access.roles.create(sy.Role(name=f"time_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="no time",
+                objects=[
+                    r
+                    for ch in (data, calc)
+                    for r in (
+                        ch.resource_id,
+                        sy.resource.ID(type="framer", key=str(ch.key)),
+                    )
+                ],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        return idx, data, calc, create_user_client(client, role.key)[1]
+
+    def _expect_refused(self, fr: sy.Frame, idx: sy.Channel, calc: sy.Channel) -> None:
+        denied = (
+            f"^No access to the time of {calc.name}. "
+            f"Its times are on channel {idx.key}. "
+        )
+        assert list(fr[calc.key]) == [0, 2, 4, 6, 8]
+        with pytest.raises(sy.AccessDenied, match=denied):
+            fr.to_df()
+        with pytest.raises(sy.AccessDenied, match=denied):
+            fr.time(calc.key)
+
+    def test_read(
+        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
+    ) -> None:
+        """Should read the samples, and say that their time is refused."""
+        idx, _, calc, caller = calculated
+        self._expect_refused(caller.read(sy.TimeRange.MAX, [calc.key]), idx, calc)
+
+    def test_read_one(
+        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
+    ) -> None:
+        """Should read one channel, which needs no time."""
+        _, _, calc, caller = calculated
+        assert list(caller.read(sy.TimeRange.MAX, calc.key)) == [0, 2, 4, 6, 8]
+
+    def test_iterator(
+        self, calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax]
+    ) -> None:
+        """Should say that the time of an iterator's samples is refused."""
+        idx, _, calc, caller = calculated
+        with caller.open_iterator(sy.TimeRange.MAX, [calc.key]) as i:
+            fr = sy.Frame()
+            for value in i:
+                fr.append(value)
+        self._expect_refused(fr, idx, calc)
+
+    def test_stream(
+        self,
+        calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax],
+        client: sy.Synnax,
+    ) -> None:
+        """Should say that the time of live samples is refused, and only to the caller
+        that may not read it."""
+        idx, data, calc, caller = calculated
+        with (
+            caller.open_streamer([calc.key]) as refused,
+            client.open_streamer([calc.key]) as allowed,
+            client.open_writer(sy.Timestamp.now(), [idx.key, data.key]) as w,
+        ):
+            w.write({idx.key: sy.Timestamp.now(), data.key: 3.0})
+            live = refused.read(timeout=20)
+            assert live is not None
+            assert list(live[calc.key]) == [6]
+            with pytest.raises(sy.AccessDenied, match=f"on channel {idx.key}"):
+                live.to_df()
+            timed = allowed.read(timeout=20)
+            assert timed is not None
+            assert len(timed.time(calc.key)) == 1
+
+    def test_with_access(
+        self,
+        calculated: tuple[sy.Channel, sy.Channel, sy.Channel, sy.Synnax],
+        client: sy.Synnax,
+    ) -> None:
+        """Should give the time to a caller that may read the index."""
+        _, _, calc, _ = calculated
+        df = client.read(sy.TimeRange.MAX, [calc.key]).to_df()
+        assert isinstance(df.index, pd.DatetimeIndex)
+        assert len(df) == 5

@@ -14,3 +14,7 @@ topic: Channels
   channel. When something refuses the delete, the upgrade keeps `temp_f_time` with a
   warning that names each record that uses it, and the calculation no longer writes to
   it.
+- To get the times of a calculated channel, a user needs access to the index channel of
+  its primary input. Access to `temp_f_time` no longer gives them. Without that access,
+  the values still arrive, a plot of the channel shows an error, and `frame.time` and
+  `to_df()` raise an error that gives the key of the index channel.

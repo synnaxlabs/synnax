@@ -61,5 +61,5 @@ class SilentLink(ConsoleCase):
         """Write one sample to the channel, past the proxy."""
         ch = self.client.channels.retrieve(channel)
         now = sy.Timestamp.now()
-        with self.client.open_writer(now, [ch.index, ch.key]) as writer:
-            writer.write({ch.index: now, ch.key: value})
+        with self.client.open_writer(now, ch.key) as writer:
+            writer.write({"time": now, ch.key: value})

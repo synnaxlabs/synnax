@@ -32,6 +32,7 @@ import type { Frame } from "@/framer/frame";
 /**
  * @returns the time that the read brought for the series, reduced with it, or undefined
  * for a series that the read left untimed.
+ * @throws {AccessDeniedError} if the caller may not read the time.
  */
 export const timeOf = (frame: Frame, s: Series): Series | undefined => {
   try {
@@ -245,17 +246,20 @@ export class Reader {
           }),
       );
       if (this.closed) return;
-      const results = new Map(
-        keys.map((key) => {
-          const series = frame.get(key);
-          const times = series.series.map((s) => timeOf(frame, s));
-          const time = times.every((t) => t != null)
-            ? new MultiSeries(times)
-            : undefined;
-          return [key, { series, time }];
-        }),
-      );
-      group.forEach(({ req, resolve }) => resolve(results.get(req.key)!));
+      const groups = Map.groupBy(group, ({ req }) => req.key);
+      groups.forEach((entries, key) => {
+        const series = frame.get(key);
+        let times: Array<Series | undefined>;
+        try {
+          times = series.series.map((s) => timeOf(frame, s));
+        } catch (err) {
+          // A refused time fails its own channel, not the others of the read.
+          entries.forEach(({ reject }) => reject(err));
+          return;
+        }
+        const time = times.every((t) => t != null) ? new MultiSeries(times) : undefined;
+        entries.forEach(({ resolve }) => resolve({ series, time }));
+      });
     } catch (err) {
       group.forEach(({ reject }) => reject(err));
     }

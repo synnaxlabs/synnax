@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.arc.arc import ArcCase
 
 # The wait reads a zero duration and parks. A second stage sets the duration and enters
@@ -49,8 +49,8 @@ class ParkedWait(ArcCase):
     subscribe_channels = ["pw_done", "pw_alive"]
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, "pw_done", data_type=sy.DataType.UINT8)
-        create_indexed_pair(self.client, "pw_alive", data_type=sy.DataType.UINT8)
+        create_channel(self.client, "pw_done", data_type=sy.DataType.UINT8)
+        create_channel(self.client, "pw_alive", data_type=sy.DataType.UINT8)
         super().setup()
 
     def status(self) -> sy.task.Status | None:

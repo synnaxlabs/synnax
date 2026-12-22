@@ -8,16 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import kafka
 from tests.driver.kafka_task import KafkaReadTaskCase, create_topic
-from tests.driver.task import (
-    StatusWatch,
-    collect_samples,
-    create_channel,
-    create_index,
-    is_running,
-    status_text,
-)
+from tests.driver.task import StatusWatch, collect_samples, is_running, status_text
 
 # The broker takes a few seconds to start, and the task a few more to rejoin its group.
 RECOVERY_TIMEOUT = 60 * sy.TimeSpan.SECOND
@@ -31,13 +25,11 @@ class KafkaEdgeBrokerRestart(KafkaReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.ReadTopic]:
-        idx = create_index(client, "kafka_restart_time")
         count = create_channel(
             client,
             name="kafka_restart_count",
             data_type=sy.DataType.INT64,
-            index=idx.key,
-        )
+        ).key
         return [
             create_topic(
                 client,

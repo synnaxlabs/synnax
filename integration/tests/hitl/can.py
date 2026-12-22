@@ -22,9 +22,8 @@ from pydantic import ValidationError
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from synnax import can
-from tests.driver.task import create_channel, create_index
 from x import payload
 
 BACKENDS: tuple[can.bus.Backend, can.bus.Backend] = ("kvaser", "gs_usb")
@@ -78,7 +77,6 @@ class Counter:
 
     icd: sy.ICD
     command: int
-    command_index: int
     received: int
 
 
@@ -134,22 +132,18 @@ class StationCase(HardwareCase):
         )
         icd = self.client.icds.create(sy.ICD(name=name, messages=[message]))
         self.track_test_icds([icd])
-        command_index = create_index(self.client, f"{name}_cmd_time").key
         return Counter(
             icd=icd,
-            command_index=command_index,
             command=create_channel(
                 self.client,
                 name=f"{name}_cmd",
                 data_type=sy.DataType.UINT32,
-                index=command_index,
-            ),
+            ).key,
             received=create_channel(
                 self.client,
                 name=name,
                 data_type=sy.DataType.UINT32,
-                index=create_index(self.client, f"{name}_time").key,
-            ),
+            ).key,
         )
 
     def create_write(self, counter: Counter, bus: can.bus.Bus) -> can.WriteTask:
@@ -194,7 +188,7 @@ class StationCase(HardwareCase):
 
         :returns: The time of the first write, taken after the writer opens.
         """
-        channels = [ch for c in counters for ch in (c.command, c.command_index)]
+        channels = [c.command for c in counters]
         with self.client.open_writer(
             sy.Timestamp.now(), channels, enable_auto_commit=True
         ) as writer:
@@ -205,10 +199,9 @@ class StationCase(HardwareCase):
                 if early > 0:
                     hold(sy.TimeSpan(early), reason="paces the commands")
                 part = slice(i, i + chunk)
-                frame = dict[int, np.ndarray]()
+                frame: dict[int | str, np.ndarray] = {"time": times[part]}
                 for c in counters:
                     frame[c.command] = values[part]
-                    frame[c.command_index] = times[part]
                 writer.write(frame)
         return sy.Timestamp(start)
 

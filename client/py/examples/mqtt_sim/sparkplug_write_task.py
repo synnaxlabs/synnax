@@ -31,15 +31,8 @@ client = sy.Synnax()
 
 broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
-cmd_time = client.channels.create(
-    name="sparkplug_setpoint_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 cmd = client.channels.create(
     name="sparkplug_setpoint_cmd",
-    index=cmd_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
@@ -67,11 +60,11 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[cmd_time.key, cmd.key],
+            channels=[cmd.name],
         ) as writer:
             setpoint = 0.0
             while True:
-                writer.write({cmd_time.key: sy.Timestamp.now(), cmd.key: setpoint})
+                writer.write({"time": sy.Timestamp.now(), cmd.name: setpoint})
                 print(f"setpoint={setpoint:.0f}", end="\r", flush=True)
                 setpoint = (setpoint + 100) % 2000
                 sy.sleep(1)

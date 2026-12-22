@@ -45,10 +45,10 @@ class _FullBus(StationCase):
             self.send([counter], values, _RATE, chunk=int(_RATE) // 4)
             self.expect(counter, values, since)
             health = {bus.name: self.details(bus) for bus in (sender, reader)}
-        times = self.client.read(
-            sy.TimeRange(since, sy.Timestamp.MAX),
-            self.client.channels.retrieve(counter.received).index,
-        ).to_numpy()
+        frame = self.client.read(
+            sy.TimeRange(since, sy.Timestamp.MAX), [counter.received]
+        )
+        times = frame.time(counter.received).to_numpy()
         seconds = sy.TimeSpan(int(times[-1]) - int(times[0])).seconds
         self.metrics["frames_per_second"] = rate = (len(times) - 1) / seconds
         self.log(f"Read {len(times)} frames at {rate:.0f} frames/s")

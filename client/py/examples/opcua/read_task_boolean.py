@@ -52,26 +52,16 @@ client = sy.Synnax()
 # Retrieve the OPC UA server from Synnax
 server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
-# Create an index channel that will be used to store the timestamps for the data.
-opcua_bool_time = client.channels.create(
-    name="opcua_bool_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the my_bool_0 and my_bool_1 node data from the server.
 # These booleans are continuously updated with sequential square wave patterns by the
 # OPC UA server.
 my_bool_0 = client.channels.create(
     name="my_bool_0",
-    index=opcua_bool_time.key,
     data_type=sy.DataType.UINT8,  # Boolean data is stored as UINT8 (0 or 1)
     retrieve_if_name_exists=True,
 )
 my_bool_1 = client.channels.create(
     name="my_bool_1",
-    index=opcua_bool_time.key,
     data_type=sy.DataType.UINT8,  # Boolean data is stored as UINT8 (0 or 1)
     retrieve_if_name_exists=True,
 )

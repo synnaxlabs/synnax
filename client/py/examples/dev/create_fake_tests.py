@@ -13,29 +13,17 @@ from typing import TypedDict
 import numpy as np
 
 import synnax as sy
+from x.telem import CrudeSeries
 
 TEST_COUNT = 30
 
 client = sy.Synnax()
-
-test_time_channel_1 = client.channels.create(
-    name="daq_4189_time",
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
-test_time_channel_2 = client.channels.create(
-    name="daq_9000_time",
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
 
 
 class ChannelGroup(TypedDict):
     name: str
     count: int
     data_type: sy.DataType
-    time_channel: int
 
 
 test_channel_information: list[ChannelGroup] = [
@@ -43,19 +31,16 @@ test_channel_information: list[ChannelGroup] = [
         "name": "daq_4189_pressure",
         "count": 10,
         "data_type": sy.DataType.FLOAT32,
-        "time_channel": test_time_channel_1.key,
     },
     {
         "name": "daq_4189_temperature",
         "count": 3,
         "data_type": sy.DataType.FLOAT32,
-        "time_channel": test_time_channel_1.key,
     },
     {
         "name": "daq_9000_output",
         "count": 5,
         "data_type": sy.DataType.UINT8,
-        "time_channel": test_time_channel_2.key,
     },
 ]
 
@@ -63,15 +48,12 @@ channels_to_create = [
     sy.Channel(
         name=f"{info['name']}_{i}",
         data_type=info["data_type"],
-        index=info["time_channel"],
     )
     for info in test_channel_information
     for i in range(info["count"])
 ]
 
 client.channels.create(channels_to_create, retrieve_if_name_exists=True)
-
-all_channels = [test_time_channel_1, test_time_channel_2, *channels_to_create]
 
 for i in range(1, TEST_COUNT + 1):
     test_tr = sy.TimeRange(
@@ -109,81 +91,28 @@ for i in range(1, TEST_COUNT + 1):
         color="#FF00FF",
     )
 
-    # Generate data for each channel during the test run
-    daq_4189_series: list[tuple[str, sy.Series]] = []
-    daq_9000_series: list[tuple[str, sy.Series]] = []
-    for channel in all_channels:
-        if "daq_4189" in channel.name:
-            if "time" in channel.name:
-                # Generate timestamps at 100 Hz for the test run
-                samples = int(sy.TimeSpan(test_tr.end - test_tr.start).seconds * 100)
-                timestamps = np.linspace(
-                    test_tr.start, test_tr.end, samples, dtype=np.int64
-                )
-                daq_4189_series.append(
-                    (
-                        channel.name,
-                        sy.Series(
-                            data=timestamps,
-                            time_range=test_tr,
-                            data_type=sy.DataType.TIMESTAMP,
-                        ),
-                    )
-                )
-                continue
+    seconds = sy.TimeSpan(test_tr.end - test_tr.start).seconds
 
-            # Generate 100 Hz sinusoidal data
-            samples = int(sy.TimeSpan(test_tr.end - test_tr.start).seconds * 100)
-            t = np.linspace(
-                0, sy.TimeSpan(test_tr.end - test_tr.start).seconds, samples
-            )
+    # The channels of the first DAQ hold noisy sine waves at 100 Hz.
+    samples = int(seconds * 100)
+    t = np.linspace(0, seconds, samples)
+    daq_4189: dict[str, CrudeSeries] = {
+        "time": np.linspace(test_tr.start, test_tr.end, samples, dtype=np.int64)
+    }
+    # The channels of the second DAQ hold binary data at 1 Hz.
+    samples = int(seconds)
+    daq_9000: dict[str, CrudeSeries] = {
+        "time": np.linspace(test_tr.start, test_tr.end, samples, dtype=np.int64)
+    }
+    for channel in channels_to_create:
+        if "daq_4189" in channel.name:
             freq = np.random.uniform(0.1, 2.0)  # Random frequency between 0.1 and 2 Hz
             amp = np.random.uniform(0.5, 2.0)  # Random amplitude between 0.5 and 2
-            offset = i + np.random.uniform(
-                -0.5, 0.5
-            )  # Center around i with some variation
-            data = amp * np.sin(2 * np.pi * freq * t) + offset
-            daq_4189_series.append(
-                (
-                    channel.name,
-                    sy.Series(
-                        data=data, time_range=test_tr, data_type=channel.data_type
-                    ),
-                )
-            )
+            # Center around i with some variation
+            offset = i + np.random.uniform(-0.5, 0.5)
+            daq_4189[channel.name] = amp * np.sin(2 * np.pi * freq * t) + offset
+        else:
+            daq_9000[channel.name] = np.random.choice([0, 1], size=samples)
 
-        elif "daq_9000" in channel.name:
-            if "time" in channel.name:
-                # Generate timestamps at 1 Hz for the test run
-                samples = int(sy.TimeSpan(test_tr.end - test_tr.start).seconds)
-                timestamps = np.linspace(
-                    test_tr.start, test_tr.end, samples, dtype=np.int64
-                )
-                daq_9000_series.append(
-                    (
-                        channel.name,
-                        sy.Series(
-                            data=timestamps,
-                            time_range=test_tr,
-                            data_type=sy.DataType.TIMESTAMP,
-                        ),
-                    )
-                )
-                continue
-            # Generate 1 Hz binary data
-            samples = int(sy.TimeSpan(test_tr.end - test_tr.start).seconds)
-            data = np.random.choice([0, 1], size=samples)
-
-            daq_9000_series.append(
-                (
-                    channel.name,
-                    sy.Series(
-                        data=data, time_range=test_tr, data_type=channel.data_type
-                    ),
-                )
-            )
-    daq_4189_frame = sy.Frame(dict(daq_4189_series))
-    daq_9000_frame = sy.Frame(dict(daq_9000_series))
-    # Write the data to the channels
-    client.write(test_tr.start, daq_4189_frame)
-    client.write(test_tr.start, daq_9000_frame)
+    client.write(test_tr.start, daq_4189)
+    client.write(test_tr.start, daq_9000)

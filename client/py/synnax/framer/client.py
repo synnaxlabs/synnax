@@ -307,7 +307,11 @@ class Client:
         *,
         untimed: bool,
     ) -> Iterator:
-        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        adapter = ReadFrameAdapter(
+            self._channels,
+            reduction=reduction,
+            read_clock=None if untimed else self._reader.read_clock,
+        )
         adapter.update(channels)
         return Iterator(
             tr=tr,
@@ -342,7 +346,9 @@ class Client:
         :returns: An AsyncIterator over the given channels within the provided time
             range. See the AsyncIterator documentation for more.
         """
-        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        adapter = ReadFrameAdapter(
+            self._channels, reduction=reduction, read_clock=self._reader.read_clock
+        )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         i = AsyncIterator(
@@ -636,7 +642,7 @@ class Client:
         a logged warning. The stream continues, and the missed changes never arrive.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
-        adapter = ReadFrameAdapter(self._channels)
+        adapter = ReadFrameAdapter(self._channels, read_clock=self._reader.read_clock)
         adapter.update(channels)
         return Streamer(
             adapter=adapter,
@@ -661,7 +667,7 @@ class Client:
         on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
         _warn_streamer_keep_alive(keep_alive, stacklevel=3)
-        adapter = ReadFrameAdapter(self._channels)
+        adapter = ReadFrameAdapter(self._channels, read_clock=self._reader.read_clock)
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         s = AsyncStreamer(

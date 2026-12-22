@@ -13,9 +13,9 @@ import urllib.request
 from examples.http_sim import STATS_PATH, HTTPSlowSim
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import HTTPReadTaskCase, create_read_endpoint
-from tests.driver.task import create_channel, create_index
 
 
 class HTTPReadFloat(HTTPReadTaskCase):
@@ -25,19 +25,16 @@ class HTTPReadFloat(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        idx = create_index(client, "http_float_index")
         temp_key = create_channel(
             client,
             name="http_temperature",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         pressure_key = create_channel(
             client,
             name="http_pressure",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -66,20 +63,16 @@ class HTTPReadMultipleEndpoints(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        idx1 = create_index(client, "http_data_ep_index")
-        idx2 = create_index(client, "http_metrics_ep_index")
         temp_key = create_channel(
             client,
             name="http_data_temperature",
             data_type=sy.DataType.FLOAT64,
-            index=idx1.key,
-        )
+        ).key
         sensor_key = create_channel(
             client,
             name="http_metrics_sensor_0",
             data_type=sy.DataType.FLOAT64,
-            index=idx2.key,
-        )
+        ).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -153,13 +146,11 @@ class HTTPReadCappedFanOut(HTTPReadTaskCase):
         endpoints = []
         keys = []
         for i, (path, pointer) in enumerate(HTTPReadCappedFanOut.POINTERS):
-            idx = create_index(client, f"http_capped_{i}_index")
             key = create_channel(
                 client,
                 name=f"http_capped_{i}",
                 data_type=sy.DataType.FLOAT64,
-                index=idx.key,
-            )
+            ).key
             keys.append(key)
             endpoints.append(
                 create_read_endpoint(

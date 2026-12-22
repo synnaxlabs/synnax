@@ -23,11 +23,12 @@ import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
+import { ReadAdapter } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile as cacheTile } from "@/framer/cache/tile";
-import { UnexpectedError } from "@/index";
+import { AccessDeniedError, UnexpectedError } from "@/index";
 import { ManualClock, SyntheticCore } from "@/testutil";
 
 interface Call {
@@ -102,6 +103,44 @@ describe("tile", () => {
         pointLimit: 100,
       });
       expect(Array.from(series)).toEqual([1, 1, 1, 1]);
+      reader.close();
+    });
+
+    it("should reject only the channel whose time the caller may not read", async () => {
+      const payload = (key: channel.Key): channel.Payload =>
+        ({ key, name: `ch_${key}`, dataType: DataType.FLOAT64 }) as channel.Payload;
+      const { reader } = createReader({
+        readRemote: async (tr, keys) => {
+          const adapter = await ReadAdapter.open(
+            async () => keys.map(payload),
+            keys,
+            async () => {
+              throw new AccessDeniedError("no access");
+            },
+          );
+          return await adapter.adaptStored(
+            new framer.Frame(
+              keys,
+              keys.map(
+                (key) =>
+                  new Series({
+                    data: new Float64Array([key]),
+                    timeRange: tr,
+                    clock: key === 2 ? 9 : 0,
+                  }),
+              ),
+            ),
+          );
+        },
+      });
+      const [open, refused] = await Promise.allSettled([
+        reader.read(createSpec({ key: 1 })),
+        reader.read(createSpec({ key: 2 })),
+      ]);
+      expect(open.status).toBe("fulfilled");
+      expect(refused).toMatchObject({
+        reason: { message: expect.stringContaining("the time of ch_2. Its times are") },
+      });
       reader.close();
     });
 

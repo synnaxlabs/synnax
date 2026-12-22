@@ -59,9 +59,10 @@ class _Read(TestCase):
                 start = sy.Timestamp.now()
                 watch.collect(self.DURATION)
                 end = sy.Timestamp.now()
-        first = self.client.channels.retrieve(self.tsk.config.channels[0].channel)
-        index = self.client.channels.retrieve(first.index)
-        times = index.read(sy.TimeRange(start, end)).to_numpy()
+        first = self.tsk.config.channels[0].channel
+        times = (
+            self.client.read(sy.TimeRange(start, end), [first]).time(first).to_numpy()
+        )
         if len(times) < 2:
             self.fail(f"Expected task {self.tsk.name} to read data")
         period = int(self.SAMPLE_RATE.period)

@@ -34,12 +34,7 @@ import threading
 from itertools import pairwise
 
 import synnax as sy
-from framework.utils import (
-    create_indexed_channel,
-    create_indexed_pair,
-    create_time_index,
-    create_virtual_channel,
-)
+from framework.utils import create_channel, create_virtual_channel
 from synnax.telem import SampleValue
 from tests.arc.arc import ArcCase
 from x.telem import to_int
@@ -79,12 +74,21 @@ sequence main() {
 """
 
 
-class ChannelCollector:
-    """Accumulates streamed values for a set of channels."""
+TICKS = ["ss_on_tick", "ss_pause_tick"]
 
-    def __init__(self, *, client: sy.Synnax, channels: list[str]) -> None:
+
+class ChannelCollector:
+    """Accumulates streamed values for a set of channels.
+
+    :param timed: The names in channels whose times it keeps instead of their values.
+    """
+
+    def __init__(
+        self, *, client: sy.Synnax, channels: list[str], timed: list[str]
+    ) -> None:
         self._client = client
         self._channels = channels
+        self._timed = timed
         self._stop = threading.Event()
         self.data: dict[str, list[SampleValue]] = {ch: [] for ch in channels}
 
@@ -124,7 +128,8 @@ class ChannelCollector:
                     continue
                 for ch in self._channels:
                     if ch in frame:
-                        self.data[ch].extend(frame[ch])
+                        got = frame.time(ch) if ch in self._timed else frame[ch]
+                        self.data[ch].extend(got)
 
 
 class ShortCircuit(ArcCase):
@@ -150,24 +155,20 @@ class ShortCircuit(ArcCase):
         create_virtual_channel(client, "ss_sim_stage", data_type=sy.DataType.UINT8)
         create_virtual_channel(client, "ss_start_cmd", data_type=sy.DataType.UINT8)
 
-        create_indexed_pair(client, "ss_on_tick", data_type=sy.DataType.UINT8)
-        create_indexed_pair(client, "ss_pause_tick", data_type=sy.DataType.UINT8)
+        create_channel(client, "ss_on_tick", data_type=sy.DataType.UINT8)
+        create_channel(client, "ss_pause_tick", data_type=sy.DataType.UINT8)
 
         create_virtual_channel(client, "ss_heater_cmd", data_type=sy.DataType.UINT8)
 
-        self.ss_sensor_time = create_time_index(client, "ss_sensor_time")
-
-        create_indexed_channel(
+        create_channel(
             client,
             "ss_temp_a",
             data_type=sy.DataType.FLOAT32,
-            index_key=self.ss_sensor_time.key,
         )
-        create_indexed_channel(
+        create_channel(
             client,
             "ss_temp_b",
             data_type=sy.DataType.FLOAT32,
-            index_key=self.ss_sensor_time.key,
         )
 
         super().setup()
@@ -177,14 +178,15 @@ class ShortCircuit(ArcCase):
             "ss_stage_str",
             "ss_sim_stage",
             "ss_heater_cmd",
-            "ss_on_tick_time",
-            "ss_pause_tick_time",
+            *TICKS,
         ]
-        collector = ChannelCollector(client=self.client, channels=stream_channels)
+        collector = ChannelCollector(
+            client=self.client, channels=stream_channels, timed=TICKS
+        )
         with collector as collected:
             with self.client.open_writer(
                 start=sy.Timestamp.now(),
-                channels=["ss_sensor_time", "ss_temp_a", "ss_temp_b"],
+                channels=["ss_temp_a", "ss_temp_b"],
                 name="Short Circuit Sensor Writer",
             ) as self._sensor_writer:
                 self._ss_temp_a = 200.0
@@ -204,7 +206,7 @@ class ShortCircuit(ArcCase):
         now = sy.Timestamp.now()
         self._sensor_writer.write(
             {
-                "ss_sensor_time": now,
+                "time": now,
                 "ss_temp_a": self._ss_temp_a,
                 "ss_temp_b": self._ss_temp_b,
             }
@@ -212,15 +214,15 @@ class ShortCircuit(ArcCase):
 
     def _verify_on_pause_loop(self, collector: ChannelCollector) -> None:
         self.log("Phase 1: Verifying on/pause loop")
-        collector.wait_for_count("ss_on_tick_time", 3, timeout=10.0)
-        collector.wait_for_count("ss_pause_tick_time", 3, timeout=10.0)
+        collector.wait_for_count("ss_on_tick", 3, timeout=10.0)
+        collector.wait_for_count("ss_pause_tick", 3, timeout=10.0)
         self.log("Phase 1 complete")
 
     def _verify_off_transition(self, collector: ChannelCollector) -> None:
         self.log("Phase 2: Setting ss_temp_a=400")
         # Wait for the sequence to loop back into the on stage after the 3rd
         # pause before writing the trigger sensors.
-        collector.wait_for_count("ss_on_tick_time", 4, timeout=5.0)
+        collector.wait_for_count("ss_on_tick", 4, timeout=5.0)
         self._ss_temp_a = 400.0
         self._write_sensors()
         self.wait_for_eq("ss_stage_str", "off", timeout=10.0)
@@ -228,7 +230,7 @@ class ShortCircuit(ArcCase):
         self.log("Phase 2 complete: first transition won, later statements skipped")
 
     def _assert_loop_writes(self, collected: dict[str, list[SampleValue]]) -> None:
-        for ch in ("ss_on_tick_time", "ss_pause_tick_time"):
+        for ch in TICKS:
             times = [to_int(t) for t in collected[ch]]
             deltas_s = [(b - a) / 1e9 for a, b in pairwise(times)]
             self.log(f"{ch} deltas (s): {[f'{d:.3f}' for d in deltas_s]}")

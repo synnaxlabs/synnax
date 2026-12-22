@@ -26,10 +26,10 @@ from pydantic import ValidationError
 
 import synnax as sy
 from framework.test_case import TestCase
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
-from x.telem import to_float
+from x.telem import to_float, to_int
 
 _STATUS_CHANNEL = "sy_status_set"
 # Allowed relative error between a task's measured and configured sample rate. Wide
@@ -76,34 +76,6 @@ ReadTask: TypeAlias = DriverTask[sy.task.PersistConfig]
 # ── Channel creation helpers ─────────────────────────────────────
 
 
-def create_index(client: sy.Synnax, name: str) -> sy.Channel:
-    """Create a timestamp index channel."""
-    return client.channels.create(
-        name=name,
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        retrieve_if_name_exists=True,
-    )
-
-
-def create_channel(
-    client: sy.Synnax,
-    *,
-    name: str,
-    data_type: sy.DataType,
-    index: int,
-) -> int:
-    """Create a data channel and return its key."""
-    return int(
-        client.channels.create(
-            name=name,
-            data_type=data_type,
-            index=index,
-            retrieve_if_name_exists=True,
-        ).key
-    )
-
-
 def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.States:
     """Create an enumeration named name whose entry i has the key words[i] and the
     value i, and return states that link it with each of words."""
@@ -126,14 +98,16 @@ def create_json_read(
     time: sy.icd.JSONField | None = None,
 ) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
     """Create an ICD named name with one JSON message that holds the fields of
-    bindings. Return its key and a read message that writes each field to its channels.
+    bindings and the time field. Return its key and a read message that writes each
+    field of bindings to its channels.
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param time: The field of bindings that times the others. None stamps each sample
+    :param time: The field that gives the time of the samples. None stamps each sample
         with the time it arrives.
     """
-    fields = list({f.key: f for f, _ in bindings}.values())
+    timed = [] if time is None else [time]
+    fields = list({f.key: f for f in [*timed, *(f for f, _ in bindings)]}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
     ic = client.icds.create(name=name, messages=[message])
     return ic.key, sy.icd.ReadMessage(
@@ -171,22 +145,19 @@ def create_json_write(
 def create_sensor_bindings(
     client: sy.Synnax, prefix: str, states: str
 ) -> list[tuple[sy.icd.JSONField, int]]:
-    """Create the temperature, count, and running channels of a JSON sensor payload
-    on the index {prefix}_sensors_time. Return the /temperature, /count, and /state
-    fields bound to them, with /state read through the states named states."""
-    idx = create_index(client, f"{prefix}_sensors_time").key
+    """Create the temperature, count, and running channels of a JSON sensor payload.
+    Return the /temperature, /count, and /state fields bound to them, with /state read
+    through the states named states."""
     f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
     name = f"{prefix}_sensors"
     return [
         (
             sy.icd.FloatJSONField(name="temperature", pointer="/temperature"),
-            create_channel(
-                client, name=f"{name}_temperature", data_type=f64, index=idx
-            ),
+            create_channel(client, name=f"{name}_temperature", data_type=f64).key,
         ),
         (
             sy.icd.IntegerJSONField(name="count", pointer="/count"),
-            create_channel(client, name=f"{name}_count", data_type=i64, index=idx),
+            create_channel(client, name=f"{name}_count", data_type=i64).key,
         ),
         (
             sy.icd.UnsignedJSONField(
@@ -194,7 +165,7 @@ def create_sensor_bindings(
                 pointer="/state",
                 states=create_states(client, states, ["idle", "running"]),
             ),
-            create_channel(client, name=f"{name}_running", data_type=u8, index=idx),
+            create_channel(client, name=f"{name}_running", data_type=u8).key,
         ),
     ]
 
@@ -216,15 +187,12 @@ def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
         client,
         name=f"{prefix}_scalar_value",
         data_type=sy.DataType.FLOAT32,
-        index=create_index(client, f"{prefix}_scalar_time").key,
-    )
-    timed_idx = create_index(client, f"{prefix}_timed_time").key
+    ).key
     timed = create_channel(
         client,
         name=f"{prefix}_timed_value",
         data_type=sy.DataType.FLOAT64,
-        index=timed_idx,
-    )
+    ).key
     stamp = sy.icd.TimestampJSONField(
         name="timestamp", pointer="/timestamp", time_format="unix_ns"
     )
@@ -232,7 +200,6 @@ def create_scalar_and_timed(client: sy.Synnax, prefix: str) -> ScalarAndTimed:
         scalar=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
         stamp=stamp,
         timed=[
-            (stamp, timed_idx),
             (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
         ],
     )
@@ -259,8 +226,7 @@ def send_and_verify_commands(
     Retries the entire operation up to ``max_attempts`` times to handle relay
     latency and transient errors under heavy server load.
 
-    Automatically detects whether command channels are indexed (non-virtual)
-    and includes timestamp writes for their index channels.
+    Writes the time of each round when a command channel is stored.
 
     :param command_values: Two lists of values to send in each round, one value per
         command key. If None, defaults to [42+i, ...] and [100+i, ...].
@@ -280,9 +246,7 @@ def send_and_verify_commands(
     if state_values is None:
         state_values = command_values
 
-    channels = client.channels.retrieve(cmd_keys)
-    index_keys = list({ch.index for ch in channels if ch.index != 0})
-    all_writer_keys = cmd_keys + index_keys
+    stored = any(not ch.virtual for ch in client.channels.retrieve(cmd_keys))
 
     prefix = f"{task_name}: " if task_name else ""
     last_err: Exception | None = None
@@ -299,7 +263,7 @@ def send_and_verify_commands(
                     )
                 writer = client.open_writer(
                     start=sy.Timestamp.now(),
-                    channels=all_writer_keys,
+                    channels=cmd_keys,
                     name=writer_name,
                     enable_auto_commit=True,
                 )
@@ -312,11 +276,10 @@ def send_and_verify_commands(
                             for key, v in zip(cmd_keys, values, strict=True)
                         }
                         sent = sy.Timestamp.now()
-                        frame: dict[int, float | sy.Timestamp] = {
-                            **expected,
-                            **dict.fromkeys(index_keys, sent),
-                        }
-                        writer.write(frame)
+                        if stored:
+                            writer.write(["time", *cmd_keys], [sent, *values])
+                        else:
+                            writer.write(cmd_keys, [*values])
                         assert_streamed_values(
                             client,
                             streamer,
@@ -822,10 +785,10 @@ def assert_sample_rate(
     prefix = f"{task_name}: " if task_name else ""
     time_range = sy.TimeRange(start, sy.Timestamp.now())
     counts: list[int] = []
-    timestamps: dict[int, sy.MultiSeries[sy.Timestamp]] = {}
     for key in channel_keys:
         ch = client.channels.retrieve(key)
-        count = len(ch.read(time_range))
+        times = client.read(time_range, [key]).time(key)
+        count = len(times)
         counts.append(count)
         if count < (2 if strict else 1):
             raise AssertionError(
@@ -833,11 +796,7 @@ def assert_sample_rate(
             )
         if not strict:
             continue
-        if ch.index not in timestamps:
-            index = client.channels.retrieve(ch.index)
-            timestamps[ch.index] = index.read(time_range).as_(sy.Timestamp)
-        times = timestamps[ch.index]
-        span = times[-1] - times[0]
+        span = sy.TimeSpan(to_int(times[-1]) - to_int(times[0]))
         measured = (count - 1) / span.seconds
         error = (measured - sample_rate) / sample_rate
         log(

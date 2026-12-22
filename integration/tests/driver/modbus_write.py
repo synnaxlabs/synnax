@@ -12,6 +12,7 @@ from typing import override
 from examples.modbus import ModbusSim
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import modbus
 from tests.driver.modbus_task import (
     ModbusWriteTaskCase,
@@ -21,7 +22,6 @@ from tests.driver.modbus_task import (
     set_sim_coil,
     set_sim_register,
 )
-from tests.driver.task import create_channel, create_index
 
 
 class ModbusWriteCoil(ModbusWriteTaskCase):
@@ -33,15 +33,13 @@ class ModbusWriteCoil(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_coil_cmd_time")
         return [
             modbus.CoilWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_coil_cmd_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
                 address=10 + i,
             )
             for i in range(3)
@@ -58,15 +56,13 @@ class ModbusWriteHoldingRegister(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_hr_cmd_time")
         return [
             modbus.HoldingRegisterWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_hr_cmd_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 address=10 + i * 2,
                 data_type=sy.DataType.FLOAT32,
             )
@@ -84,15 +80,13 @@ class ModbusWriteMixed(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_mixed_cmd_time")
         coils: list[sy.modbus.WriteChannel] = [
             modbus.CoilWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_mixed_coil_cmd_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
                 address=20 + i,
             )
             for i in range(2)
@@ -103,8 +97,7 @@ class ModbusWriteMixed(ModbusWriteTaskCase):
                     client,
                     name=f"modbus_mixed_hr_cmd_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 address=20 + i * 2,
                 data_type=sy.DataType.FLOAT32,
             )
@@ -134,15 +127,13 @@ class ModbusWriteWordOrder(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_order_cmd_time")
         return [
             modbus.HoldingRegisterWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_order_cmd_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 address=40 + i * 2,
                 data_type=sy.DataType.FLOAT32,
                 words_swapped=words_swapped,
@@ -162,15 +153,13 @@ class ModbusWriteGap(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_gap_cmd_time")
         registers: list[sy.modbus.WriteChannel] = [
             modbus.HoldingRegisterWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_gap_hr_cmd_{address}",
                     data_type=sy.DataType.UINT16,
-                    index=idx.key,
-                ),
+                ).key,
                 address=address,
                 data_type=sy.DataType.UINT16,
             )
@@ -182,8 +171,7 @@ class ModbusWriteGap(ModbusWriteTaskCase):
                     client,
                     name=f"modbus_gap_coil_cmd_{address}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
                 address=address,
             )
             for address in (110, 112)
@@ -210,15 +198,13 @@ class ModbusWriteCoilFloat(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_coil_float_cmd_time")
         return [
             modbus.CoilWriteChannel(
                 channel=create_channel(
                     client,
                     name="modbus_coil_float_cmd",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 address=130,
             )
         ]
@@ -239,15 +225,13 @@ class ModbusWriteRegisterBits(ModbusWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
-        idx = create_index(client, "modbus_bit_cmd_time")
         return [
             modbus.HoldingRegisterBitWriteChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_bit_cmd_{bit}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
                 address=BIT_REGISTER,
                 bit=bit,
             )

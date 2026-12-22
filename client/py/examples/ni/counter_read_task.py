@@ -28,29 +28,16 @@ client = sy.Synnax()
 
 dev = client.ni.devices.retrieve(model="NI 9326", one=True)
 
-# Create an index channel that will be used to store the timestamps
-# for the counter read data.
-ci_time = client.channels.create(
-    name="ci_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create synnax channels that will be used to store the counter input data.
 # We'll create one for frequency measurement and one for edge counting.
 ci_0_freq = client.channels.create(
     name="ci_0_freq",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ci_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 
 ci_1_count = client.channels.create(
     name="ci_1_count",
-    # Pass in the index key here to associate the channel with the index channel.
-    index=ci_time.key,
     data_type=sy.DataType.UINT32,
     retrieve_if_name_exists=True,
 )

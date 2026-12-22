@@ -24,7 +24,7 @@ from itertools import pairwise
 from examples.simulators import SimDAQ, ThermalSimDAQ
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 from x.telem import to_float
 
@@ -106,9 +106,9 @@ class ThermalMonitor(ArcCase):
 
     def _create_additional_channels(self) -> None:
         create_virtual_channel(self.client, "abort_cmd", data_type=sy.DataType.UINT8)
-        create_indexed_pair(self.client, "cycle_count", data_type=sy.DataType.INT64)
-        create_indexed_pair(self.client, "peak_temp", data_type=sy.DataType.FLOAT32)
-        create_indexed_pair(self.client, "temp_error", data_type=sy.DataType.FLOAT32)
+        create_channel(self.client, "cycle_count", data_type=sy.DataType.INT64)
+        create_channel(self.client, "peak_temp", data_type=sy.DataType.FLOAT32)
+        create_channel(self.client, "temp_error", data_type=sy.DataType.FLOAT32)
 
     def run(self) -> None:
         self._started_at = sy.Timestamp.now()

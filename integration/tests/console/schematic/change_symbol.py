@@ -12,10 +12,9 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
-from framework.utils import create_indexed_channel, create_time_index
+from framework.utils import create_channel
 
 CHANNEL_NAME = "change_symbol_channel"
-INDEX_NAME = "change_symbol_index"
 
 
 class ChangeSymbol(ConsoleCase):
@@ -23,12 +22,10 @@ class ChangeSymbol(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = create_time_index(self.client, INDEX_NAME)
-        create_indexed_channel(
+        create_channel(
             self.client,
             CHANNEL_NAME,
             data_type=sy.DataType.UINT8,
-            index_key=index_ch.key,
         )
 
     def run(self) -> None:

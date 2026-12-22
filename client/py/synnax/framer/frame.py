@@ -27,7 +27,13 @@ from pandas.api.extensions import ExtensionDtype
 from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
-from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
+from synnax.exceptions import (
+    AccessDenied,
+    MultipleFoundError,
+    NotFoundError,
+    ValidationError,
+)
+from synnax.framer.clock_access import ClockAccess
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -76,6 +82,9 @@ class Frame:
     # _paths holds the text that keys each channel of a read by name or path, by channel
     # key.
     _paths: dict[channel.Key, str]
+    # _clock_access tells whether the caller may read a clock whose time the frame
+    # lacks. None for a frame that no timed read made.
+    _clock_access: ClockAccess | None
 
     @overload
     def __init__(
@@ -124,6 +133,7 @@ class Frame:
         self.indexes = {}
         self._times = {}
         self._paths = {}
+        self._clock_access = None
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
@@ -131,6 +141,7 @@ class Frame:
             self.indexes = channels.indexes
             self._times = channels._times
             self._paths = channels._paths
+            self._clock_access = channels._clock_access
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
             self.series = channels.series
@@ -156,7 +167,10 @@ class Frame:
 
     @override
     def __str__(self) -> str:
-        return self.to_df().__str__()
+        # A print asks the Core for nothing.
+        fr = Frame(self)
+        fr._clock_access = None
+        return fr.to_df().__str__()
 
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
@@ -193,6 +207,7 @@ class Frame:
             self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
+            self._clock_access = self._clock_access or col_or_frame._clock_access
         else:
             if series is None:
                 raise ValueError("series must be provided when appending a channel")
@@ -288,8 +303,10 @@ class Frame:
         """Gets the time series of one series of the frame, with the same length."""
 
     def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series.
+        """Gets the time of a channel by its key or name, or of one series. When the
+        frame lacks the time, the first call asks the Core why, and blocks on it.
 
+        :raises AccessDenied: If the caller may read the channel but not its time.
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
             read, or it has no index.
@@ -316,11 +333,27 @@ class Frame:
             raise NotFoundError(
                 f"The frame holds no time for {name}, which has no index"
             )
+        col = next((k for k, s in self.items() if s is series), name)
+        self._check_clock_access(
+            series.clock,
+            self.names.get(col, col) if isinstance(col, channel.Key) else col,
+        )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
             "stamps are in another frame of the read. To get them in this frame, leave "
             "its index out of the read"
         )
+
+    def _check_clock_access(self, clock: int, name: object) -> None:
+        """Raises AccessDenied if the caller may not read the clock, which holds the
+        time of the channel with the name.
+        """
+        if self._clock_access is not None and self._clock_access.denied(clock):
+            raise AccessDenied(
+                f"No access to the time of {name}. Its times are on channel {clock}. "
+                "Ask an administrator for access to that channel. You can still read "
+                f"the values of {name}"
+            )
 
     def to_payload(self) -> FramePayload:
         """Converts the frame to its payload for transport over the network, for
@@ -349,30 +382,30 @@ class Frame:
         Channels on different index channels are joined on time, and a cell is blank
         when its channel has no sample at that time. Integer columns with blanks use
         pandas nullable dtypes, such as Int64. When the frame does not hold the time of
-        a channel, the DataFrame index is a RangeIndex.
+        a channel, the DataFrame index is a RangeIndex, and the first call asks the Core
+        why, and blocks on it.
+
+        :raises AccessDenied: If the caller may read a channel but not its time. The
+            frame still gives the values of the channel by its key or name.
         """
-        cols = {
-            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
-            for k in self.channels
-        }
-        if len(cols) == 0:
+        names = self._column_names()
+        if len(names) == 0:
             return DataFrame()
-        counts = Counter(cols.values())
-        names = {k: name if counts[name] == 1 else k for k, name in cols.items()}
         # A series read from the Core names its clock; one built by hand takes the index
         # of its channel.
         indexes: dict[channel.Key | str, channel.Key] = {}
         clocks: dict[channel.Key | str, list[int]] = {}
         times: dict[int, Sequence[Series]] = {}
-        for k in cols:
+        for k in names:
             idx = self._index(k)
             if idx is None:
-                return DataFrame({names[k]: _column(self[k]) for k in cols})
+                return self._by_position()
             clocks[k] = [s.clock or idx for s in self[k].series]
             for c in set(clocks[k]):
                 clock_times = self._clock_times(c)
                 if clock_times is None:
-                    return DataFrame({names[k]: _column(self[k]) for k in cols})
+                    self._check_clock_access(c, names[k])
+                    return self._by_position()
                 times[c] = clock_times
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
@@ -386,7 +419,7 @@ class Frame:
             names[index_cols[only]] if len(held) == 1 and only in index_cols else "time"
         )
         data: dict[channel.Key | str, pd.Series] = {}
-        for k in cols:
+        for k in names:
             if k in index_cols.values():
                 continue
             t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
@@ -395,6 +428,20 @@ class Frame:
             else:
                 data[names[k]] = _column(self[k], t, blanks=True).reindex(merged)
         return DataFrame(data, index=merged)
+
+    def _column_names(self) -> dict[channel.Key | str, channel.Key | str]:
+        """Returns the DataFrame column of each channel, in order of appearance."""
+        cols = {
+            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
+            for k in self.channels
+        }
+        counts = Counter(cols.values())
+        return {k: name if counts[name] == 1 else k for k, name in cols.items()}
+
+    def _by_position(self) -> DataFrame:
+        """Returns the DataFrame of the values with no time."""
+        names = self._column_names()
+        return DataFrame({name: _column(self[k]) for k, name in names.items()})
 
     def _clock_times(self, clock: int) -> Sequence[Series] | None:
         if clock in self._times:

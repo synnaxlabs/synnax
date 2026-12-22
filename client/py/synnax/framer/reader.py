@@ -79,6 +79,7 @@ class Reader:
             self._retriever,
             reduction=reduction,
             timestamps_included=timestamps_included,
+            read_clock=None if untimed else self.read_clock,
         )
         adapter.update(channels)
         req = _Request(
@@ -93,6 +94,16 @@ class Reader:
                 pld = adapter.codec.decode(record)
                 frame.append(Frame(channels=pld.keys, series=pld.series))
         return adapter.adapt(frame)
+
+    def read_clock(self, clock: channel.Key) -> None:
+        """Reads no samples of a clock, to learn whether the caller may read it.
+
+        :raises AccessDenied: If the caller may not read the clock.
+        """
+        req = _Request(keys=[clock], time_ranges=[TimeRange(0, 0)])
+        with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
+            for _ in _records(body, self._registry):
+                pass
 
     def read_csv(
         self,

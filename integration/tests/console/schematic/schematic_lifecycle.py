@@ -15,12 +15,7 @@ from console.case import ConsoleCase
 from console.schematic import SCHEMATIC_VERSION, Button
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import Schematic
-from framework.utils import (
-    assert_envelope,
-    assert_link_format,
-    create_indexed_channel,
-    create_time_index,
-)
+from framework.utils import assert_envelope, assert_link_format, create_channel
 from tests.console.open_page import assert_opened
 from x import random_name
 
@@ -42,7 +37,6 @@ class SchematicLifecycle(ConsoleCase):
     """Test schematic lifecycle operations."""
 
     suffix: str
-    idx_name: str
     cmd_name: str
     ctx_schematic_name: str | None
     main_schematic_name: str | None
@@ -75,15 +69,12 @@ class SchematicLifecycle(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create all test channels."""
-        self.idx_name = f"schematic_test_idx_{self.suffix}"
         self.cmd_name = f"schematic_test_cmd_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.cmd_name,
             data_type=sy.DataType.UINT8,
-            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -114,7 +105,7 @@ class SchematicLifecycle(ConsoleCase):
         self.test_off_page_navigation()
         self.test_ctx_delete_operations()
 
-        self.client.channels.delete([self.cmd_name, self.idx_name])
+        self.client.channels.delete(self.cmd_name)
 
     def test_view_writers_in_control(self, schematic: Schematic) -> None:
         """Test that the control legend shows active writers."""
