@@ -203,8 +203,8 @@ export class Client {
    * @throws {UnauthorizedError} if another writer holds control of a channel.
    * @throws {ValidationError} if the data type does not match the channel's, or if
    * the `time` option is given for a write of more than one channel, or if `time` in
-   * the data is the time of no channel in the write, or if a property of digits in a
-   * record is the name of a top-level channel with another key.
+   * the data is the time of no channel in the write, or if a property of a record
+   * reads as a key and is also the name of a top-level channel with another key.
    */
   async write(
     start: CrudeTimeStamp,
