@@ -56,6 +56,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -222,13 +223,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
 		DB: node.DB,
 	}))
+	modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+		DB:     node.DB,
+		Status: statusSvc,
+	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      node.DB,
 		Rack:    rackSvc,
 		Status:  statusSvc,
 		Channel: channelSvc,
 		ImEx:    imex.NewService(),
-		Configs: MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...)),
+		Configs: MustSucceed(taskconfig.NewRegistry(
+			slices.Concat(arcTaskSvc.Stores(), modbusSvc.Stores())...,
+		)),
 	}))
 })
 
@@ -4540,6 +4547,134 @@ var _ = Describe("Task", func() {
 					},
 				})
 			}
+
+			// commandValve stores a Modbus write task that takes its commands from
+			// valve.
+			commandValve := func(ctx SpecContext, valve channel.Channel) {
+				GinkgoHelper()
+				writeTask := task.Task{
+					Name: "Valves",
+					Type: "modbus_write",
+					Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+						"key":     "valve",
+						"type":    "coil",
+						"address": 1,
+						"channel": valve.Key(),
+					}}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskSvc.NewWriter(tx).Create(ctx, &writeTask)
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return taskSvc.NewWriter(tx).Delete(ctx, writeTask.Key, true)
+					})).To(Succeed())
+				})
+			}
+
+			DescribeTable(
+				"Should send the later command of two sensors, and store it 1 ns after "+
+					"the newest one",
+				func(ctx SpecContext, ahead, age telem.TimeSpan) {
+					valveIdx, valve := createIndexed(ctx, "ordered_valve")
+					commandValve(ctx, valve)
+					_, first := createIndexed(ctx, "ordered_first")
+					_, second := createIndexed(ctx, "ordered_second")
+					receive := streamValves(ctx, valve)
+					t := startWith(
+						ctx,
+						asText(ctx, first, second, valve),
+						"test-ordered",
+					)
+					newest := telem.Now().Add(ahead)
+					openSensors(ctx, newest, first)(sample{newest, 1})
+					receive(valve, 1)
+					older := newest.Add(-age)
+					openSensors(ctx, older, second)(sample{older, 2})
+					receive(valve, 2)
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{1, 2}))
+						g.Expect(stamps).
+							To(Equal([]telem.TimeStamp{newest, newest + 1}))
+					}).Should(Succeed())
+					Expect(retrieveStatus(ctx, t).Variant).
+						ToNot(Equal(status.VariantWarning))
+				},
+				Entry("when it is 2 ms older", telem.TimeSpanZero, 2*telem.Millisecond),
+				Entry(
+					"when it is 500 ms older",
+					telem.TimeSpanZero,
+					500*telem.Millisecond,
+				),
+				Entry(
+					"when it is 2.5 s older",
+					telem.TimeSpanZero,
+					2500*telem.Millisecond,
+				),
+				Entry(
+					"when the newest one is 4 s ahead",
+					4*telem.Second,
+					4*telem.Second,
+				),
+			)
+
+			DescribeTable(
+				"Should send a late command that it cannot store, and say why",
+				func(ctx SpecContext, ahead telem.TimeSpan, data bool, cause string) {
+					valveIdx, valve := createIndexed(ctx, "live_valve")
+					commandValve(ctx, valve)
+					_, first := createIndexed(ctx, "live_first")
+					_, second := createIndexed(ctx, "live_second")
+					receive := streamValves(ctx, valve)
+					raw := fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)
+					if data {
+						pressure := channel.Channel{
+							Name:       "live_pressure_" + uuid.New().String()[:8],
+							LocalIndex: valveIdx.LocalKey,
+							DataType:   telem.Uint8T,
+						}
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return channelSvc.NewWriter(tx).Create(ctx, &pressure)
+						})).To(Succeed())
+						_, third := createIndexed(ctx, "live_third")
+						raw += fmt.Sprintf("%s -> %s\n", third.Name, pressure.Name)
+					}
+					t := startText(ctx, arc.Text{Raw: raw}, "test-live")
+					newest := telem.Now().Add(ahead)
+					openSensors(ctx, newest, first)(sample{newest, 1})
+					receive(valve, 1)
+					older := newest.Add(-ahead - telem.Millisecond)
+					openSensors(ctx, older, second)(sample{older, 2})
+					receive(valve, 2)
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).To(Equal("Samples not in the history"))
+						g.Expect(stat.Description).To(SatisfyAll(
+							HavePrefix(
+								"The Core sent these samples live, but they are "+
+									"not in the history: "+valve.Name+" (1). ",
+							),
+							ContainSubstring(cause),
+						))
+					}).Should(Succeed())
+					values, stamps := readStored(ctx, valveIdx, valve)
+					Expect(values).To(Equal([]uint8{1}))
+					Expect(stamps).To(Equal([]telem.TimeStamp{newest}))
+				},
+				Entry(
+					"when the index also times data", telem.TimeSpanZero, true,
+					"Give each command channel an index of its own.",
+				),
+				Entry(
+					"when a stored sample is 10 s ahead", 10*telem.Second, false,
+					"is stored on the channel already.",
+				),
+			)
 
 			DescribeTable("Should go on, and send the next sample", func(
 				ctx SpecContext,
