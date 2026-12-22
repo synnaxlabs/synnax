@@ -124,7 +124,8 @@ private:
         MissingInputs shown;
     };
     /// @brief the number of computes with a missing input and no output between them
-    /// after which the warning shows. Before it, the inputs can still be starting.
+    /// after which the warning shows. Before it, the inputs can still be starting. The
+    /// warning of an input whose read failed shows at once.
     static constexpr size_t MISSING_COMPUTES = 4;
     std::vector<Module> modules;
     /// @brief the calculated channels.
@@ -523,6 +524,11 @@ private:
         auto group = x::telem::NO_GROUP;
         if (grouped) {
             group = 0;
+            if (frame.groups == nullptr)
+                frame.groups = std::make_unique<std::vector<std::uint32_t>>(
+                    frame.size(),
+                    x::telem::NO_GROUP
+                );
             for (const auto g: *frame.groups)
                 if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
             frame.groups->back() = group;
@@ -649,8 +655,8 @@ public:
             .count();
     }
 
-    /// @brief returns the time of now at which a calculation has an output to make with
-    /// no further sample, or none. The caller then computes with an empty frame.
+    /// @brief returns the time of now at which a calculation has work to do with no
+    /// further sample, or none. The caller then computes with an empty frame.
     [[nodiscard]] std::optional<std::int64_t> wakes_at() const {
         std::optional<std::int64_t> at;
         for (const auto &m: this->modules)
@@ -677,7 +683,10 @@ public:
                     break;
                 }
             if (!read) continue;
-            const auto grouped = follow_primary(m, frame);
+            // An output that waited can come with no sample of its primary. Its time is
+            // then of a group too when the primary has no clock.
+            const auto grouped = follow_primary(m, frame) ||
+                                 (m.primary != 0 && m.clock == 0 && !m.joined.empty());
             auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
@@ -695,7 +704,12 @@ public:
             }
             if (missing.empty()) continue;
             if (m.missing_computes < MISSING_COMPUTES) m.missing_computes++;
-            if (m.missing_computes < MISSING_COMPUTES || missing == m.shown) continue;
+            const auto failed = std::ranges::any_of(missing, [](const auto &in) {
+                return !in.second.empty();
+            });
+            if ((m.missing_computes < MISSING_COMPUTES && !failed) ||
+                missing == m.shown)
+                continue;
             m.shown = missing;
             changed = true;
         }

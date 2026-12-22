@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <functional>
@@ -62,6 +63,9 @@ inline bool is_automatic(const ir::Node &node) {
     return int_param(node.inputs, "primary") == NO_PRIMARY;
 }
 
+/// @brief the time between two looks at a read of stored samples that a join waits for.
+constexpr std::int64_t POLL_INTERVAL = 10'000'000;
+
 /// @brief the stored samples of one input of a join.
 struct Stored {
     /// @brief a stretch of samples and their stamps.
@@ -88,8 +92,10 @@ struct ModuleConfig {
     /// other input that has a clock and no live sample at or before that stamp. A join
     /// with no primary calls it with the first stamp of any input, for each input that
     /// has a clock, with a before of LOOK_BACK. It checks the result at each later pass
-    /// with no wait. A retry_interval after a failure with retry, it calls it again for
-    /// the inputs that failed so and still have no live sample. Optional.
+    /// and never blocks. While an input of the read has no live sample, the stamps wait
+    /// for the result, up to MOST samples of each input. A retry_interval after a
+    /// failure with retry, it calls it again for the inputs that failed so and still
+    /// have no live sample. Optional.
     std::function<std::future<std::vector<Stored>>(
         const std::vector<size_t> &inputs,
         x::telem::Timestamp at,
@@ -113,9 +119,9 @@ struct ModuleConfig {
     /// a join with no primary, and each new read. Optional: with none, it is the steady
     /// clock of the system.
     std::function<std::int64_t()> now;
-    /// @brief receives, after each pass of a join with no primary, the time of now at
-    /// which the join has an output to make with no further sample, or none. The caller
-    /// then computes with an empty frame at that time. Optional.
+    /// @brief receives, after each pass, the time of now at which the join has work to
+    /// do with no further sample, or none: an output to make, or a read that it waits
+    /// for. The caller then computes with an empty frame at that time. Optional.
     std::function<void(std::optional<std::int64_t>)> wake;
 };
 
@@ -222,6 +228,15 @@ class Node : public runtime::node::Node {
             }
         }
         this->retry_at = this->cfg.now() + this->cfg.retry_interval.nanoseconds();
+    }
+
+    /// @brief reports whether the stamps wait for the pending read. An input of it with
+    /// no live sample has no sample at all, so no stamp can have an output yet.
+    [[nodiscard]] bool waits() const {
+        return this->pending.valid() &&
+               std::ranges::any_of(this->loads, [&](const size_t i) {
+                   return !this->live[i];
+               });
     }
 
     /// @brief gives the missing hook each input that the last next found missing and
@@ -335,7 +350,11 @@ public:
             this->next_run = 0;
             this->reported = 0;
         }
-        this->join->next(std::numeric_limits<std::int64_t>::max(), this->out);
+        const auto waits = this->waits();
+        this->join->next(
+            waits ? this->join->excess() : std::numeric_limits<std::int64_t>::max(),
+            this->out
+        );
         this->report();
         if (this->next_run < this->out.count)
             this->emit(ctx, this->out.runs[this->next_run++]);
@@ -343,8 +362,7 @@ public:
             ctx.mark_self_changed();
             ctx.set_deadline(ctx.cycle.elapsed, x::telem::TimeSpan::max());
         }
-        if (this->primary != AUTOMATIC) return x::errors::NIL;
-        const auto wake = this->join->wake();
+        const auto wake = waits ? this->cfg.now() + POLL_INTERVAL : this->join->wake();
         // The next compute then runs the node, also with an empty frame.
         if (wake.has_value() || this->pending.valid() || !this->loads.empty())
             ctx.mark_self_changed();

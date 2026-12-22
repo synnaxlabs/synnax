@@ -73,4 +73,42 @@ BENCHMARK(join_frames)
     ->Args({1, 100000, 1})
     ->Args({0, 1000, 2})
     ->Args({1, 1000, 2});
+
+/// @brief joins the most samples that can wait for a stored read, in the one pass after
+/// it lands. The argument is 1 for no primary.
+void land(benchmark::State &state) {
+    const x::telem::Series data(std::vector<double>(MOST, 1));
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(MOST);
+    for (size_t k = 1; k <= MOST; k++)
+        stamps.emplace_back(static_cast<std::int64_t>(k) * 1'000'000);
+    x::telem::Series time(stamps);
+    time.clock = 1;
+    x::telem::Series stored(std::vector{x::telem::Timestamp(1)});
+    stored.clock = 2;
+    for (auto _: state) {
+        state.PauseTiming();
+        auto [join, err] = Join::create({
+            .inputs =
+                {{.data_type = x::telem::FLOAT64_T},
+                 {.data_type = x::telem::FLOAT64_T}},
+            .primary = state.range(0) == 1 ? AUTOMATIC : 0,
+            .now = [] { return std::int64_t{0}; },
+        });
+        if (err || join->push(0, data, time)) state.SkipWithError("push failed");
+        Output out;
+        state.ResumeTiming();
+        if (join->load(1, x::telem::Series(std::vector{1.0}), stored))
+            state.SkipWithError("load failed");
+        join->next(std::numeric_limits<std::int64_t>::max(), out);
+        state.PauseTiming();
+        size_t outputs = 0;
+        for (size_t r = 0; r < out.count; r++)
+            outputs += out.runs[r].stamps.size();
+        if (outputs != MOST) state.SkipWithError("wrong count of outputs");
+        state.ResumeTiming();
+    }
+}
+
+BENCHMARK(land)->ArgName("automatic")->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 }}

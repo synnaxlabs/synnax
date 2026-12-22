@@ -1,5 +1,5 @@
 {
-  "about": "Rule 2 (D-1032) live. Input i is on clock i + 1. Stamps, times, and numbers are strings, in ns. at: the time of a push or a next. wake: when the join must be called again with no push, absent for never. The rest is as in lead.json. The time range of each output series spans its own samples: from its first stamp to 1 ns after its last.",
+  "about": "Rule 2 (D-1032) live. Input i is on clock i + 1. Stamps, times, and numbers are strings, in ns. at: the time of a push or a next. A load adds stored samples of an input, with no time. wake: when the join must be called again with no push, absent for never. The rest is as in lead.json. The time range of each output series spans its own samples: from its first stamp to 1 ns after its last.",
   "cases": [
     {
       "name": "gives a late value 1 ns after the last output while none leads",
@@ -2350,6 +2350,57 @@
               }
             ],
             "wake": "2509000001"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gives each sample that waited for a load its own output",
+      "starts": ["30064771072", "42949672971"],
+      "steps": [
+        {
+          "push": {
+            "input": 0,
+            "at": "18000000000",
+            "stamps": ["18000000000"]
+          }
+        },
+        {
+          "push": {
+            "input": 0,
+            "at": "18100000000",
+            "stamps": ["18100000000", "18200000000"]
+          }
+        },
+        {
+          "load": {
+            "input": 1,
+            "stamps": ["16000000000", "17000000000"]
+          }
+        },
+        {
+          "next": {
+            "at": "18200000000",
+            "outputs": [
+              {
+                "stamp": "18000000000",
+                "samples": [0, 1],
+                "lead": -1,
+                "number": "4754310646695745639"
+              },
+              {
+                "stamp": "18100000000",
+                "samples": [1, 1],
+                "lead": -1,
+                "number": "4754310646695745640"
+              },
+              {
+                "stamp": "18200000000",
+                "samples": [2, 1],
+                "lead": 0,
+                "number": "3478059551520435408"
+              }
+            ]
           }
         }
       ]

@@ -897,14 +897,16 @@ std::vector<double> joined_of(const x::telem::Frame &frame) {
 }
 
 /// @brief computes frames of A, one sample a millisecond from start seconds, until one
-/// gives JOINED or 5 s pass, as a read of stored samples lands on its own thread.
+/// gives JOINED or 5 s pass, as a read of stored samples lands on its own thread. It
+/// returns the first value: how many samples waited for the read depends on its time.
 std::vector<double>
 compute_until_joined(Calculator &calculator, const double start, std::uint64_t &align) {
     for (int i = 0; i < 5000; i++) {
         const auto s = start + i * 0.001;
         auto frame = a_frame({s}, {s}, align++);
         calculator.compute(frame);
-        if (const auto joined = joined_of(frame); !joined.empty()) return joined;
+        if (const auto joined = joined_of(frame); !joined.empty())
+            return {joined.front()};
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return {};
@@ -1465,6 +1467,39 @@ TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
         if (joined.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     EXPECT_FALSE(joined.empty());
+}
+
+/// @brief it should give an output that waited for a read, of a primary that a local
+/// writer timed by its group, a group with its time.
+TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            return std::pair{b_stored({7}, {1}), x::errors::NIL};
+        }
+    );
+    x::telem::Frame first(A, x::telem::Series(std::vector<double>{5}));
+    first.writer = 9;
+    first.groups = std::make_unique<std::vector<std::uint32_t>>(1, 3);
+    first.emplace_time(3, x::telem::Series(std::vector{x::telem::Timestamp(secs(10))}));
+    calculator.compute(first);
+    ASSERT_TRUE(joined_of(first).empty());
+    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+    x::telem::Frame woken;
+    while (joined_of(woken).empty() && Calculator::now() < end) {
+        woken = x::telem::Frame();
+        calculator.compute(woken);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(joined_of(woken), std::vector<double>{7});
+    ASSERT_EQ(woken.size(), 1U);
+    ASSERT_NE(woken.groups, nullptr);
+    const auto *time = woken.time(woken.groups->at(0));
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{secs(10)});
 }
 
 /// @brief it should read no stored sample for a calculation with no join.

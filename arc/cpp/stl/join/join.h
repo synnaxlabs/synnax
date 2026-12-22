@@ -171,9 +171,9 @@ class Join {
         [[nodiscard]] bool holds(std::int64_t stamp) const;
         /// @brief passes the next n samples and holds the last of them.
         void pass(size_t n);
-        /// @brief reports whether the input keeps more than it may past the held
-        /// sample.
-        [[nodiscard]] bool over() const;
+        /// @brief reports whether the samples from from on are more than the input may
+        /// keep.
+        [[nodiscard]] bool over(size_t from) const;
         void bound();
         void compact();
         void set_newest(const x::telem::Series &data);
@@ -349,6 +349,11 @@ public:
     /// A caller passes the newest primary stamp, so no input is waited for. With no
     /// primary, it appends the outputs that AUTOMATIC says, up to until.
     void next(std::int64_t until, Output &out);
+
+    /// @brief returns the stamp up to which next must pass so that no input keeps more
+    /// than MOST samples or MOST_BYTES, or the least stamp when none does. A caller
+    /// that holds next back passes it as until.
+    [[nodiscard]] std::int64_t excess() const;
 
     /// @brief returns when a join with no primary has an output to make with no further
     /// push, or none. The caller then calls next at that time.

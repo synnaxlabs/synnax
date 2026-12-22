@@ -407,6 +407,17 @@ void Join::next(const std::int64_t until, Output &out) {
     }
 }
 
+std::int64_t Join::excess() const {
+    auto stamp = std::numeric_limits<std::int64_t>::min();
+    for (const auto &in: this->inputs) {
+        const auto n = search(in.stamps.size() - in.first, [&](const size_t d) {
+            return !in.over(in.first + d);
+        });
+        if (n > 0) stamp = std::max(stamp, in.stamps[in.first + n - 1]);
+    }
+    return stamp;
+}
+
 void Join::next_stamp(Output &out) {
     auto &p = this->inputs[this->primary];
     const auto stamp = p.stamps[p.first];
@@ -527,14 +538,13 @@ void Join::In::pass(const size_t n) {
     this->first = last + 1;
 }
 
-bool Join::In::over() const {
-    return this->stamps.size() - this->first > MOST ||
-           (this->density == 0 &&
-            this->data.size() - this->start(this->first) > MOST_BYTES);
+bool Join::In::over(const size_t from) const {
+    return this->stamps.size() - from > MOST ||
+           (this->density == 0 && this->data.size() - this->start(from) > MOST_BYTES);
 }
 
 void Join::In::bound() {
-    while (this->over())
+    while (this->over(this->first))
         this->pass(1);
 }
 

@@ -296,9 +296,10 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
         for (size_t s = 0; s < c["steps"].size(); s++) {
             SCOPED_TRACE("step " + std::to_string(s));
             const auto &step = c["steps"][s];
-            if (step.contains("push")) {
-                const auto &p = step["push"];
-                f.now = parse_stamp(p["at"]);
+            const auto load = step.contains("load");
+            if (load || step.contains("push")) {
+                const auto &p = step[load ? "load" : "push"];
+                if (!load) f.now = parse_stamp(p["at"]);
                 const auto i = p["input"].get<size_t>();
                 auto stamps = pushed[i].stamps;
                 const auto from = stamps.size();
@@ -309,7 +310,7 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
                     parse_number(starts[i]),
                     stamps
                 );
-                f.push(i, pushed[i], from, stamps.size());
+                f.push(i, pushed[i], from, stamps.size(), load);
                 continue;
             }
             const auto &want = step["next"];
