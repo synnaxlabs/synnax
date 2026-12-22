@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -99,9 +100,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	hookedKV = DeferClose(hookkv.New())
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	tsDB := DeferCloseContext(
-		MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
-	)
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	clockKeys := func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
+	tsDB := DeferCloseContext(MustSucceed(cesium.Open(
+		ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+	)))
 	StartRun(tsDB.Run)
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
@@ -113,6 +121,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			PointerLogEnabled: true,
 		},
 	})
+	clocks.Bind(node.Channel)
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,

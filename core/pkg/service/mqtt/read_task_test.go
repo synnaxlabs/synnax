@@ -410,8 +410,8 @@ var _ = Describe("Read task", func() {
 				streamer := stream(ctx, channel.Keys{bare.Key()})
 				t := start(ctx, cfg)
 				broker.publish("plant/bare3", "5", false)
-				Expect(streamer.receive().Get(bare.Key())).
-					To(MatchSeriesData(telem.NewSeriesV(5.0)))
+				Expect(streamer.receive().Get(bare.Key()).Series).
+					To(HaveExactElements(MatchSeriesData(telem.NewSeriesV(5.0))))
 				Expect(stored(ctx, bare).Len()).To(BeZero())
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
