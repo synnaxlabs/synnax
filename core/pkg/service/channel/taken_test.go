@@ -252,12 +252,11 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		})
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
-			_, _, err := svc.Arrivals(
+			Expect(svc.Arrivals(
 				ctx,
 				db,
 				map[channel.Key]*group.Key{distchannel.NewKey(1, 987654): nil},
-			)
-			Expect(err).To(MatchError(query.ErrNotFound))
+			)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 })

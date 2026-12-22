@@ -580,6 +580,25 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			)
 
+			It("Should refuse the apply of a name that is taken after the plan", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				ch := create(ctx, UniqueChannelName(), f)
+				plan := MustSucceed(planUngroup(ctx, nil, f))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						Rename(ctx, held.Key(), ch.Name, false)
+				})).To(Succeed())
+				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
+					"0.name: a channel named " + ch.Name +
+						" already exists in the same group",
+				))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
+			})
+
 			It("Should plan a name whose holder is hidden, and refuse the apply", func(
 				ctx SpecContext,
 			) {

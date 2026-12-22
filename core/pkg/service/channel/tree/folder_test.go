@@ -199,6 +199,21 @@ var _ = Describe("Folder edits", Ordered, func() {
 			),
 		)
 
+		It("Should refuse the apply of a name that is taken after the plan", func(
+			ctx SpecContext,
+		) {
+			other, g := createFolder(ctx, nil), createFolder(ctx, nil)
+			name := UniqueChannelName()
+			planned := MustSucceed(svc.PlanRenameGroup(
+				ctx, db, g.Key, name, nil, impact.PlanOptions{},
+			))
+			MustSucceed(rename(ctx, other, name, impact.ApplyOptions{}))
+			Expect(rename(ctx, g, name, impact.ApplyOptions{Token: planned.Token})).
+				Error().
+				To(MatchError("name: a group named " + name + " already exists"))
+			Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
+		})
+
 		It("Should plan a name whose holder is hidden, and refuse the apply", func(
 			ctx SpecContext,
 		) {
@@ -554,6 +569,23 @@ var _ = Describe("Folder edits", Ordered, func() {
 			)).Error().To(MatchError(
 				"name: a group named " + g.Name + " already exists in the same group",
 			))
+		})
+
+		It("Should refuse the apply of a move onto a name that is taken after the "+
+			"plan", func(ctx SpecContext) {
+			parent, g := createFolder(ctx, nil), createFolder(ctx, nil)
+			held := createFolder(ctx, &parent)
+			keys := []group.Key{g.Key}
+			planned := MustSucceed(svc.PlanMoveGroups(
+				ctx, db, keys, &parent.Key, nil, impact.PlanOptions{},
+			))
+			MustSucceed(rename(ctx, held, g.Name, impact.ApplyOptions{}))
+			Expect(move(ctx, keys, &parent.Key, impact.ApplyOptions{
+				Token: planned.Token,
+			})).Error().To(MatchError(
+				"name: a group named " + g.Name + " already exists in the same group",
+			))
+			Expect(retrieve(ctx, g).Parent).To(BeNil())
 		})
 
 		It("Should plan a move onto a name whose holder is hidden, and refuse the "+

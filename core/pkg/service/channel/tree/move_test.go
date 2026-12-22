@@ -579,6 +579,24 @@ var _ = Describe("Move", func() {
 			Expect(groupOf(ctx, live.Key())).To(BeNil())
 		})
 
+		It("Should refuse the apply of a move onto a name that is taken after the "+
+			"plan", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, UniqueChannelName(), nil)
+			keys := []channel.Key{live.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Rename(ctx, held.Key(), live.Name, false)
+			})).To(Succeed())
+			Expect(move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})).
+				Error().To(MatchError(
+				"0.name: a channel named " + live.Name +
+					" already exists in the same group",
+			))
+			Expect(groupOf(ctx, live.Key())).To(BeNil())
+		})
+
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
@@ -1331,6 +1349,24 @@ var _ = Describe("Move", func() {
 				other := create(ctx, UniqueChannelName(), &g)
 				live := create(ctx, UniqueChannelName(), nil)
 				MustSucceed(planRename(ctx, live.Key(), other.Name, nil))
+			})
+
+			It("Should refuse the apply of a name that is taken after the plan", func(
+				ctx SpecContext,
+			) {
+				other := create(ctx, UniqueChannelName(), nil)
+				live := create(ctx, UniqueChannelName(), nil)
+				name := UniqueChannelName()
+				planned := MustSucceed(planRename(ctx, live.Key(), name, nil))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Rename(ctx, other.Key(), name, false)
+				})).To(Succeed())
+				Expect(rename(ctx, live.Key(), name, impact.ApplyOptions{
+					Token: planned.Token,
+				})).Error().To(MatchError(
+					"0.name: a channel named " + name + " already exists",
+				))
+				Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 			})
 
 			It("Should plan a name whose holder is hidden, and refuse the apply", func(
