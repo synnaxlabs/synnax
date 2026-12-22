@@ -112,7 +112,7 @@ public:
     /// @param data_saving false when the task stores no data.
     /// @param names the name of each channel that the task writes.
     /// @param on_change receives the warning each time that it counts samples, and an
-    /// empty one on reset. It runs under a lock that orders the calls, so it must not
+    /// empty one on clear. It runs under a lock that orders the calls, so it must not
     /// block.
     Counter(
         const bool data_saving,
@@ -144,7 +144,7 @@ public:
     }
 
     /// @brief forgets the samples counted so far, and clears the warning.
-    void reset() {
+    void clear() {
         std::lock_guard lock(this->mu);
         if (this->left_out.samples.empty() && this->old.samples.empty()) return;
         this->left_out = {};

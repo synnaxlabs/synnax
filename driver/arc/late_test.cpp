@@ -67,16 +67,16 @@ TEST(ArcLateSamples, CountsAWriteWithNoDataForTheClock) {
     EXPECT_TRUE(warning.description.contains("valve_time (4)."));
 }
 
-/// @brief it should clear the warning on reset and count from zero after it.
-TEST(ArcLateSamples, ResetClearsTheWarningAndTheCounts) {
+/// @brief it should drop the warning on clear and count from zero after it.
+TEST(ArcLateSamples, ClearDropsTheWarningAndTheCounts) {
     std::vector<common::Warning> warnings;
     late::Counter counter(true, {{1, "valve"}}, [&warnings](const auto &w) {
         warnings.push_back(w);
     });
-    counter.reset();
+    counter.clear();
     EXPECT_TRUE(warnings.empty());
     counter.add({.clock = 9, .keys = {1}, .samples = 5});
-    counter.reset();
+    counter.clear();
     ASSERT_EQ(warnings.size(), 2);
     EXPECT_TRUE(warnings[1].empty());
     counter.add({.clock = 9, .keys = {1}, .samples = 1});

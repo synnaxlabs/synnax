@@ -913,7 +913,7 @@ class Task final : public task::Task {
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
-        if (this->late != nullptr) this->late->reset();
+        if (this->late != nullptr) this->late->clear();
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
