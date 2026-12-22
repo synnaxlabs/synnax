@@ -216,19 +216,65 @@ class TestOutage:
         assert outage(codeql, [changes, gate], refused)
         assert not outage(codeql, [gate], no_log)
 
-    @pytest.mark.parametrize("conclusion", ["cancelled", None])
-    def test_should_be_true_when_the_analyses_of_codeql_got_no_runner(
-        self, conclusion: str | None
+    @pytest.mark.parametrize(
+        ("workflow", "gate", "needs_step"),
+        [
+            ("ci.yaml", "OK", "Fail on a failed or cancelled job"),
+            ("codeql.yaml", "CodeQL gate", "Fail when an analysis did not finish"),
+        ],
+    )
+    @pytest.mark.parametrize("no_runner", [None, "cancelled"])
+    @pytest.mark.parametrize(
+        ("checks", "gate_ran", "expected"),
+        [
+            (["passed", "passed"], False, True),
+            (["passed", "no runner"], False, True),
+            (["passed", "no runner"], True, True),
+            (["no runner", "no runner"], False, True),
+            (["no runner", "no runner"], True, True),
+            (["cut", "no runner"], False, True),
+            (["cut", "no runner"], True, True),
+            (["cut", "passed"], False, True),
+            (["cut", "passed"], True, True),
+            (["real", "no runner"], False, False),
+            (["real", "no runner"], True, False),
+            (["real", "passed"], False, False),
+            (["stopped", "no runner"], False, False),
+            (["stopped", "no runner"], True, False),
+        ],
+    )
+    def test_should_decide_each_mix_of_jobs_with_and_without_a_runner(
+        self,
+        workflow: str,
+        gate: str,
+        needs_step: str,
+        no_runner: str | None,
+        checks: list[str],
+        gate_ran: bool,
+        expected: bool,
     ) -> None:
-        jobs = [
-            job("Changes", "success"),
-            {**job("Analyze (go)", conclusion), "runner_id": None},
-            job("CodeQL gate", "failure", "Fail when an analysis did not finish"),
-        ]
-        codeql = run(1, workflow="codeql.yaml")
-        assert outage(codeql, jobs, no_log)
-        real = job("Analyze (rust)", "failure", "Run github/codeql-action/analyze@v4")
-        assert not outage(codeql, [*jobs, real], no_log)
+        def state(name: str, state: str) -> dict[str, Any]:
+            return {
+                "passed": job(name, "success"),
+                "no runner": {**job(name, no_runner), "runner_id": None},
+                "cut": job(name, "failure", CHECKOUT),
+                "real": job(name, "failure", "Test"),
+                # It got a runner and then was cancelled.
+                "stopped": job(name, "cancelled"),
+            }[state]
+
+        jobs = [state(f"Check {i}", c) for i, c in enumerate(checks)]
+        jobs.append(
+            job(gate, "failure", needs_step) if gate_ran else state(gate, "no runner")
+        )
+        assert outage(run(1, workflow=workflow), jobs, refused) == expected
+
+    @pytest.mark.parametrize("workflow", [w for w in WORKFLOWS if w != "ci.yaml"])
+    def test_should_be_true_when_the_only_job_got_no_runner(
+        self, workflow: str
+    ) -> None:
+        jobs = [job("Relay", None), job("Hold", "skipped")]
+        assert outage(run(1, workflow=workflow), jobs, no_log)
 
     @pytest.mark.parametrize("step", ["Start Review - Sedosaur", "Start Merge - Hold"])
     def test_should_be_false_for_a_dispatch_that_must_not_repeat(
@@ -447,6 +493,19 @@ class TestSweep:
         api.errors = {"runs/2/jobs": TEMPFAIL}
         assert sweep(api, REPO, [pull(7)], NOW) == ([], [])
         assert api.reruns == []
+
+    @pytest.mark.parametrize(
+        ("other", "what"),
+        [("skipped", "rerun"), ("success", "rerun-failed-jobs")],
+    )
+    def test_should_rerun_a_relay_without_a_runner(self, other: str, what: str) -> None:
+        api = FakeAPI(run(1, workflow="relay.pull-request.yaml"))
+        api.jobs[1] = [
+            job("Relay review request", other),
+            job("Relay pull request", None),
+        ]
+        assert sweep(api, REPO, [pull(7)], NOW) == ([1], [])
+        assert api.reruns == [f"runs/1/{what}"]
 
     def test_should_not_repeat_the_relay_jobs_that_passed(self) -> None:
         api = FakeAPI(run(1, workflow="relay.pull-request.yaml"))

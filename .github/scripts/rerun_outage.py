@@ -242,10 +242,7 @@ def outage(run: Run, jobs: list[Job], log: Callable[[Job], str]) -> bool:
         return False
     failed = [j for j in jobs if _failed(j) and not _follows(j)]
     checks = [j for j in failed if j["name"] not in NOT_CHECKS]
-    if not checks and (
-        any(j["name"] == GATE for j in jobs)
-        or (any(map(_follows, jobs)) and any(map(_no_runner, jobs)))
-    ):
+    if not checks and any(j["name"] == GATE or _no_runner(j) for j in jobs):
         return True
     if not failed or not all(map(_can_be_fault, failed)):
         return False
@@ -362,8 +359,8 @@ def _rerun(api: Api, repo: str, run: Run) -> bool:
         if newest.strip() != str(run["id"]):
             return False
     # A rerun of only the failed jobs is not known to start a job that never ran. A
-    # relay gets no whole rerun, since its jobs that passed would dispatch again.
-    whole = WORKFLOWS[path].cancels and not run["ran"]
+    # relay job that passed must not run again, since it would dispatch again.
+    whole = not run["ran"] and (WORKFLOWS[path].cancels or not run["passed"])
     what = "rerun" if whole else "rerun-failed-jobs"
     api(f"repos/{repo}/actions/runs/{run['id']}/{what}", "-X", "POST")
     pulls = ", #".join(map(str, run["pulls"]))
@@ -402,6 +399,7 @@ def sweep(
         run["ran"] = all(j["conclusion"] in ENDED for j in jobs) and any(
             _failed(j) and j["name"] != GATE for j in jobs
         )
+        run["passed"] = any(j["conclusion"] == "success" for j in jobs)
         return outage(run, jobs, log)
 
     def log(job: Job) -> str:
