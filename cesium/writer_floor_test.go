@@ -457,6 +457,27 @@ var _ = Describe(
 					Expect(b.Close(ctx)).To(Succeed())
 				},
 			)
+
+			It(
+				"Should refuse the samples when a channel comes back past the ones that "+
+					"the writer still moves",
+				func(ctx SpecContext) {
+					a := openPicked(ctx, data, beside)
+					b, c := openPicked(ctx, data, beside), openPicked(ctx, data)
+					put(ctx, a, a.Clocks()[0], at(10*s), data, beside)
+					Expect(db.Takeover(ctx, a, b, data, beside)).To(Succeed())
+					put(ctx, b, b.Clocks()[0], at(7*s), data, beside)
+					Expect(movedOf(b)).To(HaveLen(2))
+					Expect(db.Takeover(ctx, b, c, data)).To(Succeed())
+					put(ctx, c, c.Clocks()[0], at(20*s), data)
+					Expect(db.Takeover(ctx, c, b, data)).To(Succeed())
+					expectRefused(ctx, b, frame(b.Clocks()[0], at(8*s), data, beside))
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 7000, 20000}))
+					Expect(valuesOf(ctx, beside)).To(Equal([]int64{10000, 7000}))
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(c.Close(ctx)).To(Succeed())
+				},
+			)
 		})
 	},
 )
