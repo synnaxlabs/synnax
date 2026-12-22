@@ -39,14 +39,12 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Channel *channel.Service
 	// Framer reads the stored samples by which the upgrade picks the clock that
-	// replaces
-	// a virtual index.
+	// replaces a virtual index.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
 	// ErrorHandler gets each failed read of stored samples that the upgrade counts as
-	// no
-	// data, other than a read that finds no channel. It must not block.
+	// no data, other than a read that finds no channel. It must not block.
 	//
 	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
 	ErrorHandler func(error)
