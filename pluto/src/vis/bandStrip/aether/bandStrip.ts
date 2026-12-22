@@ -160,6 +160,7 @@ export class BandStrip
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { box: track, borderRadius: radius } = this.state;
     const value = this.internal.source.value().data;
     if (box.areaIsZero(track) || Number.isNaN(value)) return null;

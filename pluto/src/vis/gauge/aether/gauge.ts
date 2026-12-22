@@ -177,6 +177,7 @@ export class Gauge
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
+    this.internal.fade.step();
     const { internal: i } = this;
     const value = i.telem.value().data;
     const { lower, upper } = this.state.bounds;

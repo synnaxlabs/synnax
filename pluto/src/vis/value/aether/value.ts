@@ -377,6 +377,7 @@ export class Value
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
     const { location, box: b, group: groupState } = this.state;
     if (box.areaIsZero(b)) return null;
@@ -498,8 +499,8 @@ export class Value
   }
 
   afterDraw(layout: Layout | null): void {
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
     if (layout == null) return;
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
     const { width, groupWidth } = layout;
     if (width === this.state.width && groupWidth === this.state.groupWidth) return;
     this.setState((p) => ({ ...p, width, groupWidth }));

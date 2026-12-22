@@ -31,6 +31,7 @@ export const ink = (c: color.Color, faded: boolean): color.Color =>
 export class Fade {
   private target = 1;
   private from = 1;
+  private current = 1;
   // The time that the ease began. Null before the first update, which does not ease.
   private start: number | null = null;
 
@@ -38,9 +39,10 @@ export class Fade {
     const target = faded ? STRENGTH : 1;
     if (this.start == null) {
       this.from = target;
+      this.current = target;
       this.start = -Infinity;
     } else if (target !== this.target) {
-      this.from = this.opacity;
+      this.from = this.current;
       this.start = performance.now();
     }
     this.target = target;
@@ -51,13 +53,21 @@ export class Fade {
     return Math.min(1, (performance.now() - this.start) / DURATION);
   }
 
-  /** The opacity to draw the component at now. */
-  get opacity(): number {
-    return this.target + (this.from - this.target) * (1 - this.progress) ** 2;
+  /** Moves the ease to now. Call it once in each layout. */
+  step(): void {
+    this.current = this.target + (this.from - this.target) * (1 - this.progress) ** 2;
   }
 
-  /** Whether the component must draw again to finish the ease. */
+  /** The opacity to draw the component at, as of the last step. */
+  get opacity(): number {
+    return this.current;
+  }
+
+  /**
+   * Whether the component must draw again to finish the ease. It reads the last step,
+   * not the clock, so a slow frame never leaves the component short of its opacity.
+   */
   get easing(): boolean {
-    return this.progress < 1;
+    return this.current !== this.target;
   }
 }

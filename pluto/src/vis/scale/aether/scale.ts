@@ -395,6 +395,7 @@ export class Scale
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
+    this.internal.fade.step();
     const { data: value, status } = this.internal.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;

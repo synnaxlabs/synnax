@@ -42,12 +42,15 @@ describe("fade", () => {
       const f = new fade.Fade();
       f.update(false);
       f.update(true);
+      f.step();
       expect(f.opacity).toBe(1);
       expect(f.easing).toBe(true);
       vi.advanceTimersByTime(80);
+      f.step();
       expect(f.opacity).toBeLessThan(1);
       expect(f.opacity).toBeGreaterThan(fade.STRENGTH);
       vi.advanceTimersByTime(80);
+      f.step();
       expect(f.opacity).toBe(fade.STRENGTH);
       expect(f.easing).toBe(false);
     });
@@ -57,11 +60,27 @@ describe("fade", () => {
       f.update(false);
       f.update(true);
       vi.advanceTimersByTime(80);
+      f.step();
       const before = f.opacity;
       f.update(false);
       expect(f.opacity).toBeCloseTo(before);
       vi.advanceTimersByTime(160);
+      f.step();
       expect(f.opacity).toBe(1);
+    });
+
+    it("should ask for one more frame when its last one drew before the end", () => {
+      const f = new fade.Fade();
+      f.update(false);
+      f.update(true);
+      vi.advanceTimersByTime(100);
+      f.step();
+      // The frame takes longer to draw than the rest of the ease.
+      vi.advanceTimersByTime(200);
+      expect(f.easing).toBe(true);
+      f.step();
+      expect(f.opacity).toBe(fade.STRENGTH);
+      expect(f.easing).toBe(false);
     });
 
     it("should go on with its ease when the target stays", () => {
@@ -69,8 +88,10 @@ describe("fade", () => {
       f.update(false);
       f.update(true);
       vi.advanceTimersByTime(80);
+      f.step();
       f.update(true);
       vi.advanceTimersByTime(80);
+      f.step();
       expect(f.easing).toBe(false);
     });
   });

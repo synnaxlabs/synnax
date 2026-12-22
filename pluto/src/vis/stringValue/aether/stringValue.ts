@@ -108,6 +108,7 @@ export class StringValue
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { renderCtx, source, fontString, theme } = this.internal;
     const { box: b } = this.state;
     if (box.areaIsZero(b)) return null;
