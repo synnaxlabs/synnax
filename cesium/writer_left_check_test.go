@@ -168,4 +168,27 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		Entry("with no earlier writer", false),
 		Entry("with an earlier writer that stored 100 s", true),
 	)
+
+	DescribeTable("Should move a sample past the last writer that it waited for, after "+
+		"one that stored nothing closed",
+		func(ctx SpecContext, start telem.TimeStamp, handoff bool) {
+			store(ctx, open(ctx, 0), 100*s)
+			silent := open(ctx, start)
+			late := open(ctx, 0)
+			if handoff {
+				holder := open(ctx, 0)
+				Expect(db.Handoff(ctx, clock, silent, holder)).To(Succeed())
+				Expect(silent.Close(ctx)).To(Succeed())
+				store(ctx, holder, 50*s)
+			} else {
+				Expect(silent.Close(ctx)).To(Succeed())
+				store(ctx, open(ctx, 0), 50*s)
+			}
+			expectMoved(ctx, late, 50*s, 50*s+1, 100*s)
+		},
+		Entry("from before the stored 100 s", 0*s, false),
+		Entry("from after the stored 100 s", 101*s, false),
+		Entry("from before the stored 100 s, with a handoff", 0*s, true),
+		Entry("from after the stored 100 s, with a handoff", 101*s, true),
+	)
 })
