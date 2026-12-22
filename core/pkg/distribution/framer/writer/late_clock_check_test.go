@@ -62,7 +62,7 @@ var _ = Describe("Check: old stamps after another writer gave its channels up", 
 	store := func(w *writer.Writer, fr frame.Frame) error {
 		_, err := w.Write(fr)
 		if err == nil {
-			_, err = w.Commit()
+			_, _, err = w.Commit()
 		}
 		return errors.Join(err, w.Close())
 	}
@@ -161,7 +161,7 @@ var _ = Describe("Check: old stamps after another writer gave its channels up", 
 					continue
 				}
 				MustSucceed(fmt.Fprintf(&out, "sent %s: stored at %s (%s later)\n",
-					stamp, at, at.Sub(stamp)))
+					stamp, at, stamp.Span(at)))
 			}
 			MustSucceed(fmt.Fprintf(&out, "error of the script: %v", err))
 			AddReportEntry("history", out.String())
