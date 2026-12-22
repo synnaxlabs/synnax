@@ -41,7 +41,7 @@ var _ = Describe("Check: the upgrade of a subtraction from a module", func() {
 			Expect(sourceOf(ctx, n, arcs[1])).To(Equal(spaced))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[1]))
 			Expect(upgraded).To(Equal(src))
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		},
 		Entry("of a module of the user in a function",
 			"import m\nfunc f(n f32) i64 {\n    return m.limit-i64(n)\n}"),
