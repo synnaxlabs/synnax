@@ -195,36 +195,39 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 			return d.rewriter.Rewrite(ctx, src)
 		}
 	}
-	warned := make(set.Set[string])
-	warn := func(id identifier, dash Dash) {
-		if warned.Contains(id.name) {
-			return
-		}
-		warned.Add(id.name)
-		line, column := position(src.Text, id.start)
-		res.References = append(res.References, Reference{
-			Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
-		})
-	}
 	if held, ok := lo.Find(names, func(id identifier) bool {
 		return !id.member && t.graph.Contains(id.name)
 	}); ok {
-		warn(held, DashGraph)
+		res.warn(held, DashGraph)
 		return res, nil
 	}
 	proven := parsed && len(t.dashed()) > 0
 	if !parsed || !proven && d.isSubtraction(ctx, t, names) {
 		for _, id := range names {
 			if _, ok := d.rewriter.Renames.Bound(id.name); ok && !id.member {
-				warn(id, DashMinus)
+				res.warn(id, DashMinus)
 			}
 		}
 		return res, nil
 	}
+	return d.write(ctx, src, t, names, proven)
+}
+
+// write writes the new name of each of names, the dashed names of t, which is the text
+// of src. proven is true when the text shows that the Core joined dashes, so no name
+// needs a check.
+func (d Dashes) write(
+	ctx context.Context,
+	src Source,
+	t dashText,
+	names []identifier,
+	proven bool,
+) (Result, error) {
 	channels, err := d.channels(ctx, src, t)
 	if err != nil {
 		return Result{}, err
 	}
+	res := Result{Text: src.Text, Parsed: true}
 	var b strings.Builder
 	last := 0
 	for _, id := range names {
@@ -240,7 +243,7 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 			continue
 		}
 		if isChannel && !proven && t.parts(ctx, id) {
-			warn(id, DashName)
+			res.warn(id, DashName)
 		}
 		b.WriteString(src.Text[last:id.start])
 		b.WriteString(written)
@@ -249,6 +252,20 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	b.WriteString(src.Text[last:])
 	res.Text = b.String()
 	return res, nil
+}
+
+// warn adds the use id of a name to the references of r with dash, unless r has one of
+// that name.
+func (r *Result) warn(id identifier, dash Dash) {
+	if slices.ContainsFunc(r.References, func(ref Reference) bool {
+		return ref.Name == id.name && ref.Dash != ""
+	}) {
+		return
+	}
+	line, column := position(r.Text, id.start)
+	r.References = append(r.References, Reference{
+		Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
+	})
 }
 
 // bareDashed returns each dashed name in text that has no quotes.
