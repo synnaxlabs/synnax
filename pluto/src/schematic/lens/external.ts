@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/lens/fade";
+export * from "@/schematic/lens/Filter";
 export * from "@/schematic/lens/Provider";
 export { type Facts, type Key } from "@/schematic/lens/store";

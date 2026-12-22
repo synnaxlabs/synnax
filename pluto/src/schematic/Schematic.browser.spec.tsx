@@ -11,6 +11,7 @@ import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
@@ -182,7 +183,7 @@ describe("Schematic", () => {
   describe("lens", () => {
     // Returns the CSS filter of the pump, which the tank variant draws.
     const filterOf = (utils: ReturnType<typeof render>): string => {
-      const el = utils.container.querySelector(".react-flow__node");
+      const el = utils.container.querySelector(".pluto-schematic__node");
       assertDefined(el);
       return getComputedStyle(el).filter;
     };
@@ -193,7 +194,7 @@ describe("Schematic", () => {
         lens: "active",
       });
       await utils.findByText("Pump");
-      await waitFor(() => expect(filterOf(utils)).toContain("saturate(0.45)"));
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
     });
 
     it.each<[string, Pick<RenderOptions, "editable" | "lens">]>([
@@ -203,6 +204,45 @@ describe("Schematic", () => {
       const { utils } = await renderSchematic(PUMP, options);
       await utils.findByText("Pump");
       expect(filterOf(utils)).toBe("none");
+    });
+
+    it("should ease a symbol to one color matrix and back", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const id = /#([^")]+)/.exec(filterOf(utils))?.[1];
+      assertDefined(id);
+      expect(document.getElementById(id)?.querySelectorAll("*")).toHaveLength(1);
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      // Every frame of the ease draws a partial fade, with no jump to either end.
+      const strengths = async (move: () => void, end: RegExp): Promise<number[]> => {
+        const seen: number[] = [];
+        move();
+        await waitFor(
+          () => {
+            const filter = filterOf(utils);
+            const strength = /brightness\(([\d.]+)\)/.exec(filter)?.[1];
+            if (strength != null) seen.push(Number(strength));
+            expect(filter).toMatch(end);
+          },
+          { interval: 8 },
+        );
+        return seen;
+      };
+      const back = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerEnter(el), /^none$/),
+      );
+      expect(back.length).toBeGreaterThan(0);
+      expect(back).toEqual([...back].sort((a, b) => a - b));
+      const out = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerLeave(el), /url/),
+      );
+      expect(out.length).toBeGreaterThan(0);
+      expect(out).toEqual([...out].sort((a, b) => b - a));
     });
 
     it("should show a faded symbol at full strength under the pointer", async () => {
@@ -216,7 +256,7 @@ describe("Schematic", () => {
       fireEvent.pointerEnter(el);
       await waitFor(() => expect(filterOf(utils)).toBe("none"));
       fireEvent.pointerLeave(el);
-      await waitFor(() => expect(filterOf(utils)).toContain("saturate(0.45)"));
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
     });
   });
 

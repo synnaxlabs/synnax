@@ -16,13 +16,14 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, type dimensions, unique, xy } from "@synnaxlabs/x";
+import { box, color, type dimensions, unique, xy } from "@synnaxlabs/x";
 import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -178,6 +179,7 @@ const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
 };
 
 const LENS_FILTER = CSS.variable("lens-filter");
+const LENS_INVERT = CSS.variable("lens-invert");
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -202,6 +204,7 @@ export const Schematic = ({
 }: SchematicProps): ReactElement => {
   const key = useKey();
   const ground = Theming.use().colors.gray.l0;
+  const lensFilterID = useId();
   const nodes = useAllNodes();
   const nodesRef = useSyncedRef(nodes);
   const edges = useAllEdges();
@@ -734,7 +737,10 @@ export const Schematic = ({
                 multi && CSS.BM("schematic", "multi"),
                 className,
               )}
-              style={{ [LENS_FILTER]: Lens.filter(ground) }}
+              style={{
+                [LENS_FILTER]: `url(#${lensFilterID})`,
+                [LENS_INVERT]: color.isLight(ground) ? 1 : 0,
+              }}
               dragHandleSelector={DRAG_HANDLE_SELECTOR}
               onNodesChange={handleNodesChange}
               onEdgesChange={handleEdgesChange}
@@ -792,6 +798,7 @@ export const Schematic = ({
                 <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
               </SelectContext>
               {editable && <Convert />}
+              <Lens.Filter id={lensFilterID} ground={ground} />
               {!editable && lens !== "all" && <LineHover />}
               {!editable &&
                 !tooltipsDisabled &&

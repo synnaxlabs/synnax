@@ -57,22 +57,16 @@ const One = ({ lens, facts = {} }: ViewProps): ReactElement => (
   </Lens.Provider>
 );
 
-const mapChannels = (c: color.Color, f: (v: number) => number): color.Color => {
-  const [r, g, b] = c;
-  return [Math.round(f(r)), Math.round(f(g)), Math.round(f(b)), 255];
+// Applies a color matrix to a color, as the Filter Effects spec defines it.
+const applyMatrix = (m: number[], c: color.Color): color.Color => {
+  const from = [...color.rgba1(c), 1];
+  const to = (channel: number): number =>
+    Math.round(
+      from.reduce((sum, v, i) => sum + v * m[channel * 5 + i], 0) *
+        (channel === 3 ? 1 : 255),
+    );
+  return [to(0), to(1), to(2), to(3)];
 };
-
-// Applies the functions of a CSS filter to a color, as the Filter Effects spec defines
-// them.
-const applyFilter = (filter: string, c: color.Color): color.Color =>
-  [...filter.matchAll(/([a-z]+)\(([\d.]+)\)/g)].reduce((from, [, name, arg]) => {
-    const n = Number(arg);
-    if (name === "saturate") return color.saturate(from, n);
-    if (name === "invert") return mapChannels(from, (v) => 255 - v);
-    if (name === "brightness") return mapChannels(from, (v) => v * n);
-    if (name === "contrast") return mapChannels(from, (v) => (v - 127.5) * n + 127.5);
-    throw new Error(`unexpected filter function ${name}`);
-  }, c);
 
 const REST = TimeSpan.seconds(1).milliseconds;
 
@@ -195,9 +189,9 @@ describe("Lens", () => {
       );
       if (line == null) throw new Error("expected a mix with the ground");
       expect(color.over(line[1], ground, Number(line[2]) / 100)).toEqual(value);
-      const symbol = applyFilter(Lens.filter(ground), c);
+      const symbol = applyMatrix(Lens.matrix(ground), c);
       [0, 1, 2].forEach((i) =>
-        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(3),
+        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(1),
       );
     }
   });

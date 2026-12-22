@@ -21,21 +21,25 @@ export const ink = (ink: color.Color | string, faded: boolean): string => {
   return `color-mix(in srgb, ${css} ${fade.STRENGTH * 100}%, var(--pluto-gray-l0))`;
 };
 
+// The share of each channel in the gray of a color, as the Filter Effects spec sets it.
+const LUMINANCE = [0.213, 0.715, 0.072];
+
 /**
- * @returns the CSS filter that fades a symbol over the ground. The symbol stays solid,
- * so a line under it does not show through.
+ * @returns the color matrix that fades a symbol over the ground, as an SVG filter takes
+ * it. The symbol stays solid, so a line under it does not show through.
  */
-export const filter = (ground: color.Color): string => {
-  // A filter only maps toward black, white, or middle gray. Contrast turns about middle
-  // gray and brightness scales from black, so together they land on a dark ground. A
-  // light ground goes through an inverted copy.
-  const [r, g, b] = color.rgba1(ground);
-  const level = (r + g + b) / 3;
-  const light = level > 0.5;
-  const dark = light ? 1 - level : level;
-  const contrast = 1 - 2 * dark * (1 - fade.STRENGTH);
-  const steps = [`brightness(${fade.STRENGTH / contrast})`, `contrast(${contrast})`];
-  if (light) steps.unshift("invert(1)");
-  if (light) steps.push("invert(1)");
-  return [`saturate(${fade.SATURATION})`, ...steps].join(" ");
+export const matrix = (ground: color.Color): number[] => {
+  const { STRENGTH, SATURATION } = fade;
+  return color
+    .rgba1(ground)
+    .slice(0, 3)
+    .flatMap((g, channel) => [
+      ...LUMINANCE.map(
+        (l, from) =>
+          STRENGTH * (l * (1 - SATURATION) + (from === channel ? SATURATION : 0)),
+      ),
+      0,
+      (1 - STRENGTH) * g,
+    ])
+    .concat(0, 0, 0, 1, 0);
 };
