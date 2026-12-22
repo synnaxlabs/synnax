@@ -94,7 +94,9 @@ struct TestSetup {
             )
         )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("timer")); }
+    [[nodiscard]] runtime::state::Node make_node() const {
+        return ASSERT_NIL_P(state->node("timer"));
+    }
 
 private:
     static ir::IR
@@ -1036,7 +1038,9 @@ struct NowTestSetup {
             )
         )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("now_node")); }
+    [[nodiscard]] runtime::state::Node make_node() const {
+        return ASSERT_NIL_P(state->node("now_node"));
+    }
 
 private:
     static ir::IR build_ir() {

@@ -3484,15 +3484,11 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_time_groups_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_time_groups_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_time_groups_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     const auto now = x::telem::Timestamp::now();
     const auto indexed_stamp = now - 2 * x::telem::MINUTE;
@@ -3573,15 +3569,11 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
         .text = ::arc::text::Text{.raw = feed.name + " -> " + value_time.name + "\n"}
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    const auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_written_time_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_written_time_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_written_time_test",
-        .type = "arc_runtime",
-    };
-    const auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     x::sync::List<std::int64_t> streamed;
     auto live = ASSERT_NIL_P(client->telem.open_streamer(
