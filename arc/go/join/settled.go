@@ -26,11 +26,11 @@ const widest = 1e6
 // band holds the intervals from low to high.
 type band struct{ low, high telem.TimeSpan }
 
-// around returns the band from middle divided by by to middle multiplied by it.
-func around(middle telem.TimeSpan, by float64) band {
+// around returns the band from middle divided by below to middle multiplied by above.
+func around(middle telem.TimeSpan, below, above float64) band {
 	return band{
-		low:  telem.TimeSpan(math.Ceil(float64(middle) / by)),
-		high: telem.TimeSpan(math.Floor(float64(middle) * by)),
+		low:  telem.TimeSpan(math.Ceil(float64(middle) / below)),
+		high: telem.TimeSpan(math.Floor(float64(middle) * above)),
 	}
 }
 
@@ -48,6 +48,9 @@ type pace struct {
 	// calculation whose inputs are out of step do.
 	middles      [2]telem.TimeSpan
 	lower, upper band
+	// twin is true when the last stamps of the input are those of the lead. Their
+	// medians then stay equal while their next stamps are.
+	twin bool
 	// start is the input's first sample in the stretch, and held the stamp before it.
 	start int
 	held  telem.TimeStamp
@@ -102,7 +105,7 @@ func (j *Join) settled(
 		shared = shared && a.inputs[i].held.clock == a.inputs[0].held.clock
 	}
 	if place = -1; !shared {
-		place = a.band()
+		place = a.band(j.inputs)
 	}
 	end = min(until, a.to-1)
 	for i, in := range j.inputs {
@@ -114,13 +117,16 @@ func (j *Join) settled(
 			*p = pace{lower: all, upper: all, start: in.first, held: in.heldStamp}
 		}
 		end = a.inputs[i].settle(in, *p, end, a.span)
+		if p.twin {
+			end = min(end, in.apart(j.inputs[place], a.span)-1)
+		}
 	}
 	return place, end, end >= stamp
 }
 
 // band sets the pace of each input from its median, and returns the place of the input
 // that leads while each median stays in its band, or -1 for none.
-func (a *auto) band() int {
+func (a *auto) band(inputs []*input) int {
 	least := -1
 	for i := range a.inputs {
 		lower, upper, ok := a.inputs[i].samples.middles()
@@ -149,8 +155,14 @@ func (a *auto) band() int {
 	// slack is how near the medians that decide the lead are to another decision. Each
 	// of two medians can change by its root.
 	slack := widest * widest
-	for i, p := range a.paces {
+	for i := range a.paces {
+		p := &a.paces[i]
 		if !p.fast || i == lead {
+			continue
+		}
+		p.twin = inputs[i].heldStamp == inputs[lead].heldStamp &&
+			a.inputs[i].samples.same(&a.inputs[lead].samples)
+		if p.twin {
 			continue
 		}
 		if i < lead {
@@ -165,19 +177,20 @@ func (a *auto) band() int {
 	return lead
 }
 
-// widen sets the bands of each fast input to its middle intervals divided and
-// multiplied
-// by by, or by less when its median could then be too long for a fast input.
+// widen sets the bands of each fast input from its middle intervals divided by by to
+// the same multiplied by it, or by less when the median could then be too long for a
+// fast input.
 func (a *auto) widen(by float64) {
 	for i := range a.paces {
 		p := &a.paces[i]
 		if !p.fast {
 			continue
 		}
-		most := min(by, float64(fastest)/float64(p.median))
-		p.lower, p.upper = around(p.middles[0], most), around(p.middles[1], most)
-		if p.high() > fastest {
-			p.lower, p.upper = around(p.middles[0], 1), around(p.middles[1], 1)
+		above := min(by, float64(fastest)/float64(p.median))
+		p.lower = around(p.middles[0], by, above)
+		if p.upper = around(p.middles[1], by, above); p.high() > fastest {
+			p.lower = around(p.middles[0], by, 1)
+			p.upper = around(p.middles[1], by, 1)
 		}
 	}
 }
@@ -186,7 +199,7 @@ func (a *auto) widen(by float64) {
 func (a *auto) decided(lead, least int) bool {
 	for i, p := range a.paces {
 		switch {
-		case !p.fast || i == lead:
+		case !p.fast || i == lead || p.twin:
 		case i < lead && 5*p.low() <= 7*a.paces[least].high(),
 			i > lead && 5*a.paces[lead].high() > 7*p.low():
 			return false
@@ -271,6 +284,22 @@ func (t *timed) uniform(in *input, end telem.TimeStamp, span int) int {
 		}
 	}
 	return in.first + n
+}
+
+// apart returns the first of the next stamps of in and other, of at most span of each,
+// that only one of the two has, or telem.TimeStampMax when it finds none.
+func (in *input) apart(other *input, span int) telem.TimeStamp {
+	a, b := in.stamps[in.first:], other.stamps[other.first:]
+	a, b = a[:min(len(a), span)], b[:min(len(b), span)]
+	n := prefix(a[:min(len(a), len(b))], b)
+	first := telem.TimeStampMax
+	if n < len(a) {
+		first = a[n]
+	}
+	if n < len(b) {
+		first = min(first, b[n])
+	}
+	return first
 }
 
 // steady returns how many of stamps, from the first, each follow the one before by an

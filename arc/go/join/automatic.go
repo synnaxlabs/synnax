@@ -634,6 +634,20 @@ func (m *median) extend(last telem.TimeStamp, full bool, stamps []telem.TimeStam
 	}
 }
 
+// same reports whether m and other hold the same intervals in the same order.
+func (m *median) same(other *median) bool {
+	if m.n != other.n {
+		return false
+	}
+	for k := range m.n {
+		if m.last[(m.next+intervals-1-k)%intervals] !=
+			other.last[(other.next+intervals-1-k)%intervals] {
+			return false
+		}
+	}
+	return true
+}
+
 // sort puts the intervals in order when they are stale.
 func (m *median) sort() {
 	if !m.stale {

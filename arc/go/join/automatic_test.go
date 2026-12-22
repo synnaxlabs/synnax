@@ -587,12 +587,23 @@ var _ = Describe("Join with no primary", func() {
 					// An input on the clock of another, which can miss samples of it.
 					other := inputs[r.IntN(i)]
 					misses := r.IntN(2) == 0
+					// The input can also have the stamps of the other on a clock of
+					// its own, as a calculation that the other leads does.
+					alone := r.IntN(2) == 0
 					for k, t := range other.stamps {
 						if misses && k > 0 && r.IntN(4) == 0 {
 							continue
 						}
 						in := &inputs[i]
 						in.stamps = append(in.stamps, t)
+						if alone {
+							in.clocks = append(in.clocks, uint32(i+1))
+							in.numbers = append(
+								in.numbers,
+								telem.NewAlignment(uint32(i+20), uint32(k)),
+							)
+							continue
+						}
 						in.clocks = append(in.clocks, other.clocks[k])
 						in.numbers = append(in.numbers, other.numbers[k])
 					}
