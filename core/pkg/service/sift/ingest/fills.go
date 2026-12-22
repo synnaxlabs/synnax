@@ -249,7 +249,9 @@ type queuedFill struct {
 // returns the part ahead of it. The caller must read storage from the positions on
 // right
 // after, which sends the part ahead. A live sample can move a position past stored data
-// that no read has sent, so nothing else is sure to send it.
+// that no read has sent, so nothing else is sure to send it. Storage reports a commit
+// after it shows it, so a read can already have sent a part behind. Sift then gets the
+// same values twice, and keeps one.
 func (r *reader) takeFills() (ahead []takenFill) {
 	behind, ahead := r.engine.cfg.Fills.take(func(f Fill) telem.TimeStamp {
 		flow, channels := r.engine.fillSource(f.Channel)

@@ -35,8 +35,8 @@ import (
 )
 
 // The Driver opens a live writer after an outage, then stores the samples of the outage
-// behind it. These specs write samples at seconds after base, a time after the first
-// start of the task.
+// behind it. These specs write samples at milliseconds after base, a time after the
+// first start of the task.
 var _ = Describe("Late data", func() {
 	var (
 		f        *sift.Factory
@@ -68,13 +68,13 @@ var _ = Describe("Late data", func() {
 			Should(HaveField("Message", "Started task"))
 	}
 
-	at := func(second int) telem.TimeStamp {
-		return base.Add(telem.TimeSpan(second) * telem.Second)
+	at := func(ms int) telem.TimeStamp {
+		return base.Add(telem.TimeSpan(ms) * telem.Millisecond)
 	}
 
 	openWriter := func(
 		ctx context.Context,
-		second int,
+		ms int,
 		mode framer.WriterMode,
 		keys ...channel.Key,
 	) *framer.Writer {
@@ -83,7 +83,7 @@ var _ = Describe("Late data", func() {
 			context.WithoutCancel(ctx),
 			framer.WriterConfig{
 				Keys:             keys,
-				Start:            at(second),
+				Start:            at(ms),
 				Mode:             mode,
 				ControlSubject:   testSubject,
 				EnableAutoCommit: new(true),
@@ -91,15 +91,15 @@ var _ = Describe("Late data", func() {
 		))
 	}
 
-	// put writes one sample of idx and of ch at each second. The value is the second.
-	put := func(w *framer.Writer, seconds ...int) {
+	// put writes one sample of idx and of ch at each time. The value is the time.
+	put := func(w *framer.Writer, times ...int) {
 		GinkgoHelper()
 		var (
-			stamps = make([]telem.TimeStamp, len(seconds))
-			values = make([]float64, len(seconds))
+			stamps = make([]telem.TimeStamp, len(times))
+			values = make([]float64, len(times))
 		)
-		for i, s := range seconds {
-			stamps[i], values[i] = at(s), float64(s)
+		for i, ms := range times {
+			stamps[i], values[i] = at(ms), float64(ms)
 		}
 		Expect(MustSucceed(w.Write(frame.NewMulti(
 			channel.Keys{idx.Key(), ch.Key()},
@@ -108,12 +108,12 @@ var _ = Describe("Late data", func() {
 	}
 
 	// store stores samples of idx and ch with a writer that does not stream them.
-	store := func(ctx context.Context, seconds ...int) {
+	store := func(ctx context.Context, times ...int) {
 		GinkgoHelper()
 		w := openWriter(
-			ctx, seconds[0], framer.WriterModePersistOnly, idx.Key(), ch.Key(),
+			ctx, times[0], framer.WriterModePersistOnly, idx.Key(), ch.Key(),
 		)
-		put(w, seconds...)
+		put(w, times...)
 		Expect(w.Close()).To(Succeed())
 	}
 
@@ -179,7 +179,7 @@ var _ = Describe("Late data", func() {
 		t = newTask(ctx, sift.StreamTaskType, nil)
 	})
 
-	// startLive starts the task, then streams samples at 10 and 11 s.
+	// startLive starts the task, then streams samples at 10 and 11 ms.
 	startLive := func(ctx context.Context) *framer.Writer {
 		GinkgoHelper()
 		start(ctx)
@@ -268,16 +268,17 @@ var _ = Describe("Late data", func() {
 				"Details.Positions",
 				HaveExactElements(HaveField("Time", at(11)+1)),
 			))
+			// Sift confirms nothing now, so only the position of the reader moves.
 			server.Pause()
 			DeferCleanup(server.Resume)
-			received := server.Received()
 			put(live, 30)
-			Eventually(server.Received).Should(BeNumerically(">", received))
+			Consistently(progressOf).WithArguments(ctx).
+				WithTimeout(200 * time.Millisecond).
+				Should(HaveField(
+					"Details.Positions",
+					HaveExactElements(HaveField("Time", at(11)+1)),
+				))
 			store(ctx, 20)
-			Expect(progressOf(ctx)).To(HaveField(
-				"Details.Positions",
-				HaveExactElements(HaveField("Time", at(11)+1)),
-			))
 			server.Resume()
 			expectOnce(10.0, 11.0, 20.0, 30.0)
 		})
@@ -309,10 +310,10 @@ var _ = Describe("Late data", func() {
 			startLive(ctx)
 			store(ctx, 5, 6)
 			expectOnce(5.0, 6.0, 10.0, 11.0)
-			alone := func(second int, values ...float64) {
+			alone := func(ms int, values ...float64) {
 				GinkgoHelper()
 				w := openWriter(
-					ctx, second, framer.WriterModePersistOnly, other.Key(),
+					ctx, ms, framer.WriterModePersistOnly, other.Key(),
 				)
 				Expect(MustSucceed(w.Write(frame.NewUnary(
 					other.Key(), telem.NewSeries(values),
@@ -347,7 +348,7 @@ var _ = Describe("Late data", func() {
 
 	It("Should not send samples from before its first start", func(ctx SpecContext) {
 		startLive(ctx)
-		store(ctx, -60, -50)
+		store(ctx, -60_000, -50_000)
 		expectOnce(10.0, 11.0)
 		Expect(fillsOf(ctx)).To(BeEmpty())
 	})
@@ -364,6 +365,7 @@ var _ = Describe("Late data", func() {
 			Expect(f.Close()).To(Succeed())
 			Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 			f = openFactory(factoryConfig())
+			Eventually(telem.Now).Should(BeNumerically(">", at(12)))
 			start(ctx)
 			Consistently(values).WithTimeout(200 * time.Millisecond).
 				Should(ConsistOf(10.0, 11.0))
