@@ -214,6 +214,19 @@ var _ = Describe("Layers", func() {
 		}))
 	})
 
+	It(
+		"Should give the series behind one with no samples in layers of their own",
+		func() {
+			fr := timed(framer.Frame{}, value, clock, 0)
+			fr = timed(fr, value, clock, 0, 1, 2)
+			fr = timed(fr, value, clock, 5, 6, 7)
+			Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{
+				{value: [][]int64{{1, 2}}, next: 6 * telem.SecondTS},
+				{value: [][]int64{{6, 7}}, next: telem.TimeStampMax},
+			}))
+		},
+	)
+
 	It("Should give the equal stamps of two clocks in one layer", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1)
 		fr = timed(fr, value, clock, 2, 2)

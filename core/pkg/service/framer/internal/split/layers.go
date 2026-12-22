@@ -46,7 +46,8 @@ type piece struct {
 }
 
 // NewLayers returns the layers of the series in fr of the channels in keys, and of
-// their clocks. A frame in which none of these has two series is one layer, whole.
+// their clocks. A frame in which none of these has two series is one layer, whole. The
+// layers of another frame leave out its series with no samples.
 func NewLayers(fr framer.Frame, keys set.Set[channel.Key]) *Layers {
 	clocks := make(set.Set[channel.Key])
 	for key, s := range fr.Entries() {
@@ -57,7 +58,8 @@ func NewLayers(fr framer.Frame, keys set.Set[channel.Key]) *Layers {
 	l := &Layers{next: telem.TimeStampMax}
 	seen := make(map[channel.Key]int, len(keys)+len(clocks))
 	for key, s := range fr.Entries() {
-		if !keys.Contains(key) && !clocks.Contains(key) {
+		// A series with no samples has no stamp by which a layer could take it.
+		if len(s.Data) == 0 || !keys.Contains(key) && !clocks.Contains(key) {
 			continue
 		}
 		if seen[key]++; seen[key] > 1 {
@@ -76,6 +78,9 @@ func NewLayers(fr framer.Frame, keys set.Set[channel.Key]) *Layers {
 		s := fr.RawSeriesAt(i)
 		if !timed(s, times[i]) {
 			l.loose = l.loose.Append(key, s)
+			continue
+		}
+		if len(s.Data) == 0 {
 			continue
 		}
 		at, ok := places[key]
