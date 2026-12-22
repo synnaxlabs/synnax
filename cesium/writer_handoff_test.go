@@ -187,12 +187,10 @@ var _ = Describe("Handoff", func() {
 
 	Describe("With stored data past the start of a waiting writer", func() {
 		// answer opens a database that stores the stamps of before. A holder that
-		// starts
-		// at 10 s commits samples and closes, and a waiting writer that starts at 20 s
-		// then writes stamps. answer returns the stored stamps in seconds, and the
-		// error
-		// of the waiting writer. With restart, the database opens again before the
-		// holder.
+		// starts at 10 s commits samples and closes, and a waiting writer that starts
+		// at 20 s then writes stamps. answer returns the stored stamps in seconds, and
+		// the error of the waiting writer. With restart, the database opens again
+		// before the holder.
 		answer := func(
 			ctx SpecContext,
 			restart bool,
