@@ -311,6 +311,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         id: ecr
@@ -453,6 +454,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Read the review mark
         id: mark
@@ -489,6 +491,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
+          aws-client-timeout-ms: 10000
 
       - name: Remove the preview
         env:
