@@ -115,7 +115,7 @@ var _ = Describe("Iterator", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-				for _, series := range iter.Value().SeriesI() {
+				for series := range iter.Value().Series() {
 					Expect(series).To(MatchSeriesData(
 						telem.NewSeriesSecondsTSV(10, 17, 18, 22),
 					))
@@ -434,10 +434,10 @@ var _ = Describe("Time", func() {
 			fr = fr.Extend(iter.Value())
 		}
 		Expect(iter.Close()).To(Succeed())
-		Expect(fr.Get(index.Key()).Data()).To(Equal(
+		Expect(DataOf(fr.Get(index.Key()))).To(Equal(
 			telem.NewSeriesSecondsTSV(5, 6, 7, 10, 11, 12).Data,
 		))
-		Expect(fr.Get(data.Key()).Data()).To(Equal(
+		Expect(DataOf(fr.Get(data.Key()))).To(Equal(
 			telem.NewSeriesV[float32](1, 2, 3).Data,
 		))
 	})

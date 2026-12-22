@@ -90,23 +90,11 @@ jobs:
       - name: Use a private Docker config
         run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
 
-      # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          for attempt in 1 2 3 4 5; do
-            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
-              <<< "$TOKEN"; then
-              break
-            fi
-            if [ "$attempt" = 5 ]; then
-              echo "Could not log in to ghcr.io after 5 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 10))
-          done
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # The Dockerfile pins each base image by digest, so two commits with the same
       # sources share an image.

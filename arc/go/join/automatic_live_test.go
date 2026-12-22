@@ -33,6 +33,8 @@ type liveInput struct {
 	// those between pushes.
 	arrived   telem.TimeStamp
 	intervals []telem.TimeStamp
+	// quiet is arrived, moved on by the first pause of the fast inputs after it.
+	quiet telem.TimeStamp
 	// The samples from from to count have arrived, loaded ones included, and the join
 	// passed those before passed.
 	from, count, passed int
@@ -53,7 +55,7 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 	if last := in.intervals[max(0, len(in.intervals)-16):]; len(last) >= 2 {
 		limit = max(limit, 3*slices.Sorted(slices.Values(last))[(len(last)-1)/2])
 	}
-	return in.arrived + limit + 1
+	return in.quiet + limit + 1
 }
 
 // liveReference is the rule of a live join.Automatic: it decides each stamp once, in
@@ -61,8 +63,10 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // input that is fast on those samples, and that has not stopped, could change the lead
 // there by sending again. It passes a stamp before the first sample of an input at
 // once, with no output. A sample that arrives after the join passed its stamp counts 1
-// ns after the last passed stamp. Before the first push of an input, a stamp also waits
-// for a loaded sample that the push can still bring, but the first stamp does not.
+// ns after the last passed stamp. An input stops by the time it was quiet, without the
+// first time after its last push in which each fast input was quiet past its limit.
+// Before the first push of an input, a stamp also waits for a loaded sample that the
+// push can still bring, but the first stamp does not.
 type liveReference struct {
 	inputs []leadInput
 	live   []liveInput
@@ -76,13 +80,18 @@ func newLiveReference(inputs []leadInput, start telem.TimeStamp) *liveReference 
 		passed: telem.TimeStampMin,
 	}
 	for i := range l.live {
-		l.live[i].arrived = start
+		l.live[i].arrived, l.live[i].quiet = start, start
 	}
 	return l
 }
 
 func (l *liveReference) push(a arrival) {
 	in := &l.live[a.input]
+	arrived := *in
+	arrived.count = max(in.passed, a.to)
+	if arrived.fast(l.inputs[a.input]) {
+		l.resume(a.input, a.at)
+	}
 	if in.pushed && a.at > in.arrived {
 		in.intervals = append(in.intervals, a.at-in.arrived)
 	}
@@ -90,8 +99,37 @@ func (l *liveReference) push(a arrival) {
 		// The push takes the place of the loaded samples from its first one on.
 		in.passed = max(in.passed, a.from)
 	}
-	in.arrived, in.count = a.at, max(in.passed, a.to)
+	in.arrived, in.quiet, in.count = a.at, a.at, max(in.passed, a.to)
 	in.pushed, in.loaded = true, false
+}
+
+// fast reports whether the newest sample of in, whose samples are those of all, is of a
+// fast input.
+func (in liveInput) fast(all leadInput) bool {
+	_, ok := medianAt(all.stamps[in.from:in.count], in.count-in.from-1)
+	return ok
+}
+
+// resume moves on the stop times by the pause that a push of the fast input sender ends
+// at now, if there was one.
+func (l *liveReference) resume(sender int, now telem.TimeStamp) {
+	var fast []int
+	last := telem.TimeStampMin
+	for i, in := range l.live {
+		if in.pushed && (i == sender || in.fast(l.inputs[i])) {
+			fast, last = append(fast, i), max(last, in.arrived)
+		}
+	}
+	for _, i := range fast {
+		if now < l.live[i].stopsAt() {
+			return
+		}
+	}
+	for _, i := range fast {
+		if in := &l.live[i]; in.quiet == in.arrived && last < in.stopsAt() {
+			in.quiet += now - last
+		}
+	}
 }
 
 // load gives input i the stored samples from from to to.
@@ -253,6 +291,16 @@ func randomArrivals(r *rand.Rand, inputs []leadInput) []arrival {
 		}
 	}
 	slices.SortStableFunc(all, func(a, b arrival) int { return int(a.at - b.at) })
+	// In half of the orders, all of the inputs pause up to three times, as in a drop of
+	// the network that keeps the frames.
+	if r.IntN(2) == 0 {
+		for range 1 + r.IntN(3) {
+			pause := telem.TimeStamp(1000+r.IntN(5000)) * ms
+			for k := r.IntN(len(all)); k < len(all); k++ {
+				all[k].at += pause
+			}
+		}
+	}
 	return all
 }
 

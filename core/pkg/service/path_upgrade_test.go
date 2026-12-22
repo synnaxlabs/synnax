@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
@@ -488,6 +491,186 @@ var _ = Describe("Path upgrade", func() {
 			HaveField("Channels.Read", HaveKey(uint32(stored[2].Key()))),
 		))
 	})
+
+	DescribeTableSubtree("A program with a local of the name of a channel",
+		func(store func(context.Context, testutil.Node) arc.Key, program string) {
+			var (
+				n         testutil.Node
+				l         *service.Layer
+				key       arc.Key
+				pt        channel.Key
+				rig       groupv1.Group
+				reference = func(path string) string {
+					return strings.ReplaceAll(program, "CHANNEL", path)
+				}
+			)
+			open := func(ctx SpecContext, place *groupv1.Group) {
+				GinkgoHelper()
+				n = testutil.NewNode(ctx)
+				rig = folder("rig")
+				folders := []groupv1.Group{rig}
+				if place != nil {
+					folders = append(folders, *place)
+				}
+				stored := storeV062(
+					ctx,
+					n,
+					[]string{"out", "copy", "trig", "pt"},
+					func(cs []channelv1.Channel) {
+						cs[0].DataType, cs[1].DataType = telem.Float64T, telem.Float64T
+						cs[2].DataType, cs[3].DataType = telem.Uint8T, telem.Float64T
+						if place != nil {
+							cs[3].Group = &place.Key
+						}
+					},
+					folders...,
+				)
+				pt = stored[3].Key()
+				key = store(ctx, n)
+				l = MustOpenContext(layer.Open(ctx, n))
+			}
+
+			It(
+				"Should keep the local at the upgrade from v0.62",
+				func(ctx SpecContext) {
+					plant := folder("plant")
+					open(ctx, &plant)
+					Expect(sourceOf(ctx, n, key)).To(Equal(reference("plant.pt")))
+					Expect(listsOf(ctx, n, key)).To(Equal([2][]channel.Key{}))
+					Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
+					MustSucceed(l.Arc.CompileProgram(ctx, key))
+				},
+			)
+
+			It("Should keep the local at a rename of the channel", func(
+				ctx SpecContext,
+			) {
+				open(ctx, nil)
+				Expect(sourceOf(ctx, n, key)).To(Equal(reference("pt")))
+				plan := MustSucceed(l.Tree.PlanRename(
+					ctx, n.DB, pt, "renamed", nil, impact.PlanOptions{},
+				))
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Tree.ApplyRename(
+						ctx, tx, pt, "renamed", nil,
+						impact.ApplyOptions{Token: plan.Token},
+					)
+					return err
+				})).To(Succeed())
+				Expect(sourceOf(ctx, n, key)).To(Equal(reference("renamed")))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+			})
+
+			It("Should keep the local at a rename of the folder", func(
+				ctx SpecContext,
+			) {
+				plant := folder("plant")
+				open(ctx, &plant)
+				plan := MustSucceed(l.Tree.PlanRenameGroup(
+					ctx, n.DB, plant.Key, "stand", nil, impact.PlanOptions{},
+				))
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Tree.ApplyRenameGroup(
+						ctx, tx, plant.Key, "stand", nil,
+						impact.ApplyOptions{Token: plan.Token},
+					)
+					return err
+				})).To(Succeed())
+				Expect(sourceOf(ctx, n, key)).To(Equal(reference("stand.pt")))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+			})
+
+			It("Should keep the local at a move of the channel", func(ctx SpecContext) {
+				open(ctx, nil)
+				keys := []channel.Key{pt}
+				plan := MustSucceed(l.Tree.PlanMove(
+					ctx, n.DB, keys, &rig.Key, nil, impact.PlanOptions{},
+				))
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Tree.ApplyMove(
+						ctx, tx, keys, &rig.Key, nil,
+						impact.ApplyOptions{Token: plan.Token},
+					)
+					return err
+				})).To(Succeed())
+				Expect(sourceOf(ctx, n, key)).To(Equal(reference("rig.pt")))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+			})
+		},
+		func() []TableEntry {
+			const (
+				stage = " {\n\tstage a {\n\t\tpt := 2.0\n\t\tpt -> out\n\t}\n}\n"
+				start = "trig => main\nCHANNEL -> copy"
+				call  = "trig => main()\nCHANNEL -> copy"
+			)
+			storeText := func(raw string) func(context.Context, testutil.Node) arc.Key {
+				return func(ctx context.Context, n testutil.Node) arc.Key {
+					return storeArcs(
+						ctx, n, []string{strings.ReplaceAll(raw, "CHANNEL", "pt")}, nil,
+					)[0]
+				}
+			}
+			entry := func(description, program string) TableEntry {
+				return Entry(description, storeText(program), program)
+			}
+			return []TableEntry{
+				Entry(
+					"in a stage of the sequence form of v0.62",
+					func(ctx context.Context, n testutil.Node) arc.Key {
+						return storeArcV062(
+							ctx,
+							n,
+							"sequence main"+stage+
+								strings.ReplaceAll(start, "CHANNEL", "pt"),
+						)
+					},
+					"main := sequence"+stage+start,
+				),
+				entry(
+					"in a stage of a sequence that a variable declares",
+					"main := sequence"+stage+start,
+				),
+				entry(
+					"in a stage of a declared sequence",
+					"sequence main()"+stage+call,
+				),
+				entry(
+					"in a stage that a variable declares",
+					"main := stage {\n\tpt := 2.0\n\tpt -> out\n}\n"+start,
+				),
+				entry(
+					"in a stage of a sequence in a sequence",
+					"main := sequence {\n\tinner := sequence {\n\t\tstage a {\n"+
+						"\t\t\tpt := 2.0\n\t\t\tpt -> out\n\t\t}\n\t}\n}\n"+start,
+				),
+				entry(
+					"in a stage that a variable of a sequence declares",
+					"main := sequence {\n\tinner := stage {\n\t\tpt := 2.0\n"+
+						"\t\tpt -> out\n\t}\n}\n"+start,
+				),
+				entry(
+					"as a stage of a sequence that a variable declares",
+					"main := sequence {\n\tstage a {\n\t\ttrig => pt\n\t}\n"+
+						"\tstage pt {\n\t\t2.0 -> out\n\t}\n}\n"+start,
+				),
+				entry(
+					"as an input of a stage",
+					"stage hold(pt f64) {\n\tpt -> out\n}\n"+
+						"trig => hold(2.0)\nCHANNEL -> copy",
+				),
+				entry(
+					"as a function that a stage of a variable calls",
+					"func pt() {v f64} f64 {\n\treturn v\n}\n"+
+						"main := sequence {\n\tstage a {\n\t\tcopy -> pt() -> out\n"+
+						"\t}\n}\ntrig => main",
+				),
+				entry(
+					"as a parameter of a function",
+					"func double(pt f64) f64 {\n\treturn pt * 2.0\n}\nCHANNEL -> copy",
+				),
+			}
+		}(),
+	)
 
 	// v0.62 compiled these texts and never read or wrote the channel either.
 	DescribeTable(

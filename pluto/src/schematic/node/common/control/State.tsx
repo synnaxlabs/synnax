@@ -41,6 +41,7 @@ interface InternalProps extends Flex.BoxProps {
 const Internal = ({
   config: { chipHidden, indicatorHidden, authority },
   channels,
+  className,
   ...rest
 }: InternalProps): ReactElement => {
   const { side } = Grid.useSlot();
@@ -56,7 +57,7 @@ const Internal = ({
     <Flex.Box
       direction={direction.swap(side)}
       align="center"
-      className={STATE_CLASS}
+      className={CSS.cls(STATE_CLASS, className)}
       gap="small"
       {...rest}
     >

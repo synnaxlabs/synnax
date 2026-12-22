@@ -221,6 +221,17 @@ var _ = Describe("Pacer", Ordered, func() {
 	stamps := func(series []telem.Series) []telem.TimeStamp {
 		return merged(series).Unmarshal[telem.TimeStamp]()
 	}
+	// timesOf returns the stamp of each sample of key in fr.
+	timesOf := func(fr frame.Frame, key channel.Key) []telem.TimeStamp {
+		GinkgoHelper()
+		var times []telem.Series
+		for i, k := range fr.RawKeys() {
+			if k == key && !fr.ShouldExcludeRaw(i) {
+				times = append(times, MustBeOk(fr.Time(i)))
+			}
+		}
+		return stamps(times)
+	}
 	// outputStamps returns the stamps of the samples of key in out.
 	outputStamps := func(
 		out map[channel.Key][]telem.Series,
@@ -916,18 +927,6 @@ var _ = Describe("Pacer", Ordered, func() {
 				}))
 				iter.SeekLast()
 				return iter
-			}
-
-			// timesOf returns the stamp of each sample of key in fr.
-			timesOf := func(fr frame.Frame, key channel.Key) []telem.TimeStamp {
-				GinkgoHelper()
-				var times []telem.Series
-				for i, k := range fr.RawKeys() {
-					if k == key && !fr.ShouldExcludeRaw(i) {
-						times = append(times, MustBeOk(fr.Time(i)))
-					}
-				}
-				return stamps(times)
 			}
 
 			It("Should give each calculation its newest value", func(ctx SpecContext) {

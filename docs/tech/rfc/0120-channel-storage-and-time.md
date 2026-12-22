@@ -704,11 +704,12 @@ alignment and inputs of two clocks by sample time:
   decides each stamp once, in the order of the stamps, on the samples that have arrived.
   It decides a stamp once no input that is already fast on those samples, and that has
   not stopped, could change the lead there by sending again. An input stops 1.5 s after
-  its last frame, or after 3 of its usual frame gaps if that is longer. Two frames of an
-  input that arrive at one time leave no gap. Before the first frame of an input, a
-  stamp also waits for a loaded sample that this frame can still bring; the first stamp
-  does not wait so. A stamp before the first sample of an input is decided at once, with
-  no output.
+  its last frame, or after 3 of its usual frame gaps if that is longer. The first time
+  after its last frame in which every fast input was quiet past its own limit does not
+  count. Two frames of an input that arrive at one time leave no gap. Before the first
+  frame of an input, a stamp also waits for a loaded sample that this frame can still
+  bring; the first stamp does not wait so. A stamp before the first sample of an input
+  is decided at once, with no output.
 
   A sample whose stamp was decided before it arrived counts 1 ns after the last decided
   stamp. It makes an output there while no input leads. While one leads, its value holds
@@ -716,8 +717,9 @@ alignment and inputs of two clocks by sample time:
   older than the newest one of its own input counts nowhere.
 
   So live has the outputs of history when each sample arrives before its stamp is
-  decided, and no input sends again after it was taken as stopped. Else live can have
-  one output less or one more, and history has the true ones.
+  decided, and no input sends again after it was taken as stopped. Else the outputs of
+  that stretch can be missing or have other stamps than history, and history has the
+  true ones.
 
 - **Running operations**: An operation that keeps state across samples with no window,
   such as `max` with no window or a stateful variable, keeps `main`'s behavior: a

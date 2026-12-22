@@ -220,6 +220,36 @@ var _ = Describe("Rename", func() {
 			}
 		})
 
+		It("should rename a stage variable with the name of a channel", func(
+			ctx SpecContext,
+		) {
+			server = MustSucceed(lsp.New(lsp.Config{NewRoot: func() *symbol.Symbol {
+				return NewRoot(StaticResolver{{
+					Name:       "pt",
+					Type:       types.Chan(types.F64()),
+					Kind:       symbol.KindChannel,
+					ID:         42,
+					Renameable: true,
+				}})
+			}}))
+			server.SetClient(&MockClient{})
+			OpenArcDocument(server, ctx, docURI, `main := sequence {
+    stage a {
+        pt := 2.0
+        x := pt
+    }
+}`)
+			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+				Position:     protocol.Position{Line: 3, Character: 13},
+				NewName:      "limit",
+			}))
+			edits := result.Changes[docURI]
+			Expect(edits).To(HaveLen(2))
+			Expect(edits[0].Range.Start.Line).To(Equal(uint32(2)))
+			Expect(edits[1].Range.Start.Line).To(Equal(uint32(3)))
+		})
+
 		DescribeTable("should rename a parameter and its second name apart",
 			func(ctx SpecContext, line, character uint32, lines ...uint32) {
 				OpenArcDocument(server, ctx, docURI, `stage watch(run sequence) {

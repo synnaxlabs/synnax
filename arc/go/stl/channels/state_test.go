@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -269,6 +270,40 @@ var _ = Describe("ProgramState", func() {
 			)
 			data, _ := readSeries(s, 3, types.I32())
 			Expect(data).To(HaveLen(2))
+		})
+
+		It(
+			"Should count the most series added to one channel since ClearReads",
+			func() {
+				Expect(s.MostAdded()).To(BeZero())
+				fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+				for i := range 3 {
+					fr = fr.Append(
+						3,
+						aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+					)
+				}
+				s.Ingest(fr)
+				Expect(s.MostAdded()).To(Equal(uint64(3)))
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
+				Expect(s.MostAdded()).To(Equal(uint64(1)))
+			},
+		)
+
+		It("Should not count the series of a channel that no digest names", func() {
+			fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+			for i := range 5 {
+				fr = fr.Append(
+					9,
+					aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+				)
+			}
+			s.Ingest(fr.KeepKeys(set.New[uint32](9)))
+			Expect(s.MostAdded()).To(BeZero())
+			s.Ingest(fr)
+			Expect(s.MostAdded()).To(Equal(uint64(1)))
 		})
 
 		It("Should handle multiple channels in a single frame", func() {

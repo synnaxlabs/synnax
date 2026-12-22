@@ -626,6 +626,26 @@ var _ = Describe("Join", func() {
 			},
 		)
 
+		It("Should give no output while More reports true, and wake itself", func(
+			ctx SpecContext,
+		) {
+			more, cfg := true, live()
+			cfg.More = func() bool { return more }
+			p, n := build(ctx, cfg, []bool{false, false}, 0)
+			p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
+			p.push(1, values(10), stamps(0, 1))
+			held := next(ctx, n)
+			Expect(held.changed).To(BeEmpty())
+			Expect(held.woke).To(BeTrue())
+			p.push(1, values(20, 30), stamps(1, 2, 3))
+			Expect(next(ctx, n).changed).To(BeEmpty())
+			// The last pass brings no samples and gives the outputs of all of them.
+			more = false
+			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+			Expect(p.data(0)).To(MatchSeriesDataV[float64](1, 2, 3))
+			Expect(p.data(1)).To(MatchSeriesDataV[float64](10, 20, 30))
+		})
+
 		It("Should give no output after Until, and give it once Until moves",
 			func(ctx SpecContext) {
 				p, n := build(ctx, history(), []bool{false, false}, 0)

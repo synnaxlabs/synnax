@@ -39,17 +39,8 @@ func GroupSize(count int64, limit uint32, agg Aggregation) uint32 {
 	if limit == 0 || count <= int64(limit) {
 		return 1
 	}
-	return agg.GroupSize(uint32(min((count-1)/int64(limit)+1, maxGroupSize)))
-}
-
-// GroupSize returns the group size of the aggregation for a read that decimation
-// reduces with groups of the given size under the same point limit. Min/max groups are
-// twice as large, because min/max keeps two points per group.
-func (a Aggregation) GroupSize(decimated uint32) uint32 {
-	if decimated <= 1 {
-		return 1
-	}
-	return uint32(min(int64(decimated)*a.PointsPerGroup(), maxGroupSize))
+	decimated := min((count-1)/int64(limit)+1, maxGroupSize)
+	return uint32(min(decimated*agg.PointsPerGroup(), maxGroupSize))
 }
 
 // GroupStart returns the alignment of the first sample in the group that contains a.

@@ -110,7 +110,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 	// stamps returns the bytes of the stamps of the clock that reads can see.
 	stamps := func(ctx context.Context) []byte {
 		GinkgoHelper()
-		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Data()
+		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx))
 	}
 	secondsAt := func(seconds ...telem.TimeStamp) []byte {
 		return telem.NewSeriesSecondsTSV(seconds...).Data
@@ -171,9 +171,11 @@ var _ = Describe("The relay of an auto commit session", func() {
 			Expect(next(ctx).Get(channel.Key(idx)).Series).
 				To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(11, 12))))
 			repeat := next(ctx)
-			Expect(repeat.Get(channel.Key(data)).Data()).
+			Expect(DataOf(repeat.Get(channel.Key(data)))).
 				To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
-			Expect(repeat.Get(channel.Key(idx)).Data()).To(Equal(secondsAt(10, 11, 12)))
+			Expect(
+				DataOf(repeat.Get(channel.Key(idx))),
+			).To(Equal(secondsAt(10, 11, 12)))
 			Expect(stamps(ctx)).To(Equal(secondsAt(10, 11, 12)))
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())
@@ -194,7 +196,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		stored := func(key cesium.ChannelKey) []byte {
 			GinkgoHelper()
 			span := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
-			return MustSucceed(db.Read(ctx, span, key)).Get(key).Data()
+			return DataOf(MustSucceed(db.Read(ctx, span, key)).Get(key))
 		}
 		var clockStored, dataStored, otherStored []byte
 		r.onSend(func() {
@@ -219,9 +221,9 @@ var _ = Describe("The relay of an auto commit session", func() {
 		Expect(d.Write(values(other, 4, 5, 6))).To(BeTrue())
 		Expect(otherStored).To(Equal(telem.NewSeriesV[int64](4, 5, 6).Data))
 		repeat := next(ctx)
-		Expect(repeat.Get(channel.Key(other)).Data()).
+		Expect(DataOf(repeat.Get(channel.Key(other)))).
 			To(Equal(telem.NewSeriesV[int64](4, 5, 6).Data))
-		Expect(repeat.Get(channel.Key(idx)).Data()).To(Equal(secondsAt(10, 11, 12)))
+		Expect(DataOf(repeat.Get(channel.Key(idx)))).To(Equal(secondsAt(10, 11, 12)))
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
 	})
@@ -689,8 +691,8 @@ var _ = Describe("The relay of an auto commit session", func() {
 		Expect(b.Close()).To(Succeed())
 		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, ax, bx, ay, by))
 		for _, k := range []cesium.ChannelKey{ax, bx, ay} {
-			Expect(read.Get(k).Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(DataOf(read.Get(k))).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		}
-		Expect(read.Get(by).Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+		Expect(DataOf(read.Get(by))).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 	})
 })

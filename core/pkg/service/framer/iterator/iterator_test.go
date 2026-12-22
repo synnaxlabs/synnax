@@ -97,7 +97,7 @@ func merged(series []telem.Series) telem.Series {
 	if len(series) > 0 {
 		dt = series[0].DataType
 	}
-	return telem.Series{DataType: dt, Data: telem.MultiSeries{Series: series}.Data()}
+	return telem.Series{DataType: dt, Data: DataOf(telem.MultiSeries{Series: series})}
 }
 
 var _ = Describe("StreamIterator", Ordered, func() {
@@ -3028,13 +3028,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			points := []float32{1, 20, 21, 40, 500, -500, 61, 80, 81, 100}
 			expected := telem.NewSeries(points).Data
 			alone := read(ctx, iteratorSvc, aggregated(cut.Key())).Get(cut.Key())
-			Expect(alone.Data()).To(Equal(expected))
+			Expect(DataOf(alone)).To(Equal(expected))
 			mixed := read(
 				ctx,
 				iteratorSvc,
 				aggregated(calc.Key(), cut.Key()),
 			).Get(cut.Key())
-			Expect(mixed.Data()).To(Equal(expected))
+			Expect(DataOf(mixed)).To(Equal(expected))
 		})
 
 		It("Should reduce a stateful calculation after it runs", func(

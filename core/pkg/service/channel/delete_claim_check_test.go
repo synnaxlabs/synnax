@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -101,7 +102,7 @@ var _ = Describe("Delete claims", func() {
 		GinkgoHelper()
 		key := cesium.ChannelKey(ch.Key())
 		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
-		Expect(fr.Get(key).Data()).To(Equal(indexStamps.Data))
+		Expect(DataOf(fr.Get(key))).To(Equal(indexStamps.Data))
 	}
 
 	It("Should keep the storage of a stored channel when the commit of its delete "+

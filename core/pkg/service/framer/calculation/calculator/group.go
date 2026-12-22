@@ -119,7 +119,7 @@ func (g Group) Next(
 // false when none has. The caller then calls Next with an empty frame.
 func (g Group) Wait() (wait telem.TimeSpan, ok bool) {
 	for _, c := range g {
-		if at, waits := c.Wait(); waits && (!ok || at < wait) {
+		if at, waits := c.wait(); waits && (!ok || at < wait) {
 			wait, ok = at, true
 		}
 	}

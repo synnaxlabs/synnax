@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { type direction, location, xy } from "@synnaxlabs/x";
 
 import { Handle } from "@/schematic/node/common/handle";
@@ -66,11 +66,12 @@ const invert = (frame: Frame): Frame =>
 const unturn = (side: location.Location, frame: Frame): location.Location =>
   turn(side, invert(frame));
 
+// A subtraction from zero keeps the turn of a zero from being -0.
 const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
-  const fx = mirrored ? -x : x;
-  if (orientation === "right") return { x: -fx, y: -y };
-  if (orientation === "top") return { x: y, y: -fx };
-  if (orientation === "bottom") return { x: -y, y: fx };
+  const fx = mirrored ? 0 - x : x;
+  if (orientation === "right") return { x: 0 - fx, y: 0 - y };
+  if (orientation === "top") return { x: y, y: 0 - fx };
+  if (orientation === "bottom") return { x: 0 - y, y: fx };
   return { x: fx, y };
 };
 
@@ -107,7 +108,7 @@ export interface Arranged<I extends Placeable> {
 /** Side is one side of the screen as it draws. */
 export interface Side<I extends Placeable = Placeable> {
   side: location.Location;
-  /** direction is y for a stack and x for a row. */
+  /** direction is y for a stack and x for items side by side. */
   direction: direction.Direction;
   align: schematic.SideAlign;
   /** items are in the order that they draw. */
@@ -220,6 +221,87 @@ export const move = (
   if (side !== start) items.push({ item, side: stored, nudge: xy.ZERO });
   return { ...places, items };
 };
+
+/**
+ * write returns the places with sides of the screen stored as they draw, each with
+ * every item on it. An item that a side does not show keeps its place.
+ */
+export const write = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Side[],
+): schematic.Places => {
+  let { items, sides: layouts } = places;
+  const drawn = new Set<string>(
+    sides.flatMap((s) => s.items.map(({ item }) => item.itemKey)),
+  );
+  sides.forEach((s) => {
+    const side = unturn(s.side, frame);
+    const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
+      const kind = schematic.itemKindZ.safeParse(item.itemKey);
+      if (item.fixed === true || !kind.success) return [];
+      return [{ item: kind.data, side, nudge: turnNudge(nudge, invert(frame)) }];
+    });
+    // An item with no drawing goes after the closest item before it that stays.
+    let after = -1;
+    items.forEach((item) => {
+      if (item.side !== side) return;
+      const at = next.findIndex((n) => n.item === item.item);
+      if (at !== -1) after = at;
+      else if (!drawn.has(item.item)) next.splice(++after, 0, item);
+    });
+    items = [
+      ...items.filter((i) => i.side !== side && !next.some((n) => n.item === i.item)),
+      ...next,
+    ];
+    layouts = layouts.filter((l) => l.side !== side);
+    if (next.length > 0 && isLaidOut(s)) {
+      const { direction, align } = s;
+      layouts = [...layouts, { side, direction, align: turnAlign(align, side, frame) }];
+    }
+  });
+  return { items, sides: layouts };
+};
+
+/**
+ * drop returns the places with one item moved to where it sits on the given side, which
+ * takes the direction and the alignment of that side. Every other item keeps its side.
+ * The places stay the same when the sides do not show the item.
+ * @param sides - The items as the places arrange them.
+ * @param to - A side of the screen that holds the item, such as one that spots returns.
+ */
+export const drop = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Sides,
+  itemKey: string,
+  to: Side,
+): schematic.Places => {
+  const isHeld = ({ item }: Arranged<Placeable>): boolean => item.itemKey === itemKey;
+  const from = Object.values(sides).find(({ items }) => items.some(isHeld));
+  const index = to.items.findIndex(isHeld);
+  if (from == null || index === -1) return places;
+  const before = new Set(to.items.slice(0, index).map(({ item }) => item.itemKey));
+  const rest = sides[to.side].items.filter((i) => !isHeld(i));
+  const at = rest.findLastIndex(({ item }) => before.has(item.itemKey)) + 1;
+  const items = [...rest.slice(0, at), to.items[index], ...rest.slice(at)];
+  const target = { ...to, items };
+  if (from.side === to.side) return write(places, frame, [target]);
+  const left = { ...from, items: from.items.filter((i) => !isHeld(i)) };
+  return write(places, frame, [left, target]);
+};
+
+/** @returns the side with an item moved off its place, in the pixels of the screen. */
+export const nudge = <I extends Placeable>(
+  side: Side<I>,
+  itemKey: string,
+  offset: xy.XY,
+): Side<I> => ({
+  ...side,
+  items: side.items.map((i) =>
+    i.item.itemKey === itemKey ? { ...i, nudge: xy.translate(i.nudge, offset) } : i,
+  ),
+});
 
 /** @returns the places that draw the same on a body with another frame. */
 export const reframe = (
