@@ -61,6 +61,16 @@ describe("useEditModal", () => {
     expect(input.value).toBe("Pressure at the inlet");
   });
 
+  it("should show the data type of a video channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
+    await openModal(ch);
+    expect(await screen.findByText("Video")).toBeTruthy();
+  });
+
   it("should save the description without its outer white space and close", async () => {
     const ch = await createChannel();
     const input = await openModal(ch);
