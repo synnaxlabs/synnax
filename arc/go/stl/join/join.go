@@ -209,15 +209,14 @@ type joinNode struct {
 	primary int
 	// loads holds the inputs that the node has not loaded yet.
 	loads []int
-	// clock and newest are the clock and the last stamp of the primary's last push.
-	clock  uint32
-	newest telem.TimeStamp
+	// clock is the clock of the primary's last push.
+	clock uint32
 }
 
 // Next pushes each input's new samples to the join, passes them, and emits one run of
 // joined samples per pass. While runs remain, it wakes itself on a timer that fires at
-// once, so the runtime starts a cycle with no new input. While a history read has not
-// passed the primary's last stamp, it wakes itself on the next cycle.
+// once, so the runtime starts a cycle with no new input. While the join holds primary
+// samples that it has not passed, the node wakes itself on the next cycle.
 func (n *joinNode) Next(ctx node.Context) {
 	if !n.cfg.Live {
 		n.load(ctx, n.cfg.From)
@@ -237,7 +236,6 @@ func (n *joinNode) Next(ctx node.Context) {
 		}
 		if i == n.primary && time.Len() > 0 {
 			n.clock = data.Clock
-			n.newest = time.ValueAt[telem.TimeStamp](-1)
 			first, started = time.ValueAt[telem.TimeStamp](0), true
 		}
 	}
@@ -266,7 +264,7 @@ func (n *joinNode) Next(ctx node.Context) {
 	if n.next < len(n.out.Runs) {
 		ctx.MarkSelfChanged()
 		ctx.SetDeadline(ctx.Elapsed)
-	} else if n.newest > until {
+	} else if n.join.Waits() {
 		ctx.MarkSelfChanged()
 	}
 }

@@ -102,12 +102,23 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the name of the first of those channels, by key.
 	Flow string
-	// TimeRange holds the stored samples that the engine sends. Each channel goes to
-	// Sift in the one type that holds its declared type and the type of each of its
-	// stored samples in TimeRange.
+	// TimeRange holds the stored samples that the engine sends, except the ones that
+	// Since and Fills add. Each channel goes to Sift in the one type that holds its
+	// declared type and the type of each of these samples of it.
 	//
 	// [OPTIONAL] - Defaults to every stored sample.
 	TimeRange telem.TimeRange
+	// Since holds, for a channel or for every channel on an index, a start before
+	// TimeRange. It needs each position before TimeRange that Stream gets, as a sample
+	// that does not fit the type of its channel ends the stream.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Since map[channel.Key]telem.TimeStamp
+	// Fills holds the stored samples that Stream sends though they precede their
+	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Fills *Fills
 	// CheckpointInterval is how long the engine sends before it waits for Sift to
 	// confirm what it sent.
 	//
@@ -178,6 +189,8 @@ func (c Config) Override(other Config) Config {
 	c.Keys = override.Slice(c.Keys, other.Keys)
 	c.Flow = override.String(c.Flow, other.Flow)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
+	c.Since = override.If(c.Since, other.Since, len(other.Since) > 0)
+	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.CheckpointInterval = override.Numeric(
 		c.CheckpointInterval,
 		other.CheckpointInterval,
@@ -258,11 +271,21 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Fills == nil {
+		cfg.Fills = NewFills()
+	}
 	flows, err := loadFlows(ctx, cfg.DB, cfg.Channel, cfg.Keys, cfg.Flow)
 	if err != nil {
 		return nil, err
 	}
-	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange)
+	since := make(map[channel.Key]telem.TimeStamp, len(cfg.Since))
+	maps.Copy(since, cfg.Since)
+	for _, f := range cfg.Fills.All() {
+		if s, ok := since[f.Channel]; !ok || f.TimeRange.Start < s {
+			since[f.Channel] = f.TimeRange.Start
+		}
+	}
+	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange, since)
 	if err != nil {
 		return nil, err
 	}
@@ -387,8 +410,8 @@ func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions)
 // Stream sends the stored samples from the positions in from, then each sample as it
 // is written, until Stop. A key of PositionKeys with no position starts at the current
 // time. Stream also sends the stored values of each channel in behind, from its
-// position to the position of its index. Stream retries temporary failures from the
-// last confirmed positions.
+// position to the position of its index, and the samples of Config.Fills. Stream
+// retries temporary failures from the last confirmed positions.
 //
 // After Stop, Stream waits for Sift to confirm what it sent, and returns nil, or the
 // error that kept Sift from confirming. When ctx ends, Stream ends at once and returns
@@ -986,16 +1009,17 @@ func stampAt(stamps []telem.Series, al telem.Alignment) (telem.TimeStamp, bool) 
 	return 0, false
 }
 
-// stored reports whether storage holds a value of ch at or after ts.
+// stored reports whether storage holds a value of ch in tr.
 func (e *Engine) stored(
 	ctx context.Context,
 	ch channel.Key,
-	ts telem.TimeStamp,
+	tr telem.TimeRange,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:        channel.Keys{ch},
 		UntimedKeys: channel.Keys{ch},
-		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Bounds:      tr,
+		ChunkSize:   1,
 	})
 	if err != nil {
 		return false, err

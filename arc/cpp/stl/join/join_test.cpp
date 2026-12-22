@@ -319,7 +319,7 @@ TEST(Join, TakesALoadBetweenALoadAndAPush) {
     j->next(secs(6), out);
     const auto got = samples(out);
     ASSERT_EQ(got.size(), 3U);
-    EXPECT_EQ(got[0].values[1], 10);
+    EXPECT_EQ(got[0].values[1], 99);
     EXPECT_EQ(got[1].values[1], 30);
     EXPECT_EQ(got[2].values[1], 50);
 }
@@ -387,8 +387,8 @@ TEST(Join, SkipsEachPushedStampThatDoesNotFollowTheInputsLast) {
     EXPECT_EQ(got[3].values[1], 40);
 }
 
-/// @brief it should skip each loaded stamp that does not follow the input's last stamp.
-TEST(Join, SkipsEachLoadedStampThatDoesNotFollowTheInputsLast) {
+/// @brief it should skip each loaded stamp before the input's last stamp.
+TEST(Join, SkipsEachLoadedStampBeforeTheInputsLast) {
     auto j = live(2);
     ASSERT_NIL(j->load(1, values({10, 20, 15, 30}), stamps(0, {1, 2, 1.5, 3})));
     ASSERT_NIL(j->push(0, values({1, 2, 3}), stamps(0, {1.6, 2, 3})));
@@ -399,6 +399,25 @@ TEST(Join, SkipsEachLoadedStampThatDoesNotFollowTheInputsLast) {
     EXPECT_EQ(got[0].values[1], 10);
     EXPECT_EQ(got[1].values[1], 20);
     EXPECT_EQ(got[2].values[1], 30);
+}
+
+/// @brief it should hold the last sample of a stamp that two loads after the input's
+/// first push repeat, also when a stamp falls between them.
+TEST(Join, HoldsTheLastSampleOfAStampThatTwoLoadsRepeatAfterAPush) {
+    for (const double second: {5.0, 4.0}) {
+        SCOPED_TRACE(second);
+        auto j = live(2);
+        ASSERT_NIL(j->push(1, values({99}), stamps(9, {7})));
+        ASSERT_NIL(j->load(1, values({10, 20}), stamps(0, {5, second})));
+        ASSERT_NIL(j->load(1, values({30, 40}), stamps(2, {5, 6})));
+        ASSERT_NIL(j->push(0, values({1, 2}), stamps(0, {5, 6})));
+        Output out;
+        j->next(secs(6), out);
+        const auto got = samples(out);
+        ASSERT_EQ(got.size(), 2U);
+        EXPECT_EQ(got[0].values, (std::vector<double>{1, 30}));
+        EXPECT_EQ(got[1].values, (std::vector<double>{2, 40}));
+    }
 }
 
 struct InvalidPush {
