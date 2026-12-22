@@ -250,7 +250,7 @@ func (g *BareGuard) moved(
 	if used.Contains(h.key) {
 		return false, nil
 	}
-	sym, err := g.SymbolResolver.Resolve(ctx, h.name)
+	sym, err := g.Resolve(ctx, h.name)
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
 	}
