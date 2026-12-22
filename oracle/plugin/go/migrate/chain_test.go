@@ -2264,6 +2264,76 @@ Board struct {
 				"View{",
 			},
 		),
+		Entry(
+			"routes a map to a hand-written step when no conversion reaches its values",
+			"board",
+			`Kept string {}
+
+Item struct {
+	name string
+
+	@go marshal
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept = v0.Kept
+
+Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept string {}
+
+Item struct {
+	name string
+	color string
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+}
+`,
+			true,
+			[]string{
+				"return migrateGroups(ctx, old)",
+				"return migrateByKept(ctx, old)",
+			},
+			[]string{
+				"Groups(old)",
+				"ByKept(old)",
+			},
+		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",
 			`Item struct {
