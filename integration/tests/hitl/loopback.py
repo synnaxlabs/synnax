@@ -45,24 +45,18 @@ def open_loopback(
     """
     client.tasks.configure(write)
     commands = [ch.cmd_channel for ch in channels]
-    cmd_index = client.channels.retrieve(commands[0]).index
     try:
         with (
             read.run(timeout=timeout),
             write.run(timeout=timeout),
             client.open_streamer(inputs) as streamer,
             client.open_writer(
-                sy.Timestamp.now(), [*commands, cmd_index], enable_auto_commit=True
+                sy.Timestamp.now(), commands, enable_auto_commit=True
             ) as writer,
         ):
 
             def command(values: Sequence[float]) -> None:
-                writer.write(
-                    {
-                        **dict(zip(commands, values, strict=True)),
-                        cmd_index: sy.Timestamp.now(),
-                    }
-                )
+                writer.write(["time", *commands], [sy.Timestamp.now(), *values])
 
             try:
                 yield streamer, command

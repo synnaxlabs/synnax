@@ -177,6 +177,7 @@ describe("Iterator", () => {
         [time.key],
         async () => [time.payload],
         transport as unknown as WebSocketClient,
+        async () => {},
       );
       await expect(iter.next(framer.AUTO_SPAN)).rejects.toThrow(ValidationError);
     });

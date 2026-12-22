@@ -104,6 +104,11 @@ export interface Snapshot {
    */
   time?: MultiSeries;
   /**
+   * For a points request, the error when the caller may read the samples but not their
+   * time. status does not hold it, since a draw against another channel needs no time.
+   */
+  timeStatus?: status.Status;
+  /**
    * For a points request, the stretch of each series of series: the alignment number
    * of each series' samples on its clock. A draw joins series of one stretch. Undefined
    * while the stretch of one series is unknown.

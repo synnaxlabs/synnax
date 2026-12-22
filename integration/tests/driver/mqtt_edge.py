@@ -10,7 +10,7 @@
 from typing import override
 
 import synnax as sy
-from framework.utils import create_indexed_channel
+from framework.utils import create_channel
 from synnax import mqtt
 from tests.driver.mqtt_task import (
     MQTTBrokerCase,
@@ -19,7 +19,7 @@ from tests.driver.mqtt_task import (
     run_reader,
     write_until,
 )
-from tests.driver.task import WriteTaskCase, create_channel, create_index
+from tests.driver.task import WriteTaskCase
 
 GROUP = "Plant"
 EDGE_NODE = "SynnaxLine"
@@ -35,26 +35,21 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
 
     @override
     def create_task(self) -> mqtt.EdgeTask:
-        idx = create_index(self.client, "mqtt_edge_node_time")
         temperature = create_channel(
             self.client,
             name="mqtt_edge_node_temperature",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         setpoint = create_channel(
             self.client,
             name="mqtt_edge_node_setpoint",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
-        cmd_idx = create_index(self.client, "mqtt_edge_node_setpoint_cmd_time")
+        ).key
         setpoint_cmd = create_channel(
             self.client,
             name="mqtt_edge_node_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        )
+        ).key
         return mqtt.EdgeTask(
             name=self.task_name,
             device=self.broker_key(),
@@ -121,12 +116,10 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
     def test_command_reaches_channel(self) -> None:
         assert self.tsk is not None
         self.log("Testing: Command reaches the command channel")
-        set_idx = create_index(self.client, "mqtt_edge_node_setpoint_set_time")
-        set_ch = create_indexed_channel(
+        set_ch = create_channel(
             self.client,
             "mqtt_edge_node_setpoint_set",
             data_type=sy.DataType.FLOAT64,
-            index_key=set_idx.key,
         )
         writer_task = mqtt.WriteTask(
             name=f"{self.task_name} Command Sender",
@@ -151,4 +144,4 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
                 )
         finally:
             self.client.tasks.delete(writer_task.key)
-            self.client.channels.delete([set_ch.key, set_idx.key])
+            self.client.channels.delete(set_ch.key)

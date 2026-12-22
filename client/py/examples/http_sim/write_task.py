@@ -34,18 +34,9 @@ client = sy.Synnax()
 
 srv = client.http.servers.retrieve(name="HTTP Server")
 
-# Create an index channel for command timestamps
-http_cmd_time = client.channels.create(
-    name="http_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create a command channel for setpoint control
 setpoint_cmd = client.channels.create(
     name="http_setpoint_cmd",
-    index=http_cmd_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
@@ -95,7 +86,7 @@ with (
     tsk.run(),
     client.open_writer(
         start=sy.Timestamp.now(),
-        channels=[http_cmd_time.key, setpoint_cmd.key],
+        channels=[setpoint_cmd.name],
         enable_auto_commit=True,
     ) as writer,
 ):
@@ -104,8 +95,8 @@ with (
         print(f"{i + 1:<8} {setpoint_val:>12.1f}")
         writer.write(
             {
-                http_cmd_time.key: sy.Timestamp.now(),
-                setpoint_cmd.key: setpoint_val,
+                "time": sy.Timestamp.now(),
+                setpoint_cmd.name: setpoint_val,
             }
         )
         writer.commit()

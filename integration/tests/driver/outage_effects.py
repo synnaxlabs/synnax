@@ -11,7 +11,7 @@ from examples.modbus import ModbusSim
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index, hold
+from framework.utils import hold
 from tests.driver.modbus_task import assert_sim_registers, set_sim_register
 from tests.driver.outage_case import (
     Fault,
@@ -85,10 +85,7 @@ class _OutageEffects(ModbusOutageCase):
     def setup(self) -> None:
         super().setup()
         for name in (RAW, STAGE):
-            index = create_time_index(self.core, f"{name}_time")
-            self.core.channels.create(
-                name=name, data_type=sy.DataType.UINT16, index=index.key
-            )
+            self.core.channels.create(name=name, data_type=sy.DataType.UINT16)
         self.core.calculations.create(name=CALC, expression=f"return {RAW} * 2")
 
     def _stages(self) -> None:
@@ -154,13 +151,11 @@ class _OutageEffects(ModbusOutageCase):
         window = sy.TimeRange(start, sy.Timestamp.now())
 
         def check() -> None:
-            frame = self.core.read(window, [f"{RAW}_time", RAW])
-            check_gap(
-                RAW, frame[f"{RAW}_time"].to_numpy(), outage=outage, spacing=SPACING
-            )
-            frame = self.core.read(window, [f"{STAGE}_time", STAGE])
+            frame = self.core.read(window, [RAW])
+            check_gap(RAW, frame.time(RAW).to_numpy(), outage=outage, spacing=SPACING)
+            frame = self.core.read(window, [STAGE])
             stages = frame[STAGE].to_numpy().tolist()
-            times = [sy.Timestamp(int(t)) for t in frame[f"{STAGE}_time"].to_numpy()]
+            times = [sy.Timestamp(int(t)) for t in frame.time(STAGE).to_numpy()]
             if stages != [1, 2]:
                 stamps = ", ".join(str(t) for t in times)
                 raise AssertionError(f"{STAGE} is {stages}, not [1, 2], at {stamps}")

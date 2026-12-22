@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from examples.http_sim import HTTPSim
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
@@ -26,8 +27,6 @@ from tests.driver.task import (
     assert_create_refused,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
-    create_channel,
-    create_index,
 )
 
 
@@ -60,7 +59,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log("Testing: Nonexistent server key")
         task = self._read_task(
             "HTTP Invalid Device Test",
-            self._float_channel("http_inv_dev_idx", "http_inv_dev_ch"),
+            self._float_channel("http_inv_dev_ch"),
             device=uuid4(),
         )
         assert_configure_not_found(self, task, "a nonexistent server")
@@ -94,7 +93,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log("Testing: Invalid JSON pointer (runtime)")
         task = self._read_task(
             "HTTP Invalid JSON Pointer Test",
-            self._float_channel("http_inv_ptr_idx", "http_inv_ptr_ch"),
+            self._float_channel("http_inv_ptr_ch"),
             field=sy.icd.FloatJSONField(
                 name="nested", pointer="/nonexistent/deeply/nested/field"
             ),
@@ -109,17 +108,14 @@ class HTTPInvalidConfig(SimulatorCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        shared_ch_key = self._float_channel("http_dup_ch_idx", "http_dup_ch")
+        shared_ch_key = self._float_channel("http_dup_ch")
         task_a = self._read_task("HTTP Dup Channel Task A", shared_ch_key)
         task_b = self._read_task("HTTP Dup Channel Task B", shared_ch_key)
         assert_duplicate_channel_rejected(self, task_a, task_b, shared_ch_key)
 
-    def _float_channel(self, index_name: str, name: str) -> int:
-        """Create a float64 channel on a new index and return its key."""
-        idx = create_index(self.client, index_name)
-        return create_channel(
-            self.client, name=name, data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+    def _float_channel(self, name: str) -> int:
+        """Create a float64 channel and return its key."""
+        return create_channel(self.client, name=name, data_type=sy.DataType.FLOAT64).key
 
     def _read_task(
         self,

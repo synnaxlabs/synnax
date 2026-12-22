@@ -10,7 +10,6 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
-from framework.utils import create_time_index
 from x import random_name
 
 
@@ -23,19 +22,15 @@ class SelectionMenus(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         suffix = random_name()
-        self.index_ch = create_time_index(
-            self.client, f"selection_menus_index_{suffix}"
-        )
         self.state_ch = self.client.channels.create(
             name=f"selection_menus_state_{suffix}",
             data_type=sy.DataType.UINT8,
-            index=self.index_ch.key,
         )
         self.schematic_name = f"selection_menus_{suffix}"
 
     def teardown(self) -> None:
         with self._try_to("delete the channels"):
-            self.client.channels.delete([self.state_ch.key, self.index_ch.key])
+            self.client.channels.delete(self.state_ch.key)
         super().teardown()
 
     def run(self) -> None:

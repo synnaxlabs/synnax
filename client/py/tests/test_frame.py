@@ -7,11 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import pickle
 import subprocess
 import sys
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
+from threading import Barrier, Event
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import Mock
@@ -20,6 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import freighter
 import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax.channel.payload import Payload as ChannelPayload
@@ -2158,11 +2162,19 @@ _CALC = ChannelPayload(
 )
 
 
-def _read(keys: list[int], frame: sy.Frame) -> sy.Frame:
+def _read(
+    keys: list[int],
+    frame: sy.Frame,
+    *,
+    read_clock: Callable[[int], None] | None = None,
+    blocking: bool = True,
+) -> sy.Frame:
     """Adapts frame as a read of keys over the fixed channels."""
     channels = [c for c in (_A, _B, _D, _CALC) if c.key in keys]
     client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
-    adapter = ReadFrameAdapter(Retriever(client=client))
+    adapter = ReadFrameAdapter(
+        Retriever(client=client), read_clock=read_clock, blocking=blocking
+    )
     adapter.update(keys)
     return adapter.adapt(frame)
 
@@ -2668,6 +2680,154 @@ class TestFrameTime:
             r"frame, leave its index out of the read$",
         ):
             fr.time(3)
+
+    def test_no_access_to_time(self) -> None:
+        """Should name a channel whose time the caller may not read and the channel that
+        holds the time, and still give the values."""
+        asked: list[int] = []
+
+        def refuse(clock: int) -> None:
+            asked.append(clock)
+            raise sy.AccessDenied("no access")
+
+        fr = _read([3], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]), read_clock=refuse)
+        assert "2.0" in str(fr)
+        assert asked == []
+        total = sy.Frame()
+        total.append(fr)
+        for copy in (
+            lambda: fr,
+            lambda: sy.Frame(fr),
+            lambda: total,
+            lambda: pickle.loads(pickle.dumps(total)),
+        ):
+            frame = copy()
+            for get in (
+                lambda f=frame: f.time(3),
+                lambda f=frame: f.time(f.series[0]),
+                frame.to_df,
+            ):
+                with pytest.raises(
+                    sy.AccessDenied,
+                    match=r"^No access to the time of d\. Its times are on channel 1\. "
+                    r"Ask an administrator for access to that channel\. You can still "
+                    r"read the values of d$",
+                ):
+                    get()
+            assert list(frame["d"]) == [1.0, 2.0]
+            assert "2.0" in str(frame)
+        assert asked == [1]
+
+    @pytest.mark.parametrize("keys", [[3, 4], [4, 3]])
+    def test_no_access_to_time_beside_no_index(self, keys: list[int]) -> None:
+        """Should refuse to_df in any order of a channel whose time the caller may not
+        read and a channel with no index."""
+
+        def refuse(clock: int) -> None:
+            raise sy.AccessDenied("no access")
+
+        series = {3: _values([1.0], 0, 1), 4: _values([5.0], 0, 0)}
+        fr = _read(keys, sy.Frame(keys, [series[k] for k in keys]), read_clock=refuse)
+        with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
+            fr.to_df()
+
+    def test_select_by_value_with_no_access_to_time(self) -> None:
+        """Should select samples by value, which asks the Core for no time."""
+        asked: list[int] = []
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0, 2.0, 3.0], 0, 1)]),
+            read_clock=asked.append,
+        )
+        assert list(fr[np.asarray(fr["d"]) > 1.5]["d"]) == [2.0, 3.0]
+        assert asked == []
+
+    def test_no_access_to_time_in_two_threads(self) -> None:
+        """Should name the refusal in a thread that asks while another waits."""
+        both_ask = Barrier(2, timeout=5)
+
+        def refuse(clock: int) -> None:
+            both_ask.wait()
+            raise sy.AccessDenied("no access")
+
+        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=refuse)
+        with ThreadPoolExecutor(2) as pool:
+            for asked in [pool.submit(fr.time, 3) for _ in range(2)]:
+                with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
+                    asked.result()
+
+    def test_no_access_to_time_on_an_event_loop(self) -> None:
+        """Should not wait for the Core, ask it one time, and name the refusal after
+        its answer."""
+        asked: list[int] = []
+        answer = Event()
+
+        def refuse(clock: int) -> None:
+            asked.append(clock)
+            answer.wait(timeout=5)
+            raise sy.AccessDenied("no access")
+
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0], 0, 1)]),
+            read_clock=refuse,
+            blocking=False,
+        )
+        for _ in range(2):
+            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+                fr.time(3)
+        answer.set()
+
+        def refused() -> bool | None:
+            try:
+                fr.time(3)
+            except sy.AccessDenied:
+                return True
+            except sy.NotFoundError:
+                return None
+            return False
+
+        assert sy.poll(refused, timeout=5, interval=0.01) is True
+        assert asked == [1]
+
+    @pytest.mark.parametrize(
+        "error", [None, sy.NotFoundError("gone"), freighter.Unreachable()]
+    )
+    def test_no_time_for_another_reason(self, error: Exception | None) -> None:
+        """Should not blame access when the Core does not refuse the clock, and ask
+        for it one time."""
+        asked: list[int] = []
+
+        def answer(clock: int) -> None:
+            asked.append(clock)
+            if error is not None:
+                raise error
+
+        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=answer)
+        for _ in range(2):
+            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+                fr.time(3)
+            assert isinstance(fr.to_df().index, pd.RangeIndex)
+        assert asked == [1]
+
+    @pytest.mark.parametrize(
+        ("keys", "frame"),
+        [
+            ([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)])),
+            ([3, 1], sy.Frame([3], [_values([1.0], 0, 1)])),
+            ([4], sy.Frame([4], [_values([1.0], 0, 0)])),
+        ],
+        ids=["time arrived", "clock requested", "no clock"],
+    )
+    def test_asks_for_no_clock(self, keys: list[int], frame: sy.Frame) -> None:
+        """Should not ask the Core for a time that the frame holds, for a clock that
+        the read holds, or for a channel with no clock."""
+
+        def fail(clock: int) -> None:
+            pytest.fail(f"asked for clock {clock}")
+
+        fr = _read(keys, frame, read_clock=fail)
+        fr.to_df()
 
     def test_no_time_for_a_virtual_channel(self) -> None:
         """Should say that a virtual channel has no time."""

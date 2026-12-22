@@ -31,23 +31,14 @@ arduino_command = client.channels.create(
     retrieve_if_name_exists=True,
 )
 
-arduino_time = client.channels.create(
-    name="arduino_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 arduino_state = client.channels.create(
     name="arduino_state",
-    index=arduino_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 arduino_value = client.channels.create(
     name="arduino_value",
-    index=arduino_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -56,7 +47,7 @@ with (
     client.open_streamer(["arduino_command"]) as streamer,
     client.open_writer(
         start=sy.Timestamp.now(),
-        channels=["arduino_time", "arduino_state", "arduino_value"],
+        channels=["arduino_state", "arduino_value"],
     ) as writer,
 ):
     while True:
@@ -69,7 +60,7 @@ with (
             split = data.split(",")
             writer.write(
                 {
-                    "arduino_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "arduino_state": int(split[0]),
                     "arduino_value": float(split[1]),
                 }

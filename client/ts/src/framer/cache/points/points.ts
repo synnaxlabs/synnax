@@ -63,6 +63,8 @@ interface Held extends cacheTile.Result {
   block?: cacheBlock.Block;
   // True once a history change named the tile. It draws until it reads again.
   stale: boolean;
+  // The refusal of the tile's time, when the caller may not read it.
+  timeStatus?: status.Status;
 }
 
 interface Memo {
@@ -293,14 +295,14 @@ export class Points {
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
-    const { series, streaming, stretches } = memo.snapshot;
+    const { series } = memo.snapshot;
     let { time } = memo.snapshot;
     if (memo.times != null && memo.growing >= 0) {
       const grew = this.rawTime(series.series[memo.growing]);
       memo.times = grew == null ? undefined : memo.times.with(memo.growing, grew);
       time = memo.times == null ? undefined : new MultiSeries(memo.times);
     }
-    memo.snapshot = { series, time, stretches, status, end, streaming };
+    memo.snapshot = { ...memo.snapshot, time, status, end };
     return memo.snapshot;
   }
 
@@ -355,6 +357,7 @@ export class Points {
     const snapshot = {
       series: new MultiSeries(series),
       time: times == null ? undefined : new MultiSeries(times),
+      timeStatus: tiles.find((t) => t.timeStatus != null)?.timeStatus,
       stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
       end: this.end(tailSeries),
@@ -902,7 +905,11 @@ export class Points {
         const block = cacheTile.isCut(spec)
           ? undefined
           : store.get(cacheTile.storeKey(spec));
-        this.held.set(key, { spec, ...result, block, stale: false });
+        const timeStatus =
+          result.denial == null
+            ? undefined
+            : status.fromException(result.denial, READ_FAILED);
+        this.held.set(key, { spec, ...result, block, stale: false, timeStatus });
         this.tileBreaker.reset();
         this.readFailure = null;
         this.changed();

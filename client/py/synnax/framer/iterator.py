@@ -500,9 +500,11 @@ class AsyncIterator:
                 while True:
                     r = await self._stream.receive()
                     if r.variant == _ResponseVariant.ACK:
-                        self._busy = False
-                        return r.ack
+                        break
                     self.value.append(_adapt(self._adapter, r))
+            await self._adapter.ask_clocks(self.value)
+            self._busy = False
+            return r.ack
         except Exception as e:
             self._busy = False
             if self._dropped or isinstance(e, EOF):

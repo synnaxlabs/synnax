@@ -30,22 +30,14 @@ class ThermalSimDAQ(SimDAQ):
         self.log("Creating channels...")
         client = self.client
 
-        self.daq_time = client.channels.create(
-            name="thermal_daq_time",
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-
         client.channels.create(
             name="temp_sensor",
-            index=self.daq_time.key,
             data_type=sy.DataType.FLOAT32,
             retrieve_if_name_exists=True,
         )
 
         client.channels.create(
             name="heater_state",
-            index=self.daq_time.key,
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
@@ -57,17 +49,9 @@ class ThermalSimDAQ(SimDAQ):
             retrieve_if_name_exists=True,
         )
 
-        self.heater_cmd_time = client.channels.create(
-            name="heater_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
-
         client.channels.create(
             name="heater_cmd",
             data_type=sy.DataType.UINT8,
-            index=self.heater_cmd_time.key,
             retrieve_if_name_exists=True,
         )
 
@@ -78,17 +62,9 @@ class ThermalSimDAQ(SimDAQ):
             retrieve_if_name_exists=True,
         )
 
-        self.alarm_time = client.channels.create(
-            name="alarm_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
-
         client.channels.create(
             name="alarm_active",
             data_type=sy.DataType.UINT8,
-            index=self.alarm_time.key,
             retrieve_if_name_exists=True,
         )
 
@@ -98,9 +74,9 @@ class ThermalSimDAQ(SimDAQ):
         client.write(
             now,
             {
-                self.daq_time.name: [now],
-                "temp_sensor": [self.AMBIENT_TEMP],
-                "heater_state": [0],
+                "time": now,
+                "temp_sensor": self.AMBIENT_TEMP,
+                "heater_state": 0,
             },
         )
         self.log("Channels created successfully")
@@ -119,7 +95,7 @@ class ThermalSimDAQ(SimDAQ):
         ) as streamer:
             with self.client.open_writer(
                 start=sy.Timestamp.now(),
-                channels=[self.daq_time.name, "temp_sensor", "heater_state"],
+                channels=["temp_sensor", "heater_state"],
                 name="Thermal Sim DAQ",
             ) as writer:
                 force_overheat = False
@@ -160,7 +136,7 @@ class ThermalSimDAQ(SimDAQ):
                     temp_sensor += random.uniform(-self.NOISE, self.NOISE)
                     writer.write(
                         {
-                            "thermal_daq_time": sy.Timestamp.now(),
+                            "time": sy.Timestamp.now(),
                             "temp_sensor": temp_sensor,
                             "heater_state": heater_state,
                         }

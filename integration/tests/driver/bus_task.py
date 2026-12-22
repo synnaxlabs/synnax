@@ -15,15 +15,9 @@ from typing import Unpack, override
 
 import synnax as sy
 from framework.test_case import Config
+from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import (
-    ConnectionEditCase,
-    ReadTask,
-    Task,
-    WriteTaskCase,
-    create_channel,
-    create_index,
-)
+from tests.driver.task import ConnectionEditCase, ReadTask, Task, WriteTaskCase
 
 SETPOINTS: list[list[float]] = [[12.5], [37.25]]
 """The setpoint of each round of commands of a write case."""
@@ -93,14 +87,12 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
 
     @override
     def create_task(self) -> ReadTaskT:
-        idx = create_index(self.client, f"{self.channel_prefix}_time")
         self._channels = [
             create_channel(
                 self.client,
                 name=f"{self.channel_prefix}_{name}",
                 data_type=sy.DataType.FLOAT64,
-                index=idx.key,
-            )
+            ).key
             for name in ("temperature", "pressure")
         ]
         ic = self.client.icds.create(self.icd(self.device_name))
@@ -169,13 +161,11 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
 
     @override
     def create_task(self) -> TaskT:
-        idx = create_index(self.client, f"{self.channel_prefix}_cmd_time")
         cmd = create_channel(
             self.client,
             name=f"{self.channel_prefix}_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         self._channels = [cmd]
         ic = self.client.icds.create(self.icd(self.device_name))
         self.track_test_icds([ic])

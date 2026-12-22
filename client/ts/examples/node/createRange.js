@@ -11,9 +11,8 @@
  * This example shows how to create a named range in Synnax, which can be used to identify
  * and lookup specific periods of time in your data.
  *
- * We'll write  data to an index and data channel, and then create a range that spans the
- * entire time range of the data. Then, we'll show how to read the data back using the
- * range.
+ * We'll write data to a channel, and then create a range that spans the entire time range
+ * of the data. Then, we'll show how to read the data back using the range.
  */
 
 import { DataType, Synnax, TimeSpan, TimeStamp } from "@synnaxlabs/client";
@@ -38,30 +37,17 @@ const timeData = BigInt64Array.from({ length: 1000 }, (_, i) =>
 );
 const data = Float64Array.from({ length: 1000 }, (_, i) => Math.sin(i * 0.01));
 
-// Create an index channel that will be used to store our timestamps.
-const timeChannel = await client.channels.create(
-  {
-    name: "create_range_time",
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  },
-  { retrieveIfNameExists: true },
-);
-
 // Create a data channel that will be used to store our fake sensor data.
 const dataChannel = await client.channels.create(
   {
     name: "create_range_data",
     dataType: DataType.FLOAT64,
-    index: timeChannel.key,
   },
   { retrieveIfNameExists: true },
 );
 
-// Write the data to the Synnax cluster through the channels. Note that we need to write
-// to the index channel first, otherwise our write will fail.
-await timeChannel.write(start, timeData);
-await dataChannel.write(start, data);
+// Write the data to the Synnax cluster, with the time of each sample.
+await client.write(start, { time: timeData, [dataChannel.name]: data });
 
 // Create a range that spans the start and end of the data.
 const exampleRange = await client.ranges.create({
@@ -69,10 +55,10 @@ const exampleRange = await client.ranges.create({
   timeRange: { start, end },
 });
 
-// We can pull and plot the data from the range by just accessing the channel names as
-// if they were attributes of the range itself.
-const rangeTimeData = await exampleRange.read("create_range_time");
-const rangeData = await exampleRange.read("create_range_data");
+// We can pull the data and its times from the range by the name of the channel.
+const frame = await exampleRange.read(["create_range_data"]);
+const rangeTimeData = frame.time("create_range_data");
+const rangeData = frame.get("create_range_data");
 
 console.log("Time:", rangeTimeData.at(0), "to", rangeTimeData.at(-1));
 console.log("Data:", rangeData.at(0), "to", rangeData.at(-1));

@@ -10,7 +10,7 @@
 from dataclasses import dataclass
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel, hold
+from framework.utils import create_channel, create_virtual_channel, hold
 from tests.arc.arc import ArcCase
 
 ARC_STL_MATH_SOURCE = """
@@ -448,7 +448,7 @@ STAT_VIRTUAL_INPUTS = [
     "stat_deriv_in",
 ]
 
-STAT_INDEXED_OUTPUTS = [
+STAT_STORED_OUTPUTS = [
     "stat_avg_out",
     "stat_min_out",
     "stat_max_out",
@@ -495,7 +495,7 @@ class StlMath(ArcCase):
         )
 
         for c in CC_CASES:
-            create_indexed_pair(self.client, c.out_ch, data_type=sy.DataType.FLOAT64)
+            create_channel(self.client, c.out_ch, data_type=sy.DataType.FLOAT64)
 
         for fc in FLOW_CASES:
             assert fc.in_ch is not None and fc.in_dtype is not None
@@ -505,7 +505,7 @@ class StlMath(ArcCase):
                 if fc.label in ("xc_i64", "cx_i64")
                 else sy.DataType.FLOAT64
             )
-            create_indexed_pair(self.client, fc.out_ch, data_type=out_dtype)
+            create_channel(self.client, fc.out_ch, data_type=out_dtype)
 
         for xxc in XX_CASES:
             for name in (xxc.a_ch, xxc.b_ch, xxc.out_ch):
@@ -532,21 +532,21 @@ class StlMath(ArcCase):
     def _setup_abs_channels(self) -> None:
         for c in ABS_FLOW_CASES + ABS_FUNC_CASES:
             create_virtual_channel(self.client, c.in_ch, data_type=c.dtype)
-            create_indexed_pair(self.client, c.out_ch, data_type=c.dtype)
+            create_channel(self.client, c.out_ch, data_type=c.dtype)
             self.subscribe_channels += [c.in_ch, c.out_ch]
         for i in ABS_EXPR_INPUTS + ABS_MIN_INPUTS:
             create_virtual_channel(self.client, i.ch, data_type=i.dtype)
             self.subscribe_channels.append(i.ch)
         for o in ABS_EXPR_OUTPUTS + ABS_MIN_OUTPUTS:
-            create_indexed_pair(self.client, o.ch, data_type=o.dtype)
+            create_channel(self.client, o.ch, data_type=o.dtype)
             self.subscribe_channels.append(o.ch)
 
     def _setup_stat_channels(self) -> None:
         for name in STAT_VIRTUAL_INPUTS:
             create_virtual_channel(self.client, name, data_type=sy.DataType.FLOAT64)
-        for name in STAT_INDEXED_OUTPUTS:
-            create_indexed_pair(self.client, name, data_type=sy.DataType.FLOAT64)
-        self.subscribe_channels += STAT_VIRTUAL_INPUTS + STAT_INDEXED_OUTPUTS
+        for name in STAT_STORED_OUTPUTS:
+            create_channel(self.client, name, data_type=sy.DataType.FLOAT64)
+        self.subscribe_channels += STAT_VIRTUAL_INPUTS + STAT_STORED_OUTPUTS
 
     def _write_many(self, channel: str, values: list[float]) -> None:
         for val in values:
