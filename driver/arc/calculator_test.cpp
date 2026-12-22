@@ -623,12 +623,14 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
 
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, and JOINED on the clock of A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, the stored U with no index, and JOINED on the clock of
+/// A_INDEX, which the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
+constexpr ::arc::types::ChannelKey U = 106;
 constexpr ::arc::types::ChannelKey JOINED = 110;
 
 /// @brief returns an on node keyed key over ch.
@@ -748,6 +750,7 @@ Calculator load_joined(
                       .data_type = x::telem::FLOAT64_T,
                       .is_virtual = true,
                       .name = "v"}},
+                    {U, {.key = U, .data_type = x::telem::FLOAT64_T, .name = "u"}},
                     {JOINED,
                      {.key = JOINED,
                       .data_type = x::telem::FLOAT64_T,
@@ -821,7 +824,7 @@ x::telem::Frame a_frame(
     return frame;
 }
 
-/// @brief adds to frame, a read of stored samples of B, the samples of data at
+/// @brief adds to frame, a read of stored samples of key, the samples of data at
 /// alignment of stretch 1 on clock, one a second from the second start, with their
 /// stamps beside the channels.
 void add_stored(
@@ -829,7 +832,8 @@ void add_stored(
     x::telem::Series &&data,
     const double start,
     const std::uint32_t alignment,
-    const std::uint32_t clock = B_INDEX
+    const std::uint32_t clock = B_INDEX,
+    const ::arc::types::ChannelKey key = B
 ) {
     std::vector<x::telem::Timestamp> stamps;
     stamps.reserve(data.size());
@@ -840,7 +844,7 @@ void add_stored(
     time.clock = clock;
     data.alignment = time.alignment;
     data.clock = clock;
-    frame.emplace(B, std::move(data));
+    frame.emplace(key, std::move(data));
     frame.emplace_time(x::telem::NO_GROUP, std::move(time));
 }
 
@@ -1028,16 +1032,16 @@ TEST(CalculatorJoinTest, LeavesOutStoredSamplesThatDoNotConvert) {
     EXPECT_TRUE(heard->warnings.empty());
 }
 
-/// @brief it should give each stored sample of an input the stamp of its own clock,
-/// when the input moved between clocks and names neither as its index.
+/// @brief it should give each stored sample of an input with no index the stamp of its
+/// own clock, when the input moved between clocks.
 TEST(CalculatorJoinTest, LoadsStoredSamplesOnTwoClocks) {
     auto heard = std::make_shared<Heard>();
     x::telem::Frame frame(2);
     // Both parts have the same alignments, which only their clocks tell apart.
-    add_stored(frame, x::telem::Series(numbers<double>(2, 10)), 2, 0, 901);
-    add_stored(frame, x::telem::Series(numbers<double>(11, 18)), 11, 0, 902);
+    add_stored(frame, x::telem::Series(numbers<double>(2, 10)), 2, 0, 901, U);
+    add_stored(frame, x::telem::Series(numbers<double>(11, 18)), 11, 0, 902, U);
     auto calculator = load_joined(
-        {join_calculation(B)},
+        {join_calculation(U)},
         heard,
         read_of(std::move(frame))
     );

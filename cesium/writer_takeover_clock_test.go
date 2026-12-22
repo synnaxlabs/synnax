@@ -34,6 +34,8 @@ var _ = Describe("Takeover", func() {
 		chTypes      map[cesium.ChannelKey]telem.DataType
 		next         telem.TimeStamp
 		moving, both []cesium.ChannelKey
+		// stop stops the Run of db.
+		stop func()
 	)
 	start := func(ctx SpecContext, fs xfs.FS) {
 		GinkgoHelper()
@@ -47,7 +49,7 @@ var _ = Describe("Takeover", func() {
 			cesium.WithErrorHandler(handled.add),
 		))
 		db.SetRecordedClocks(nil)
-		StartRun(db.Run)
+		stop = StartRun(db.Run)
 	}
 	BeforeEach(func() {
 		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
@@ -247,6 +249,12 @@ var _ = Describe("Takeover", func() {
 			To(SatisfyAll(matcher, beMarked(cesium.ErrHandoffRefused)))
 	},
 		Entry("because it is bounded", func(ctx SpecContext) (from, to *cesium.Writer) {
+			// A later writer holds d1, so to does not claim it at its open.
+			DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
+				Groups: []cesium.Group{{Keys: moving}},
+				Start:  100 * telem.SecondTS,
+			})))
 			from = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:   chTypes,
 				Groups:  []cesium.Group{{Keys: both}},
@@ -294,6 +302,7 @@ var _ = Describe("Takeover", func() {
 		to := open(ctx, cesium.Group{Keys: moving})
 		Expect(to.Close(ctx)).To(Succeed())
 		Expect(from.Close(ctx)).To(Succeed())
+		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(db.Takeover(ctx, from, to, d1)).To(MatchError(cesium.ErrDBClosed))
 	})
