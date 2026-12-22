@@ -2128,18 +2128,7 @@ func typeToPython(
 		pyName = importedName(resolved, pyName, table, data)
 		return pyName + typeArgsToPython(resolved, typeRef.TypeArgs, table, data)
 	case resolution.AliasForm:
-		// A generic TypeAlias binds its arguments in the order its type variables first
-		// appear in the target, not in the declared order. A use that binds a type
-		// parameter without a default names the target instead.
-		args := trimNilTypeArgs(typeRef.TypeArgs)
-		if slices.ContainsFunc(
-			form.TypeParams[:min(len(args), len(form.TypeParams))],
-			func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
-		) {
-			target := resolution.SubstituteTypeRef(
-				form.Target,
-				resolution.TypeArgMap(form.TypeParams, args),
-			)
+		if target, ok := boundAliasTarget(form, typeRef.TypeArgs); ok {
 			return typeToPython(target, table, data)
 		}
 		return importedName(resolved, pyName, table, data)
@@ -2149,6 +2138,28 @@ func typeToPython(
 		data.imports.addTyping("Any")
 		return "Any"
 	}
+}
+
+// boundAliasTarget returns the target of the alias form with args substituted, and
+// true when a use of the alias with args names that target instead of the alias. A
+// generic TypeAlias binds its arguments in the order its type variables first appear
+// in the target, not in the declared order, so a use that binds a type parameter
+// without a default names the target.
+func boundAliasTarget(
+	form resolution.AliasForm,
+	args []resolution.TypeRef,
+) (resolution.TypeRef, bool) {
+	args = trimNilTypeArgs(args)
+	if !slices.ContainsFunc(
+		form.TypeParams[:min(len(args), len(form.TypeParams))],
+		func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
+	) {
+		return resolution.TypeRef{}, false
+	}
+	return resolution.SubstituteTypeRef(
+		form.Target,
+		resolution.TypeArgMap(form.TypeParams, args),
+	), true
 }
 
 // importedName returns pyName, imported from the output module of resolved when

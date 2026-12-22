@@ -3062,6 +3062,33 @@ TEST(NamedIndexWrite, IndexAlone) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
 }
 
+/// @brief it should stamp a body write after the time that an earlier cycle wrote to
+/// the index alone.
+TEST(NamedIndexWrite, BodyWriteAfterIndexAlone) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame first;
+    s.flush_into(first, FLUSH_NOW);
+    s.write_channel_f64(1, 1.0);
+    x::telem::Frame out;
+    const auto highest = s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 1);
+}
+
+/// @brief it should move a time written to the index alone after the last time of the
+/// index.
+TEST(NamedIndexWrite, IndexAloneAfterABodyWrite) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_f64(1, 1.0);
+    x::telem::Frame first;
+    s.flush_into(first, FLUSH_NOW);
+    s.write_channel_i64(2, FLUSH_NOW.nanoseconds());
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), FLUSH_NOW.nanoseconds() + 1);
+}
+
 /// @brief it should not read past the index when body and flow writes mix with a named
 /// write.
 TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {

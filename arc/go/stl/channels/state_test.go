@@ -1477,6 +1477,33 @@ var _ = Describe("A function that writes the index", func() {
 		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(later)))
 	})
 
+	It("Should stamp a later body write after the index that was written alone",
+		func() {
+			s := indexState(telem.Float64T)
+			writeIndex(s, later)
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(later + 1)),
+			)
+			Expect(highest).To(Equal(later + 1))
+		},
+	)
+
+	It("Should move a timestamp written alone to the index after the last one",
+		func() {
+			s := indexState(telem.Float64T)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeIndex(s, flushNow)
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(flushNow + 1)),
+			)
+		},
+	)
+
 	It("Should leave two channels on one index with different counts", func() {
 		s := newState([]channels.Digest{
 			{Key: data, DataType: telem.Float64T, Index: idx},

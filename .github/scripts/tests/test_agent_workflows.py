@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import yaml
+from scripts_common import write_stubs
 
 from linear_comment import comment
 
@@ -35,10 +36,7 @@ def steps() -> dict[str, dict[str, Any]]:
 def run_agent_step(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
     """Runs the script of the step that starts the wrapper, with a fake wrapper that
     prints its arguments."""
-    wrapper = tmp_path / "agent" / "run"
-    wrapper.parent.mkdir()
-    wrapper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-    wrapper.chmod(0o755)
+    write_stubs(tmp_path / "agent", {"run": '#!/bin/sh\nprintf "%s\\n" "$@"\n'})
     base = {
         "PATH": "/usr/bin:/bin",
         "RUNNER_TEMP": str(tmp_path),
@@ -157,14 +155,13 @@ class TestLinearComment:
 def fake_scripts(tmp_path: Path, **scripts: str) -> Path:
     """Writes fake scripts into tmp_path/.github/scripts and returns the log that each
     fake writes its name and arguments to."""
-    folder = tmp_path / ".github" / "scripts"
-    folder.mkdir(parents=True, exist_ok=True)
     log = tmp_path / "calls"
     log.touch()
-    for name, out in scripts.items():
-        script = folder / name
-        script.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n{out}\n')
-        script.chmod(0o755)
+    stubs = {
+        name: f'#!/bin/sh\necho "{name} $*" >> "{log}"\n{out}\n'
+        for name, out in scripts.items()
+    }
+    write_stubs(tmp_path / ".github" / "scripts", stubs)
     return log
 
 
@@ -284,10 +281,7 @@ class TestShepherdMergeAuto:
         )
         (tmp_path / ".github" / "agents").mkdir()
         (tmp_path / ".github" / "agents" / "shepherd.md").write_text("Prompt\n")
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "gh").write_text("#!/bin/sh\n")
-        (bin_dir / "gh").chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": "#!/bin/sh\n"})
         output = tmp_path / "output"
         output.touch()
         steps = load("agent.shepherd.run.yaml")["jobs"]["gate"]["steps"]

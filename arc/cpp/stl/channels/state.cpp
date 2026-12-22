@@ -599,6 +599,9 @@ x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
                             : this->stamp_group(key, group, now);
         if (last > highest) highest = last;
     }
+    for (size_t g = 0; g < this->writers.size(); g++)
+        if (this->writers[g] == 0)
+            highest = std::max(highest, this->break_ties(g, NO_STAMP, now));
     return highest;
 }
 

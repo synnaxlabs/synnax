@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "review_mark.sh"
 
@@ -20,12 +20,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "review_mark.sh"
 def run(
     tmp_path: Path, labels: list[str], fails: bool = False
 ) -> subprocess.CompletedProcess[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
     body = "exit 1" if fails else "printf '%s' \"$LABELS\""
-    gh.write_text(f"#!/bin/sh\n{body}\n")
-    gh.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": f"#!/bin/sh\n{body}\n"})
     env = stub_env(
         bin_dir,
         PR="12",
