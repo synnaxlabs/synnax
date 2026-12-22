@@ -24,6 +24,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -5013,7 +5014,7 @@ public:
 
 /// @brief opens a control streamer that rejects every channel set and fails its read
 /// once fail is set, and then streamers that accept every channel set. Each streamer
-/// reads the frames that push queues.
+/// reads the newest frame of push.
 class RejectingStreamerFactory final : public pipeline::StreamerFactory {
     class Streamer final : public pipeline::Streamer {
         RejectingStreamerFactory &factory;
@@ -5030,11 +5031,7 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
             if (this->rejects && this->factory.fail)
                 return {x::telem::Frame{}, freighter::UNREACHABLE};
             std::lock_guard lock(this->factory.mu);
-            if (this->factory.frames.empty())
-                return {x::telem::Frame{}, x::errors::NIL};
-            auto fr = std::move(this->factory.frames.front());
-            this->factory.frames.erase(this->factory.frames.begin());
-            return {std::move(fr), x::errors::NIL};
+            return {std::exchange(this->factory.next, {}), x::errors::NIL};
         }
 
         x::errors::Error close() override {
@@ -5052,15 +5049,17 @@ class RejectingStreamerFactory final : public pipeline::StreamerFactory {
     };
 
     std::mutex mu;
-    std::vector<x::telem::Frame> frames;
+    x::telem::Frame next;
 
 public:
     std::atomic<int> opens = 0;
     std::atomic<bool> fail = false;
 
+    /// @brief makes frame the next one to read, in place of one not yet read, so that
+    /// a spec that pushes until a value arrives never waits behind its older frames.
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
-        this->frames.push_back(std::move(frame));
+        this->next = std::move(frame);
     }
     std::shared_ptr<pipeline::testutil::ChannelSets>
         sets = std::make_shared<pipeline::testutil::ChannelSets>();
@@ -5073,9 +5072,10 @@ public:
     }
 };
 
-/// @brief opens control streamers that read the frames that push queues, each in a new
-/// alignment domain. Once hold is called, the next channel set waits for release and
-/// returns its error.
+/// @brief opens control streamers that read the newest frame of push, each in a new
+/// alignment domain. Once hold is called, each channel set waits for release and
+/// returns its error. A task can ask for a second reload of one edit, when it opens
+/// during the edit, and that reload must fail as the first did.
 class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
     class Streamer final : public pipeline::Streamer {
         HeldSetStreamerFactory &factory;
@@ -5088,11 +5088,7 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
             std::lock_guard lock(this->factory.mu);
-            if (this->factory.frames.empty())
-                return {x::telem::Frame{}, x::errors::NIL};
-            auto fr = std::move(this->factory.frames.front());
-            this->factory.frames.erase(this->factory.frames.begin());
-            return {std::move(fr), x::errors::NIL};
+            return {std::exchange(this->factory.next, {}), x::errors::NIL};
         }
 
         x::errors::Error close() override { return x::errors::NIL; }
@@ -5106,37 +5102,36 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
             if (!this->factory.holding) return x::errors::NIL;
             while (!this->factory.released.has_value())
                 this->factory.cv.wait(lock);
-            const auto err = *this->factory.released;
-            this->factory.holding = false;
-            this->factory.released.reset();
-            return err;
+            return *this->factory.released;
         }
     };
 
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::vector<x::telem::Frame> frames;
+    x::telem::Frame next;
     std::vector<std::vector<synnax::channel::Key>> sets;
     bool holding = false;
     std::optional<x::errors::Error> released;
     std::uint32_t domain = 0;
 
 public:
+    /// @brief makes frame the next one to read, in place of one not yet read, so that
+    /// a spec that pushes until a value arrives never waits behind its older frames.
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
         ++this->domain;
         for (size_t i = 0; i < frame.size(); i++)
             frame.series->at(i).alignment = x::telem::Alignment(this->domain, 0);
-        this->frames.push_back(std::move(frame));
+        this->next = std::move(frame);
     }
 
-    /// @brief makes the next channel set wait for release.
+    /// @brief makes each later channel set wait for release.
     void hold() {
         std::lock_guard lock(this->mu);
         this->holding = true;
     }
 
-    /// @brief ends the held channel set with err.
+    /// @brief ends the held channel set, and each later one, with err.
     void release(const x::errors::Error &err) {
         {
             std::lock_guard lock(this->mu);
