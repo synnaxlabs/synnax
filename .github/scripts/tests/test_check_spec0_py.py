@@ -223,7 +223,7 @@ class TestProblems:
 
     def test_should_window_only_pandas_by_default(self) -> None:
         """Should keep the default window rule to pandas."""
-        assert check_spec0_py.WINDOWED == {"pandas"}
+        assert {"pandas"} == check_spec0_py.WINDOWED
 
     def test_should_skip_a_dependency_with_no_floor(self, pypi: PyPI) -> None:
         """Should skip a workspace dependency that sets no floor."""
