@@ -445,7 +445,7 @@ class TestController:
             return await next(ctx)
 
         subject._transport.use_async(delete_before_open)
-        with pytest.raises(freighter.StreamClosed):
+        with pytest.raises(sy.NotFoundError):
             subject.control.acquire(name="Open Fails", read=[ch.key], write=None)
 
     @pytest.mark.parametrize(
