@@ -107,9 +107,9 @@ func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
 		}
 		t := telem.NewSeries(in.stamps[from:end])
 		t.Clock = in.clocks[from]
-		var numbers join.Numbers
+		var numbers telem.Alignments
 		for _, number := range in.numbers[from:end] {
-			numbers = numbers.Append(join.Stretch{First: number, Count: 1})
+			numbers = numbers.Append(telem.AlignmentStretch{First: number, Count: 1})
 		}
 		Expect(j.PushNumbered(i, telem.NewSeries(vs), t, numbers)).To(Succeed())
 		from = end

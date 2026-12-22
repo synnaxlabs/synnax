@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
@@ -372,7 +371,7 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		Missing: js.addMissing,
 	}
 	if cfg.TimeKeys != nil && cfg.Until != nil {
-		jc.Give = func(outputs join.Numbers) telem.Alignment {
+		jc.Give = func(outputs telem.Alignments) telem.Alignment {
 			return cfg.TimeKeys.give(jc.Clock, outputs)
 		}
 		jc.Given = cfg.TimeKeys.given

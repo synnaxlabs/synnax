@@ -160,8 +160,7 @@ func (t *timed) settle(
 		m = &t.samples
 		n = m.n
 		// below and above have a bit for each of the last intervals, set for one that
-		// is
-		// out of the band.
+		// is out of the band.
 		below, above uint16
 	)
 	add := func(interval telem.TimeSpan) {
@@ -291,7 +290,9 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 		in.skip(n - 1)
 	}
 	if j.whole {
-		run.Numbers = run.Numbers.Append(Stretch{First: number, Step: step, Count: n})
+		run.Numbers = run.Numbers.Append(
+			telem.AlignmentStretch{First: number, Step: step, Count: n},
+		)
 	}
 	run.Time.Data = append(
 		run.Time.Data,

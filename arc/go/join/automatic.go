@@ -389,7 +389,9 @@ func (j *Join) emitTogether(n int, out *Output) {
 	stamps := first.stamps[first.first : first.first+n]
 	run := j.runAt(out, alignment, stamps[0])
 	if j.whole {
-		run.Numbers = run.Numbers.Append(Stretch{First: alignment, Step: 1, Count: n})
+		run.Numbers = run.Numbers.Append(
+			telem.AlignmentStretch{First: alignment, Step: 1, Count: n},
+		)
 	}
 	run.Time.Data = append(
 		run.Time.Data,

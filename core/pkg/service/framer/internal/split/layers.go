@@ -76,11 +76,11 @@ func NewLayers(fr framer.Frame, keys set.Set[channel.Key]) *Layers {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		if !timed(s, times[i]) {
-			l.loose = l.loose.Append(key, s)
+		if len(s.Data) == 0 {
 			continue
 		}
-		if len(s.Data) == 0 {
+		if !timed(s, times[i]) {
+			l.loose = l.loose.Append(key, s)
 			continue
 		}
 		at, ok := places[key]

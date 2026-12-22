@@ -45,6 +45,7 @@ func (p *pacer) part(ctx context.Context) error {
 				}
 				return err
 			}
+			o.timeKeys = p.timeKeys
 			own = append(own, o)
 		}
 		p.own = own

@@ -89,7 +89,7 @@ type Run struct {
 	Time telem.Series
 	// Numbers holds the alignments of the samples in a Whole join, and is empty in
 	// another one.
-	Numbers Numbers
+	Numbers telem.Alignments
 }
 
 // Output holds the samples that calls to Next join. Reset keeps its buffers, so an
@@ -359,7 +359,7 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 func (j *Join) PushNumbered(
 	i int,
 	data, t telem.Series,
-	numbers Numbers,
+	numbers telem.Alignments,
 ) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
@@ -871,7 +871,9 @@ func (j *Join) emitHeld(
 		run.Values[i].Data = append(run.Values[i].Data, in.held...)
 	}
 	if j.whole {
-		run.Numbers = run.Numbers.Append(Stretch{First: alignment, Count: 1})
+		run.Numbers = run.Numbers.Append(
+			telem.AlignmentStretch{First: alignment, Count: 1},
+		)
 	}
 	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
 	run.Time.TimeRange.End = after(stamp)

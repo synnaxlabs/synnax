@@ -1437,6 +1437,87 @@ var _ = Describe("Pacer", Ordered, func() {
 			}
 			return out
 		}
+		// pointsOf returns the points of calc in a frame of a read reduced to the
+		// smallest and the largest samples of each group.
+		pointsOf := func(calc channel.Channel, fr framer.Frame) []output {
+			GinkgoHelper()
+			data := fr.Get(calc.Key()).Series
+			time := fr.Get(compiler.OwnClock(calc.Key())).Series
+			Expect(time).To(HaveLen(len(data)))
+			var out []output
+			for i, d := range data {
+				Expect(time[i].AlignmentBounds()).To(Equal(d.AlignmentBounds()))
+				stamps := time[i].Unmarshal[telem.TimeStamp]()
+				Expect(d.TimeRange).To(Equal(time[i].TimeRange))
+				Expect(d.TimeRange.Start).To(Equal(stamps[0]))
+				for k, v := range d.Unmarshal[float32]() {
+					out = append(out, output{
+						stamp:  stamps[k],
+						value:  v,
+						number: d.Alignment.AddSamples(uint32(k) * d.Multiple()),
+					})
+				}
+			}
+			return out
+		}
+		// extremesOf returns the points of full, the outputs of one request, in groups
+		// of size. The groups of a stretch of numbers that rise in one domain start at
+		// its first output.
+		extremesOf := func(full []output, size uint32) []output {
+			var out []output
+			for len(full) > 0 {
+				n := 1
+				for n < len(full) && full[n].number > full[n-1].number &&
+					full[n].number.DomainIndex() == full[0].number.DomainIndex() {
+					n++
+				}
+				stretch := full[:n]
+				full = full[n:]
+				for start := stretch[0].number; len(stretch) > 0; {
+					end := start.AddSamples(size)
+					k := 0
+					for k < len(stretch) && stretch[k].number < end {
+						k++
+					}
+					if k == 0 {
+						start = end
+						continue
+					}
+					low, high := 0, 0
+					for i, o := range stretch[:k] {
+						if o.value < stretch[low].value {
+							low = i
+						}
+						if o.value > stretch[high].value {
+							high = i
+						}
+					}
+					points := []output{
+						{stretch[0].stamp, stretch[min(low, high)].value, start},
+						{
+							stretch[k-1].stamp,
+							stretch[max(low, high)].value,
+							start.AddSamples(size / 2),
+						},
+					}
+					// The last group of a stretch takes no number past its last output.
+					if held := uint32(
+						stretch[k-1].number-start,
+					) + 1; k == len(
+						stretch,
+					) {
+						if points[1].number = start.AddSamples(
+							min(size, held) / 2,
+						); held == 1 {
+							points = points[:1]
+						}
+					}
+					out = append(out, points...)
+					stretch, start = stretch[k:], end
+				}
+			}
+			return out
+		}
 		// outputs returns the outputs of calc in a read of bounds in chunks of size
 		// samples.
 		outputs := func(
@@ -1685,6 +1766,65 @@ var _ = Describe("Pacer", Ordered, func() {
 				telem.AggregationDecimate, uint32(8)),
 			Entry("in groups longer than a stretch", "again_long",
 				telem.AggregationMinMax, uint32(1)),
+		)
+
+		DescribeTable("Should reduce a chain as the outputs of a full read",
+			func(ctx SpecContext, prefix string, offset float64) {
+				const n, limit = 600, 20
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{append(every(1, 1, n/2), every(n, 1, n/2)...)},
+					[][]float64{append(
+						every(1+offset, 1, n/2),
+						every(n+offset, 1, n/2)...,
+					)},
+				)
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_outer",
+					Expression: "return " + calc.Name + " - " + prefix + "_a",
+				}))
+				for _, ch := range []channel.Channel{calc, outer} {
+					for _, chunk := range []int64{0, 7, 100} {
+						cfg := iterator.Config{
+							Keys:      []channel.Key{ch.Key()},
+							Bounds:    telem.TimeRangeMax,
+							ChunkSize: chunk,
+						}
+						full := MustSucceed(iteratorSvc.Open(ctx, cfg))
+						cfg.Reduction.Variant = telem.LimitReduction{
+							Aggregation: telem.AggregationMinMax,
+							PointLimit:  limit,
+						}
+						reduced := MustSucceed(iteratorSvc.Open(ctx, cfg))
+						Expect(full.SeekFirst()).To(BeTrue())
+						Expect(reduced.SeekFirst()).To(BeTrue())
+						var (
+							wants, gots [][]output
+							size        uint32
+						)
+						for full.Next(iterator.AutoSpan) {
+							Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
+							fr := reduced.Value()
+							wants = append(wants, outputsOf(ch, full.Value()))
+							gots = append(gots, pointsOf(ch, fr))
+							for _, s := range fr.Get(ch.Key()).Series {
+								size = max(size, 2*s.Multiple())
+							}
+						}
+						Expect(size).To(BeNumerically(">", 4))
+						for i, want := range wants {
+							Expect(gots[i]).
+								To(Equal(extremesOf(want, size)), "in chunks of %d", chunk)
+						}
+						Expect(reduced.Next(iterator.AutoSpan)).To(BeFalse())
+						Expect(full.Close()).To(Succeed())
+						Expect(reduced.Close()).To(Succeed())
+					}
+				}
+			},
+			Entry("of equal stamps", "reduced_equal", 0.0),
+			Entry("of inputs out of step", "reduced_apart", 0.5),
 		)
 
 		It(

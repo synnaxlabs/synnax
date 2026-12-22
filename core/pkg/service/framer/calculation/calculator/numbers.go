@@ -10,15 +10,10 @@
 package calculator
 
 import (
-	"iter"
 	"sort"
 
-	"github.com/synnaxlabs/arc/join"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/unsafe"
 )
 
 // numbers holds the alignments of the outputs of a calculation on a clock of its own in
@@ -34,11 +29,11 @@ type numbers struct {
 // stretch is a stretch of outputs that the calculators see from seen on.
 type stretch struct {
 	seen telem.Alignment
-	join.Stretch
+	telem.AlignmentStretch
 }
 
 // give adds outputs and returns what the calculators see at the first.
-func (n *numbers) give(outputs join.Numbers) telem.Alignment {
+func (n *numbers) give(outputs telem.Alignments) telem.Alignment {
 	// The outputs of a pass stay in one domain, as those of a series do.
 	if left := 1<<32 - int64(n.next.SampleIndex()); n.next == 0 ||
 		left < int64(outputs.Len()) {
@@ -56,9 +51,9 @@ func (n *numbers) give(outputs join.Numbers) telem.Alignment {
 
 // given returns the alignments of the samples of s. The calculators must have seen
 // every sample of s.
-func (n *numbers) given(s telem.Series) join.Numbers {
+func (n *numbers) given(s telem.Series) telem.Alignments {
 	var (
-		out   join.Numbers
+		out   telem.Alignments
 		step  = telem.Alignment(s.Multiple())
 		count = int(s.Len())
 		seen  = s.Alignment
@@ -74,7 +69,7 @@ func (n *numbers) given(s telem.Series) join.Numbers {
 			continue
 		}
 		held = min(held, count)
-		out = out.Append(join.Stretch{
+		out = out.Append(telem.AlignmentStretch{
 			First: in.First + (seen-in.seen)*in.Step,
 			Step:  step * in.Step,
 			Count: held,
@@ -86,7 +81,7 @@ func (n *numbers) given(s telem.Series) join.Numbers {
 }
 
 // give is the Give of the join of a calculation with the clock own.
-func (k *TimeKeys) give(own uint32, outputs join.Numbers) telem.Alignment {
+func (k *TimeKeys) give(own uint32, outputs telem.Alignments) telem.Alignment {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	n, ok := k.mu.numbers[own]
@@ -101,7 +96,7 @@ func (k *TimeKeys) give(own uint32, outputs join.Numbers) telem.Alignment {
 }
 
 // given is the Given of the joins of a history read.
-func (k *TimeKeys) given(s telem.Series) join.Numbers {
+func (k *TimeKeys) given(s telem.Series) telem.Alignments {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	n, ok := k.mu.numbers[s.Clock]
@@ -111,110 +106,31 @@ func (k *TimeKeys) given(s telem.Series) join.Numbers {
 	return n.given(s)
 }
 
-// Restore returns fr, the output of calculators of a history read that share k, with
-// the alignments of each output in place of those that the calculators saw. It starts a
-// series at each alignment that does not follow the one before it.
-func (k *TimeKeys) Restore(fr framer.Frame) framer.Frame {
+// Alignments returns the alignments of the samples of each raw series of fr, which
+// calculators of a history read that share k wrote. A series whose own alignments hold
+// has nil.
+func (k *TimeKeys) Alignments(fr framer.Frame) []telem.Alignments {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(k.mu.numbers) == 0 {
-		return fr
+		return nil
 	}
-	var (
-		times = fr.Times()
-		given = make([]join.Numbers, len(times))
-		count int
-	)
+	out := make([]telem.Alignments, len(fr.RawKeys()))
 	for i, s := range fr.RawSeries() {
-		if fr.ShouldExcludeRaw(i) {
+		if fr.ShouldExcludeRaw(i) || len(s.Data) == 0 {
 			continue
 		}
-		if n, ok := k.mu.numbers[s.Clock]; ok && len(s.Data) > 0 {
-			given[i] = n.given(s)
-			for range pieces(given[i], telem.Alignment(s.Multiple())) {
-				count++
-			}
-		} else {
-			count++
-		}
-	}
-	out := frame.Alloc(count)
-	for i, s := range fr.RawSeries() {
-		switch {
-		case fr.ShouldExcludeRaw(i):
-		case given[i] == nil:
-			out = out.Append(fr.RawKeyAt(i), s)
-		default:
-			out = appendPieces(out, fr.RawKeyAt(i), s, times[i], given[i])
+		if n, ok := k.mu.numbers[s.Clock]; ok {
+			out[i] = n.given(s)
 		}
 	}
 	return out
 }
 
-// pieces iterates over the stretches of n with step, each as long as it can be.
-func pieces(n join.Numbers, step telem.Alignment) iter.Seq[join.Stretch] {
-	return func(yield func(join.Stretch) bool) {
-		piece := join.Stretch{Step: step}
-		for _, s := range n {
-			// The samples of s follow each other, or none does.
-			size, count := 1, s.Count
-			if s.Step == step {
-				size, count = s.Count, 1
-			}
-			for k := range count {
-				first := s.First + telem.Alignment(k)*s.Step
-				if piece.Count > 0 &&
-					first == piece.First+telem.Alignment(piece.Count)*step {
-					piece.Count += size
-					continue
-				}
-				if piece.Count > 0 && !yield(piece) {
-					return
-				}
-				piece.First, piece.Count = first, size
-			}
-		}
-		if piece.Count > 0 {
-			yield(piece)
-		}
-	}
-}
-
-// appendPieces appends the samples of s, whose stamps are t and which have the
-// alignments of n, to fr under key, as a series for each piece.
-func appendPieces(
-	fr framer.Frame,
-	key channel.Key,
-	s, t telem.Series,
-	n join.Numbers,
-) framer.Frame {
-	var (
-		stamps   = unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
-		density  = int(s.DataType.Density())
-		variable = s.DataType.IsVariable()
-		data     = s.Data
-		length   = n.Len()
-		at       int
-	)
-	for piece := range pieces(n, telem.Alignment(s.Multiple())) {
-		size := piece.Count * density
-		if variable {
-			size = 0
-			for range piece.Count {
-				_, sample := telem.UnmarshalVariableSample(data[size:])
-				size += sample
-			}
-		}
-		part := s
-		part.Alignment = piece.First
-		part.Data, data = data[:size:size], data[size:]
-		if at > 0 {
-			part.TimeRange.Start = stamps[at]
-		}
-		if at += piece.Count; at < length {
-			part.TimeRange.End = stamps[at-1] + 1
-		}
-		fr = fr.Append(key, part)
-	}
-	return fr
+// Forget drops the alignments of every output so far. No calculator may read one of
+// them after it.
+func (k *TimeKeys) Forget() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	clear(k.mu.numbers)
 }

@@ -67,7 +67,7 @@ var _ = Describe("Join", func() {
 		DescribeTable("Should refuse numbers that do not match the stamps",
 			func(count int) {
 				j := newJoin(2, 0, 0)
-				numbers := join.Numbers{{First: 1, Step: 1, Count: count}}
+				numbers := telem.Alignments{{First: 1, Step: 1, Count: count}}
 				Expect(j.PushNumbered(1, values(1, 2), stamps(0, 1, 2), numbers)).
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),

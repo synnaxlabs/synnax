@@ -209,9 +209,9 @@ func (s *Service) NewStream(
 	}, nil
 }
 
-// addCalculationSegments adds calcs to p, followed by a downsampler when cfg strides
-// and a reducer when sizer is not nil. It returns the addresses that requests enter and
-// responses leave.
+// addCalculationSegments adds calcs to p, followed by a reducer when sizer is not nil,
+// or else by the exit, and then by a downsampler when cfg strides. It returns the
+// addresses that requests enter and responses leave.
 func addCalculationSegments(
 	p *plumber.Pipeline,
 	cfg Config,
@@ -219,22 +219,24 @@ func addCalculationSegments(
 	sizer *groupSizer,
 	sizes map[channel.Key]uint32,
 ) (routeInletsTo, routeOutletFrom address.Address) {
-	routeInletsTo, routeOutletFrom = "calculation", "calculation"
-	p.SetSegment("calculation", calcs)
+	routeInletsTo = "calculation"
+	p.SetSegment(routeInletsTo, calcs)
+	if sizer != nil {
+		r := newReducer(sizer.limit.Aggregation, sizes)
+		p.SetSegment("reducer", r)
+		p.MustConnect[paced](routeInletsTo, "reducer", 25)
+		p.SetSegment("planner", newRequestPlanner(sizer, r))
+		p.MustConnect[Request]("planner", routeInletsTo, 1)
+		return "planner", "reducer"
+	}
+	routeOutletFrom = "exit"
+	p.SetSegment(routeOutletFrom, newExit())
+	p.MustConnect[paced](routeInletsTo, routeOutletFrom, 1)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
 		stride.Factor > 1 {
 		p.SetSegment("downsampler", newDownsampler(stride.Factor))
 		p.MustConnect[Response](routeOutletFrom, "downsampler", 25)
 		routeOutletFrom = "downsampler"
-	}
-	if sizer != nil {
-		r := newReducer(sizer.limit.Aggregation, sizes)
-		p.SetSegment("reducer", r)
-		p.MustConnect[Response](routeOutletFrom, "reducer", 25)
-		routeOutletFrom = "reducer"
-		p.SetSegment("planner", newRequestPlanner(sizer, r))
-		p.MustConnect[Request]("planner", routeInletsTo, 1)
-		routeInletsTo = "planner"
 	}
 	return routeInletsTo, routeOutletFrom
 }

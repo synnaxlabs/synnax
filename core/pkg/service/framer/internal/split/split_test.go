@@ -218,6 +218,7 @@ var _ = Describe("Layers", func() {
 		"Should give the series behind one with no samples in layers of their own",
 		func() {
 			fr := timed(framer.Frame{}, value, clock, 0)
+			fr = fr.Append(other, telem.Series{DataType: telem.Int64T})
 			fr = timed(fr, value, clock, 0, 1, 2)
 			fr = timed(fr, value, clock, 5, 6, 7)
 			Expect(cycles(split.NewLayers(fr, keys))).To(Equal([]cycle{

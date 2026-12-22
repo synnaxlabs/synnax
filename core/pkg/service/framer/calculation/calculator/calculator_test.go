@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
@@ -269,7 +270,10 @@ var _ = Describe("Calculator", Ordered, func() {
 					at := fr.Get(sum.Key()).Series[0].Alignment
 					Expect(at).To(BeNumerically(">", seen))
 					seen = at
-					restored := keys.Restore(out.Frame())
+					restored := split.Apart(
+						out.Frame(),
+						keys.Alignments(out.Frame()),
+					)
 					for _, o := range outputs {
 						var (
 							values = restored.Get(o.ch.Key()).Series

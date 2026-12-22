@@ -182,7 +182,7 @@ type pass struct {
 // channels, when there is one.
 type pacer struct {
 	confluence.AbstractUnarySink[Request]
-	confluence.AbstractUnarySource[Response]
+	confluence.AbstractUnarySource[paced]
 	framer *framer.Service
 	cfg    pacerConfig
 	// channels holds the stored channels at the end of the calculations' chains.
@@ -198,7 +198,7 @@ type pacer struct {
 	leads   []int
 	modules []pacedModule
 	calcs   []*calculator.Calculator
-	// timeKeys is the one that the calculators of the open pass share.
+	// timeKeys is the one that the calculators of the read share.
 	timeKeys *calculator.TimeKeys
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
@@ -298,6 +298,9 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		held:    telem.TimeStampMax,
 		fill:    max(0, min(cfg.chunkSize, maxClockChunk)),
 		wide:    cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
+		// The pacers of one read share it, so that their frames can hold one another's
+		// series.
+		timeKeys: new(calculator.TimeKeys),
 	}
 	defer func() {
 		if err != nil {
@@ -591,10 +594,13 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 		if fr.Count() == 0 {
 			return nil
 		}
-		return signal.SendUnderContext(ctx, p.Out.Inlet(), Response{
-			Variant: ResponseVariantData,
-			Command: req.Command,
-			Frame:   fr,
+		return signal.SendUnderContext(ctx, p.Out.Inlet(), paced{
+			Response: Response{
+				Variant: ResponseVariantData,
+				Command: req.Command,
+				Frame:   fr,
+			},
+			alignments: p.timeKeys.Alignments(fr),
 		})
 	}
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
@@ -619,7 +625,15 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	} else if p.err != nil {
 		ack.Ack = false
 	}
-	return signal.SendUnderContext(ctx, p.Out.Inlet(), ack)
+	if !p.open() {
+		p.timeKeys.Forget()
+	}
+	return signal.SendUnderContext(ctx, p.Out.Inlet(), paced{Response: ack})
+}
+
+// open reports whether p or a pacer that it owns has an open pass.
+func (p *pacer) open() bool {
+	return p.pass.open || slices.ContainsFunc(p.own, (*pacer).open)
 }
 
 // run runs req on the calculations, and gives send each frame of their output. It
@@ -1079,7 +1093,6 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			c.ended = true
 		}
 	}
-	p.timeKeys = new(calculator.TimeKeys)
 	for i := range p.modules {
 		m := &p.modules[i]
 		calc, err := calculator.Open(ctx, calculator.Config{
@@ -1284,7 +1297,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	}
 	// A clock that a calculation reads past the end can also time another one.
 	given, _ = split.At(given, p.pass.end)
-	return p.timeKeys.Restore(given), nil
+	return given, nil
 }
 
 func (p *pacer) closeCalculators(ctx context.Context) error {

@@ -101,12 +101,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to nil, for a series for each stretch of alignments that
 	// touch. Not for a Live join.
-	Give func(join.Numbers) telem.Alignment
+	Give func(telem.Alignments) telem.Alignment
 	// Given returns the alignments that Give took for the samples of t, whose Clock
 	// ClockOf returned, or nil when t has none of Give.
 	//
 	// [REQUIRED] with Give.
-	Given func(t telem.Series) join.Numbers
+	Given func(t telem.Series) telem.Alignments
 	// From is the first stamp that gets an output. The samples before it only fill the
 	// held samples.
 	//
@@ -328,7 +328,7 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 				time.Clock = n.cfg.ClockOf(data.Clock)
 			}
 		}
-		var numbers join.Numbers
+		var numbers telem.Alignments
 		if n.cfg.Give != nil && n.primary == join.Automatic {
 			numbers = n.cfg.Given(time)
 		}
