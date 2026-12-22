@@ -116,6 +116,24 @@ func (r *recorder) runRetryErrors() []error {
 	return append([]error(nil), r.runRetries...)
 }
 
+// persist stores series with a writer that streams nothing.
+func persist(
+	ctx context.Context,
+	start telem.TimeStamp,
+	keys channel.Keys,
+	series ...telem.Series,
+) {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           keys,
+		Start:          start,
+		Mode:           framer.WriterModePersistOnly,
+		ControlSubject: testSubject,
+	}))
+	Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
 // at returns the timestamp s seconds after the epoch.
 func at(s int) telem.TimeStamp { return telem.TimeStamp(s) * telem.SecondTS }
 
@@ -2520,24 +2538,6 @@ var _ = Describe("Engine", func() {
 					Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).
 						To(BeTrue())
 				}
-			}
-
-			// persist stores series with a writer that streams nothing.
-			persist := func(
-				ctx context.Context,
-				start telem.TimeStamp,
-				keys channel.Keys,
-				series ...telem.Series,
-			) {
-				GinkgoHelper()
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          start,
-					Mode:           framer.WriterModePersistOnly,
-					ControlSubject: testSubject,
-				}))
-				Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
 			}
 
 			It("Should send a stored frame that the live stream did not carry",

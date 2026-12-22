@@ -379,6 +379,37 @@ var _ = Describe("Fills", func() {
 				Eventually(fills.All).Should(BeEmpty())
 			})
 
+		It("Should send the fill of a channel twice at most, when storage gives its "+
+			"next value", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			other := createData(ctx, idx, telem.Float64T)
+			write(ctx, idx, []telem.TimeStamp{at(100)},
+				map[channel.Key]telem.Series{other.Key(): telem.NewSeriesV(100.0)})
+			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch, other)
+			Eventually(points(other)).Should(HaveLen(1))
+			keys := channel.Keys{idx.Key(), ch.Key()}
+			persist(ctx, at(1), keys,
+				telem.NewSeriesV(at(1), at(2)), telem.NewSeriesV(1.0, 2.0))
+			Eventually(points(ch)).Should(HaveLen(2))
+			expectSamples(3)
+			// A fill moves no time of a last value, so the read that finds the next
+			// value sends the two values of the fill again.
+			persist(ctx, at(101), keys,
+				telem.NewSeriesV(at(101)), telem.NewSeriesV(101.0))
+			expectSamples(6)
+			persist(ctx, at(102), keys,
+				telem.NewSeriesV(at(102)), telem.NewSeriesV(102.0))
+			expectSamples(7)
+			Expect(points(ch)()).To(Equal([]fake.Point{
+				point(at(1), 1.0),
+				point(at(2), 2.0),
+				point(at(101), 101.0),
+				point(at(102), 102.0),
+			}))
+			Expect(fills.All()).To(BeEmpty())
+		})
+
 		It("Should keep a fill that Sift did not confirm", func(ctx SpecContext) {
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)

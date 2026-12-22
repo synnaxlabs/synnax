@@ -702,8 +702,7 @@ func (r *reader) sendRead(ctx context.Context, f flow, fr keyed) error {
 }
 
 // sendMarked sends the stored values of each channel of f that arrived without its
-// index, from its last value sent to the index position. It sends no other channel, so
-// Sift gets no value twice.
+// index, as sendBehind does.
 func (r *reader) sendMarked(ctx context.Context, f flow) error {
 	return r.sendBehind(ctx, f, r.marks[f.index.Key()])
 }
