@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -26,21 +28,35 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
+#include "arc/cpp/text/types.gen.h"
+#include "client/cpp/arc/types.gen.h"
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/task/types.gen.h"
+#include "client/cpp/tcp/json.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
+#include "client/cpp/tcp/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/frame.h"
+#include "x/cpp/telem/series.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/http/scan_task.h"
 #include "driver/journal/journal.h"
+#include "driver/opcua/opcua.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
+#include "driver/tcp/tcp.h"
 
 namespace driver::rack {
 const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
@@ -368,51 +384,6 @@ TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     pipe.reset();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
-    ASSERT_NIL(r.stop());
-}
-
-/// @brief it should leave a scanner disabled during a Core outage stopped once the Core
-/// is back, with a status that names the state.
-TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
-    const auto client = new_test_client();
-    const auto rack = ASSERT_NIL_P(client.racks.create("scanner outage rack"));
-    CorePipe pipe(test_client_config().port);
-    auto args = piped_args(client, rack, pipe);
-    Rack r(FAST_RETRY);
-    r.start(args, [] {});
-    const auto scanner = [&] {
-        auto tasks = ASSERT_NIL_P(rack.tasks.retrieve(
-            synnax::task::Where{.type = http::SCAN_TASK_TYPE},
-            synnax::task::RetrieveOptions{.include_status = true}
-        ));
-        EXPECT_LE(tasks.size(), 1);
-        return tasks.empty() ? synnax::task::Task{} : tasks[0];
-    };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        [&] {
-            const auto t = scanner();
-            return t.status.has_value() && t.status->details.running;
-        }(),
-        TIMEOUT,
-        INTERVAL
-    );
-    pipe.pause();
-    ASSERT_NIL(client.tasks.dispatch(
-        scanner().key,
-        {synnax::task::set({.path = {"config", "disabled"}, .value = true})}
-    ));
-    pipe.resume();
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        [&] {
-            const auto t = scanner();
-            return t.status.has_value() && t.status->message == "Scanner disabled";
-        }(),
-        TIMEOUT,
-        INTERVAL
-    );
-    const auto status = scanner().status.value();
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_FALSE(status.details.running);
     ASSERT_NIL(r.stop());
 }
 
@@ -991,5 +962,329 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
     );
     ASSERT_NIL(r.stop());
     ASSERT_NIL(client.api_keys.del({key.key.key}));
+}
+
+/// @brief a full Driver that reaches the Core through a pipe, so a test can cut it off
+/// while tasks run.
+class OutageTest : public RackTest {
+protected:
+    synnax::Synnax client = new_test_client();
+    const std::string id = x::uuid::create().to_string().substr(0, 8);
+    synnax::rack::Rack rack;
+    std::unique_ptr<CorePipe> pipe;
+    std::unique_ptr<Rack> driver;
+
+    void SetUp() override {
+        this->rack = ASSERT_NIL_P(this->client.racks.create("outage rack " + this->id));
+        this->pipe = std::make_unique<CorePipe>(test_client_config().port);
+        auto args = piped_args(this->client, this->rack, *this->pipe);
+        this->driver = std::make_unique<Rack>(FAST_RETRY);
+        this->driver->start(args, [] {});
+    }
+
+    void TearDown() override {
+        if (this->driver != nullptr) EXPECT_NIL(this->driver->stop());
+        RackTest::TearDown();
+    }
+
+    /// @brief starts the task with key until its status answers that key.
+    void start(const synnax::task::Key &key, const std::string &cmd) {
+        const auto ch = ASSERT_NIL_P(
+            this->client.channels.retrieve(synnax::task::CMD_CHANNEL)
+        );
+        const synnax::task::Command start{
+            .task = key,
+            .type = synnax::task::START_CMD_TYPE,
+            .key = cmd,
+        };
+        const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+        while (std::chrono::steady_clock::now() < deadline) {
+            auto writer = ASSERT_NIL_P(this->client.telem.open_writer(
+                {.channels = {ch.key}, .start = x::telem::Timestamp::now()}
+            ));
+            ASSERT_NIL(
+                writer.write(x::telem::Frame(ch.key, x::telem::Series(start.to_json())))
+            );
+            ASSERT_NIL(writer.close());
+            for (int i = 0; i < 10; i++) {
+                const auto t = ASSERT_NIL_P(this->client.tasks.retrieve(
+                    key,
+                    synnax::task::RetrieveOptions{.include_status = true}
+                ));
+                if (t.status.has_value() && t.status->details.cmd == cmd &&
+                    t.status->variant != synnax::status::VARIANT_LOADING)
+                    return;
+                std::this_thread::sleep_for(INTERVAL);
+            }
+        }
+        FAIL() << "no answer to start " << cmd;
+    }
+
+    /// @brief creates task on the rack and starts it, then reads it back.
+    void deploy(synnax::task::Task &task) {
+        task.rack = this->rack.key;
+        ASSERT_NIL(this->rack.tasks.create(task));
+        ASSERT_NO_FATAL_FAILURE(
+            this->start(task.key, "deploy-" + x::uuid::create().to_string())
+        );
+        task = ASSERT_NIL_P(this->client.tasks.retrieve(task.key));
+    }
+
+    /// @brief waits until the Core holds another config hash for task than the deployed
+    /// one.
+    void wait_for_edit(const synnax::task::Task &task) {
+        ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+            ASSERT_NIL_P(this->client.tasks.retrieve(task.key)).config_hash !=
+                task.config_hash,
+            TIMEOUT,
+            INTERVAL
+        );
+    }
+
+    /// @brief waits until the Driver is back and has handled its stored tasks, which the
+    /// answer of the HTTP scanner shows.
+    void wait_for_driver() {
+        const auto scanner = ASSERT_NIL_P(
+            this->rack.tasks.retrieve(synnax::task::Where{.type = http::SCAN_TASK_TYPE})
+        );
+        ASSERT_EQ(scanner.size(), 1);
+        ASSERT_NO_FATAL_FAILURE(
+            this->start(scanner[0].key, "back-" + x::uuid::create().to_string())
+        );
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+
+    /// @brief expects the status of task to say that it runs its deployed config, which
+    /// the Core no longer holds.
+    void expect_runs_deployed(const synnax::task::Task &task) {
+        const auto after = ASSERT_NIL_P(this->client.tasks.retrieve(
+            task.key,
+            synnax::task::RetrieveOptions{.include_status = true}
+        ));
+        ASSERT_TRUE(after.status.has_value());
+        const auto &status = after.status.value();
+        EXPECT_TRUE(status.details.running) << status.message;
+        EXPECT_EQ(status.details.config_hash, task.config_hash);
+        EXPECT_NE(after.config_hash, task.config_hash);
+    }
+};
+
+/// @brief an automation that counts its samples. A build of the edited text counts from
+/// 1000, so the outputs show both a restart and the text that runs.
+class ArcOutageTest : public OutageTest {
+protected:
+    synnax::channel::Channel input;
+    synnax::channel::Channel output;
+    synnax::arc::AutomationArc automation;
+    synnax::task::Task task;
+    synnax::framer::Streamer streamer;
+    std::thread reader;
+    std::mutex mu;
+    std::vector<int64_t> outputs;
+
+    [[nodiscard]] std::string text(const int start) const {
+        return "func counter() {trigger i64} i64 {\n    count $= " +
+               std::to_string(start) +
+               "\n    count = count + trigger\n    return count\n}\n" +
+               this->input.name + " -> counter() -> " + this->output.name + "\n";
+    }
+
+    [[nodiscard]] std::vector<int64_t> seen() {
+        std::lock_guard lock{this->mu};
+        return this->outputs;
+    }
+
+    /// @brief writes a one to the input until the automation has written count more
+    /// outputs.
+    void feed(const size_t count) {
+        const auto want = this->seen().size() + count;
+        auto writer = ASSERT_NIL_P(this->client.telem.open_writer(
+            {.channels = {this->input.key}, .start = x::telem::Timestamp::now()}
+        ));
+        const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+        while (this->seen().size() < want &&
+               std::chrono::steady_clock::now() < deadline) {
+            ASSERT_NIL(writer.write(
+                x::telem::Frame(this->input.key, x::telem::Series(int64_t{1}))
+            ));
+            std::this_thread::sleep_for(INTERVAL);
+        }
+        ASSERT_NIL(writer.close());
+        ASSERT_GE(this->seen().size(), want);
+    }
+
+    /// @brief saves the edited text and waits until the task has its new hash.
+    void edit() {
+        this->automation.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = this->text(1000)}
+        };
+        synnax::arc::Arc arc = this->automation;
+        ASSERT_NIL(this->client.arcs.create(arc));
+        this->wait_for_edit(this->task);
+    }
+
+    void SetUp() override {
+        ASSERT_NO_FATAL_FAILURE(OutageTest::SetUp());
+        this->input = {
+            .name = "outage_in_" + this->id,
+            .data_type = x::telem::INT64_T,
+            .is_virtual = true,
+        };
+        this->output = {
+            .name = "outage_out_" + this->id,
+            .data_type = x::telem::INT64_T,
+            .is_virtual = true,
+        };
+        ASSERT_NIL(this->client.channels.create(this->input));
+        ASSERT_NIL(this->client.channels.create(this->output));
+        this->automation.name = "outage_arc_" + this->id;
+        this->automation.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = this->text(0)}
+        };
+        synnax::arc::Arc arc = this->automation;
+        ASSERT_NIL(this->client.arcs.create(arc));
+        this->automation = std::get<synnax::arc::AutomationArc>(arc);
+        this->task = {
+            .name = "arc_outage",
+            .type = "arc",
+            .config = x::json::json{{"arc_key", this->automation.key.to_string()}},
+        };
+        this->streamer = ASSERT_NIL_P(
+            this->client.telem.open_streamer({.channels = {this->output.key}})
+        );
+        this->reader = std::thread([this] {
+            while (true) {
+                auto [frame, err] = this->streamer.read();
+                if (err) return;
+                std::lock_guard lock{this->mu};
+                for (const auto &series: *frame.series)
+                    for (size_t i = 0; i < series.size(); i++)
+                        this->outputs.push_back(series.at<int64_t>(i));
+            }
+        });
+        ASSERT_NO_FATAL_FAILURE(this->deploy(this->task));
+        ASSERT_NO_FATAL_FAILURE(this->feed(3));
+    }
+
+    void TearDown() override {
+        if (this->reader.joinable()) {
+            this->streamer.close_send();
+            this->reader.join();
+        }
+        OutageTest::TearDown();
+    }
+
+    /// @brief expects that the automation counts on from its deployed text, and that
+    /// its status says so.
+    void expect_runs_on() {
+        ASSERT_NO_FATAL_FAILURE(this->wait_for_driver());
+        ASSERT_NO_FATAL_FAILURE(this->feed(3));
+        const auto got = this->seen();
+        // The outage can lose an output, so the count may skip one.
+        for (size_t i = 1; i < got.size(); i++)
+            EXPECT_GT(got[i], got[i - 1]) << "output " << i;
+        EXPECT_LT(got.back(), 1000);
+        this->expect_runs_deployed(this->task);
+    }
+};
+
+/// @brief it should run on with its deployed text when an edit was saved before the
+/// Driver lost the Core.
+TEST_F(ArcOutageTest, RunsOnWithAnEditSavedBeforeTheOutage) {
+    ASSERT_NO_FATAL_FAILURE(edit());
+    ASSERT_NO_FATAL_FAILURE(feed(3));
+    pipe->pause();
+    std::this_thread::sleep_for(INTERVAL);
+    pipe->resume();
+    expect_runs_on();
+}
+
+/// @brief it should run on with its deployed text when an edit was saved while the
+/// Driver was away from the Core.
+TEST_F(ArcOutageTest, RunsOnWithAnEditSavedDuringTheOutage) {
+    pipe->pause();
+    ASSERT_NO_FATAL_FAILURE(edit());
+    pipe->resume();
+    expect_runs_on();
+}
+
+/// @brief it should keep both tasks on a TCP server running with its old address when an
+/// edit of the server was saved and the Driver lost the Core.
+TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
+    synnax::tcp::server::Server server{
+        .rack = rack.key,
+        .name = "outage server " + id,
+        .address = {.host = "127.0.0.1", .port = 1},
+    };
+    ASSERT_NIL(client.tcp.servers.create(server));
+    std::vector<synnax::channel::Channel> channels;
+    for (const auto *name: {"outage_value_", "outage_setpoint_"}) {
+        auto &ch = channels.emplace_back(synnax::channel::Channel{
+            .name = name + id,
+            .data_type = x::telem::FLOAT64_T,
+            .is_virtual = true,
+        });
+        ASSERT_NIL(client.channels.create(ch));
+    }
+    synnax::tcp::ReadConfig read_config;
+    read_config.device = server.key;
+    read_config.entries = {bus::testutil::create_lines(client, channels[0].key)};
+    synnax::tcp::WriteConfig write_config;
+    write_config.device = server.key;
+    write_config.targets = {bus::testutil::create_setpoints(client, channels[1].key)};
+    synnax::task::Task read{
+        .name = "outage read",
+        .type = tcp::READ_TASK_TYPE,
+        .config = read_config.to_json(),
+    };
+    synnax::task::Task write{
+        .name = "outage write",
+        .type = tcp::WRITE_TASK_TYPE,
+        .config = write_config.to_json(),
+    };
+    ASSERT_NO_FATAL_FAILURE(deploy(read));
+    ASSERT_NO_FATAL_FAILURE(deploy(write));
+    server.address.port = 2;
+    ASSERT_NIL(client.tcp.servers.create(server));
+    ASSERT_NO_FATAL_FAILURE(wait_for_edit(read));
+    ASSERT_NO_FATAL_FAILURE(wait_for_edit(write));
+    pipe->pause();
+    std::this_thread::sleep_for(INTERVAL);
+    pipe->resume();
+    ASSERT_NO_FATAL_FAILURE(wait_for_driver());
+    expect_runs_deployed(read);
+    expect_runs_deployed(write);
+}
+
+/// @brief it should run a scanner on that was disabled while the Driver was away from
+/// the Core, and stop it at the next start.
+TEST_F(OutageTest, ScannerDisabledDuringTheOutageRunsOnUntilItsNextStart) {
+    const synnax::task::Where where{.type = opcua::SCAN_TASK_TYPE};
+    const synnax::task::RetrieveOptions options{.include_status = true};
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            const auto found = EXPECT_NIL_P(rack.tasks.retrieve(where, options));
+            return found.size() == 1 && found[0].status.has_value() &&
+                   found[0].status->details.running;
+        }(),
+        TIMEOUT,
+        INTERVAL
+    );
+    const auto scanner = ASSERT_NIL_P(rack.tasks.retrieve(where)).at(0);
+    pipe->pause();
+    ASSERT_NIL(client.tasks.dispatch(
+        scanner.key,
+        {synnax::task::set({.path = {"config", "disabled"}, .value = true})}
+    ));
+    pipe->resume();
+    ASSERT_NO_FATAL_FAILURE(wait_for_driver());
+    expect_runs_deployed(scanner);
+    ASSERT_NO_FATAL_FAILURE(start(scanner.key, "disable-" + id));
+    const auto after = ASSERT_NIL_P(client.tasks.retrieve(scanner.key, options));
+    ASSERT_TRUE(after.status.has_value());
+    const auto &status = after.status.value();
+    EXPECT_EQ(status.message, "Scanner disabled");
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+    EXPECT_FALSE(status.details.running);
 }
 }

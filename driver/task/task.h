@@ -506,10 +506,9 @@ public:
 /// as at boot. Nothing is waiting on the outcome.
 inline constexpr auto NO_COMMAND = "";
 
-/// @brief the cmd_key given to configure_task when the task manager replaces a live
-/// instance on its own, as after a lost Core connection. The task must not start on its
-/// own: the manager starts it if the instance it replaces ran. It answers no command,
-/// so no status carries it.
+/// @brief the cmd_key given to configure_task when the task manager replaces the
+/// instance of a stopped task on its own, as after a lost Core connection. The task must
+/// not start on its own. It answers no command, so no status carries it.
 inline constexpr auto REDEPLOY = "redeploy";
 
 class Factory {
