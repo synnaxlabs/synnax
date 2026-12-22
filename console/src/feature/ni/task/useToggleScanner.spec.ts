@@ -61,9 +61,6 @@ const renderToggle = async (rackKey: rack.Key) => {
   };
 };
 
-const expectStoredConfig = async (cmd: task.Command) =>
-  expect(cmd.configHash).toBe((await client.tasks.retrieve(cmd.task)).configHash);
-
 const isDisabled = async (key: task.Key): Promise<boolean> =>
   ni.scanConfigZ.parse((await client.tasks.retrieve(key)).config).disabled;
 
@@ -78,7 +75,7 @@ describe("useToggleScanner", () => {
       message: "Scanner disabled",
     });
     await toggle();
-    await expectStoredConfig(await off.answered);
+    await off.answered;
     await expectNotification({
       variant: "success",
       message: "Disabled NI device scanning",
@@ -86,13 +83,41 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(true);
     const on = await answerNextCommand(client, scanTask, { type: "start" });
     await toggle();
-    await expectStoredConfig(await on.answered);
+    await on.answered;
     await expectNotification({
       variant: "success",
       message: "Enabled NI device scanning",
     });
     expect(await isDisabled(scanTask.key)).toBe(false);
     expect(await isDisabled(other.key)).toBe(false);
+  });
+
+  it("should not start the scanner before the client holds the new config", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    const { toggle } = await renderToggle(r.key);
+    const commands = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => commands.close());
+    // The echo of a local Core comes too fast for a start to overtake it.
+    const echo = Promise.withResolvers<void>();
+    const settled = vi
+      .spyOn(client.tasks, "settled")
+      .mockImplementationOnce(async () => await echo.promise);
+    const execute = vi.spyOn(client.tasks, "executeCommandSync");
+    onTestFinished(() => {
+      settled.mockRestore();
+      execute.mockRestore();
+    });
+    await toggle();
+    await waitFor(() => expect(settled).toHaveBeenCalledWith(scanTask.key));
+    expect(execute).not.toHaveBeenCalled();
+    echo.resolve();
+    const cmd = await awaitCommand(commands, scanTask.key, "start");
+    const { configHash } = await client.tasks.retrieve(scanTask.key);
+    expect(cmd.configHash).toBe(configHash);
+    await answerCommand(client, scanTask, cmd, {
+      variant: "disabled",
+      message: "Scanner disabled",
+    });
   });
 
   it("should put the setting back and say why when the start fails", async () => {
