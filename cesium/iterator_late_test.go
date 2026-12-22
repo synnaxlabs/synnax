@@ -65,9 +65,10 @@ var _ = Describe("Late keys of a read", func() {
 	) {
 		GinkgoHelper()
 		keys := append([]cesium.ChannelKey{clock}, values...)
-		series := []telem.Series{telem.NewSeriesSecondsTSV(start, start+1)}
-		for range values {
-			series = append(series, telem.NewSeriesV(int64(start), int64(start+1)))
+		series := make([]telem.Series, len(keys))
+		series[0] = telem.NewSeriesSecondsTSV(start, start+1)
+		for i := range values {
+			series[i+1] = telem.NewSeriesV(int64(start), int64(start+1))
 		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -94,8 +95,9 @@ var _ = Describe("Late keys of a read", func() {
 	// valuesOf returns the samples of the int64 key in the frame of iter.
 	valuesOf := func(iter *cesium.Iterator, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		var values []int64
-		for _, s := range iter.Value().Get(key).Series {
+		got := iter.Value().Get(key)
+		values := make([]int64, 0, got.Len())
+		for _, s := range got.Series {
 			values = append(values, s.Unmarshal[int64]()...)
 		}
 		return values

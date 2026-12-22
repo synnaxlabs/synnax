@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -76,7 +77,8 @@ var _ = Describe("Writers timed by a source", func() {
 		return telem.MultiFrame(
 			[]cesium.ChannelKey{clock, src},
 			[]telem.Series{
-				telem.NewSeriesSecondsTSV(s...),
+				// NewSeriesSecondsTSV scales the slice that it gets.
+				telem.NewSeriesSecondsTSV(slices.Clone(s)...),
 				telem.NewSeriesV(seconds(s...)...),
 			},
 		)
@@ -505,6 +507,77 @@ var _ = Describe("Writers timed by a source", func() {
 		Entry("on the index of a source", false, true),
 		Entry("on the clock that the open picked for a source", true, true),
 	)
+
+	It("Should close two writers at once that each write against stamps of the other",
+		func(ctx SpecContext) {
+			other := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{
+				Key:      other,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})
+			chs[4].Index = other
+			db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
+			// open opens a writer of a clock and of data against the clock of *peer.
+			open := func(
+				own cesium.Group,
+				peer **cesium.Writer,
+				clock, data cesium.ChannelKey,
+			) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: testutil.Types(chs...),
+					Groups: []cesium.Group{own, {
+						Index: clock,
+						Keys:  []cesium.ChannelKey{data},
+						SyncClock: func(ctx context.Context) error {
+							return errors.Skip(
+								(*peer).SyncClock(ctx, clock),
+								cesium.ErrWriterClosed,
+							)
+						},
+					}},
+					Start: 10 * telem.SecondTS,
+				}))
+			}
+			var first, second *cesium.Writer
+			first = open(
+				cesium.Group{Index: idx, Keys: []cesium.ChannelKey{idx, src}},
+				&second,
+				other,
+				c,
+			)
+			second = open(
+				cesium.Group{Index: other, Keys: []cesium.ChannelKey{other}},
+				&first,
+				idx,
+				a,
+			)
+			stamp(ctx, first, idx, 10, 11)
+			MustSucceed2(second.Write(
+				ctx,
+				telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(10, 11)).
+					Append(a, telem.NewSeriesV[int64](5, 6)),
+				nil,
+			))
+			MustSucceed2(second.Commit(ctx, nil))
+			MustSucceed2(first.Write(ctx, values([]cesium.ChannelKey{c}, 1, 2), nil))
+			MustSucceed2(first.Commit(ctx, nil))
+			closed := make(chan error, 2)
+			for _, w := range []*cesium.Writer{first, second} {
+				go func() { closed <- w.Close(ctx) }()
+			}
+			for range 2 {
+				Eventually(closed, 10*time.Second).Should(Receive(Succeed()))
+			}
+			for key, want := range map[cesium.ChannelKey][]int64{
+				a: {5, 6}, c: {1, 2}, src: {10, 11},
+			} {
+				Expect(
+					MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data(),
+				).To(Equal(telem.NewSeries(want).Data))
+			}
+		})
 
 	It("Should fail a Sync that waits for stamps when a frame beside it moves to "+
 		"another clock and takes back the commits that the Sync was to make durable",

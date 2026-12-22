@@ -34,8 +34,9 @@ const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
 // exist, with their stamps: the samples that a join holds for ch at its first stamp,
-// which rate ch by their 16 intervals. A sample from before a change of the data type
-// of ch does not count, nor does one before it. A virtual channel stores none.
+// which rate ch by their 16 intervals. The samples have the data type of ch, also those
+// from before a change of it. It returns only the samples after the last segment that
+// does not convert to that type. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -49,16 +50,25 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	// A read gives each segment in its stored type, and a join takes one type.
-	values := fr.Get(ch.Key())
-	first := len(values.Series)
-	for first > 0 && values.Series[first-1].DataType == ch.DataType {
-		first--
-	}
-	values.Series = values.Series[first:]
-	data = flatten(values)
+	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
 	time = flatten(telem.MultiSeries{Series: stampsOf(fr, ch)})
 	return data, lastOf(time, data.Len()), nil
+}
+
+// newestOf returns the series of m after the last one that does not convert to dt,
+// converted to dt: a read gives each segment in its stored type, and a join takes one
+// type.
+func newestOf(m telem.MultiSeries, dt telem.DataType) telem.MultiSeries {
+	first := len(m.Series)
+	for ; first > 0; first-- {
+		converted, err := telem.Convert(m.Series[first-1], dt)
+		if err != nil {
+			break
+		}
+		m.Series[first-1] = converted
+	}
+	m.Series = m.Series[first:]
+	return m
 }
 
 // lastOf returns the last n samples of s, a series of stamps, or s when it holds no

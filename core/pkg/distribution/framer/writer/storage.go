@@ -218,7 +218,7 @@ func (s *Service) clockWriters(
 				return nil, err
 			}
 			c.entry = entry
-			if entry.data {
+			if entry.unindexed {
 				c.unindexed = &unindexedGroup{entry: entry, source: source}
 				s.controls.joinUnindexed(c.unindexed, c.member.keys)
 			}
@@ -368,8 +368,8 @@ func clockOf(ch channel.Channel) channel.Key {
 }
 
 // storageGroup returns the storage group of c, a handle of the session of cfg that has
-// no writer yet. A group with no index is adaptive when cfg declares no time, so a
-// frame can hold some of its channels.
+// no writer yet. A group with no index is adaptive when cfg has no time groups and no
+// source, so a frame can hold some of its channels.
 func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
 	g := cesium.Group{Index: c.clock, Keys: c.member.keys}
 	if cfg.TimeOf != 0 {

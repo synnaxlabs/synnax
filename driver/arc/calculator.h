@@ -27,6 +27,7 @@
 
 #include "client/cpp/arc/arc.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -139,27 +140,74 @@ private:
         return channels;
     }
 
-    /// @brief returns the samples of key in frame as one series, with the alignment of
-    /// the first, or nothing when frame holds none. Only the newest series of one
-    /// data type are kept.
-    static std::optional<x::telem::Series>
-    flatten(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
-        std::vector<const x::telem::Series *> parts;
-        for (const auto &[k, s]: frame)
-            if (k == key) parts.push_back(&s);
-        if (parts.empty()) return std::nullopt;
-        const auto type = parts.back()->data_type();
-        auto first = parts.size();
-        while (first > 0 && parts[first - 1]->data_type() == type)
-            first--;
+    /// @brief appends to stamps the stamps of the samples of s, a series of key in
+    /// frame, which a read holds under the clock of s.
+    /// @returns whether frame holds all of them.
+    static bool append_stamps(
+        std::vector<std::int64_t> &stamps,
+        const x::telem::Frame &frame,
+        const ::arc::types::ChannelKey key,
+        const x::telem::Series &s
+    ) {
+        const auto append = [&stamps, &s](const x::telem::Series &time) {
+            const auto lower = time.alignment.uint64(), at = s.alignment.uint64();
+            if (at < lower || at - lower > time.size() ||
+                s.size() > time.size() - (at - lower))
+                return false;
+            const auto values = time.values<std::int64_t>();
+            const auto first = values.begin() + static_cast<std::ptrdiff_t>(at - lower);
+            stamps.insert(
+                stamps.end(),
+                first,
+                first + static_cast<std::ptrdiff_t>(s.size())
+            );
+            return true;
+        };
+        if (s.clock == key) return append(s);
+        if (s.clock == 0 || frame.times == nullptr) return false;
+        return std::ranges::any_of(*frame.times, [&](const x::telem::GroupTime &t) {
+            return t.series.clock == s.clock && append(t.series);
+        });
+    }
+
+    /// @brief sets the data and time of out to the samples of ch in frame, a read of
+    /// ch, or leaves them empty when frame holds none. A read gives each series in its
+    /// stored type and on the clock that timed it, so the samples convert as live ones
+    /// do, and take the stamps of that clock. It leaves out the newest series that does
+    /// not convert and every one before it.
+    static x::errors::Error fill(
+        ::arc::stl::join::Stored &out,
+        const x::telem::Frame &frame,
+        const ::arc::runtime::state::ChannelDigest &ch
+    ) {
+        std::vector<x::telem::Series> parts;
+        std::vector<std::int64_t> stamps;
+        for (const auto &[key, s]: frame) {
+            if (key != ch.key || s.empty()) continue;
+            auto [converted, err] = x::telem::convert(s, ch.data_type);
+            if (err) {
+                parts.clear();
+                stamps.clear();
+                continue;
+            }
+            if (!append_stamps(stamps, frame, key, s))
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "the read holds no time for stored samples of " + ch.name
+                );
+            parts.push_back(std::move(converted));
+        }
+        if (parts.empty()) return x::errors::NIL;
         size_t cap = 0;
-        for (auto i = first; i < parts.size(); i++)
-            cap += type.is_variable() ? parts[i]->byte_size() : parts[i]->size();
-        std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (auto i = first; i < parts.size(); i++)
-            out->write(*parts[i]);
-        out->alignment = parts[first]->alignment;
-        return out;
+        for (const auto &part: parts)
+            cap += ch.data_type.is_variable() ? part.byte_size() : part.size();
+        out.data.emplace(ch.data_type, cap);
+        for (const auto &part: parts)
+            out.data->write(part);
+        out.data->alignment = parts.front().alignment;
+        out.time.emplace(stamps.data(), stamps.size(), x::telem::TIMESTAMP_T);
+        out.time->alignment = out.data->alignment;
+        return x::errors::NIL;
     }
 
     /// @brief reads the stored samples of each input in reads with read. Any failure,
@@ -176,22 +224,7 @@ private:
             s.input = input;
             try {
                 auto [frame, err] = read(ch);
-                if (err) {
-                    s.err = err;
-                    continue;
-                }
-                s.data = flatten(frame, ch.key);
-                s.time = flatten(frame, ch.index);
-                if (s.data.has_value() != s.time.has_value() ||
-                    (s.data.has_value() && s.data->size() != s.time->size())) {
-                    s.err = x::errors::Error(
-                        x::errors::VALIDATION,
-                        "the stored samples of " + ch.name +
-                            " do not match the stamps of its index"
-                    );
-                    s.data.reset();
-                    s.time.reset();
-                }
+                s.err = err ? err : fill(s, frame, ch);
             } catch (const std::exception &e) {
                 s.err = x::errors::Error(x::errors::INTERNAL, e.what());
             }
