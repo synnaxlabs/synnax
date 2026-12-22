@@ -2718,6 +2718,30 @@ class TestFrameTime:
             assert "2.0" in str(frame)
         assert asked == [1]
 
+    @pytest.mark.parametrize("keys", [[3, 4], [4, 3]])
+    def test_no_access_to_time_beside_no_index(self, keys: list[int]) -> None:
+        """Should refuse to_df in any order of a channel whose time the caller may not
+        read and a channel with no index."""
+
+        def refuse(clock: int) -> None:
+            raise sy.AccessDenied("no access")
+
+        series = {3: _values([1.0], 0, 1), 4: _values([5.0], 0, 0)}
+        fr = _read(keys, sy.Frame(keys, [series[k] for k in keys]), read_clock=refuse)
+        with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
+            fr.to_df()
+
+    def test_select_by_value_with_no_access_to_time(self) -> None:
+        """Should select samples by value, which asks the Core for no time."""
+        asked: list[int] = []
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0, 2.0, 3.0], 0, 1)]),
+            read_clock=asked.append,
+        )
+        assert list(fr[np.asarray(fr["d"]) > 1.5]["d"]) == [2.0, 3.0]
+        assert asked == []
+
     def test_no_access_to_time_in_two_threads(self) -> None:
         """Should name the refusal in a thread that asks while another waits."""
         both_ask = Barrier(2, timeout=5)

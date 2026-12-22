@@ -18,8 +18,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
-import { tile as cacheTile } from "@/framer/cache/tile";
-import type { Frame } from "@/framer/frame";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 
 /** One stored sample with its time, each a series of one sample spanning its stamp. */
@@ -170,7 +169,7 @@ export class Neighbor {
       ? series.findLast((s) => s.length > 0)
       : series.find((s) => s.length > 0);
     if (s == null) return null;
-    const time = cacheTile.timeOf(frame, s);
+    const time = heldTime(frame, s);
     if (time == null) return null;
     const i = this.props.newest ? s.length - 1 : 0;
     const stamp = new TimeStamp(time.at(i) as bigint);
