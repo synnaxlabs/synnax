@@ -22,6 +22,7 @@
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/node/factory.h"
@@ -50,13 +51,17 @@ std::vector<Stored::Part> one_part(
     return parts;
 }
 
-/// @brief a program of two float64 sources that feed the inputs of a join, with input
-/// 0 the primary.
+/// @brief a program of two sources that feed the inputs of a join. Input 0 is the
+/// primary, a float64, and input 1 is of type other.
 struct Program {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
 
-    explicit Program(const bool arrival = false): ir(build(arrival)) {
+    explicit Program(
+        const bool arrival = false,
+        const types::Kind other = types::Kind::F64
+    ):
+        ir(build(arrival, other)) {
         this->state = testutil::open_state(this->ir);
     }
 
@@ -107,7 +112,7 @@ struct Program {
     }
 
 private:
-    static ir::IR build(const bool arrival) {
+    static ir::IR build(const bool arrival, const types::Kind other) {
         const auto f64 = types::Kind::F64;
         ir::IR ir;
         ir.nodes.push_back(
@@ -123,7 +128,7 @@ private:
                 "b",
                 "producer",
                 {},
-                {param(ir::default_output_param, f64)}
+                {param(ir::default_output_param, other)}
             )
         );
         ir.nodes.push_back(
@@ -132,12 +137,12 @@ private:
                 std::string(TYPE),
                 {
                     param("in_0", f64),
-                    param("in_1", f64),
+                    param("in_1", other),
                     param("primary", types::Kind::I64, 0),
                     param("arrival_0", types::Kind::U8, 0),
                     param("arrival_1", types::Kind::U8, arrival ? 1 : 0),
                 },
-                {param("out_0", f64), param("out_1", f64)}
+                {param("out_0", f64), param("out_1", other)}
             )
         );
         ir::Edge a;
@@ -405,6 +410,42 @@ TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
     EXPECT_EQ(asked.size(), 1U);
     EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{18}));
     EXPECT_TRUE(counts.errors.empty());
+}
+
+/// @brief it should convert a stored sample to the type that the join reads, as for a
+/// JSON or a UUID channel, which an Arc reads as strings.
+TEST(JoinNode, ConvertsStoredSamplesToTheTypeOfTheInput) {
+    const auto id = x::uuid::create();
+    x::telem::Series ids(x::telem::UUID_T, 1);
+    ids.write(id.data(), 1);
+    std::vector<std::pair<x::telem::Series, std::string>> cases;
+    cases.emplace_back(
+        x::telem::Series(std::vector<std::string>{R"({"a":1})"}, x::telem::JSON_T),
+        R"({"a":1})"
+    );
+    cases.emplace_back(std::move(ids), id.to_string());
+    for (auto &[data, want]: cases) {
+        Program setup(false, types::Kind::String);
+        std::promise<std::vector<Stored>> promise;
+        ModuleConfig cfg;
+        cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+            return promise.get_future();
+        };
+        auto node = setup.create(cfg);
+        std::vector<Stored> result(1);
+        result[0].input = 1;
+        result[0].parts.push_back(
+            {std::move(data), x::telem::Series(x::telem::Timestamp(secs(1)))}
+        );
+        promise.set_value(std::move(result));
+        Counts counts;
+        auto ctx = counts.context();
+        setup.write(0, {1}, {2}, 0);
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_TRUE(counts.errors.empty());
+        ASSERT_NE(setup.output(1), nullptr);
+        EXPECT_EQ(setup.output(1)->strings(), std::vector<std::string>{want});
+    }
 }
 
 /// @brief it should hold a stored sample until the first live one of an input whose

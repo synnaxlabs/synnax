@@ -158,7 +158,8 @@ TEST(SamplesFrom, ReadsTheSampleBeforeAStampAndEachLaterOne) {
     );
 }
 
-/// @brief it should read back over more samples than one step of the read holds.
+/// @brief it should read back over more samples than one step of the read holds, and
+/// stop once it reached the stamp.
 TEST(SamplesFrom, ReadsBackOverManySteps) {
     auto client = new_test_client();
     const auto [index, data] = create_indexed_pair(client);
@@ -171,12 +172,13 @@ TEST(SamplesFrom, ReadsBackOverManySteps) {
     store(client, index.key, data.key, stamps, values);
     const auto got = stamped<float>(
         ASSERT_NIL_P(
-            samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(1500))
+            samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(2500))
         ),
         data.key
     );
-    ASSERT_GE(got.size(), 2500U);
-    ASSERT_LE(got.front().first, at(1500));
+    ASSERT_GE(got.size(), 1500U);
+    ASSERT_LT(got.size(), 3000U);
+    ASSERT_LE(got.front().first, at(2500));
     for (size_t i = 0; i < got.size(); i++) {
         const auto k = stamps.size() - got.size() + i;
         ASSERT_EQ(got[i], (Stamped<float>{stamps[k], values[k]}));
@@ -205,6 +207,37 @@ TEST(SamplesFrom, StopsAtTheLimitForAStampFarBehind) {
     ASSERT_LT(got.size(), MOST_SAMPLES + 1024);
     EXPECT_EQ(got.front().first, stamps[stored - got.size()]);
     EXPECT_EQ(got.back(), (Stamped<float>{stamps.back(), values.back()}));
+}
+
+/// @brief it should stop at the limit of bytes when the samples are long.
+TEST(SamplesFrom, StopsAtTheLimitOfBytes) {
+    constexpr size_t stored = 70;
+    constexpr size_t length = 1 << 20;
+    auto client = new_test_client();
+    const auto [index, _] = create_indexed_pair(client);
+    synnax::channel::Channel data{
+        .name = make_unique_channel_name("text"),
+        .data_type = x::telem::STRING_T,
+        .index = index.key,
+    };
+    ASSERT_NIL(client.channels.create(data));
+    for (size_t i = 0; i < stored; i++)
+        store<std::string>(
+            client,
+            index.key,
+            data.key,
+            {at(static_cast<int>(1000 + i))},
+            {std::string(length, 'x')}
+        );
+    const auto got = stamped<std::string>(
+        ASSERT_NIL_P(
+            samples_from(client.telem, data.key, x::telem::STRING_T, at(1000))
+        ),
+        data.key
+    );
+    ASSERT_GE(got.size() * length, MOST_SAMPLE_BYTES - length);
+    ASSERT_LE(got.size() * length, MOST_SAMPLE_BYTES + length);
+    EXPECT_EQ(got.back().first, at(1000 + stored - 1));
 }
 
 /// @brief it should give the samples of a channel their own stamps when its index goes

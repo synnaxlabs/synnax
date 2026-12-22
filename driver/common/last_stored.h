@@ -154,7 +154,7 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
         .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
-        // One sample of a type such as bytes can hold a whole image.
+        // A gRPC message holds at most 4 MiB, and one text can be long.
         .chunk_size = type.is_variable() ? 1 : 1024,
     });
     if (open_err) return {x::telem::Frame(), open_err};

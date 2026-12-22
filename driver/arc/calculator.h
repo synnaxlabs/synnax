@@ -34,6 +34,7 @@
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/runtime.h"
+#include "arc/cpp/stl/join/join.h"
 #include "arc/cpp/stl/join/module.h"
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
@@ -71,6 +72,10 @@ public:
     };
 
 private:
+    // A read that stopped before the join's limit would leave the join a gap, and one
+    // that went past it would read samples that the join drops.
+    static_assert(common::MOST_SAMPLES == ::arc::stl::join::MOST);
+    static_assert(common::MOST_SAMPLE_BYTES == ::arc::stl::join::MOST_BYTES);
     std::vector<synnax::arc::Calculation> calculations;
     ::arc::runtime::Config cfg;
     Hooks hooks;

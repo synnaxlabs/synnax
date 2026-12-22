@@ -324,6 +324,23 @@ TEST(Join, TakesALoadBetweenALoadAndAPush) {
     EXPECT_EQ(got[2].values[1], 50);
 }
 
+/// @brief it should add the samples of two loads after a push, in the order of their
+/// stamps.
+TEST(Join, TakesTwoLoadsAfterAPush) {
+    auto j = live(2);
+    ASSERT_NIL(j->push(1, values({50}), stamps(0, {5})));
+    ASSERT_NIL(j->load(1, values({10}), stamps(0, {1})));
+    ASSERT_NIL(j->load(1, values({30}), stamps(1, {3})));
+    ASSERT_NIL(j->push(0, values({1, 2, 3}), stamps(0, {2, 4, 6})));
+    Output out;
+    j->next(secs(6), out);
+    const auto got = samples(out);
+    ASSERT_EQ(got.size(), 3U);
+    EXPECT_EQ(got[0].values, (std::vector<double>{1, 10}));
+    EXPECT_EQ(got[1].values, (std::vector<double>{2, 30}));
+    EXPECT_EQ(got[2].values, (std::vector<double>{3, 50}));
+}
+
 /// @brief it should do nothing for a load once the join passed the first pushed sample.
 TEST(Join, DropsALoadAfterItPassedTheInputsFirstPush) {
     auto j = live(2);

@@ -24,6 +24,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -90,7 +91,7 @@ class Node : public runtime::node::Node {
     size_t reported = 0;
     /// @brief the position of each input of the join among the node's inputs.
     std::vector<size_t> inputs;
-    /// @brief the data type of each output.
+    /// @brief the data type of each input of the join, which its output has too.
     std::vector<x::telem::DataType> types;
     size_t primary;
     /// @brief the inputs that the node can load, and the read of their stored samples.
@@ -126,11 +127,16 @@ class Node : public runtime::node::Node {
                 if (this->cfg.failed) this->cfg.failed(s.input, s.err);
                 continue;
             }
-            for (const auto &part: s.parts)
-                if (const auto err = this->join->load(s.input, part.data, part.time)) {
+            for (const auto &part: s.parts) {
+                // The store gives the channel's type, and an Arc reads some, such as
+                // JSON, as strings.
+                auto [data, err] = x::telem::convert(part.data, this->types[s.input]);
+                if (!err) err = this->join->load(s.input, data, part.time);
+                if (err) {
                     ctx.report_error(err);
                     break;
                 }
+            }
         }
     }
 
