@@ -46,8 +46,8 @@ class TestRender:
         assert page == (
             '---\ntitle: "Version 0.63 release notes"\nversion: "0.63.0"\n'
             "breakingChanges: true\n---\n\n"
-            'import { Hero } from "@/components/hero";\n'
-            'import { Video } from "@/components/media/Media";\n'
+            'import { Hero } from "@synnaxlabs/site-common/hero";\n'
+            'import { Video } from "@synnaxlabs/site-common/media/Media";\n'
             'import { Divider } from "@synnaxlabs/lyra/divider";\n'
             'import { mdxOverrides } from "@/components/mdxOverrides";\n\n'
             "export const components = mdxOverrides;\n\n"

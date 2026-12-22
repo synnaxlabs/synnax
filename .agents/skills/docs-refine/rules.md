@@ -86,8 +86,8 @@ line.
 
 - Videos stay videos. Each video has one purpose the reader needs, is zoomed out enough
   to read the UI, and follows `studio/AUTHORING.md`.
-- A block diagram uses `Diagram.Block` (`site/docs/src/components/diagram/`), never an
-  image of boxes and arrows drawn by hand.
+- A block diagram uses `Diagram.Block` (`site/common/src/diagram/`), never an image of
+  boxes and arrows drawn by hand.
 - Lists, tables, steps, code, and editions follow `design-system.md`.
 - A new component or CSS change gets a look in Chrome before the user sees it. Visual
   choices the user has not approved get one real prototype on the real page.

@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Breadcrumb as Base } from "@synnaxlabs/lyra/breadcrumb";
+import { Text } from "@synnaxlabs/site-common/text";
 import type { ReactNode } from "react";
 
-import { Text } from "@/components/text";
 import { labelOf } from "@/pages/_nav";
 
 export interface BreadcrumbProps {

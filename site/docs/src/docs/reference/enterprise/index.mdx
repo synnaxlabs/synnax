@@ -6,14 +6,14 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
 import InstallerButton from "@/components/core/InstallerButton.astro";
 import MoveCommand from "@/components/core/MoveCommand.astro";
 import VersionOutput from "@/components/core/VersionOutput.astro";
-import Step from "@/components/text/Step.astro";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 
 export const components = mdxOverrides;

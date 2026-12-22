@@ -42,8 +42,8 @@ _KEY = re.compile(r"^([A-Za-z]+):\s*(.*)$")
 _NOTE_KEYS = {"section", "topic"}
 _PAGE_KEYS = {"title", "desktopVersion"}
 _DIVIDER = "<Divider.Divider x />"
-_HEAD = """import { Hero } from "@/components/hero";
-import { Video } from "@/components/media/Media";
+_HEAD = """import { Hero } from "@synnaxlabs/site-common/hero";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { mdxOverrides } from "@/components/mdxOverrides";
 
