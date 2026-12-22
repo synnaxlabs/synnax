@@ -45,11 +45,13 @@ namespace driver::arc {
 class Calculator {
 public:
     /// @brief returns the newest stored sample of a channel at or before at and each
-    /// later one, as common::samples_from does. It runs on a thread of its own that can
-    /// outlive the calculator, so it must own everything that it uses.
+    /// later one before the stamp before, as common::samples_from does. It runs on a
+    /// thread of its own that can outlive the calculator, so it must own everything
+    /// that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
         const ::arc::runtime::state::ChannelDigest &ch,
-        x::telem::Timestamp at
+        x::telem::Timestamp at,
+        x::telem::Timestamp before
     )>;
 
     /// @brief where a calculator sends what it cannot compute.
@@ -167,17 +169,17 @@ private:
     /// thrown ones included, becomes the error of the input.
     static std::vector<::arc::stl::join::Stored> read_all(
         const ReadStored &read,
-        const std::vector<std::pair<size_t, StoredInput>> &reads,
+        const std::vector<std::pair<::arc::stl::join::Load, StoredInput>> &reads,
         const x::telem::Timestamp at
     ) {
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
-        for (const auto &[input, in]: reads) {
+        for (const auto &[load, in]: reads) {
             const auto &ch = in.channel;
             auto &s = out.emplace_back();
-            s.input = input;
+            s.input = load.input;
             try {
-                auto [frame, err] = read(ch, at);
+                auto [frame, err] = read(ch, at, load.before);
                 if (err) {
                     s.err = err;
                     continue;
@@ -256,15 +258,15 @@ private:
         };
         if (this->hooks.read)
             join_cfg.load = [read = this->hooks.read, stored](
-                                const std::vector<size_t> &loads,
+                                const std::vector<::arc::stl::join::Load> &loads,
                                 const x::telem::Timestamp at
                             ) {
                 std::promise<std::vector<::arc::stl::join::Stored>> promise;
                 auto result = promise.get_future();
-                std::vector<std::pair<size_t, StoredInput>> reads;
-                for (const auto i: loads)
-                    if (i < stored.size() && stored[i].has_value())
-                        reads.emplace_back(i, *stored[i]);
+                std::vector<std::pair<::arc::stl::join::Load, StoredInput>> reads;
+                for (const auto &load: loads)
+                    if (load.input < stored.size() && stored[load.input].has_value())
+                        reads.emplace_back(load, *stored[load.input]);
                 if (reads.empty()) {
                     promise.set_value({});
                     return result;

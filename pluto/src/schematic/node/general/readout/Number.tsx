@@ -19,6 +19,9 @@ import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { BandStrip } from "@/vis/bandStrip";
 import { Value } from "@/vis/value";
 
+// A percentage with no width of its own holds 100.
+const PERCENT = { lower: 0, upper: 100 };
+
 /** Number draws the latest sample of a numeric channel on the canvas. */
 export const Number = ({
   loading,
@@ -60,6 +63,7 @@ export const Number = ({
     notation,
     group: {
       width: inlineSize,
+      range: units === "%" ? PERCENT : undefined,
       units,
       sample: inlineSize == null ? undefined : sample,
     },
