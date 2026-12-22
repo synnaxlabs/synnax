@@ -171,9 +171,6 @@ x := 1.0
 		Entry("a call in a function body",
 			"func f() f64 {\n\treturn 'x'(1.0)\n}",
 			"cannot call non-function"),
-		Entry("the target of inline",
-			"sequence main {\n\tstage a {\n\t\tinline 'x'\n\t}\n}",
-			"cannot inline 'x', which is not a stage or sequence"),
 		Entry("the target of a transition to a stage",
 			"sequence main {\n\tstage a {\n\t\t'trig' => 'b'\n\t}\n"+
 				"\tstage b {}\n}",

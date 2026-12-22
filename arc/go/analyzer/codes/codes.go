@@ -466,12 +466,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow or inline in a module.
+	// ModuleFlow is a top-level flow in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow or inline",
-		Problem:  "A module has a top-level flow or `inline`.",
+		Message:  "a module cannot have a top-level flow",
+		Problem:  "A module has a top-level flow.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -612,13 +612,12 @@ source() -> sink()`,
 
 sensor > 10 => main()`,
 	}
-	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	// NamedFlowBody is a named stage or sequence written in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem: "A stage or sequence that is written after `inline`, after `:=`, or " +
-			"in a flow has a name.",
+		Problem:  "A stage or sequence that is written after `:=` or in a flow has a name.",
 		Example: `sequence main() {
     stage a {
         sensor -> select() -> {
@@ -735,18 +734,6 @@ sensor -> split() -> {
     }
 }`,
 	}
-	// InlineRequired is a stage or sequence that runs in place with no inline.
-	InlineRequired = diagnostics.Kind{
-		Code:     "E5018",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "missing inline",
-		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
-			"it. This is an anonymous stage or sequence, or the name of one with no " +
-			"trigger.",
-		Example: `sensor > 1 => stage {
-    1 -> valve_cmd
-}`,
-	}
 	// PartialStart is a line that names a member inside a stage.
 	PartialStart = diagnostics.Kind{
 		Code:     "E5019",
@@ -766,13 +753,16 @@ sensor -> split() -> {
 m := main()
 sensor > 10 => m.hold.watch`,
 	}
-	// DeclarationAfterStep is a variable declared after a step of its scope.
+	// DeclarationAfterStep is a variable with a value that is declared below another
+	// line.
 	DeclarationAfterStep = diagnostics.Kind{
-		Code:     "W5000",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "declare variables at the top of a stage or sequence",
-		Problem: "A stage or a sequence declares a variable after one of its " +
-			"steps. Declare each variable before the first step.",
+		Code:     "E5020",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "variable declared after other lines",
+		Problem: "A variable gets its value when its stage or sequence starts, not " +
+			"when the lines above it end. Declare it at the top, so the program " +
+			"reads in the order that it runs. In a sequence, `hf := hotfire()` is " +
+			"different. It is a step with a name, so write it where it runs.",
 		Example: `import time
 
 sequence main() {
@@ -801,6 +791,32 @@ true => main()`,
 stage drain() {
     sensor_avg -> sensor
 }`,
+	}
+	// StageHandler is a stage that goes to a parameter and to a step of that parameter.
+	StageHandler = diagnostics.Kind{
+		Code:     "W5002",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "stage ends at its first go to",
+		Problem: "A stage ends when a line such as `=> f` goes to a label, as it " +
+			"does at `next`. A line such as `=> f.pump` cannot run after that. To " +
+			"start a sequence and then go to one of its steps, write both lines at " +
+			"the top level, where lines stay active.",
+		Example: `sequence fill() {
+    stage open {
+        1 -> valve_cmd
+    }
+    stage pump {
+        0 -> valve_cmd
+    }
+}
+
+stage run(f sequence) {
+    sensor > 10 => f
+    sensor > 20 => f.pump
+}
+
+fill_a := fill()
+sensor > 5 => run(fill_a)`,
 	}
 )
 
@@ -872,8 +888,8 @@ var All = []diagnostics.Kind{
 	ChannelLimit,
 	UnsupportedChannel,
 	BodyDeclaration,
-	InlineRequired,
 	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
+	StageHandler,
 }

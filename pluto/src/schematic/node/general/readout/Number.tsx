@@ -16,6 +16,7 @@ import { CSS } from "@/css";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { BandStrip } from "@/vis/bandStrip";
 import { Value } from "@/vis/value";
 
 /** Number draws the latest sample of a numeric channel on the canvas. */
@@ -44,45 +45,55 @@ export const Number = ({
   } = rest;
   const resolve = Color.useResolve();
   const radius = Primitive.contentRadius(Theming.use());
-  // The background fills the content, whose right corners meet the units.
-  const borderRadius =
-    units.length === 0
-      ? radius
-      : { topLeft: radius, bottomLeft: radius, topRight: 0, bottomRight: 0 };
+  // The boxes are empty until the first measure, and nothing draws in an empty box.
   const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
-  // The text starts at the left of the node, and the fill covers the content. Both are
-  // empty until the first measure, and a value draws nothing in an empty box.
-  const textBox = box.construct(
-    { x: position.x, y: box.top(content) },
-    { width: inlineSize, height: box.height(content) },
-  );
-  const telem = Value.stringSource({ channel, rollingAverage, precision, notation });
-  const { width, stale } = Value.use({
+  const { ref: stripRef, box: stripBox } =
+    BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const sample = Value.numberSource({ channel, rollingAverage });
+  const { width, groupWidth, stale } = Value.use({
     aetherKey: nodeKey,
     color: resolve(textColor),
     level,
-    box: loading ? box.ZERO : textBox,
-    telem,
-    backgroundTelem: Value.backgroundTelem(
-      Value.numberSource({ channel, rollingAverage }),
-      redline,
-      resolve(fillColor),
-    ),
-    minWidth: inlineSize,
-    stalenessTimeout,
+    box: loading ? box.ZERO : content,
+    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    precision,
     notation,
-    useWidthForBackground: true,
-    valueBackgroundShift: xy.construct(box.left(content) - position.x, 0),
-    borderRadius,
+    group: {
+      width: inlineSize,
+      units,
+      sample: inlineSize == null ? undefined : sample,
+    },
+    stalenessTimeout,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <Frame
       {...rest}
       stale={stale}
       unknown={unreadable}
-      width={width}
+      width={groupWidth == null ? undefined : width}
+      minWidth={groupWidth ?? inlineSize}
       units={units}
       strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+      strip={
+        redline.bands.length > 0 ? (
+          <BandStrip.BandStrip
+            ref={stripRef}
+            aetherKey={`${nodeKey}-strip`}
+            box={loading ? box.ZERO : stripBox}
+            source={sample}
+            scale={redline}
+            stale={stale}
+            borderRadius={{
+              topLeft: 0,
+              topRight: 0,
+              bottomLeft: radius,
+              bottomRight: radius,
+            }}
+          />
+        ) : undefined
+      }
     >
       <div ref={ref} className={CSS.BE("readout", "number")} />
     </Frame>

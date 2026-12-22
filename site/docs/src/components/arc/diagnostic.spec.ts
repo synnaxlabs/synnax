@@ -32,7 +32,7 @@ describe("kinds", () => {
       "E4000",
       "E4001",
     ]);
-    expect(codes.at(-1)).toEqual("E5019");
+    expect(codes.at(-1)).toEqual("E5020");
   });
 
   it("should name the band of each kind", () => {
