@@ -123,9 +123,10 @@ var _ = Describe(
 			for i, stamp := range stamps {
 				values[i] = int64(stamp / ms)
 			}
-			series := []telem.Series{telem.NewSeries(stamps)}
-			for range keys {
-				series = append(series, telem.NewSeries(values))
+			series := make([]telem.Series, 1+len(keys))
+			series[0] = telem.NewSeries(stamps)
+			for i := range keys {
+				series[i+1] = telem.NewSeries(values)
 			}
 			return telem.MultiFrame(
 				slices.Concat([]cesium.ChannelKey{at}, keys),
