@@ -13,7 +13,7 @@ import pytest
 import synnax as sy
 
 from common import Channels, channel_name
-from conftest import ChannelStore, Client, Streamer
+from conftest import Client, Streamer
 from dispatch import READ_TIMEOUT, REFRESH, Handlers, Listener
 from log import Log
 from registry import RunnerRegistry
@@ -22,19 +22,11 @@ FIRST = "ubuntu-build-bot-i-0f44"
 SECOND = "ubuntu-build-bot-i-0a21"
 
 
-class Stored(ChannelStore):
-    def retrieve(self, name: str, /) -> sy.Channel:
-        if name not in self.stored:
-            raise sy.NotFoundError(name)
-        return self.stored[name]
-
-
 class Core(Client):
     """Retrieves channels by name and records the channels of each streamer open."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.channels: Stored = Stored()
         self.opened: list[list[str]] = []
 
     def open_streamer(self, *args: object, **kwargs: object) -> Streamer:
