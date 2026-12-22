@@ -62,15 +62,14 @@ var _ = Describe("Writer that skips late samples", func() {
 			// holds the value of each.
 			stored := func(ctx SpecContext) []telem.TimeStamp {
 				GinkgoHelper()
-				var (
-					stamps []telem.TimeStamp
-					values []int64
-				)
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock, data))
-				for _, series := range fr.Get(clock).Series {
+				times, samples := fr.Get(clock), fr.Get(data)
+				stamps := make([]telem.TimeStamp, 0, times.Len())
+				for _, series := range times.Series {
 					stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
 				}
-				for _, series := range fr.Get(data).Series {
+				values := make([]int64, 0, samples.Len())
+				for _, series := range samples.Series {
 					values = append(values, series.Unmarshal[int64]()...)
 				}
 				Expect(values).To(HaveLen(len(stamps)))

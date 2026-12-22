@@ -1159,7 +1159,7 @@ var _ = Describe("Writer", func() {
 			open(clockWriter(200, true, 5))
 			w := open(clockWriter(300, false, 5))
 			Expect(w.ClaimFor(ctx, 199, 200)).Error().
-				To(Equal(state.TakenError{Key: 5, First: 200, Last: 200}))
+				To(MatchError(state.TakenError{Key: 5, First: 200, Last: 200}))
 			Expect(w.ClaimFor(ctx, 201, 210)).To(Equal(telem.TimeStampMax))
 			Expect(w.ClaimFor(ctx, 100, 199)).To(Equal(telem.TimeStamp(200)))
 		})
