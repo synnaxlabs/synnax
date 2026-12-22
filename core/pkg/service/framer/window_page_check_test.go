@@ -106,12 +106,21 @@ var _ = Describe("Check: an average with a window in another calculation", func(
 	}
 	differences := func(got, want map[float64]float64) (lines []string) {
 		for at := 0.5; at < last; at++ {
-			if got[at] != want[at] && len(lines) < 5 {
-				lines = append(
-					lines,
-					fmt.Sprintf("%v at %v s, want %v", got[at], at, want[at]),
-				)
+			g, w := "no output", "no output"
+			if v, ok := got[at]; ok {
+				g = fmt.Sprint(v)
 			}
+			if v, ok := want[at]; ok {
+				w = fmt.Sprint(v)
+			}
+			if g != w {
+				lines = append(lines, fmt.Sprintf("%s at %v s, want %s", g, at, w))
+			}
+		}
+		if n := len(lines); n > 5 {
+			lines = append(lines[:5], fmt.Sprintf(
+				"%d stamps differ, %d outputs, want %d", n, len(got), len(want),
+			))
 		}
 		return lines
 	}
