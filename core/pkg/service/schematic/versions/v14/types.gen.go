@@ -1753,15 +1753,16 @@ type ReadoutNodeConfig struct {
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// TextColor is the color of the displayed content, a named color or a fixed color.
 	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// FillColor is the fill behind the content where no redline band paints, a named
-	// color or a fixed color. Absent paints no fill.
+	// FillColor is the fill behind the content, a named color or a fixed color. Absent
+	// paints no fill.
 	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Redline is the threshold band mapping applied to the background.
+	// Redline holds the threshold bands of a number, which a strip under it shows.
 	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
 	// Units is the unit suffix displayed after a number.
 	Units string `json:"units" msgpack:"units"`
-	// InlineSize is the width of the content in pixels, not counting the border.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	// InlineSize is the width inside the border in pixels, units included. Absent takes
+	// the width from the content and its format.
+	InlineSize *uint16 `json:"inline_size,omitzero" msgpack:"inline_size,omitempty"`
 	// Level is the typography level of the displayed content.
 	Level text.Level `json:"level" msgpack:"level"`
 }
@@ -1773,7 +1774,6 @@ func (r *ReadoutNodeConfig) SetDefaults() {
 	r.LabeledConfig.SetDefaults()
 	r.NumericTelemConfig.SetDefaults()
 	r.StalenessConfig.SetDefaults()
-	r.InlineSize = 70
 	r.Level = text.LevelH4
 }
 
@@ -1782,7 +1782,9 @@ func (r *ReadoutNodeConfig) SetDefaults() {
 func (r ReadoutNodeConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
-	v.GreaterThanEq("inline_size", r.InlineSize, 1)
+	if r.InlineSize != nil {
+		v.GreaterThanEq("inline_size", *r.InlineSize, 1)
+	}
 	v.Exec(r.LabeledConfig.Validate)
 	v.Exec(r.NumericTelemConfig.Validate)
 	v.Exec(r.StalenessConfig.Validate)
