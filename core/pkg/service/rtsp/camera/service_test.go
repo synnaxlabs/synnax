@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -851,4 +852,81 @@ var _ = Describe("Service", func() {
 			}
 		},
 	)
+
+	Describe("Hash", func() {
+		const path = "/live"
+		set := func(field string, value any) camera.Action {
+			return camera.NewSetAction(
+				camera.SetPayload{Path: []string{field}, Value: value},
+			)
+		}
+		hash := func(ctx context.Context, key *camera.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key, path)).To(Succeed())
+			return h.Sum()
+		}
+		// hashes returns the hashes of a camera that binds path before and after a.
+		hashes := func(ctx context.Context, a camera.Action) (before, after string) {
+			GinkgoHelper()
+			c := newCamera()
+			c.Reads = []camera.Read{{Key: "live", Path: path, Channel: ch}}
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			before = hash(ctx, &c.Key)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, a)).To(Succeed())
+			return before, hash(ctx, &c.Key)
+		}
+
+		It("Should read the camera, certificate, and secret tables", func() {
+			Expect(camera.HashedTables()).
+				To(ConsistOf("rtsp_camera", "certificate", "secret"))
+		})
+
+		DescribeTable("Should change with an edit to the connection or the stream",
+			func(ctx SpecContext, a camera.Action) {
+				before, after := hashes(ctx, a)
+				Expect(after).ToNot(Equal(before))
+			},
+			Entry("host", set("address", map[string]any{"host": "10.0.0.6"})),
+			Entry("login", set("auth", camera.Auth{
+				Variant: camera.UsernameAuth{Username: "viewer"},
+			})),
+			Entry("binding of the stream", set("reads", []camera.Read{})),
+		)
+
+		It("Should keep with a rename", func(ctx SpecContext) {
+			before, after := hashes(ctx, set("name", "Pad Camera"))
+			Expect(after).To(Equal(before))
+		})
+
+		It("Should keep with the binding of another stream", func(ctx SpecContext) {
+			before, after := hashes(ctx, set("reads", []camera.Read{
+				{Key: "live", Path: path, Channel: ch},
+				{Key: "other", Path: "/other", Channel: ch},
+			}))
+			Expect(after).To(Equal(before))
+		})
+
+		It("Should hash a missing camera as no camera", func(ctx SpecContext) {
+			Expect(hash(ctx, new(uuid.New()))).To(Equal(hash(ctx, nil)))
+		})
+	})
+
+	Describe("Observe", func() {
+		It("Should publish a committed camera", func(ctx SpecContext) {
+			names := make(chan string, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				ctx context.Context,
+				r gorp.TxReader[camera.Key, *camera.Camera],
+			) {
+				for change := range r {
+					names <- change.Value.Name
+				}
+			}))
+			c := newCamera()
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Eventually(names).Should(Receive(Equal(c.Name)))
+		})
+	})
 })

@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -313,12 +312,7 @@ func (f *factory) boundChannel(
 			validate.Errorf("the task names no stream"), "path",
 		)
 	}
-	var key channel.Key
-	for _, r := range cam.Reads {
-		if r.Path == cfg.Path {
-			key = r.Channel
-		}
-	}
+	key := streamChannel(cam, cfg.Path)
 	if key == 0 {
 		return 0, validate.PathedError(
 			validate.Errorf("camera %s has no channel for %s", cam.Name, cfg.Path),
@@ -332,14 +326,8 @@ func (f *factory) boundChannel(
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
-	if ch.DataType != telem.VideoT {
-		return 0, validate.PathedError(
-			validate.Errorf(
-				"channel %s holds %s, but a camera needs a %s channel",
-				ch.Name, ch.DataType, telem.VideoT,
-			),
-			"path",
-		)
+	if err := checkVideo(ch); err != nil {
+		return 0, err
 	}
 	return key, nil
 }
