@@ -188,8 +188,8 @@ describe("BandColor", () => {
 
   const create = (
     props: telem.BandColorProps,
-    value: number | string,
-  ): [telem.BandColor, telemTest.TestSource<number | string>] => {
+    value: number | bigint,
+  ): [telem.BandColor, telemTest.TestSource<number | bigint>] => {
     const t = new telem.BandColor(props);
     const source = new telemTest.TestSource(value);
     t.setSources({ source });
@@ -216,21 +216,18 @@ describe("BandColor", () => {
       expect(create({ bands: BANDS }, 10)[0].value().data).toEqual(color.TRANSPARENT);
     });
 
-    it("should paint the background for a value that is not a number", () => {
-      const bands = [{ key: "c", threshold: 0, color: red }];
-      expect(create({ bands, background: green }, "abc")[0].value().data).toEqual(
-        green,
-      );
-    });
-
-    // The display stringifier renders a missing sample as an empty string.
+    // A channel with no sample reads as NaN.
     it("should paint the background for a missing value", () => {
       const bands = [{ key: "d", threshold: 0, color: red }];
-      expect(create({ bands, background: green }, "")[0].value().data).toEqual(green);
+      expect(create({ bands, background: green }, NaN)[0].value().data).toEqual(green);
     });
 
-    it("should read a stringified value", () => {
-      expect(create({ bands: BANDS }, "1.2e2")[0].value().data).toEqual(red);
+    it("should paint the color of the band owning a bigint", () => {
+      expect(create({ bands: BANDS }, 120n)[0].value().data).toEqual(red);
+    });
+
+    it("should paint the color of the highest band for infinity", () => {
+      expect(create({ bands: BANDS }, Infinity)[0].value().data).toEqual(red);
     });
 
     it("should paint the background with no bands", () => {
