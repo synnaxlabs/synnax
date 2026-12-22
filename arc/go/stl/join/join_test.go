@@ -528,7 +528,7 @@ var _ = Describe("Join", func() {
 				cfg.Load = func(
 					_ context.Context,
 					i int,
-					at telem.TimeStamp,
+					at, _ telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
 					loads = append(loads, i)
 					return load(i, at)
@@ -572,9 +572,10 @@ var _ = Describe("Join", func() {
 					cfg.Load = func(
 						_ context.Context,
 						i int,
-						at telem.TimeStamp,
+						at, before telem.TimeStamp,
 					) (telem.Series, telem.Series, error) {
 						Expect(at).To(Equal(secs(17)))
+						Expect(before).To(Equal(secs(17)))
 						loads = append(loads, i)
 						return values(15, 16), stamps(0, 15, 16), nil
 					}

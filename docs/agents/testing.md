@@ -77,7 +77,7 @@ Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
 pnpm build:console-vite                                   # 1. build Console web assets
-cp -r console/dist/* core/pkg/console/dist/               # 2. copy into Core's embed dir
+cp -R console/dist/* core/pkg/console/dist/               # 2. copy into Core's embed dir
 cd core && go build -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                # 4. start server (in-memory)
 ./path/to/synnax start -mi --password synnax-test-password &

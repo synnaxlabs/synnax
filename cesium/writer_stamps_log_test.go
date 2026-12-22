@@ -1059,15 +1059,16 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		var reads atomic.Int64
 		fs = countFS{FS: fs, counted: dir, reads: &reads}
 		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		open(ctx, cesium.WithClock(now), cesium.WithPartSize(1),
+		watch, taken := watchHeads()
+		open(ctx, watch, cesium.WithClock(now), cesium.WithPartSize(1),
 			cesium.WithFileSizeCap(16))
 		clock, stamp := liveClock(ctx)
 		stamp(10, 11)
 		if switched {
 			Expect(clock.Sync(ctx)).To(Succeed())
-			Eventually(func() (bool, error) {
+			Eventually(func() bool {
 				now.Advance(25 * time.Hour)
-				return fs.Exists("0000000000000002.head")
+				return taken.has(2)
 			}).Should(BeTrue())
 			Expect(fs.Exists(partFile)).To(BeTrue())
 		}

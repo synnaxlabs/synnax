@@ -425,6 +425,9 @@ public:
     );
     std::pair<Node, x::errors::Error> node(const std::string &key);
     void ingest(const x::telem::Frame &frame);
+    /// @brief returns and clears the truncations that ingest recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<stl::channels::Truncation> take_truncations();
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
     /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
     /// flush_into does not count the timestamps from now through last as supplied.
