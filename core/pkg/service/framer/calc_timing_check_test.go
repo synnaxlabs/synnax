@@ -375,6 +375,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			}
 			stored := c.history(ctx, output, 0, want[len(want)-1].stamp)
 			Expect(firstDifference(stored, want)).To(BeEmpty(), "history")
+			c.expectPagesBack(ctx, output, 0, want)
 			inHistory := c.storedNumbers(ctx, output)
 			Expect(slices.Equal(
 				numbers,
@@ -765,4 +766,44 @@ func (c *useCore) storedNumbers(
 	Expect(it.Error()).To(Succeed())
 	Expect(it.Close()).To(Succeed())
 	return numbers
+}
+
+// expectPagesBack asserts that a read back of ch from the last of want gives want, the
+// outputs from the second from on, in pages of the chunk size of the read.
+func (c *useCore) expectPagesBack(
+	ctx context.Context,
+	ch channel.Channel,
+	from float64,
+	want []useOutput,
+) {
+	GinkgoHelper()
+	bounds := telem.TimeRange{
+		Start: useStamp(from),
+		End:   useStamp(want[len(want)-1].stamp) + 1,
+	}
+	for _, page := range []int{1, 10, len(want)/10 + 1} {
+		iter := MustSucceed(c.svc.OpenIterator(ctx, framer.IteratorConfig{
+			Keys: useRequest(ch), Bounds: bounds, ChunkSize: int64(page),
+		}))
+		// A small page takes many steps, so only the largest one reads all of want.
+		pages, left := 3, want
+		if page > len(want)/10 {
+			pages = len(want)
+		}
+		Expect(iter.SeekLast()).To(BeTrue())
+		for i := 0; i < pages && len(left) > 0; i++ {
+			Expect(iter.Prev(framer.IteratorAutoSpan)).
+				To(BeTrue(), "page %d of %d outputs", i, page)
+			cut := max(0, len(left)-page)
+			Expect(firstDifference(outputsOf(iter.Value(), ch, nil), left[cut:])).
+				To(BeEmpty(), "page %d of %d outputs", i, page)
+			left = left[:cut]
+		}
+		if len(left) == 0 {
+			Expect(iter.Prev(framer.IteratorAutoSpan)).
+				To(BeFalse(), "after the first output")
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+	}
 }
