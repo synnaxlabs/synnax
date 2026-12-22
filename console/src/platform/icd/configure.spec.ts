@@ -543,6 +543,27 @@ describe("planMessage", () => {
     expect(Object.values(ICD.keptChannels(plan))).toEqual([temp.key]);
   });
 
+  it("should give a stored channel to only one of two messages that both store it", async () => {
+    const prefix = uniqueName("src");
+    const temp = await client.channels.create({
+      name: `${prefix}_temp`,
+      dataType: "float64",
+    });
+    const plans = await Task.planChannels(client, (planner) =>
+      ICD.planMessages(
+        planner,
+        [createBound({ temp: 0 }), createBound({ temp: 0 })],
+        new Set(),
+        () => prefix,
+        () => ({ channels: { "/temp": temp.key } }),
+      ),
+    );
+    expect(plans.map((plan) => Object.values(ICD.keptChannels(plan)))).toEqual([
+      [temp.key],
+      [],
+    ]);
+  });
+
   it("should leave a stored virtual channel that another message writes", async () => {
     const prefix = uniqueName("src");
     const createVirtual = async (name: string) =>
