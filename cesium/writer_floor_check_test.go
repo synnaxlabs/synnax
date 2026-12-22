@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,7 +225,10 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 				stop = StartRun(db.Run)
 				got := read(db)
 				Expect(len(got)).To(BeNumerically(">=", synced), "walk %d", walk)
-				Expect(got).To(Equal(values[:len(got)]), "walk %d", walk)
+				// A crash before the first sync can leave no sample.
+				Expect(
+					slices.Equal(got, values[:len(got)]),
+				).To(BeTrue(), "walk %d", walk)
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				failed = false
