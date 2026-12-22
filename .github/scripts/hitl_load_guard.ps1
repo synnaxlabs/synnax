@@ -15,21 +15,22 @@
 param(
     [Parameter(Mandatory)]
     [ValidateSet("pause", "wait", "release")]
-    [string]$Action
+    [string]$Action,
+    # How long a wait may take.
+    [int]$Seconds = 600
 )
 
 $ErrorActionPreference = "Stop"
 
 $id = "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
 $guard = Join-Path $PSScriptRoot "hitl_load_guard.sh"
-$arguments = @()
-if ($Action -ne "wait") { $arguments = @($id) }
+$argument = if ($Action -eq "wait") { $Seconds } else { $id }
 $ssh = @(
     "ssh", "-i", "C:/hitl/keys/server2", "-o", "IdentitiesOnly=yes",
     "-o", "BatchMode=yes", "-o", "UserKnownHostsFile=C:/hitl/keys/known_hosts",
     "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
-    "synnax@10.1.10.210", "bash", "-s", "--", $Action
-) + $arguments
+    "synnax@10.1.10.210", "bash", "-s", "--", $Action, $argument
+)
 # Windows OpenSSH does not exit while its output is a pipe, so it writes to files.
 $out = New-TemporaryFile
 $err = New-TemporaryFile
