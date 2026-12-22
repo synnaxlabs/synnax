@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import Arrow from "@/components/common/Arrow.astro";
 import { Nav } from "@/components/Nav";
+import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
 import Drawer from "@synnaxlabs/site-common/Drawer.astro";
 import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
 import { contactHref } from "@/components/contact/link";
@@ -34,7 +35,7 @@ import { contactHref } from "@/components/contact/link";
                 </Button.Button>
                 <Button.Button
                     variant="filled"
-                    href="https://docs.synnaxlabs.com/releases/desktop/download"
+                    href={DOWNLOAD_URL}
                     data-event="desktop_download_clicked"
                     data-location="header"
                 >
@@ -78,25 +79,25 @@ import { contactHref } from "@/components/contact/link";
         <Flex.Box y gap="small" className="mobile-drawer-cta">
             <Button.Button
                 variant="filled"
-                size="huge"
-                level="p"
-                full="x"
-                justify="center"
-                href="https://docs.synnaxlabs.com/releases/desktop/download"
-                data-event="desktop_download_clicked"
-                data-location="drawer"
-            >
-                Download Synnax Desktop
-                <Arrow direction="down" />
-            </Button.Button>
-            <Button.Button
-                size="huge"
-                level="p"
-                full="x"
-                justify="center"
                 href={contactHref("drawer")}
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
             >
                 Talk to an engineer
+                <Arrow direction="right" />
+            </Button.Button>
+            <Button.Button
+                href={EMAIL_DOWNLOAD_URL}
+                data-event="desktop_link_emailed"
+                data-location="drawer"
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
+            >
+                Email me the download link
                 <Arrow direction="right" />
             </Button.Button>
         </Flex.Box>
