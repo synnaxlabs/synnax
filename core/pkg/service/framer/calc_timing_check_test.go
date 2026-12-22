@@ -713,8 +713,8 @@ func (l liveRule) bounds(stamp, known float64) (least, most float64) {
 	return least, most
 }
 
-// expect checks got, the outputs of one stream. resumed is true for a stream that
-// opens while the inputs send, and cut for one that closes while they do.
+// expect checks got, the outputs of one stream. resumed is true for a stream that opens
+// while the inputs send, and cut for one that closes while they do.
 func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	GinkgoHelper()
 	Expect(got).ToNot(BeEmpty())

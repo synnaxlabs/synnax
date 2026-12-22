@@ -657,8 +657,8 @@ func randomInputs(r *rand.Rand) []leadInput {
 			// The input can also have the stamps of the other on a clock of its own, as
 			// a calculation that the other leads does.
 			alone := r.IntN(2) == 0
-			// The input can also give each repeat of a stamp 1 ns after the one
-			// before, as a calculation that names the other as primary does.
+			// The input can also give each repeat of a stamp 1 ns after the one before,
+			// as a calculation that names the other as primary does.
 			apart := r.IntN(2) == 0
 			last := telem.TimeStampMin
 			for k, t := range other.stamps {
