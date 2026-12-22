@@ -77,10 +77,19 @@ var _ = Describe("Commands", Ordered, func() {
 		"modbus_write", "channels", "channel",
 		map[string]any{"type": "coil", "address": 1},
 	)
-	mqttWrite := inTask(
-		"mqtt_write", "targets", "channel",
-		map[string]any{"type": "plain", "topic": "plant/valve"},
-	)
+	mqttWrite := func(ctx context.Context, tx gorp.Tx, ch channel.Channel) error {
+		return layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+			Name: "mqtt_write",
+			Type: "mqtt_write",
+			Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
+				"key":     "a",
+				"type":    "sparkplug",
+				"group":   "plant",
+				"tag":     "valve",
+				"command": map[string]any{"type": "channel", "channel": ch.Key()},
+			}}},
+		})
+	}
 	inSetpoint := func(ctx context.Context, tx gorp.Tx, state, cmd channel.Key) error {
 		var setpoint schematic.SetpointNodeConfig
 		setpoint.SetDefaults()
