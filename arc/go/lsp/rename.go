@@ -277,9 +277,12 @@ func (s *Server) tokenRenameEdits(
 			continue
 		}
 		start := diagnostics.TokenStart(t)
-		sym, member := members[i]
+		sym, resolved := members[i]
 		var err error
-		if !member {
+		if !resolved {
+			sym, resolved = argumentParam(ctx, tokens, i, doc.IR.Symbols, doc.isBlock())
+		}
+		if !resolved {
 			sym, err = doc.findScopeAtPosition(start).ResolveName(
 				ctx,
 				parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
