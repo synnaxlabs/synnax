@@ -7,7 +7,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	nodekey "github.com/synnaxlabs/synnax/pkg/service/node"
+	nodekey "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
