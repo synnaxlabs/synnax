@@ -385,6 +385,7 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 		Expect(got[beside]).To(Equal([]int64{10, 11, 12, 13}))
 		Expect(got[data]).To(Equal([]int64{10}))
 		Expect(iter.Error()).To(MatchError(errPartRead))
+		Expect(iter.Close()).To(MatchError(errPartRead))
 		disk.fail("")
 	})
 })
