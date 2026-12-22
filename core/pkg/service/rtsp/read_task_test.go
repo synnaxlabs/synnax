@@ -211,6 +211,17 @@ var _ = Describe("Read task", func() {
 			Expect(v.next()).To(Equal(h264KeySample(4)))
 		})
 
+		It("Should skip a keyframe that lost its first slice", func(ctx SpecContext) {
+			second := append([]byte{0x65, 0x40}, bytes.Repeat([]byte{7}, 300)...)
+			_, v := read(ctx, cam.port, newFactory())
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			cam.sendWithout(0, h264Key(2), second)
+			cam.send(h264Key(3))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			Expect(v.next()).To(Equal(h264KeySample(3)))
+		})
+
 		It("Should skip a keyframe with a part that does not follow the format", func(
 			ctx SpecContext,
 		) {
@@ -345,7 +356,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should log in with the password of the camera", func(ctx SpecContext) {
 			_, v := read(
-				ctx, cam.port, newFactory(), withLogin(ctx, "viewer", "p@ss:/word"),
+				ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"),
 			)
 			cam.waitForTask()
 			cam.send(h264Key(1))
@@ -353,7 +364,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should stop after one refused login", func(ctx SpecContext) {
-			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "viewer", "wrong"))
+			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "wrong"))
 			stat := eventually(ctx, t, status.VariantError, "refused the user name")
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Description).ToNot(ContainSubstring("wrong"))
@@ -415,7 +426,11 @@ var _ = Describe("Read task", func() {
 		It("Should read a camera that sends video before it answers", func(
 			ctx SpecContext,
 		) {
-			_, v := read(ctx, newEagerCamera(h264Format(), video(100)), newFactory())
+			_, v := read(
+				ctx,
+				newEagerCamera(h264Format(), video(100), nil),
+				newFactory(),
+			)
 			Expect(v.next()).To(Equal(h264KeySample(0)))
 			for i := range byte(100) {
 				Expect(v.next()).To(Equal(h264DeltaSample(i)))
@@ -425,7 +440,13 @@ var _ = Describe("Read task", func() {
 		It("Should stop while the camera sends more than the task reads", func(
 			ctx SpecContext,
 		) {
-			_, v := read(ctx, newEagerCamera(h264Format(), video(20_000)), newFactory())
+			flood := make(chan struct{})
+			_, v := read(
+				ctx,
+				newEagerCamera(h264Format(), video(100), flood),
+				newFactory(),
+			)
+			close(flood)
 			Expect(v.next()).To(Equal(h264KeySample(0)))
 		})
 

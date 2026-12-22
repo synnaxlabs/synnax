@@ -142,8 +142,8 @@ func withUncheckedTLS(c *camera.Camera) {
 	}}}
 }
 
-// withLogin makes the camera log in as user with password.
-func withLogin(ctx context.Context, user, password string) func(*camera.Camera) {
+// withLogin makes the camera log in as viewer with password.
+func withLogin(ctx context.Context, password string) func(*camera.Camera) {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: "Camera password"},
@@ -153,7 +153,7 @@ func withLogin(ctx context.Context, user, password string) func(*camera.Camera) 
 	})).To(Succeed())
 	return func(c *camera.Camera) {
 		c.Auth = camera.Auth{Variant: camera.UsernameAuth{
-			Username: user, Password: new(s.Base().Key),
+			Username: "viewer", Password: new(s.Base().Key),
 		}}
 	}
 }

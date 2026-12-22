@@ -10,14 +10,20 @@
 package rtsp_test
 
 import (
+	"context"
 	"encoding/json/v2"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,17 +45,18 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Read config hash", func() {
-		// hashes returns the hash of a read config of livePath before and after edit
-		// changes its camera, as its stored task has it.
-		hashes := func(
+		// hashesOf returns the hash of a read config of livePath before and after
+		// change
+		// runs, as its stored task has it. Each edit applies to the camera first.
+		hashesOf := func(
 			ctx SpecContext,
-			path string,
-			value func(c camera.Camera) any,
+			change func(c camera.Camera),
+			edits ...func(*camera.Camera),
 		) (before, after string) {
 			GinkgoHelper()
-			c := createCamera(ctx, createRack(ctx), 554, withRead(
+			c := createCamera(ctx, createRack(ctx), 554, append(edits, withRead(
 				livePath, createVirtual(ctx, telem.VideoT),
-			))
+			))...)
 			cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
 			var config msgpack.EncodedJSON
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).
@@ -74,8 +81,21 @@ var _ = Describe("Service", func() {
 				return found.ConfigHash
 			}
 			before = stored()
-			editCamera(ctx, c.Key, path, value(c))
+			change(c)
 			return before, stored()
+		}
+
+		// hashes returns the hashes before and after an edit of the field of the camera
+		// at path.
+		hashes := func(
+			ctx SpecContext,
+			path string,
+			value func(c camera.Camera) any,
+		) (before, after string) {
+			GinkgoHelper()
+			return hashesOf(ctx, func(c camera.Camera) {
+				editCamera(ctx, c.Key, path, value(c))
+			})
 		}
 
 		It("Should change with the address of the camera", func(ctx SpecContext) {
@@ -97,6 +117,55 @@ var _ = Describe("Service", func() {
 		It("Should change with the login of the camera", func(ctx SpecContext) {
 			before, after := hashes(ctx, "auth", func(camera.Camera) any {
 				return camera.Auth{Variant: camera.UsernameAuth{Username: "viewer"}}
+			})
+			Expect(after).ToNot(Equal(before))
+		})
+
+		replaceSecret := func(ctx context.Context, key secret.Key, value string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Secret.NewWriter(tx).Apply(
+					ctx,
+					key,
+					secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: value},
+					),
+				)
+				return err
+			})).To(Succeed())
+		}
+
+		It("Should change with a new value of the password", func(ctx SpecContext) {
+			before, after := hashesOf(ctx, func(c camera.Camera) {
+				auth, ok := c.Auth.Variant.(camera.UsernameAuth)
+				Expect(ok).To(BeTrue())
+				replaceSecret(ctx, *auth.Password, "after")
+			}, withLogin(ctx, "before"))
+			Expect(after).ToNot(Equal(before))
+		})
+
+		It("Should change with a new value of the private key it connects with", func(
+			ctx SpecContext,
+		) {
+			pem, privateKey := certtestutil.NewPair()
+			cert := certificate.Certificate{Variant: certificate.StoredCertificate{
+				Key: uuid.New(), Name: "Camera client", Pem: pem,
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Certificate.NewWriter(tx).
+					Create(ctx, &cert, []byte(privateKey))
+			})).To(Succeed())
+			stored, ok := cert.Variant.(certificate.StoredCertificate)
+			Expect(ok).To(BeTrue())
+			before, after := hashesOf(ctx, func(camera.Camera) {
+				replaceSecret(ctx, *stored.PrivateKey, privateKey)
+			}, func(c *camera.Camera) {
+				c.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+					ServerTrust: tls.ServerTrust{
+						Variant: tls.SystemRootsServerTrust{},
+					},
+					ClientCertificate: &stored.Key,
+				}}}
 			})
 			Expect(after).ToNot(Equal(before))
 		})

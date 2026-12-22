@@ -11,6 +11,7 @@ package rtsp_test
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"net"
 	"sync"
@@ -224,12 +225,25 @@ func (c *fakeCamera) sendWithout(lost int, units ...[]byte) {
 }
 
 // newEagerCamera starts a camera for one connection that sends pkts before its answer
-// to a request to play, and returns its port.
-func newEagerCamera(f format.Format, pkts []*rtp.Packet) uint16 {
+// to a request to play, and returns its port. With flood, it waits for flood to close,
+// then sends them again and again, and never answers.
+func newEagerCamera(
+	f format.Format,
+	pkts []*rtp.Packet,
+	flood <-chan struct{},
+) uint16 {
 	GinkgoHelper()
 	desc := MustSucceed(description.Session{Medias: []*description.Media{{
 		Type: description.MediaTypeVideo, Formats: []format.Format{f},
 	}}}.Marshal())
+	// One write for all of pkts makes them arrive faster than the task reads.
+	var video bytes.Buffer
+	frames, buf := conn.NewConn(nil, &video), make([]byte, 2048)
+	for _, p := range pkts {
+		Expect(frames.WriteInterleavedFrame(
+			&base.InterleavedFrame{Payload: MustSucceed(p.Marshal())}, buf,
+		)).To(Succeed())
+	}
 	l := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
 	var g errgroup.Group
 	g.Go(func() error {
@@ -248,29 +262,23 @@ func newEagerCamera(f format.Format, pkts []*rtp.Packet) uint16 {
 				StatusCode: base.StatusOK,
 				Header:     base.Header{"CSeq": req.Header["CSeq"]},
 			}
-			switch req.Method {
-			case base.Describe:
+			if req.Method == base.Describe {
 				res.Header["Content-Type"] = base.HeaderValue{"application/sdp"}
 				res.Body = desc
-			case base.Setup:
+			}
+			if req.Method == base.Setup {
 				res.Header["Transport"] = headers.Transport{
 					Protocol:       headers.TransportProtocolTCP,
 					InterleavedIDs: &[2]int{0, 1},
 				}.Marshal()
-			case base.Play:
-				buf := make([]byte, 2048)
-				for _, p := range pkts {
-					payload, err := p.Marshal()
-					if err != nil {
-						return errors.Combine(err, nc.Close())
-					}
-					if err := c.WriteInterleavedFrame(
-						&base.InterleavedFrame{Payload: payload}, buf,
-					); err != nil {
-						return nc.Close()
-					}
+			}
+			if req.Method == base.Play && flood != nil {
+				<-flood
+			}
+			for more := req.Method == base.Play; more; more = flood != nil {
+				if _, err := nc.Write(video.Bytes()); err != nil {
+					return nc.Close()
 				}
-			default:
 			}
 			if err := c.WriteResponse(res); err != nil {
 				return nc.Close()
@@ -278,5 +286,38 @@ func newEagerCamera(f format.Format, pkts []*rtp.Packet) uint16 {
 		}
 	})
 	DeferCleanup(func() { Expect(g.Wait()).To(Succeed()) })
+	return portOf(l)
+}
+
+// newRefusingCamera starts a camera that refuses every request, and returns its port.
+func newRefusingCamera() uint16 {
+	GinkgoHelper()
+	l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+	var g errgroup.Group
+	g.Go(func() error {
+		for {
+			nc, err := l.Accept()
+			if err != nil {
+				return errors.Skip(err, net.ErrClosed)
+			}
+			c := conn.NewConn(bufio.NewReader(nc), nc)
+			if req, err := c.ReadRequest(); err == nil {
+				err = c.WriteResponse(&base.Response{
+					StatusCode: base.StatusForbidden,
+					Header:     base.Header{"CSeq": req.Header["CSeq"]},
+				})
+				if err != nil {
+					return errors.Combine(err, nc.Close())
+				}
+			}
+			if err := nc.Close(); err != nil {
+				return err
+			}
+		}
+	})
+	DeferCleanup(func() {
+		Expect(l.Close()).To(Succeed())
+		Expect(g.Wait()).To(Succeed())
+	})
 	return portOf(l)
 }

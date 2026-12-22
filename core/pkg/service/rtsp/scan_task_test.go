@@ -68,12 +68,20 @@ var _ = Describe("Scan task", func() {
 			To(HavePrefix("The connection to the camera at 127.0.0.1:"))
 	})
 
+	It("Should report a camera that refuses the request as connected", func(
+		ctx SpecContext,
+	) {
+		c := createCamera(ctx, createRack(ctx), newRefusingCamera())
+		scan(ctx, c)
+		expectStatus(ctx, c, true)
+	})
+
 	It("Should never send a login", func(ctx SpecContext) {
 		cam := newCamera(cameraConfig{
 			format: h264Format(), user: "viewer", password: "secret",
 		})
 		c := createCamera(
-			ctx, createRack(ctx), cam.port, withLogin(ctx, "viewer", "wrong"),
+			ctx, createRack(ctx), cam.port, withLogin(ctx, "wrong"),
 		)
 		scan(ctx, c)
 		expectStatus(ctx, c, true)
