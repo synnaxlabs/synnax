@@ -12,6 +12,7 @@ import { aether } from "@synnaxlabs/pluto/ether";
 import { box } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -49,10 +50,17 @@ class LegendStub extends aether.Leaf<typeof legendStateZ> {
   }
 }
 
+// The mosaic hosts a tab in a positioned box, which the legend measures its place from.
+const Tab = (): ReactElement => (
+  <div style={{ position: "fixed", left: 0, top: 0, width: 1000, height: 600 }}>
+    <Content />
+  </div>
+);
+
 const renderLegend = async (
   sessionState: Partial<Session.Schematic.State>,
 ): Promise<box.Box> => {
-  await renderSchematic(Content, {
+  await renderSchematic(Tab, {
     schematic: {
       nodes: [
         schematic.nodeZ.parse({
