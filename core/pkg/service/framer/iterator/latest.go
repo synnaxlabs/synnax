@@ -430,8 +430,7 @@ func joined(series []telem.Series) []telem.Series {
 		}
 	}
 	// The domains of the clock of a calculation are hashes, and a write of older
-	// samples
-	// makes a domain with a higher alignment, so domains do not follow time.
+	// samples makes a domain with a higher alignment, so domains do not follow time.
 	slices.SortStableFunc(out, func(a, b telem.Series) int {
 		return cmp.Compare(a.TimeRange.Start, b.TimeRange.Start)
 	})
