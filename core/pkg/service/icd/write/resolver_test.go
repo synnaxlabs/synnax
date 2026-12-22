@@ -474,6 +474,40 @@ var _ = Describe("Resolver", func() {
 					`message: message Command: header name "X Key" must be a `+
 						"token, with no spaces or separators",
 				),
+				Entry("two headers of one name",
+					command(
+						"/units",
+						icd.HTTPParameter{
+							Key:      uuid.New(),
+							Name:     "X-A",
+							Location: icd.HTTPParameterLocationHeader,
+							Default:  new("1"),
+						},
+						icd.HTTPParameter{
+							Key:      uuid.New(),
+							Name:     "X-A",
+							Location: icd.HTTPParameterLocationHeader,
+							Default:  new("2"),
+						},
+					),
+					[]icd.WriteBinding{bind(temp)},
+					`message: message Command: duplicate header "X-A"`,
+				),
+				Entry("a path parameter that the path does not hold",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "unit",
+						Location: icd.HTTPParameterLocationPath,
+						Default:  new("pump-1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: the path does not hold {unit}",
+				),
+				Entry("a name in the path that names no path parameter",
+					command("/units/{unit}"),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: {unit} names no path parameter",
+				),
 				Entry("an empty default of a header",
 					command("/units", icd.HTTPParameter{
 						Key:      uuid.New(),
@@ -518,6 +552,12 @@ var _ = Describe("Resolver", func() {
 					[]icd.WriteBinding{bind(temp), valueOf(unit.Key, str(""))},
 					"bindings.1.value: path parameter unit needs a value that is "+
 						"not empty",
+				),
+				Entry("a path parameter value that is a dot segment",
+					cmd,
+					[]icd.WriteBinding{bind(temp), valueOf(unit.Key, str(".."))},
+					`bindings.1.value: path parameter value ".." is a dot segment, `+
+						"which the path drops",
 				),
 				Entry("a header value with a line break",
 					cmd,

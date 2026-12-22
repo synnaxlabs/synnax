@@ -20,11 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -189,6 +191,42 @@ var _ = Describe("ResolveWriteConfig", func() {
 			},
 		}))
 	})
+
+	It("Should percent-encode each brace of a path, which named no path parameter",
+		func(ctx SpecContext) {
+			old := storedWriteConfig()
+			old.Endpoints[0].Path = "/setpoint/{id}"
+			ic, _, notes := resolveWrite(ctx, old, setpoint)
+			Expect(ic.Messages[0].HTTP.Path).To(Equal("/setpoint/%7Bid%7D"))
+			Expect(icd.CheckHTTPNames(*ic.Messages[0].HTTP)).To(BeEmpty())
+			Expect(notes).To(HaveKeyWithValue(
+				"endpoints.0.path",
+				"each brace was percent-encoded, because a name in braces is a "+
+					"path parameter",
+			))
+		},
+	)
+
+	DescribeTable("Should refuse a write request whose method v5 removed",
+		func(ctx SpecContext, method v4.Method) {
+			old := storedWriteConfig()
+			old.Endpoints[1].Method = method
+			cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
+			Expect(v5.ResolveWriteConfig(
+				ctx, nil, channelsOf(setpoint), "Plant", &cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(string, string) {},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"endpoints.1.method: invalid method: "+string(method),
+				),
+			))
+			Expect(cfg.Inline).ToNot(BeNil())
+		},
+		Entry("TRACE", v4.MethodTrace),
+		Entry("CONNECT", v4.MethodConnect),
+	)
 
 	It("Should fail for a staged endpoint that the config does not hold",
 		func(ctx SpecContext) {

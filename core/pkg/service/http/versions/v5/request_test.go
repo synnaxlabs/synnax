@@ -23,6 +23,7 @@ import (
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // parameter is an open parameter of a request and the value that its endpoint binds.
@@ -250,6 +251,49 @@ var _ = Describe("Request lift", func() {
 		},
 		Entry("a name with no value", "/now?pretty"),
 		Entry("a repeated name", "/now?a=1&a=2"),
+	)
+
+	DescribeTable("Should refuse a read request whose method v5 removed",
+		func(ctx SpecContext, method v4.Method) {
+			cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{
+				Endpoints: []v4.ReadEndpoint{{
+					Key:    "ep",
+					Method: method,
+					Path:   "/a",
+					Fields: []v4.ReadField{field("p", 7, "/p")},
+				}},
+			}))
+			Expect(v5.ResolveReadConfig(
+				ctx, nil, channelsOf(nil), "Plant", &cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(string, string) {},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"endpoints.0.method: invalid method: "+string(method),
+				),
+			))
+			Expect(cfg.Inline).ToNot(BeNil())
+		},
+		Entry("TRACE", v4.MethodTrace),
+		Entry("CONNECT", v4.MethodConnect),
+	)
+
+	It("Should percent-encode each brace of a path, which named no path parameter",
+		func(ctx SpecContext) {
+			request, _, _, notes := liftRead(ctx, v4.ReadEndpoint{
+				Method: v4.MethodGet,
+				Path:   "/items/{id}",
+			})
+			Expect(request.HTTP.Path).To(Equal("/items/%7Bid%7D"))
+			Expect(request.HTTP.Parameters).To(BeEmpty())
+			Expect(request.Name).To(Equal("GET /items/%7Bid%7D"))
+			Expect(notes).To(HaveKeyWithValue(
+				"endpoints.0.path",
+				"each brace was percent-encoded, because a name in braces is a "+
+					"path parameter",
+			))
+		},
 	)
 
 	It("Should make a method that is not valid GET, as the Driver sent it",

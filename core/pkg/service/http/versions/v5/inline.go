@@ -104,7 +104,9 @@ func ResolveReadConfig(
 			queryParams: e.QueryParams,
 			body:        e.Body,
 		}
-		r.prepareRead(paths[i], note)
+		if err = r.prepareRead(paths[i], note); err != nil {
+			return icdv1.ICD{}, false, err
+		}
 		requestName := icdv0.UniqueName(names, r.requestName())
 		msg.Name = icdv0.UniqueName(names, r.requestName()+" response")
 		lifted.Messages[i] = msg

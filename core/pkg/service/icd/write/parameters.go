@@ -95,7 +95,8 @@ func refuseParameters(
 
 // checkRequest passes to report, at the message key, an error for a path of the HTTP
 // request of msg that holds a query, a fragment, or whitespace, for a parameter with
-// no name, and for a header name that is not a token.
+// no name, for a header name that is not a token, and for each problem of the names
+// that icd.CheckHTTPNames finds.
 func checkRequest(msg icd.Message, report report) error {
 	request := []string{"message"}
 	if err := icd.CheckHTTPPath(msg.HTTP.Path); err != nil {
@@ -120,6 +121,14 @@ func checkRequest(msg icd.Message, report report) error {
 			continue
 		}
 		if err = report(request, err); err != nil {
+			return err
+		}
+	}
+	for _, p := range icd.CheckHTTPNames(*msg.HTTP) {
+		if err := report(
+			request,
+			errors.Wrapf(p.Err, "message %s", msg.Name),
+		); err != nil {
 			return err
 		}
 	}
@@ -210,8 +219,8 @@ func checkDefaults(msg icd.Message, valued set.Set[icd.FieldKey], report report)
 }
 
 // checkParameterValue returns a validation error when value cannot be the value of p:
-// an empty value of a header or a path parameter, or a header value with a control
-// character other than a space or a tab.
+// an empty value of a header or a path parameter, a header value with a control
+// character other than a space or a tab, or a path parameter value of . or ...
 func checkParameterValue(p icd.HTTPParameter, value string) error {
 	if value == "" && p.Location != icd.HTTPParameterLocationQuery {
 		return validate.Errorf(
@@ -219,8 +228,11 @@ func checkParameterValue(p icd.HTTPParameter, value string) error {
 			parameterNouns[p.Location], p.Name,
 		)
 	}
-	if p.Location != icd.HTTPParameterLocationHeader {
-		return nil
+	switch p.Location {
+	case icd.HTTPParameterLocationHeader:
+		return icd.CheckHeaderValue(value)
+	case icd.HTTPParameterLocationPath:
+		return icd.CheckPathValue(value)
 	}
-	return icd.CheckHeaderValue(value)
+	return nil
 }

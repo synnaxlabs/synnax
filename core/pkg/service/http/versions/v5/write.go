@@ -81,7 +81,9 @@ func ResolveWriteConfig(
 			headers:     e.Headers,
 			queryParams: e.QueryParams,
 		}
-		r.repair(true, path, note)
+		if err = r.repair(true, path, note); err != nil {
+			return icd.ICD{}, false, err
+		}
 		msg, write, err := icd.LiftWrite(
 			ctx,
 			inlineWrite(e, r.requestName(), path, note),

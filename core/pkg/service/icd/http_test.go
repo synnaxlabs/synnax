@@ -10,6 +10,8 @@
 package icd_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -86,6 +88,91 @@ var _ = Describe("HTTP checks", func() {
 			},
 			Entry("a line break", "a\r\nb"),
 			Entry("a null", "a\x00b"),
+		)
+	})
+
+	Describe("CheckPathValue", func() {
+		DescribeTable("Should accept a value that is not a dot segment",
+			func(value string) { Expect(icd.CheckPathValue(value)).To(Succeed()) },
+			Entry("a name", "pump-1"),
+			Entry("three dots", "..."),
+			Entry("a dot in a name", "v1.2"),
+		)
+
+		DescribeTable("Should refuse a dot segment",
+			func(value string) {
+				refused(
+					icd.CheckPathValue(value),
+					"path parameter value \""+value+"\" is a dot segment, which the "+
+						"path drops",
+				)
+			},
+			Entry("one dot", "."),
+			Entry("two dots", ".."),
+		)
+	})
+
+	Describe("CheckHTTPNames", func() {
+		parameter := func(name string, l icd.HTTPParameterLocation) icd.HTTPParameter {
+			return icd.HTTPParameter{Name: name, Location: l}
+		}
+		header := icd.HTTPParameterLocationHeader
+		query := icd.HTTPParameterLocationQuery
+		path := icd.HTTPParameterLocationPath
+
+		It("Should find no problem in names that each location holds once", func() {
+			Expect(icd.CheckHTTPNames(icd.HTTPRequest{
+				Path: "/units/{unit}",
+				Parameters: []icd.HTTPParameter{
+					parameter("unit", path),
+					parameter("unit", query),
+					parameter("Unit", header),
+					parameter("", header),
+					parameter("", header),
+				},
+			})).To(BeEmpty())
+		})
+
+		DescribeTable("Should find each problem of the names at its path",
+			func(r icd.HTTPRequest, at, message string) {
+				problems := icd.CheckHTTPNames(r)
+				Expect(problems).To(HaveLen(1))
+				Expect(strings.Join(problems[0].Path, ".")).To(Equal(at))
+				refused(problems[0].Err, message)
+			},
+			Entry(
+				"a name that an earlier parameter of its location holds",
+				icd.HTTPRequest{Parameters: []icd.HTTPParameter{
+					parameter("X-A", header),
+					parameter("X-A", header),
+				}},
+				"parameters.1.name",
+				`duplicate header "X-A"`,
+			),
+			Entry(
+				"a path parameter that the path does not hold",
+				icd.HTTPRequest{
+					Path:       "/units",
+					Parameters: []icd.HTTPParameter{parameter("unit", path)},
+				},
+				"parameters.0.name",
+				"the path does not hold {unit}",
+			),
+			Entry(
+				"a path parameter that the path holds twice",
+				icd.HTTPRequest{
+					Path:       "/{unit}/{unit}",
+					Parameters: []icd.HTTPParameter{parameter("unit", path)},
+				},
+				"parameters.0.name",
+				"the path holds {unit} more than once",
+			),
+			Entry(
+				"a name in the path that names no path parameter",
+				icd.HTTPRequest{Path: "/units/{unit}/{unit}"},
+				"path",
+				"{unit} names no path parameter",
+			),
 		)
 	})
 })

@@ -266,6 +266,26 @@ describe("HTTP.Task.Request", () => {
       expect(Request.parseBody(held.value, "not json")).toHaveProperty("error");
     });
 
+    it("should give and keep {} for a JSON body with no fields", () => {
+      const empty = icd.payloadZ.parse({ format: "json" });
+      expect(Request.bodyText(empty)).toBe("{}");
+      const kept = Request.parseBody(empty, "{}");
+      if (!("value" in kept)) throw new Error(kept.error);
+      expect(kept.value).toMatchObject({ format: "json", fields: [] });
+      const typed = Request.parseBody(none, "{ }");
+      if (!("value" in typed)) throw new Error(typed.error);
+      expect(typed.value).toMatchObject({ format: "json", fields: [] });
+    });
+
+    it("should keep the whitespace of a text body", () => {
+      const parsed = Request.parseBody(none, " MEAS:VOLT?\n");
+      if (!("value" in parsed)) throw new Error(parsed.error);
+      expect(parsed.value).toMatchObject({ format: "text", prefix: " MEAS:VOLT?\n" });
+      const cleared = Request.parseBody(parsed.value, " \n");
+      if (!("value" in cleared)) throw new Error(cleared.error);
+      expect(cleared.value).toMatchObject({ format: "text", prefix: "", fields: [] });
+    });
+
     it("should give no text for a body that a user cannot type", () => {
       const open = icd.payloadZ.parse({
         format: "json",

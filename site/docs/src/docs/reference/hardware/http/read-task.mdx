@@ -376,17 +376,35 @@ Give each endpoint its own channels and its own index channel.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"endpoint ... reads no messages. Open the task and pick a message for it."}>
+<Problem.Item message={"An endpoint sends no request. Open the task and pick a request for it."}>
 <Problem.Cause>
 
-The endpoint reads no ICD message. Code for an earlier version of Synnax sets `fields`,
-`method`, or `path` on an endpoint instead, and Synnax ignores those fields.
+The endpoint reads no ICD, or it reads one but names no request message. Code for an
+earlier version of Synnax sets `fields`, `method`, or `path` on an endpoint instead, and
+Synnax ignores those fields. When the endpoint reads an ICD, the Core also does not save
+the task, with the error `endpoints.N.request: required for an enabled endpoint`.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Create an ICD with a request and a reply, then set `icd`, `request`, and `messages` of
-the endpoint, as the [examples](#create-an-http-read-task) do.
+the endpoint, as the [examples](#create-an-http-read-task) do. In the Console, select
+the endpoint and click **Add request**, or **Add message** when it reads no ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"endpoint ... reads no messages. Open the task and pick a message for it."}>
+<Problem.Cause>
+
+The endpoint sends a request, but it reads no message of its ICD.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `messages` of the endpoint to the replies of its request, as the
+[examples](#create-an-http-read-task) do. In the Console, select the endpoint and click
+**Add message**.
 
 </Problem.Fix>
 </Problem.Item>

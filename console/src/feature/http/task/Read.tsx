@@ -332,6 +332,8 @@ interface EndpointDetailsProps {
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
   onAddMessage: () => void;
+  /** Makes an endpoint that reads an ICD and sends no request send a new one. */
+  onAddRequest: () => void;
   /** Adds fields from the response of the endpoint, when it reads an ICD. */
   onAddData: () => void;
   /** Reads a message of an ICD instead of the one message that the endpoint reads. */
@@ -351,6 +353,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
   device,
   onAddField,
   onAddMessage,
+  onAddRequest,
   onAddData,
   onFormatChange,
   onFormatCreate,
@@ -375,6 +378,12 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
               <>
                 {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
+                )}
+                {icdKey != null && request == null && (
+                  <Button.Button variant="text" size="small" onClick={onAddRequest}>
+                    <Icon.Add />
+                    Add request
+                  </Button.Button>
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
                   <Icon.Add />
@@ -597,6 +606,26 @@ const Endpoints: FC<EndpointsProps> = ({
     runAdd(async () => ctx.set(path, await withMessage(ep)), "Failed to add message");
   };
 
+  /**
+   * Makes an endpoint that reads an ICD and sends no request send a new request
+   * message, which each message that the endpoint reads answers. The request goes
+   * before the first message that the endpoint reads.
+   */
+  const handleAddRequest = (key: string) => {
+    const path = root.config.endpoints[key];
+    const ep = ctx.get(path).value;
+    if (!readsICD(ep) || ep.request != null) return;
+    const format = ICD.formatOf(formats, ep.icd);
+    const held = format.value().messages;
+    const replies = ep.messages.map(({ message }) => message);
+    const request = createRequest(httpOf(undefined), held, replies);
+    const first = held.findIndex(({ key: k }) => replies.includes(k));
+    // An absent key puts the request first.
+    const after = first < 0 ? held.at(-1)?.key : held[first - 1]?.key;
+    format.insert(PICD.formPath.messages, request, after);
+    ctx.set(path.request, { message: request.key, bindings: [] });
+  };
+
   const addData = useAddData();
 
   /**
@@ -750,6 +779,7 @@ const Endpoints: FC<EndpointsProps> = ({
         device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
+        onAddRequest={() => handleAddRequest(ep.key)}
         onAddData={() => handleAddData(ep.key)}
         onFormatChange={(icdKey, message) => {
           setMessage(ep.key, icdKey, message);

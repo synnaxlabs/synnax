@@ -60,7 +60,7 @@ const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement
   const [refused, setRefused] = useState<{ text: string; error: string } | null>(null);
   const handleChange = (text: string) => {
     setRefused(null);
-    const parsed = parseBody(payload, text.trim());
+    const parsed = parseBody(payload, text);
     if ("error" in parsed) setRefused({ text, error: parsed.error });
     else onChange(parsed.value);
   };

@@ -520,6 +520,36 @@ describe("Read", () => {
     });
   });
 
+  it("should add a request to an endpoint that reads an ICD and sends none", async () => {
+    const reply: icd.Message = {
+      key: uuid.create(),
+      name: "Data",
+      payload: { format: "json", fields: [] },
+      replies: [],
+    };
+    const format = await client.icds.create({
+      name: uniqueName("format"),
+      messages: [reply],
+    });
+    const ep: HTTP.Task.ReadEndpoint = {
+      ...http.readEndpointZ.parse({ key: "ep1", disabled: true }),
+      icd: format.key,
+      messages: [icd.readMessageZ.parse({ message: reply.key })],
+    };
+    const { draft } = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add request" }));
+    await waitFor(async () => {
+      const { messages } = await client.icds.retrieve(format.key);
+      expect(messages.map(({ name }) => name)).toEqual(["GET", "Data"]);
+      expect(messages[0].http).toMatchObject({ method: "GET", path: "" });
+      expect(messages[0].replies).toEqual([reply.key]);
+      const [{ request }] = await retrieveEndpoints(draft.key);
+      expect(request).toEqual({ message: messages[0].key, bindings: [] });
+    });
+    expect(screen.queryByRole("button", { name: "Add request" })).toBeNull();
+  });
+
   it("should add a message from the context menu of an endpoint", async () => {
     const { draft } = await renderWithServer([
       await createEndpoint({ key: "ep1", path: "/a" }),

@@ -68,6 +68,62 @@ func CheckHeaderValue(value string) error {
 	)
 }
 
+// CheckHTTPNames returns a problem, at its path in r, for each parameter of r whose
+// name an earlier parameter of its location holds, each path parameter that the path
+// of r does not name once, and each name in the path of r that names no path
+// parameter. A parameter with no name gets none of these problems.
+func CheckHTTPNames(r HTTPRequest) []validate.PathError {
+	var problems []validate.PathError
+	add := func(path []string, format string, args ...any) {
+		problems = append(problems, validate.PathError{
+			Path: path,
+			Err:  validate.Errorf(format, args...),
+		})
+	}
+	inPath := lo.CountValues(pathNames(r.Path))
+	names := make(map[HTTPParameterLocation]set.Set[string], len(parameterNouns))
+	for l := range parameterNouns {
+		names[l] = make(set.Set[string])
+	}
+	for j, p := range r.Parameters {
+		at := []string{"parameters", strconv.Itoa(j), "name"}
+		switch {
+		case p.Name == "":
+			continue
+		case names[p.Location] != nil && names[p.Location].Contains(p.Name):
+			add(at, "duplicate %s %q", parameterNouns[p.Location], p.Name)
+		case p.Location == HTTPParameterLocationPath && inPath[p.Name] == 0:
+			add(at, "the path does not hold {%s}", p.Name)
+		case p.Location == HTTPParameterLocationPath && inPath[p.Name] > 1:
+			add(at, "the path holds {%s} more than once", p.Name)
+		}
+		if names[p.Location] != nil {
+			names[p.Location].Add(p.Name)
+		}
+	}
+	reported := make(set.Set[string])
+	for _, name := range pathNames(r.Path) {
+		if names[HTTPParameterLocationPath].Contains(name) || reported.Contains(name) {
+			continue
+		}
+		reported.Add(name)
+		add([]string{"path"}, "{%s} names no path parameter", name)
+	}
+	return problems
+}
+
+// CheckPathValue returns a validation error when value, the value of a path parameter,
+// is . or .., which a client or a server removes from the path as a dot segment.
+func CheckPathValue(value string) error {
+	if value != "." && value != ".." {
+		return nil
+	}
+	return validate.Errorf(
+		"path parameter value %q is a dot segment, which the path drops",
+		value,
+	)
+}
+
 // sendsBody reports whether a request of method m sends a body. A GET, HEAD, or DELETE
 // request sends none.
 func sendsBody(m http.Method) bool {
@@ -110,48 +166,28 @@ func (c *checker) checkHTTP(path []string, m Message) {
 	if err := CheckHTTPPath(r.Path); err != nil {
 		c.add(pathOf(path, "path"), err)
 	}
-	inPath := lo.CountValues(pathNames(r.Path))
 	keys := set.New(lo.Map(
 		m.Payload.FieldBases(),
 		func(b BaseField, _ int) FieldKey { return b.Key },
 	)...)
-	names := make(map[HTTPParameterLocation]set.Set[string], len(parameterNouns))
-	for l := range parameterNouns {
-		names[l] = make(set.Set[string])
-	}
 	for j, p := range r.Parameters {
 		at := pathOf(path, "parameters", strconv.Itoa(j))
 		if p.Key != uuid.Nil() && keys.Contains(p.Key) {
 			c.addf(pathOf(at, "key"), "duplicate field key %s", p.Key)
 		}
 		keys.Add(p.Key)
-		noun := parameterNouns[p.Location]
 		switch {
 		case p.Name == "":
 			c.addf(pathOf(at, "name"), "name is required")
-		case names[p.Location] != nil && names[p.Location].Contains(p.Name):
-			c.addf(pathOf(at, "name"), "duplicate %s %q", noun, p.Name)
 		case p.Location == HTTPParameterLocationHeader:
 			if err := CheckHeaderName(p.Name); err != nil {
 				c.add(pathOf(at, "name"), err)
 			}
-		case p.Location == HTTPParameterLocationPath && inPath[p.Name] == 0:
-			c.addf(pathOf(at, "name"), "the path does not hold {%s}", p.Name)
-		case p.Location == HTTPParameterLocationPath && inPath[p.Name] > 1:
-			c.addf(pathOf(at, "name"), "the path holds {%s} more than once", p.Name)
-		}
-		if names[p.Location] != nil {
-			names[p.Location].Add(p.Name)
 		}
 		c.checkParameterDefault(pathOf(at, "default"), p)
 	}
-	reported := make(set.Set[string])
-	for _, name := range pathNames(r.Path) {
-		if names[HTTPParameterLocationPath].Contains(name) || reported.Contains(name) {
-			continue
-		}
-		reported.Add(name)
-		c.addf(pathOf(path, "path"), "{%s} names no path parameter", name)
+	for _, p := range CheckHTTPNames(r) {
+		c.add(pathOf(path, p.Path...), p.Err)
 	}
 	if !sendsBody(r.Method) && !emptyBody(m.Payload) {
 		c.addf(
@@ -172,10 +208,14 @@ func (c *checker) checkParameterDefault(path []string, p HTTPParameter) {
 		c.addf(path, "default of a %s must not be empty", parameterNouns[p.Location])
 		return
 	}
-	if p.Location != HTTPParameterLocationHeader {
-		return
+	var err error
+	switch p.Location {
+	case HTTPParameterLocationHeader:
+		err = CheckHeaderValue(*p.Default)
+	case HTTPParameterLocationPath:
+		err = CheckPathValue(*p.Default)
 	}
-	if err := CheckHeaderValue(*p.Default); err != nil {
+	if err != nil {
 		c.add(path, err)
 	}
 }

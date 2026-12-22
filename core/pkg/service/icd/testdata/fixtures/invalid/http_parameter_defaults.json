@@ -1,5 +1,5 @@
 {
-  "description": "A header has an empty default, another header has a default with a line break, a path parameter has an empty default, and a parameter has the key of a field.",
+  "description": "A header has an empty default, another header has a default with a line break, a path parameter has an empty default, another path parameter has a default that is a dot segment, and a parameter has the key of a field.",
   "codec_rejects": false,
   "problems": [
     {
@@ -17,6 +17,10 @@
     {
       "path": "messages.0.http.parameters.3.key",
       "message": "duplicate field key 00000000-0000-4000-8000-00000000000a"
+    },
+    {
+      "path": "messages.0.http.parameters.4.default",
+      "message": "path parameter value \"..\" is a dot segment, which the path drops"
     }
   ],
   "icd": {
@@ -25,7 +29,7 @@
     "messages": [
       {
         "key": "00000000-0000-4000-8000-000000000001",
-        "name": "POST /units/{unit}",
+        "name": "POST /units/{unit}/{id}",
         "payload": {
           "format": "json",
           "fields": [
@@ -43,7 +47,7 @@
         },
         "http": {
           "method": "POST",
-          "path": "/units/{unit}",
+          "path": "/units/{unit}/{id}",
           "parameters": [
             {
               "key": "00000000-0000-4000-8000-000000000010",
@@ -67,6 +71,12 @@
               "key": "00000000-0000-4000-8000-00000000000a",
               "name": "q",
               "location": "query"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000013",
+              "name": "id",
+              "location": "path",
+              "default": ".."
             }
           ],
           "idempotent": false

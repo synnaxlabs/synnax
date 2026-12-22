@@ -113,12 +113,17 @@ var legacyDiscarded = map[string]set.Set[string]{
 	// Digital channels carried a type tag with one possible value.
 	"ni_digital_read":  set.New("type"),
 	"ni_digital_write": set.New("type"),
-	// The fields and index of each endpoint move into a message of a new ICD, which
-	// the golden freezes.
-	"http_read": set.New("fields", "index"),
-	// The channel and fields of each endpoint move into a message of a new ICD, which
-	// the golden freezes.
-	"http_write": set.New("channel", "fields"),
+	// The fields and index of each endpoint move into a message of a new ICD, and its
+	// request moves into the request message, which the golden freezes.
+	"http_read": set.New(
+		"fields", "index", "method", "path", "headers", "query_params", "body",
+	),
+	// The channel and fields of each endpoint move into a message of a new ICD, and
+	// its request moves into the HTTP request of that message, which the golden
+	// freezes.
+	"http_write": set.New(
+		"channel", "fields", "method", "path", "headers", "query_params", "idempotent",
+	),
 	// The records of a read move into the messages of a new ICD, and its topic becomes
 	// a topic of the config.
 	"kafka_read": set.New("records", "topic"),
@@ -944,7 +949,11 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 	}
 
 	// revealICD returns ep with the key of its ICD, and the message and field keys of
-	// its write or each read, swapped for their names in the ICD that the import made.
+	// its write, its request, and each read, swapped for their names in the ICD that
+	// the import made. A message that sends an HTTP request also shows that request,
+	// and a request of a read shows its payload, with each key swapped for its name. So
+	// the golden freezes the method, path, parameters, and body that the import moved
+	// into the ICD.
 	revealICD := func(ctx context.Context, ep map[string]any) map[string]any {
 		GinkgoHelper()
 		var ic icd.ICD
@@ -952,12 +961,51 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Where(icd.MatchKeys(uuid.MustParse(as[string](ep["icd"])))).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
+		var messages []any
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(ic.Messages)), &messages)).
+			To(Succeed())
+		// Each message, field, and HTTP parameter is an object with a key and a name.
 		names := make(map[string]string)
-		for _, m := range ic.Messages {
-			names[m.Key.String()] = m.Name
-			for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
-				names[f.Base().Key.String()] = f.Base().Name
+		var collect func(v any)
+		collect = func(v any) {
+			switch v := v.(type) {
+			case map[string]any:
+				key, hasKey := v["key"].(string)
+				n, hasName := v["name"].(string)
+				if hasKey && hasName {
+					names[key] = n
+				}
+				for _, e := range v {
+					collect(e)
+				}
+			case []any:
+				for _, e := range v {
+					collect(e)
+				}
 			}
+		}
+		collect(messages)
+		var swap func(v any) any
+		swap = func(v any) any {
+			switch v := v.(type) {
+			case string:
+				if n, ok := names[v]; ok {
+					return n
+				}
+			case map[string]any:
+				swapped := make(map[string]any, len(v))
+				for k, e := range v {
+					swapped[k] = swap(e)
+				}
+				return swapped
+			case []any:
+				swapped := make([]any, len(v))
+				for i, e := range v {
+					swapped[i] = swap(e)
+				}
+				return swapped
+			}
+			return v
 		}
 		name := func(key any) string {
 			GinkgoHelper()
@@ -965,9 +1013,20 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Expect(ok).To(BeTrue(), "key %v is not in ICD %s", key, ic.Name)
 			return n
 		}
+		find := func(key any) map[string]any {
+			GinkgoHelper()
+			at := slices.IndexFunc(messages, func(m any) bool {
+				return as[map[string]any](m)["key"] == key
+			})
+			Expect(at).ToNot(Equal(-1), "message %v is not in ICD %s", key, ic.Name)
+			return as[map[string]any](messages[at])
+		}
 		revealMessage := func(m any) map[string]any {
 			GinkgoHelper()
 			revealed := maps.Clone(as[map[string]any](m))
+			if request := find(revealed["message"])["http"]; request != nil {
+				revealed["http"] = swap(request)
+			}
 			revealed["message"] = name(revealed["message"])
 			if t, ok := revealed["time"]; ok {
 				revealed["time"] = name(t)
@@ -987,6 +1046,12 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		if write, ok := ep["message"]; ok {
 			revealed["message"] = revealMessage(write)
 			return revealed
+		}
+		if request, ok := ep["request"]; ok {
+			revealedRequest := revealMessage(request)
+			key := as[map[string]any](request)["message"]
+			revealedRequest["payload"] = swap(find(key)["payload"])
+			revealed["request"] = revealedRequest
 		}
 		reads := as[[]any](ep["messages"])
 		revealedReads := make([]any, len(reads))
@@ -1313,6 +1378,11 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Exec(ctx, db)).To(Succeed())
 			var mode icd.JSONField
 			for _, m := range ic.Messages {
+				// A request message sends the request, which can be text, and the
+				// replies are JSON.
+				if m.HTTP != nil {
+					continue
+				}
 				for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
 					if f.Base().Name == "fixture_http_mode" {
 						mode = f

@@ -228,25 +228,55 @@ export const renames = (
 };
 
 /**
- * @returns the text of the body of payload for a user to type: empty for a payload with
- * no fields and no prefix, or null when the body holds more than fixed bytes.
+ * @returns the text of the body of payload for a user to type: {} for a JSON payload
+ * with no fields, which sends an empty object, empty for a binary payload with no
+ * fields, or null when the body holds more than fixed bytes.
  */
-export const bodyText = (payload: icd.Payload): string | null =>
-  payload.format !== "text" && payload.fields.length === 0
-    ? ""
-    : ICD.formatTyped(payload);
+export const bodyText = (payload: icd.Payload): string | null => {
+  if (payload.format === "text" || payload.fields.length > 0)
+    return ICD.formatTyped(payload);
+  return payload.format === "json" ? "{}" : "";
+};
+
+/**
+ * @returns whether text that a user types may take any format in place of the format
+ * of held: held sends no bytes, or it is a JSON payload with no fields.
+ */
+const takesAnyFormat = (held: icd.Payload): boolean =>
+  held.fields.length === 0 &&
+  (held.format === "json" || (held.format === "text" && held.prefix === ""));
+
+/** @returns whether text is one JSON object with no members. */
+const isEmptyObject = (text: string): boolean => {
+  try {
+    const document: unknown = JSON.parse(text);
+    return (
+      typeof document === "object" &&
+      document != null &&
+      !Array.isArray(document) &&
+      Object.keys(document).length === 0
+    );
+  } catch {
+    return false;
+  }
+};
 
 /**
  * @returns the payload that sends the bytes of text, keeping the fields of held that it
- * keeps, or why text holds none. Empty text sends no body: a text payload with no
- * prefix and no fields. When held sends no body, text that is one JSON document becomes
- * a JSON payload, and other text the prefix of a text payload. Else text takes the
- * format of held.
+ * keeps, or why text holds none. Text that is empty or only whitespace sends no body: a
+ * text payload with no prefix and no fields. Any other text keeps its whitespace. When
+ * held sends no body or is a JSON payload with no fields, a JSON object with no members
+ * becomes a JSON payload with no fields, other text that is one JSON document a JSON
+ * payload, and other text the prefix of a text payload. Else text takes the format of
+ * held.
  */
 export const parseBody = (held: icd.Payload, text: string): ICD.Parsed<icd.Payload> => {
-  if (text === "") return { value: ICD.mergeTyped(held, ICD.createPayload("text")) };
+  if (text.trim() === "")
+    return { value: ICD.mergeTyped(held, ICD.createPayload("text")) };
+  if (takesAnyFormat(held) && isEmptyObject(text))
+    return { value: ICD.mergeTyped(held, ICD.createPayload("json")) };
   let parsed = ICD.parseTyped(held.format, text);
-  if (bodyText(held) === "" && held.format !== "binary") {
+  if (takesAnyFormat(held)) {
     const document = ICD.parseTyped("json", text);
     parsed = "value" in document ? document : ICD.parseTyped("text", text);
   }

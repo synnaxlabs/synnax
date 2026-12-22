@@ -18,6 +18,7 @@ import (
 	"strings"
 	"uuid"
 
+	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/errors"
@@ -25,11 +26,17 @@ import (
 	xjson "github.com/synnaxlabs/x/json"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // contentType is the header that v0.62.1 set for a read body, and that a JSON message
 // sets.
 const contentType = "Content-Type"
+
+// literalBraces percent-encodes each brace of a path from before ICDs, which held no
+// path parameters, so no name in braces reads as one. The Driver sends a brace
+// percent-encoded either way, so the request keeps its bytes.
+var literalBraces = strings.NewReplacer("{", "%7B", "}", "%7D")
 
 // stagedRequest is the request of an endpoint from before ICDs.
 type stagedRequest struct {
@@ -45,22 +52,35 @@ func (r *stagedRequest) requestName() string {
 	return strings.TrimSpace(string(r.method) + " " + r.path)
 }
 
-// repair makes a method that is not valid GET, as the Driver sent it, and repairs r as
-// repairRequest does. It then drops each header with no value, each later header with
-// the name of an earlier one, and each later query parameter with the name of an
-// earlier one, as v0.62.1 sent the first. A header named Content-Type drops too, in
-// any letter case when anyCase is true. note receives each change at path.
+// repair returns a validation error at path when r uses TRACE or CONNECT, which v5
+// removed and the Driver sent as themselves. It makes any other method that is not
+// valid GET, as the Driver sent it, repairs r as repairRequest does, and
+// percent-encodes each brace of the path, as literalBraces does. It then drops
+// each header with no value, each later header with the name of an earlier one, and
+// each later query parameter with the name of an earlier one, as v0.62.1 sent the
+// first. A header named Content-Type drops too, in any letter case when anyCase is
+// true. note receives each change at path.
 func (r *stagedRequest) repair(
 	anyCase bool,
 	path string,
 	note func(path, change string),
-) {
+) error {
+	v := validate.New()
+	removed := removedMethod(v4.Method(r.method))
+	if v.Ternaryf("method", removed, "invalid method: %v", r.method) {
+		return validate.PathedError(v.Error(), path)
+	}
 	if !r.method.IsValid() {
 		note(path+".method", "method "+strconv.Quote(string(r.method))+" became GET, "+
 			"which the Driver sent for it")
 		r.method = http.MethodGet
 	}
 	repairRequest(&r.path, &r.headers, &r.queryParams)
+	if literal := literalBraces.Replace(r.path); literal != r.path {
+		note(path+".path", "each brace was percent-encoded, because a name in braces "+
+			"is a path parameter")
+		r.path = literal
+	}
 	seen := make(set.Set[string], len(r.headers))
 	r.headers = slices.DeleteFunc(r.headers, func(h http.Header) bool {
 		switch {
@@ -88,6 +108,7 @@ func (r *stagedRequest) repair(
 		seen.Add(q.Parameter)
 		return false
 	})
+	return nil
 }
 
 // parameters returns an open parameter of the HTTP request for each header and query
@@ -119,14 +140,15 @@ func (r *stagedRequest) parameters() ([]icd.HTTPParameter, []icd.WriteBinding) {
 // prepareRead drops the body of r, the staged request of the read endpoint at path,
 // when its method takes none, then repairs r. A read that sends a body drops each
 // Content-Type header in any letter case, and any other read drops the one of that
-// exact spelling, as v0.62.1 did. note receives each change at path.
-func (r *stagedRequest) prepareRead(path string, note func(path, change string)) {
+// exact spelling, as v0.62.1 did. note receives each change at path. It returns the
+// error of repair.
+func (r *stagedRequest) prepareRead(path string, note func(path, change string)) error {
 	if r.body != "" && !sendsBody(r.method) {
 		note(path+".body", "was dropped, because a "+string(r.method)+
 			" request sends no body")
 		r.body = ""
 	}
-	r.repair(r.body != "", path, note)
+	return r.repair(r.body != "", path, note)
 }
 
 // liftRequest returns the message named name that sends r, the prepared request of the
