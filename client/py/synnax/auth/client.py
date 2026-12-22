@@ -160,8 +160,8 @@ class Client:
         except AuthError:
             if not isinstance(self.proof, PasswordProof):
                 raise
-            for i, password in enumerate(self._unanswered):
-                proof = self.proof.model_copy(update={"password": password})
+            for i, candidate in enumerate(self._unanswered):
+                proof = self.proof.model_copy(update={"password": candidate})
                 try:
                     res = self._prove(proof)
                 except Busy:

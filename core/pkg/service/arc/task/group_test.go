@@ -126,6 +126,7 @@ var _ = Describe("Groups", func() {
 			Key:    uuid.New(),
 			Name:   "group-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: cfg,
 		}
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&svcTask).Exec(ctx, db)).
@@ -279,6 +280,7 @@ var _ = Describe("Groups", func() {
 			}).Should(Succeed())
 			// writes reports whether a writer at a can write the index alone.
 			writes := func(a control.Authority) bool {
+				GinkgoHelper()
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{idx.Key()},
 					Start:          telem.Now(),

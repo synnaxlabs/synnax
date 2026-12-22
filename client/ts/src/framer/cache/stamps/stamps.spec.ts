@@ -93,6 +93,39 @@ describe("Stamps", () => {
     expect(s.at(3n)).toEqual(T2);
   });
 
+  describe("when two writers take turns", () => {
+    const [LOW, HIGH] = [5n << 32n, 9n << 32n];
+    const record = (): cacheStamps.Stamps => {
+      const s = new cacheStamps.Stamps();
+      s.record(write(HIGH, 1, T0));
+      s.record(write(LOW, 1, T1));
+      s.record(write(HIGH + 1n, 1, T2));
+      s.record(write(LOW + 1n, 1, T3));
+      return s;
+    };
+
+    it("should time the writes of both", () => {
+      const s = record();
+      expect([HIGH, LOW, HIGH + 1n, LOW + 1n].map((at) => s.at(at))).toEqual([
+        T0,
+        T1,
+        T2,
+        T3,
+      ]);
+    });
+
+    it("should forget only the writes of the writer that the alignment names", () => {
+      const s = record();
+      s.forget(HIGH + 2n);
+      expect([HIGH, LOW, HIGH + 1n, LOW + 1n].map((at) => s.at(at))).toEqual([
+        null,
+        T1,
+        null,
+        T3,
+      ]);
+    });
+  });
+
   it("should find every kept write after it forgets and grows", () => {
     const s = new cacheStamps.Stamps();
     for (let i = 0; i < 16; i++) s.record(write(BigInt(i) * 2n, 2, plus(T0, i * 10)));

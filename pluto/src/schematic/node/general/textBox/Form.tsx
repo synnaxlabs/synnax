@@ -76,7 +76,7 @@ export const TextBoxForm = (): ReactElement => {
             </Input.Numeric>
           )}
         </Base.Field>
-        <Orientation.Field path={path} hideOuter label="Orientation" />
+        <Orientation.Field path={path.orientation} />
       </Base.Section>
     </Base.Sections>
   );

@@ -483,28 +483,30 @@ var _ = Describe("MigrateNode", func() {
 })
 
 var _ = Describe("MigrateLabelConfig", func() {
-	It("Should keep the look of the label and drop its text", func(ctx SpecContext) {
-		out := MustSucceed(v14.MigrateLabelConfig(ctx, v13.LabelConfig{
-			Label:         "Vent",
-			Level:         text.LevelH2,
-			Orientation:   spatial.LocationLeft,
-			Direction:     spatial.DirectionY,
-			MaxInlineSize: 90,
-			Align:         v13.FlexAlignmentStart,
-		}))
-		Expect(out).To(Equal(v14.LabelConfig{
-			Level:         text.LevelH2,
-			Orientation:   spatial.LocationLeft,
-			Direction:     spatial.DirectionY,
-			MaxInlineSize: 90,
-			Align:         v14.FlexAlignmentStart,
-		}))
-	})
+	It(
+		"Should keep the look of the label and drop its text and side",
+		func(ctx SpecContext) {
+			out := MustSucceed(v14.MigrateLabelConfig(ctx, v13.LabelConfig{
+				Label:         "Vent",
+				Level:         text.LevelH2,
+				Orientation:   spatial.LocationLeft,
+				Direction:     spatial.DirectionY,
+				MaxInlineSize: 90,
+				Align:         v13.FlexAlignmentStart,
+			}))
+			Expect(out).To(Equal(v14.LabelConfig{
+				Level:         text.LevelH2,
+				Direction:     spatial.DirectionY,
+				MaxInlineSize: 90,
+				Align:         v14.FlexAlignmentStart,
+			}))
+		},
+	)
 })
 
 var _ = Describe("MigrateLabeledConfig", func() {
 	It(
-		"Should keep the orientation and the look of the label and drop its text",
+		"Should keep the orientation and the look of the label and place no item",
 		func(ctx SpecContext) {
 			out := MustSucceed(v14.MigrateLabeledConfig(ctx, v13.LabeledConfig{
 				Label:       v13.LabelConfig{Label: "Vent", MaxInlineSize: 90},
@@ -513,6 +515,7 @@ var _ = Describe("MigrateLabeledConfig", func() {
 			Expect(out).To(Equal(v14.LabeledConfig{
 				Label:       v14.LabelConfig{MaxInlineSize: 90},
 				Orientation: spatial.OuterLocationTop,
+				Places:      unplaced,
 			}))
 		},
 	)

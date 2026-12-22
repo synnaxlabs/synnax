@@ -283,9 +283,6 @@ LabelConfig struct {
     level           text.Level = text.LevelH5 {
         @doc value "is the typography level of the label text."
     }
-    orientation     spatial.Location = spatial.LocationTop {
-        @doc value "is the placement of the label relative to the symbol."
-    }
     direction       spatial.Direction = spatial.DirectionX {
         @doc value "is the axis along which the label text flows."
     }
@@ -316,6 +313,9 @@ LabeledConfig struct {
     orientation spatial.OuterLocation = spatial.OuterLocationLeft {
         @doc value "is the orientation of the symbol's primitive within the diagram."
     }
+    places      Places = {} {
+        @doc value "is where the items around the symbol sit."
+    }
 
     @doc value  "is the base configuration for any symbol that carries a label."
     @go marshal
@@ -337,11 +337,6 @@ ControlStateConfig struct {
     indicator_hidden bool = false {
         @doc value "hides the state indicator."
     }
-    orientation      spatial.Location = spatial.LocationBottom {
-        @doc value """
-            is the placement of the control state widget relative to the symbol.
-        """
-    }
 
     @doc value  """
         is the control authority and state display configuration for actuated symbols.
@@ -350,16 +345,10 @@ ControlStateConfig struct {
 }
 
 ReadoutConfig struct {
-    hidden      bool?                  {
+    hidden bool? {
         @doc value """
             hides the readout. Absent follows the symbol: the readout of a valve state
             or a rate shows, and every other readout hides.
-        """
-    }
-    orientation spatial.OuterLocation? {
-        @doc value """
-            is the side of the symbol that the readout sits on. Absent puts it on the
-            side away from the actuator.
         """
     }
 
@@ -397,7 +386,7 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the button."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         command_channel channel.Key = 0 {
@@ -506,7 +495,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -625,7 +614,7 @@ NodeConfig union on variant {
             @doc value "indicates whether the select rejects interaction."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -696,7 +685,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -934,7 +923,7 @@ NodeConfig union on variant {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay    telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         states            StateBinding[] = [] {
@@ -1524,4 +1513,85 @@ WallKind enum {
     }
 
     @doc value "is what the wall of a container is."
+}
+
+ItemKind enum {
+    label   = "label" {
+        @doc value "is the label."
+    }
+    readout = "readout" {
+        @doc value "is the readout of the symbol's state."
+    }
+    control = "control" {
+        @doc value "is the control state."
+    }
+
+    @doc value "names an item that sits around a symbol."
+}
+
+SideAlign enum of FlexAlignment {
+    start
+    center
+    end
+
+    @doc value "is where the items of a side line up along it."
+}
+
+PlacedItem struct {
+    item  ItemKind         {
+        @doc value "is the item that this entry places."
+    }
+    side  spatial.Location {
+        @doc value """
+            is the side of the symbol that the item sits on, before the symbol flips and
+            turns.
+        """
+    }
+    nudge spatial.XY = { x = 0, y = 0 } {
+        @doc value """
+            is how far the item sits from its place on the side in pixels, before the
+            symbol flips and turns.
+        """
+    }
+
+    @doc value  "places one item around a symbol."
+    @go marshal
+}
+
+SideLayout struct {
+    side      spatial.Location  {
+        @doc value """
+            is the side that this entry lays out, before the symbol flips and turns.
+        """
+    }
+    direction spatial.Direction {
+        @doc value "is y to stack the items, and x to set them side by side."
+    }
+    align     SideAlign = SideAlignCenter {
+        @doc value "is where the items line up along the side."
+    }
+
+    @doc value  "lays out the items on one side of a symbol."
+    @go marshal
+}
+
+Places struct {
+    items PlacedItem[] = [] {
+        @doc value """
+            are the items that a person moved, in the order they sit on their side. An
+            item with no entry sits at its default place.
+        """
+    }
+    sides SideLayout[] = [] {
+        @doc value """
+            are the sides that a person laid out. A side with no entry stacks its items
+            above and below the symbol, sets them side by side at its left and right,
+            and centers them.
+        """
+    }
+
+    @doc value  """
+        is where the label, the readout, and the control state of a symbol sit.
+    """
+    @go marshal
 }

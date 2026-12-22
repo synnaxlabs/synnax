@@ -51,22 +51,22 @@ class KafkaCase(kafka_task.KafkaCase, ConsoleTaskCase):
 
     def assert_sample_count(self, page: TaskPage, *, keys: list[int]) -> None:
         """Hold the running task, stop it from the form, then check each channel against
-        the produce rate of the simulator. The channels of one topic share an index and
-        must hold the same count. Topics produce on their own, so their counts may
-        differ."""
+        the produce rate of the simulator. The channels of one topic must hold the same
+        count. Topics produce on their own, so their counts may differ."""
+        config = kafka.ReadTask(self.retrieve_task(page.page_name)).config
         start = collect_samples(
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )
         self.stop(page)
         time_range = sy.TimeRange(start, sy.Timestamp.now())
         expected = int(float(self.SAMPLE_RATE) * self.TASK_DURATION.seconds)
-        topics: dict[int, list[int]] = {}
-        for ch in self.client.channels.retrieve(keys):
-            topics.setdefault(ch.index, []).append(ch.key)
-        for group in topics.values():
+        for topic in config.topics:
+            bound = {
+                b.channel for r in topic.records for m in r.messages for b in m.bindings
+            }
             assert_sample_counts_in_range(
                 self.client,
-                channel_keys=group,
+                channel_keys=[k for k in keys if k in bound],
                 time_range=time_range,
                 expected_samples=expected,
                 task_name=page.page_name,

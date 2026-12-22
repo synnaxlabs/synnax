@@ -46,7 +46,7 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    */
   lastTokenSave: z.number().optional(),
   key: z.string(),
-  name: z.string().min(1, { message: "Name is required" }),
+  name: z.string().min(1, { error: "Name is required" }),
   // Coerced because the connect form's port field yields a string. One type reaches
   // the store, so records built by hand and by the form compare equal.
   port: z.coerce.number({ error: "Port is required" }).int().positive(),

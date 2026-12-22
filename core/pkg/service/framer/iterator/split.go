@@ -49,18 +49,8 @@ func split(fr framer.Frame, at telem.TimeStamp) (before, after framer.Frame) {
 
 // cut returns the first pos samples of s, which end before at, and the rest.
 func cut(s telem.Series, pos int, at telem.TimeStamp) (head, tail telem.Series) {
-	offset := pos * int(s.DataType.Density())
-	if s.DataType.IsVariable() {
-		offset = 0
-		for range pos {
-			_, n := telem.UnmarshalVariableSample(s.Data[offset:])
-			offset += n
-		}
-	}
-	head, tail = s, s
-	head.Data, tail.Data = s.Data[:offset:offset], s.Data[offset:]
+	head, tail = s.SplitAt(int64(pos))
 	head.TimeRange.End = min(s.TimeRange.End, at)
 	tail.TimeRange.Start = max(s.TimeRange.Start, at)
-	tail.Alignment = s.Alignment.AddSamples(uint32(pos))
 	return head, tail
 }

@@ -107,12 +107,11 @@ public:
 
     x::telem::Frame &next_frame(benchmark::State &state) {
         if (this->next == this->frames.size()) {
-            state.PauseTiming();
+            const benchmark::ScopedPauseTiming pause(state);
             this->frames.clear();
             for (size_t i = 0; i < BATCH; i++)
                 this->frames.push_back(make_frame(this->channels));
             this->next = 0;
-            state.ResumeTiming();
         }
         return this->frames[this->next++];
     }

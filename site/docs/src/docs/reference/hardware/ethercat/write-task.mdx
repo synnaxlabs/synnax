@@ -79,25 +79,18 @@ The Console creates a command channel and a state channel for each output. It na
 after the identifier of the module and the name of the entry. If the module has more
 than one entry with that name, the Console adds the PDO name, or the address when the
 module gives no PDO name. For a module with the identifier `do1` and no PDO names, the
-`Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd`,
-`do1_Output_7000_01_cmd_time`, and `do1_Output_7000_01_state`, with the index
-`do1_state_time`.
+`Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd` and
+`do1_Output_7000_01_state`.
 
-When you start the task, the Console uses channels that already exist where it can. New
-state channels use the index channel of the state channels that the module has. A module
-with no such channels uses the index of a state channel with a default name that a
-deleted device left. When there is none, the Console creates a state index named
-`<identifier>_state_time`. It uses a command index named `<entry name>_cmd_time`, such
-as `do1_Output_7000_01_cmd_time`, for a command channel with the default name. It also
-uses a channel with the default name that a deleted device left, when the channel has
-the same index and no other module writes to it. It never reuses a command channel with
-a name that you chose. Otherwise, a channel name that is in use stops the deploy with an
-[error](#troubleshooting).
+When you start the task, the Console uses channels that already exist where it can. It
+uses a channel with the default name that a deleted device left, when no other module
+writes to it. It never reuses a command channel with a name that you chose. Otherwise, a
+channel name that is in use stops the deploy with an [error](#troubleshooting).
 
 Under the channels, the task shows how many channels **Start** creates and how many are
-in use, such as "Start creates 6 channels and 4 time channels, 12 of 100 channels in
-use." When the new channels would pass the channel limit of your license, it asks you to
-delete channels first.
+in use, such as "Start creates 6 channels, 12 of 100 channels in use." When the new
+channels would pass the channel limit of your license, it asks you to delete channels
+first.
 
 When you click **Start**, the status shows each step: "Configuring task", "Starting
 task", "Scanning _port_" and "Starting _port_" when the network is stopped, then
@@ -409,11 +402,11 @@ Select a different entry for one of them.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Channel ... holds ... data, not ...", "The task creates the time channel ..."]}>
+<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Channel ... holds ... data, not ..."]}>
 <Problem.Cause>
 
 The name of a new channel is in use by a channel that the Console cannot use for this
-entry, by a channel with another data type, or by the state index that the task creates.
+entry or by a channel with another data type.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -439,17 +432,16 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Module ... uses the time channel of the old channels of module ...", "A channel named ... already exists. Rename or delete it, or give the task a channel that it indexes, then deploy again."]}>
+<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
 <Problem.Cause>
 
-Another module writes to a channel on the index of the old state channels of this
-module, or a channel already has the state index name `<identifier>_state_time`.
+Another module writes to a channel on the index channel of the old state channels of
+this module.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Change the [identifier](/reference/hardware/devices#identifiers) of the module, or
-rename or delete the channel.
+Change the [identifier](/reference/hardware/devices#identifiers) of the module.
 
 </Problem.Fix>
 </Problem.Item>

@@ -35,6 +35,7 @@
 namespace grpc::framer {
 class IteratorRequest;
 class IteratorResponse;
+class LateSamples;
 class StreamerRequest;
 class StreamerResponse;
 class WriterConfig;
@@ -509,6 +510,37 @@ enum WriterMode : uint8_t {
     StreamOnly = 3
 };
 
+/// @brief what the Core did with late samples. A newer Core can send other values.
+enum class LateOutcome : std::int32_t {
+    /// @brief the samples are neither stored nor streamed, since their time does not
+    /// fit.
+    LeftOut = 0,
+    /// @brief the samples are not streamed, since each is more than 1 s older than the
+    /// last command of another subject on its channel. They are stored when the writer
+    /// persists.
+    Old = 1,
+};
+
+/// @brief samples of one clock that a write did not stream for their time.
+struct LateSamples {
+    /// @brief the clock of the samples.
+    channel::Key clock = 0;
+    /// @brief the data channels of the samples.
+    std::vector<channel::Key> keys;
+    /// @brief the number of samples of each channel.
+    std::int64_t samples = 0;
+    /// @brief the last late time.
+    x::telem::Timestamp stamp;
+    /// @brief the time that stamp had to come after, or the time of the last command of
+    /// another subject when outcome is LateOutcome::Old.
+    x::telem::Timestamp last;
+    /// @brief what the Core did with the samples.
+    LateOutcome outcome = LateOutcome::LeftOut;
+
+    /// @brief parses one entry of late samples from a writer response.
+    [[nodiscard]] static LateSamples from_proto(const grpc::framer::LateSamples &pb);
+};
+
 /// @brief configuration for opening a new Writer. For more information on writers,
 /// see https://docs.synnaxlabs.com/reference/client/write-data.
 struct WriterConfig {
@@ -576,6 +608,17 @@ struct WriterConfig {
     /// with no entry takes the type it has when the writer opens. The type of an index
     /// channel must be its own.
     std::unordered_map<channel::Key, x::telem::DataType> data_types;
+
+    /// @brief when set, a write whose time does not fit no longer fails the writer: a
+    /// time that is not after the last sample that the writer stored in the clock, or
+    /// that reaches samples that are stored already. The Core leaves out the samples
+    /// that do not fit, does not stream an old command, and handles the rest as always.
+    /// The writer then calls on_late for the samples that the Core did not stream, on
+    /// the thread that reads the reply: the one that calls Writer::wait, or else
+    /// commit, close, or a set_authority with ack. A clock can have a call for each
+    /// outcome, and more when its channels differ in the samples. on_late must not call
+    /// the writer. A synnax::framer::PersistOnly writer cannot set it.
+    std::function<void(const LateSamples &)> on_late;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -700,6 +743,9 @@ public:
 
 private:
     [[nodiscard]] x::errors::Error close(const x::errors::Error &err);
+
+    /// @brief calls WriterConfig::on_late for each entry of late samples in res.
+    void report_late(const grpc::framer::WriterResponse &res) const;
 
     /// @brief guards the reads of the stream and end_err.
     std::unique_ptr<std::mutex> recv_mu = std::make_unique<std::mutex>();

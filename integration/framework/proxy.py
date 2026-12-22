@@ -52,6 +52,7 @@ class SeverableProxy:
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
         self._round_trip = 0.0
+        self._replies = 0
         self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
 
@@ -157,6 +158,7 @@ class SeverableProxy:
                 return
             with self._lock:
                 replaced = self._replaced
+                self._replies += replies
             if replies and replaced is not None:
                 data = data.replace(*replaced)
             try:
@@ -175,6 +177,12 @@ class SeverableProxy:
                 self._sockets.discard(s)
         for s in socks:
             _shutdown(s)
+
+    @property
+    def replies(self) -> int:
+        """The number of chunks that came from the target."""
+        with self._lock:
+            return self._replies
 
     def delay(self, round_trip: sy.CrudeTimeSpan) -> None:
         """Add latency to every connection, as a distant Core has. Bytes keep their

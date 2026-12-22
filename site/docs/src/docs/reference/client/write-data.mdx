@@ -316,6 +316,14 @@ After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Pyth
 error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
 TypeScript.
 
+In TypeScript, `onEnd` tells you at once that the Core or the connection ended the
+writer, with no other call. It does not run when you close the writer:
+
+```typescript
+const writer = await client.openWriter({ channels: "valve_cmd" });
+writer.onEnd((err) => console.error("The writer ended:", err.message));
+```
+
 ### Write with asyncio in Python
 
 `open_async_writer` gives a writer for `asyncio` code. It has the same options and

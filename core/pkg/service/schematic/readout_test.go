@@ -46,6 +46,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 	blue := paint(0x37, 0x74, 0xd0, 255)
 	readout := func(set func(*schematic.ReadoutNodeConfig)) schematic.ReadoutNodeConfig {
 		cfg := defaults.Fill(schematic.ReadoutNodeConfig{})
+		cfg.Places = noPlaces()
 		set(&cfg)
 		return cfg
 	}
@@ -67,10 +68,18 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.StalenessTimeout = 6 * telem.Second
 		})
 	}
+	placed := func(side spatial.Location) schematic.Places {
+		p := noPlaces()
+		p.Items = append(
+			p.Items,
+			schematic.PlacedItem{Item: schematic.ItemKindLabel, Side: side},
+		)
+		return p
+	}
 	// expected holds the readout of each node of the fixture, with no enumeration.
 	expected := map[string]schematic.ReadoutNodeConfig{
 		"value-full": readout(func(c *schematic.ReadoutNodeConfig) {
-			c.Label.Orientation = spatial.LocationBottom
+			c.Places = placed(spatial.LocationBottom)
 			c.Label.Level = text.LevelP
 			c.Label.MaxInlineSize = 90
 			c.Label.Align = schematic.FlexAlignmentStart
@@ -108,7 +117,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.Level = text.LevelSmall
 		}),
 		"text-full": readout(func(c *schematic.ReadoutNodeConfig) {
-			c.Label.Orientation = spatial.LocationLeft
+			c.Places = placed(spatial.LocationLeft)
 			c.Label.Direction = spatial.DirectionY
 			c.Orientation = spatial.OuterLocationBottom
 			c.Channel = words

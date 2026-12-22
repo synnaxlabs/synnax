@@ -237,14 +237,14 @@ var _ = Describe("Writer groups", func() {
 			return cfg
 		}
 		// frame holds one sample of each group, stamped at and at2 seconds.
-		frame := func(at, at2 telem.TimeStamp, v int64) cesium.Frame {
+		frame := func(at, at2 telem.TimeStamp) cesium.Frame {
 			return telem.MultiFrame(
 				[]cesium.ChannelKey{data2, index, index2, data},
 				[]telem.Series{
-					telem.NewSeriesV(-v),
+					telem.NewSeriesV[int64](-1),
 					telem.NewSeriesSecondsTSV(at),
 					telem.NewSeriesSecondsTSV(at2),
-					telem.NewSeriesV(v),
+					telem.NewSeriesV[int64](1),
 				},
 			)
 		}
@@ -264,7 +264,7 @@ var _ = Describe("Writer groups", func() {
 
 		It("Should write each group on its own index", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
-			written, skipped := MustSucceed2(w.Write(ctx, frame(10, 30, 1), nil))
+			written, skipped := MustSucceed2(w.Write(ctx, frame(10, 30), nil))
 			Expect(skipped).To(BeFalse())
 			Expect(written.Get(data).Series[0].Alignment).
 				To(Equal(written.Get(index).Series[0].Alignment))
@@ -299,7 +299,7 @@ var _ = Describe("Writer groups", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
 			written, skipped := MustSucceed2(w.Write(
 				ctx,
-				frame(10, 30, 1),
+				frame(10, 30),
 				func(k cesium.ChannelKey) bool { return k == index },
 			))
 			Expect(skipped).To(BeTrue())
@@ -315,7 +315,7 @@ var _ = Describe("Writer groups", func() {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
 			Expect(w.Write(
 				ctx,
-				frame(10, 30, 1).ExcludeKeys([]cesium.ChannelKey{data2}),
+				frame(10, 30).ExcludeKeys([]cesium.ChannelKey{data2}),
 				nil,
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
@@ -333,12 +333,12 @@ var _ = Describe("Writer groups", func() {
 			cfg := both()
 			cfg.Inheriting = true
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(w.Write(ctx, frame(10, 30, 1), nil)).Error().To(heldFrom10())
+			Expect(w.Write(ctx, frame(10, 30), nil)).Error().To(heldFrom10())
 			MustSucceed2(w.Commit(ctx, nil))
 			empty(ctx, index, data)
 			written, skipped := MustSucceed2(w.Write(
 				ctx,
-				frame(10, 30, 1),
+				frame(10, 30),
 				func(k cesium.ChannelKey) bool { return k == index2 || k == data2 },
 			))
 			Expect(skipped).To(BeTrue())
@@ -471,7 +471,7 @@ var _ = Describe("Writer groups", func() {
 			cfg := both()
 			cfg.Bounded = true
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			mustWrite(ctx, w, frame(10, 30, 1))
+			mustWrite(ctx, w, frame(10, 30))
 			held := MatchError(func(err error) bool {
 				_, ok := errors.AsType[cesium.HeldError](err)
 				return ok
@@ -491,7 +491,7 @@ var _ = Describe("Writer groups", func() {
 			// domains writes a frame, and returns the alignment domain of each group.
 			domains := func(at telem.TimeStamp) (uint32, uint32) {
 				GinkgoHelper()
-				written := mustWrite(ctx, w, frame(at, at, 1))
+				written := mustWrite(ctx, w, frame(at, at))
 				return written.Get(index).Series[0].Alignment.DomainIndex(),
 					written.Get(index2).Series[0].Alignment.DomainIndex()
 			}
@@ -512,7 +512,7 @@ var _ = Describe("Writer groups", func() {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
 			domains := func(at telem.TimeStamp) (uint32, uint32) {
 				GinkgoHelper()
-				written := mustWrite(ctx, w, frame(at, at, 1))
+				written := mustWrite(ctx, w, frame(at, at))
 				return written.Get(index).Series[0].Alignment.DomainIndex(),
 					written.Get(index2).Series[0].Alignment.DomainIndex()
 			}
