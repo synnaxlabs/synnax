@@ -232,16 +232,14 @@ class Join {
         /// the join's start before one.
         Median arrivals;
         std::int64_t arrived = 0;
-        /// @brief the time from which the input counts as quiet: arrived, or later when
-        /// a pause of all fast inputs came after it.
+        /// @brief the time from which its stop counts: arrived, moved on by each pause
+        /// of the fast inputs.
         std::int64_t quiet_from = 0;
         bool pushed = false;
         Counted held;
 
         /// @brief records a push at now.
         void arrive(std::int64_t now);
-        /// @brief reports whether the input is fast at its held sample.
-        [[nodiscard]] bool fast();
         /// @brief returns the first time at which the input has stopped if no samples
         /// of it arrive.
         [[nodiscard]] std::int64_t stops_at();
@@ -261,10 +259,6 @@ class Join {
 
     /// @brief the state of a join with no primary.
     struct Auto {
-        /// @brief records a push of input i. When it ends a pause, which is a time in
-        /// which every fast input was quiet for long enough to stop, the pause does not
-        /// count toward the stop of an input that had not stopped before it.
-        void arrive(size_t i);
         /// @brief sets wake to when input i has stopped, unless it is earlier.
         void wake_for(size_t i);
 
@@ -341,6 +335,17 @@ class Join {
     [[nodiscard]] size_t together(std::int64_t until);
     void emit_together(size_t n, Output &out);
     [[nodiscard]] Lead lead(std::int64_t stamp);
+    /// @brief returns the median interval of input i at the sample before position end.
+    [[nodiscard]] std::optional<std::int64_t> median_at(size_t i, size_t end);
+    /// @brief reports whether input i is fast at its newest sample.
+    [[nodiscard]] bool fast(size_t i);
+    /// @brief records a push of input i.
+    void arrive(size_t i);
+    /// @brief leaves the pause that a push of input i ends out of the stop times. A
+    /// pause is the time since the last push of a fast input, when i is fast and each
+    /// fast input that has pushed is past its limit, which counts from quiet_from. An
+    /// input that stopped before the pause stays stopped.
+    void resume(size_t i, std::int64_t now);
     /// @brief reports whether the join waits for samples of input i: the input has not
     /// stopped, and no input keeps more pushed samples than it may.
     [[nodiscard]] bool waits(size_t i);

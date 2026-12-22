@@ -97,6 +97,7 @@ struct Program {
         data->clock = clock;
         auto time = x::mem::make_local_shared<x::telem::Series>(ts);
         time->alignment = x::telem::Alignment(alignment);
+        time->clock = clock;
         source.output(0) = data;
         source.output_time(0) = time;
         source.mark_fresh(0);

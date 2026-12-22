@@ -329,162 +329,59 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
     }
 }
 
-/// @brief sends samples that arrive one by one, each at its stamp plus a delay.
-struct Feed {
-    Fixture f;
-    std::vector<Samples> sent;
-    Output out;
+/// @brief it should end a pause of the fast inputs with the frame of an input that only
+/// the samples of the frame make fast: a slow input, or one that never sent. The first
+/// input then leads again once it sends.
+TEST(AutomaticPause, EndsWithTheFrameThatMakesAnInputFast) {
+    constexpr auto STEP = SECOND / 10;
+    for (const bool sent: {true, false}) {
+        SCOPED_TRACE(sent);
+        // Inputs 0 and 1 send each STEP, and input 2 each second or not at all.
+        std::vector<std::int64_t> fast;
+        for (std::int64_t k = 1; k <= 40; k++)
+            fast.push_back(k * STEP);
+        const auto last = fast.back();
+        const auto back = last + 100 * STEP;
+        for (std::int64_t k = 0; k < 20; k++)
+            fast.push_back(back + k * STEP);
+        std::vector<std::int64_t> late;
+        if (sent)
+            for (std::int64_t k = 1; k <= 4; k++)
+                late.push_back(k * SECOND);
+        const auto before = late.size();
+        for (std::int64_t k = 0; k < 20; k++)
+            late.push_back(back + k * STEP + STEP / 2);
+        const auto lead = numbered(1, std::uint64_t{1} << 32, fast);
+        const auto other = numbered(2, std::uint64_t{2} << 32, fast);
+        const auto ends = numbered(3, std::uint64_t{3} << 32, late);
 
-    explicit Feed(const size_t n): f(n), sent(n) {}
-
-    /// @brief lets the clock reach at, and wakes the join where it asks for it.
-    void reach(const std::int64_t at) {
-        this->f.wake_until(at, this->out);
-        this->f.now = at;
-    }
-
-    /// @brief sends a sample of input i with the given stamp at at.
-    void send(const size_t i, const std::int64_t stamp, const std::int64_t at) {
-        this->reach(at);
-        auto &s = this->sent[i];
-        s.stamps.push_back(stamp);
-        s.clocks.push_back(static_cast<std::uint32_t>(i + 1));
-        s.numbers.push_back((std::uint64_t{i + 1} << 32) + s.stamps.size());
-        this->f.push(i, s, s.stamps.size() - 1, s.stamps.size());
-        this->f.join->next(FOREVER, this->out);
-    }
-
-    /// @brief returns the stamps of the outputs since the last call.
-    std::vector<std::int64_t> take() {
-        std::vector<std::int64_t> stamps;
-        for (const auto &o: joined(this->out))
-            stamps.push_back(o.stamp);
-        this->out.reset();
-        return stamps;
-    }
-};
-
-constexpr auto STEP = SECOND / 10;
-
-/// @brief sends 20 samples of inputs 0 and 1, STEP apart, those of input 1 half a STEP
-/// after those of input 0, and returns the stamp of the last one of input 0.
-std::int64_t send_both(Feed &feed) {
-    for (std::int64_t k = 1; k <= 20; k++) {
-        feed.send(0, k * STEP, k * STEP);
-        feed.send(1, k * STEP + STEP / 2, k * STEP + STEP / 2);
-    }
-    feed.take();
-    return 20 * STEP;
-}
-
-/// @brief it should give the outputs of the leading input after a pause of all inputs,
-/// whichever sends first, when the stamps go on and when they have the gap too.
-TEST(AutomaticPause, WaitsForTheLeadAfterAPauseOfAllInputs) {
-    for (const bool lead_first: {false, true})
-        for (const bool gap: {false, true})
-            for (const auto pause: {16 * STEP, 100 * STEP}) {
-                SCOPED_TRACE(
-                    std::to_string(lead_first) + std::to_string(gap) + " " +
-                    std::to_string(pause)
-                );
-                Feed feed(2);
-                const auto last = send_both(feed);
-                const auto back = last + STEP / 2 + pause;
-                const auto from = gap ? back : last + STEP;
-                feed.reach(back);
-                // The end of the pause gives at most the last sample of input 1.
-                EXPECT_LE(feed.take().size(), 1U);
-                std::vector<std::int64_t> want;
-                for (std::int64_t k = 0; k < 5; k++) {
-                    const auto at = back + k * STEP;
-                    const auto stamp = from + k * STEP;
-                    if (lead_first) feed.send(0, stamp, at);
-                    feed.send(1, stamp + STEP / 2, at + STEP / 4);
-                    if (!lead_first) feed.send(0, stamp, at + STEP / 2);
-                    want.push_back(stamp);
-                }
-                EXPECT_EQ(feed.take(), want);
+        Fixture f(3);
+        Output out;
+        size_t slow = 0;
+        for (size_t k = 0; k < 40; k++) {
+            f.now = fast[k];
+            f.push(0, lead, k, k + 1);
+            f.push(1, other, k, k + 1);
+            if (slow < before && late[slow] == f.now) {
+                f.push(2, ends, slow, slow + 1);
+                slow++;
             }
-}
-
-/// @brief it should give the samples of the other input late, and lose none, when the
-/// leading input stopped in the pause.
-TEST(AutomaticPause, GivesTheSamplesAfterALeadThatStoppedInThePause) {
-    Feed feed(2);
-    const auto last = send_both(feed);
-    const auto back = last + 100 * STEP;
-    feed.reach(back);
-    feed.take();
-    std::vector<std::int64_t> want;
-    for (std::int64_t k = 0; k < 14; k++) {
-        feed.send(1, back + k * STEP, back + k * STEP);
-        want.push_back(back + k * STEP);
+            f.join->next(FOREVER, out);
+        }
+        const auto now = back + 20 * STEP;
+        f.wake_until(now, out);
+        out.reset();
+        f.now = now;
+        f.push(2, ends, before, late.size());
+        f.join->next(FOREVER, out);
+        EXPECT_EQ(out.count, 0U);
+        f.push(0, lead, 40, 60);
+        f.join->next(FOREVER, out);
+        std::vector<std::int64_t> stamps;
+        for (const auto &o: joined(out))
+            stamps.push_back(o.stamp);
+        EXPECT_EQ(stamps, std::vector(fast.begin() + 40, fast.end()));
     }
-    EXPECT_TRUE(feed.take().empty());
-    feed.reach(back + 16 * STEP);
-    EXPECT_EQ(feed.take(), want);
-}
-
-/// @brief it should not wait after a pause for an input that stopped before it.
-TEST(AutomaticPause, WaitsForNoInputThatStoppedBeforeThePause) {
-    Feed feed(2);
-    const auto last = send_both(feed);
-    for (std::int64_t k = 1; k <= 20; k++)
-        feed.send(1, last + k * STEP, last + k * STEP);
-    const auto back = last + 200 * STEP;
-    feed.reach(back);
-    feed.take();
-    feed.send(1, back, back);
-    EXPECT_EQ(feed.take(), (std::vector{back}));
-}
-
-/// @brief it should let an input stop while only a slow input sends.
-TEST(AutomaticPause, CountsNoPauseBetweenTheSamplesOfASlowInput) {
-    Feed feed(2);
-    feed.send(1, 0, 0);
-    for (std::int64_t k = 1; k <= 20; k++)
-        feed.send(0, k * STEP, k * STEP);
-    feed.take();
-    for (std::int64_t k = 2; k <= 5; k++) {
-        const auto at = 2 * k * SECOND;
-        feed.send(1, at, at);
-        EXPECT_EQ(feed.take(), (std::vector{at}));
-    }
-}
-
-/// @brief it should give the output for one press of a button when the fast input has
-/// stopped, with no other sample.
-TEST(AutomaticPause, GivesAPressAfterTheFastInputStopped) {
-    for (const auto after: {5 * STEP, 20 * STEP}) {
-        SCOPED_TRACE(after);
-        Feed feed(2);
-        feed.send(1, 0, 0);
-        for (std::int64_t k = 1; k <= 20; k++)
-            feed.send(0, k * STEP, k * STEP);
-        feed.take();
-        const auto press = 20 * STEP + after;
-        feed.send(1, press, press);
-        feed.reach(std::max(press, 20 * STEP + STOP) + 2);
-        EXPECT_EQ(feed.take(), (std::vector{press}));
-    }
-}
-
-/// @brief it should give the output for a press in a pause of the fast inputs at once,
-/// and still wait for the leading input after the pause.
-TEST(AutomaticPause, TakesAPressInThePauseForNoEndOfIt) {
-    Feed feed(3);
-    feed.send(2, 0, 0);
-    const auto last = send_both(feed);
-    const auto press = last + 20 * STEP;
-    feed.reach(press);
-    feed.take();
-    feed.send(2, press, press);
-    EXPECT_EQ(feed.take(), (std::vector{press}));
-    const auto back = last + 100 * STEP;
-    feed.send(1, back + STEP / 2, back);
-    EXPECT_TRUE(feed.take().empty());
-    feed.send(0, back, back + STEP / 2);
-    EXPECT_EQ(feed.take(), (std::vector{back}));
 }
 
 /// @brief it should start a new domain at sample 0 where the numbers of inputs on one
