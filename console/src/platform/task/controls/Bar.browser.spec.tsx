@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
@@ -26,7 +27,7 @@ describe("Controls.Bar layout", () => {
           drifted
           settings={
             <>
-              <div style={{ flex: "1 1 auto", width: 240, minWidth: 28 }} />
+              <div style={{ flex: "1 1 auto", width: 240, minWidth: 28 }}>Driver</div>
               <div style={{ flex: "none", width: 200 }} />
             </>
           }
@@ -37,7 +38,10 @@ describe("Controls.Bar layout", () => {
     );
     const bar = getControlsFrame(container).getBoundingClientRect();
     const stop = getIconButton(container, "stop").getBoundingClientRect();
+    const status = screen.getByText("Running smoothly").getBoundingClientRect();
+    const driver = screen.getByText("Driver").getBoundingClientRect();
     expect(bar.width).toBe(WIDTH);
+    expect(driver.left).toBeGreaterThan(status.right);
     expect(stop.right).toBeLessThan(bar.right);
   });
 });

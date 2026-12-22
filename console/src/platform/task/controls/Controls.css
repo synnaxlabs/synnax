@@ -97,8 +97,6 @@
     .console-task-controls__actions {
         padding: 2rem;
         gap: 1rem;
-
-        /* A flex item stops at the full width of its content without this. */
         min-width: 0;
     }
 
