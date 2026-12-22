@@ -867,62 +867,63 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(requests.Close()).To(Succeed())
 		})
 
-		It("Should give live what history has for frames with several series of one "+
-			"input", func(ctx SpecContext) {
-			aKeys, a := createStored(ctx, telem.Int64T)
-			bKeys, b := createStored(ctx, telem.Int64T)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
-			}))
-			flushChanges(ctx)
-			sOutlet := openStream(calc.Key())
-			requests := c.OpenRequestManager()
-			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:            telem.SecondTS,
-				Keys:             slices.Concat(aKeys, bKeys),
-				EnableAutoCommit: new(true),
-				Sync:             new(true),
-				ControlSubject:   testSubject,
-			}))
-			// send writes one frame with a series of one sample for each position from
-			// first to last, scale times the position, each 250 ms.
-			send := func(keys channel.Keys, scale int64, first, last int) {
-				GinkgoHelper()
-				var fr frame.Frame
-				for i := first; i <= last; i++ {
-					stamp := telem.SecondTS.Add(
-						telem.TimeSpan(i) * 250 * telem.Millisecond,
-					)
-					fr = fr.Extend(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesV(stamp),
-						telem.NewSeriesV(int64(i) * scale),
-					}))
-				}
-				Expect(w.Write(clocked(fr))).To(BeTrue())
-			}
-			send(aKeys, 1, 0, 3)
-			send(bKeys, 10, 0, 3)
-			send(bKeys, 10, 4, 8)
-			send(aKeys, 1, 4, 8)
-			want := telem.NewSeriesV[int64](0, 11, 22, 33, 44, 55, 66, 77, 88).Data
-			Expect(receive(sOutlet, calc, 9)).To(Equal(want))
-			Expect(w.Close()).To(Succeed())
-			Expect(requests.Close()).To(Succeed())
-			iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
-				Keys:   channel.Keys{calc.Key()},
-				Bounds: telem.TimeRangeMax,
-			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(telem.Minute)).To(BeTrue())
-			var stored []byte
-			for _, s := range iter.Value().Get(calc.Key()).Series {
-				stored = append(stored, s.Data...)
-			}
-			Expect(stored).To(Equal(want))
-		})
+		It(
+			"Should give live what history has when a calculation of slow inputs waits for "+
+				"a named primary",
+			func(ctx SpecContext) {
+				aKeys, a := createStored(ctx, telem.Int64T)
+				bKeys, b := createStored(ctx, telem.Int64T)
+				triggerKeys, trigger := createStored(ctx, telem.Int64T)
+				sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				}))
+				flushChanges(ctx)
+				total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + %s", sum.Name, trigger.Name),
+					Primary:    new(trigger.Key()),
+				}))
+				flushChanges(ctx)
+				sOutlet := openStream(total.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{total.Key()})).To(Succeed())
+				// Each sum has a series of its own, since inputs this slow have no
+				// lead.
+				stamps := telem.NewSeriesSecondsTSV(2, 4, 6, 8)
+				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            2 * telem.SecondTS,
+					Keys:             slices.Concat(aKeys, bKeys, triggerKeys),
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(clocked(frame.NewMulti(
+					slices.Concat(aKeys, bKeys),
+					[]telem.Series{
+						stamps, telem.NewSeriesV[int64](1, 2, 3, 4),
+						stamps, telem.NewSeriesV[int64](10, 20, 30, 40),
+					},
+				)))).To(BeTrue())
+				Expect(w.Write(clocked(frame.NewMulti(
+					triggerKeys,
+					[]telem.Series{stamps, telem.NewSeriesV[int64](100, 200, 300, 400)},
+				)))).To(BeTrue())
+				want := telem.NewSeriesV[int64](111, 222, 333, 444).Data
+				Expect(receive(sOutlet, total, 4)).To(Equal(want))
+				Expect(w.Close()).To(Succeed())
+				Expect(requests.Close()).To(Succeed())
+				iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   channel.Keys{total.Key()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(telem.Minute)).To(BeTrue())
+				Expect(DataOf(iter.Value().Get(total.Key()))).To(Equal(want))
+			},
+		)
 
 		It("Should give the state of two valves at each change of one", func(
 			ctx SpecContext,

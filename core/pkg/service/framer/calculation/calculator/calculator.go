@@ -89,8 +89,10 @@ type Calculator struct {
 	waited int
 }
 
-// joinState is what the join node of a calculator reports during a step.
+// joinState is what a calculator and its join node tell each other during a step.
 type joinState struct {
+	// more is true while a later cycle of the running step brings more series.
+	more bool
 	// missing holds each input that the join found missing during the running step,
 	// once.
 	missing []int
@@ -373,6 +375,7 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		To:      cfg.To,
 		Until:   cfg.Until,
 		Missing: js.addMissing,
+		More:    func() bool { return js.more },
 	}
 	if cfg.TimeKeys != nil && cfg.Until != nil {
 		jc.Give = func(
@@ -617,13 +620,19 @@ func (c *Calculator) Next(
 		ofr         = output.ToStorage()
 		currChanged bool
 		changed     bool
+		// The join finds the usual gap between the frames of an input by the elapsed
+		// time, so each series of a frame has the same one.
+		elapsed = c.cfg.Elapsed()
 	)
 	for cycles := uint64(1); ; cycles++ {
 		cycle := node.Cycle{
 			Now:     c.clock.Now(),
-			Elapsed: c.cfg.Elapsed(),
+			Elapsed: elapsed,
 			Reason:  node.ReasonChannelInput,
 		}
+		// A cycle takes one series of each input, and one with no output can still have
+		// taken samples that wait for another input.
+		c.join.more = cycles < c.state.channel.MostAdded()
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
 		var highest telem.TimeStamp
 		flushedFrom := len(ofr.RawKeys())
@@ -635,10 +644,7 @@ func (c *Calculator) Next(
 		c.state.series.Clear()
 		c.state.strings.Clear()
 		changed = changed || currChanged
-		// A cycle takes one series of each input, and one with no output can still have
-		// taken samples that wait for another input.
-		if !currChanged && cycles >= c.state.channel.MostAdded() &&
-			c.scheduler.NextDeadline() > cycle.Elapsed {
+		if !currChanged && !c.join.more && c.scheduler.NextDeadline() > elapsed {
 			break
 		}
 	}

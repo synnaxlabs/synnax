@@ -124,6 +124,11 @@ type Config struct {
 	//
 	// [REQUIRED] when not Live.
 	Until func() telem.TimeStamp
+	// More reports whether a later pass of the same step brings more samples of an
+	// input. A join gives no output while it does, as those samples can change it.
+	//
+	// [OPTIONAL] - Defaults to never.
+	More func() bool
 	// Load returns the stored samples of an input that its pushes may not bring, in
 	// parts of one stretch each. A join calls it once for each input other than its
 	// primary that has a clock, in input order. It returns the newest count samples at
@@ -287,7 +292,8 @@ type joinNode struct {
 // once, so the runtime starts a cycle with no new input. While samples of a live join
 // with no primary wait for an input that can stop, the timer fires when it has. The
 // node of a history read wakes itself on each next cycle until the read has all of its
-// inputs, as a later until can pass samples that the join holds.
+// inputs, as a later until can pass samples that the join holds. A node whose step has
+// More samples to come also wakes itself, as the last pass can bring it none.
 func (n *joinNode) Next(ctx node.Context) {
 	n.now = telem.TimeStamp(ctx.Elapsed)
 	if !n.cfg.Live {
@@ -297,6 +303,10 @@ func (n *joinNode) Next(ctx node.Context) {
 	// loads by the stamp that its first output needs, and not the newest sample.
 	if first, ok := n.push(ctx); ok && n.cfg.Live {
 		n.load(ctx, first)
+	}
+	if n.cfg.More != nil && n.cfg.More() {
+		ctx.MarkSelfChanged()
+		return
 	}
 	until := telem.TimeStampMax
 	if !n.cfg.Live {
