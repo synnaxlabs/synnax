@@ -15,11 +15,11 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
@@ -45,6 +45,18 @@ export const TabToolbar = TAB.Toolbar;
  */
 export const preloadTab = async (): Promise<void> => {
   await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+};
+
+const stubStateZ = z.looseObject({});
+
+class TableStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Table";
+  override schema = stubStateZ;
+}
+
+/** Stubs the Aether worker of a table, so the table lays out with no canvas. */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  [TableStub.TYPE]: TableStub,
 };
 
 let projectKey: string | undefined;

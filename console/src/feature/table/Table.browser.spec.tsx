@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { pluto } from "@synnaxlabs/pluto/ether";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -20,8 +19,8 @@ import {
   getScrollRegion,
   preloadTab,
   renderTable,
+  STUB_REGISTRY,
 } from "@/feature/table/testutil";
-import { Vis } from "@/platform/vis";
 import { resizePage } from "@/testutil";
 
 const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
@@ -43,9 +42,7 @@ const createTextGrid = (
 
 const Pane = (): ReactElement => (
   <div style={{ position: "fixed", inset: 0 }}>
-    <Vis.Canvas>
-      <Content />
-    </Vis.Canvas>
+    <Content />
   </div>
 );
 
@@ -63,7 +60,7 @@ describe("Table tab add controls", () => {
   const renderGrid = async (rows: number, columns: number): Promise<string> => {
     const { key } = await renderTable(Pane, {
       table: createTextGrid(rows, columns),
-      additionalRegistry: pluto.createRegistry(),
+      additionalRegistry: STUB_REGISTRY,
     });
     // Both resolve a permission query, so the view controls hold every button.
     await screen.findByRole("button", { name: "Add 1 column" });
