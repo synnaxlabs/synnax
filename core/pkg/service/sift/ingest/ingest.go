@@ -950,16 +950,17 @@ func stampAt(stamps []telem.Series, al telem.Alignment) (telem.TimeStamp, bool) 
 	return 0, false
 }
 
-// stored reports whether storage holds a value of ch at or after ts.
+// stored reports whether storage holds a value of ch in tr.
 func (e *Engine) stored(
 	ctx context.Context,
 	ch channel.Key,
-	ts telem.TimeStamp,
+	tr telem.TimeRange,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:        channel.Keys{ch},
 		UntimedKeys: channel.Keys{ch},
-		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Bounds:      tr,
+		ChunkSize:   1,
 	})
 	if err != nil {
 		return false, err

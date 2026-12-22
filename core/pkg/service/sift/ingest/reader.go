@@ -718,17 +718,26 @@ func (r *reader) sendBehind(
 ) error {
 	end := r.sent[f.index.Key()]
 	for _, ch := range f.channels {
-		start := r.values[ch.Key()]
-		if !keys.Contains(ch.Key()) || start >= end {
+		tr := telem.TimeRange{Start: r.values[ch.Key()], End: end}
+		if !keys.Contains(ch.Key()) || tr.Start >= end {
+			continue
+		}
+		// The read goes over the whole index in tr, also when the channel holds nothing
+		// there.
+		found, err := r.engine.stored(ctx, ch.Key(), tr)
+		if err != nil {
+			return err
+		}
+		if !found {
 			continue
 		}
 		if err := r.engine.read(
 			ctx,
 			f,
 			[]channel.Channel{ch},
-			telem.TimeRange{Start: start, End: end},
+			tr,
 			func(fr framer.Frame) error {
-				return r.encode(ctx, f, newKeyed(fr), start, 0)
+				return r.encode(ctx, f, newKeyed(fr), tr.Start, 0)
 			},
 		); err != nil {
 			return err
@@ -746,7 +755,11 @@ func (r *reader) unmark(ctx context.Context) (marks, error) {
 			if _, held := r.holds[key]; held {
 				continue
 			}
-			found, err := r.engine.stored(ctx, key, r.sent[index])
+			found, err := r.engine.stored(
+				ctx,
+				key,
+				telem.TimeRange{Start: r.sent[index], End: telem.TimeStampMax},
+			)
 			if err != nil {
 				return nil, err
 			}

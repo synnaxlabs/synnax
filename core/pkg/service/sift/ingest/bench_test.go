@@ -336,8 +336,8 @@ func BenchmarkStream(b *testing.B) {
 }
 
 // BenchmarkBacklog measures the time a stream takes to send a long backlog of many
-// sessions. In "alternating", each session writes half of the channels, so each channel
-// has a gap in every second session.
+// sessions. In "alternating", each session writes half of the channels, and in
+// "rotating" one of them, so each channel has gaps between its sessions.
 func BenchmarkBacklog(b *testing.B) {
 	const (
 		channels = 10
@@ -352,6 +352,7 @@ func BenchmarkBacklog(b *testing.B) {
 	}{
 		{name: "dense", every: 1},
 		{name: "alternating", every: 2},
+		{name: "rotating", every: channels},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			env := openBenchEnv(b)
