@@ -2119,6 +2119,33 @@ class TestWriteTime:
         )
         assert _columns(adapter.adapt(data)) == want
 
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 4: [3.0]},
+                {3: [1.0], 8: [2.0], 4: [3.0], 1: [5], 2: [5]},
+            ),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 9: [3.0]},
+                {3: [1.0], 8: [2.0], 9: [3.0], 1: [5]},
+            ),
+        ],
+    )
+    def test_channel_in_no_group(self, data: Any, want: dict[int, list[Any]]) -> None:
+        """Should send the time of a channel with an index channel and no group under
+        that index, or under the clock of a group that the index also times."""
+        adapter = _writer(
+            [3, 8, 4, 9],
+            [_data(3, 1), _data(8, 7), _data(4, 2), _data(9, 7)],
+            clocks=[1],
+            groups=[[3, 8]],
+        )
+        frame = adapter.adapt(data)
+        assert _columns(frame) == want
+        adapter.codec.encode(frame)
+
     def test_virtual_channel_in_a_group(self) -> None:
         """Should refuse a time for a virtual channel, also when a group holds it."""
         adapter = _writer([4, 3], [_CALC, _data(3, 1)], clocks=[1], groups=[[4, 3]])
