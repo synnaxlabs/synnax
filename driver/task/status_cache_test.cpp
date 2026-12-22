@@ -447,9 +447,67 @@ TEST(StatusCacheTest, DropDiscardsLaterStatuses) {
     EXPECT_TRUE(transport->sent().empty());
 }
 
+/// @brief it should write no plain status between the answers that wait, since the
+/// newest status replaces it.
+TEST(StatusCacheTest, WritesNoReplacedStatusBetweenAnswers) {
+    const auto task = new_task("answers");
+    const auto transport = holding(task);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
+    cache->set(message_status(task, "first"));
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    cache->set(message_status(task, "starting", "start"));
+    cache->set(message_status(task, "replaced"));
+    cache->set(message_status(task, "started", "start"));
+    auto resent = std::async(std::launch::async, [&] { return cache->resend(); });
+    transport->release();
+    ASSERT_NIL(resent.get());
+    ASSERT_EVENTUALLY_TRUE(
+        messages(*transport).ends_with("starting, started, started")
+    );
+    EXPECT_FALSE(messages(*transport).contains("replaced"));
+}
+
+/// @brief it should try once to write each answer of a deleted task that waits behind
+/// the write of another task, and no other status of it.
+TEST(StatusCacheTest, DropOfADeletedTaskWritesOnlyItsAnswers) {
+    const auto held = new_task("held");
+    const auto task = new_task("deleted");
+    const auto transport = holding(held);
+    const auto cache = cache_with(transport);
+    x::defer::defer release([&] { transport->release(); });
+    cache->set(message_status(held, "held"));
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    cache->set(message_status(task, "failed", "start"));
+    cache->set(message_status(task, "plain"));
+    cache->drop(task.key, Departure::DELETED);
+    EXPECT_EQ(messages(*transport), "held, failed");
+    EXPECT_EQ(transport->sent()[1][0].details.cmd, "start");
+}
+
+/// @brief it should write no plain status of a deleted task when the write in progress
+/// fails because the Core is out of reach.
+TEST(StatusCacheTest, DropOfADeletedTaskInAnOutageWritesNothing) {
+    const auto task = new_task("deleted");
+    const auto transport = holding(task);
+    const auto cache = cache_with(transport);
+    std::future<void> dropped;
+    x::defer::defer release([&] { transport->release(); });
+    cache->set(message_status(task, "written"));
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    cache->set(message_status(task, "answer", "stop"));
+    dropped = std::async(std::launch::async, [&] {
+        cache->drop(task.key, Departure::DELETED);
+    });
+    ASSERT_EVENTUALLY_FALSE(cache->latest(task.key).has_value());
+    transport->release(freighter::UNREACHABLE);
+    ASSERT_EQ(dropped.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    EXPECT_EQ(messages(*transport), "written");
+}
+
 /// @brief it should wait for a write of the task in progress before a drop returns, so
 /// no write of a deleted task's status follows the drop.
-TEST(StatusCacheTest, DropOfADeletedTaskDiscardsItsWaitingStatuses) {
+TEST(StatusCacheTest, DropOfADeletedTaskWaitsForItsWrite) {
     const auto task = new_task("deleted");
     const auto transport = holding(task);
     const auto cache = cache_with(transport);
@@ -459,7 +517,6 @@ TEST(StatusCacheTest, DropOfADeletedTaskDiscardsItsWaitingStatuses) {
     x::defer::defer release([&] { transport->release(); });
     cache->set(message_status(task, "written"));
     ASSERT_EVENTUALLY_TRUE(transport->holding.load());
-    cache->set(message_status(task, "answer", "stop"));
     cache->set(message_status(task, "discarded"));
     dropped = std::async(std::launch::async, [&] {
         cache->drop(task.key, Departure::DELETED);

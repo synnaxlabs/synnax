@@ -154,7 +154,8 @@ public:
     /// once the task has left this Driver. Waits for a write of the task in progress.
     /// Writes nothing for the task after it returns, until claim.
     /// @param why MOVED first tries once to write each status that had no attempt.
-    /// DELETED writes nothing, since a write would bring back the deleted status.
+    /// DELETED does so only for the answers to commands, since each write can bring
+    /// back the status of a deleted task.
     void drop(const synnax::task::Key &key, Departure why);
 
     /// @brief writes and keeps the statuses of the task again after drop. Call it

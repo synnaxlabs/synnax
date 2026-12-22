@@ -49,6 +49,13 @@ bool is_outage(const x::errors::Error &err) {
            kind == synnax::errors::Kind::INTERRUPTED;
 }
 
+/// @brief removes each status that answers no command.
+void keep_answers(std::vector<synnax::task::Status> &statuses) {
+    std::erase_if(statuses, [](const synnax::task::Status &status) {
+        return status.details.cmd.empty();
+    });
+}
+
 /// @returns true when err refuses one status, so the writes of others can succeed.
 bool is_refusal(const x::errors::Error &err) {
     return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
@@ -166,7 +173,7 @@ void StatusCache::set(synnax::task::Status status) {
     entry->status = status;
     entry->status.details.cmd.clear();
     auto &waiting = entry->waiting;
-    if (!waiting.empty() && waiting.back().details.cmd.empty()) waiting.pop_back();
+    keep_answers(waiting);
     waiting.push_back(std::move(status));
     entry->tried = false;
     entry->restamp = false;
@@ -185,10 +192,8 @@ x::errors::Error StatusCache::resend() {
         this->begin_writes(lock, entry);
         // drop can run during the writes of the entries before this one.
         if (!entry->dropped) {
-            auto &waiting = entry->waiting;
-            if (!waiting.empty() && waiting.back().details.cmd.empty())
-                waiting.pop_back();
-            waiting.push_back(entry->status);
+            keep_answers(entry->waiting);
+            entry->waiting.push_back(entry->status);
             entry->restamp = true;
             entry->tried = false;
         }
@@ -234,13 +239,16 @@ void StatusCache::drop(const synnax::task::Key &key, const Departure why) {
     if (it == this->entries.end()) return;
     const auto entry = it->second;
     entry->dropped = true;
-    if (why == Departure::DELETED) entry->waiting.clear();
+    if (why == Departure::DELETED) keep_answers(entry->waiting);
     this->begin_writes(lock, entry);
+    // A write that failed during the wait can leave the latest status in place of the
+    // answers.
+    if (why == Departure::DELETED) keep_answers(entry->waiting);
     while (!entry->tried && !entry->waiting.empty()) {
         const auto err = this->write_next(lock, *entry, this->client);
         if (!err) continue;
         lock.unlock();
-        LOG(WARNING) << "failed to write the last status of a moved task: " << err;
+        LOG(WARNING) << "failed to write a status of a dropped task: " << err;
         lock.lock();
         if (!is_refusal(err)) break;
     }
