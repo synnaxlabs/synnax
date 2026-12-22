@@ -69,6 +69,7 @@ import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
 import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
+import { fade } from "@/vis/fade/aether";
 import { Staleness } from "@/vis/staleness";
 
 /** SelectionOptions tell how a selection came about. */
@@ -180,6 +181,8 @@ const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
 
 const LENS_FILTER = CSS.variable("lens-filter");
 const LENS_INVERT = CSS.variable("lens-invert");
+const LENS_SATURATION = CSS.variable("lens-saturation");
+const LENS_STRENGTH = CSS.variable("lens-strength");
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -204,7 +207,9 @@ export const Schematic = ({
 }: SchematicProps): ReactElement => {
   const key = useKey();
   const ground = Theming.use().colors.gray.l0;
-  const lensFilterID = useId();
+  // WebKit keeps the last drawing of a symbol when only the content of its filter
+  // changes, so each ground gets its own id.
+  const lensFilterID = `${useId()}${color.hex(ground).slice(1)}`;
   const nodes = useAllNodes();
   const nodesRef = useSyncedRef(nodes);
   const edges = useAllEdges();
@@ -740,6 +745,8 @@ export const Schematic = ({
               style={{
                 [LENS_FILTER]: `url(#${lensFilterID})`,
                 [LENS_INVERT]: color.isLight(ground) ? 1 : 0,
+                [LENS_SATURATION]: fade.SATURATION,
+                [LENS_STRENGTH]: fade.STRENGTH,
               }}
               dragHandleSelector={DRAG_HANDLE_SELECTOR}
               onNodesChange={handleNodesChange}

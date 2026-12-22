@@ -10,6 +10,7 @@
 import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { CSS } from "@/css";
 import { matrix } from "@/schematic/lens/fade";
 
 // How far from its symbol a name or a readout can sit and still draw, in px.
@@ -26,7 +27,7 @@ export interface FilterProps {
  * as WebKit draws each function of a CSS filter in its own pass on each frame of a pan.
  */
 export const Filter = ({ id, ground }: FilterProps): ReactElement => (
-  <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
+  <svg className={CSS.BE("schematic", "lens-filter")} width={0} height={0} aria-hidden>
     <filter
       id={id}
       filterUnits="userSpaceOnUse"

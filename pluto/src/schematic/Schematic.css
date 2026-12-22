@@ -20,13 +20,19 @@
 
 /* The box that a lens filters. It matches the node of React Flow around it exactly. */
 .pluto-schematic__node {
-    --pluto-lens-ease: saturate(calc(1 - 0.55 * var(--pluto-lens-fade)))
+    --pluto-lens-ease: saturate(
+            calc(1 - (1 - var(--pluto-lens-saturation)) * var(--pluto-lens-fade))
+        )
         invert(var(--pluto-lens-invert))
-        brightness(calc(1 - 0.75 * var(--pluto-lens-fade)))
+        brightness(calc(1 - (1 - var(--pluto-lens-strength)) * var(--pluto-lens-fade)))
         invert(var(--pluto-lens-invert));
 
     display: flow-root;
     height: 100%;
+}
+
+.pluto-schematic__lens-filter {
+    position: absolute;
 }
 
 /* How far a symbol has faded, from 0 to 1. */

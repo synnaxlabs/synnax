@@ -13,11 +13,20 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import {
+  type FC,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import {
   afterAll,
   beforeAll,
@@ -79,6 +88,8 @@ interface RenderOptions {
   onSelectionChange?: (keys: string[]) => void;
   /** Whether the schematic has a canvas menu. */
   menu?: boolean;
+  /** Gives the schematic its theme. */
+  Themed?: FC<PropsWithChildren>;
   children?: ReactNode;
 }
 
@@ -92,6 +103,7 @@ const renderSchematic = async (
     selected = [],
     onSelectionChange = () => {},
     menu = true,
+    Themed = Fragment,
     children,
   }: RenderOptions = {},
 ): Promise<{
@@ -141,7 +153,12 @@ const renderSchematic = async (
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
-    utils = render(<View />, { wrapper });
+    utils = render(
+      <Themed>
+        <View />
+      </Themed>,
+      { wrapper },
+    );
   });
   return { key, utils };
 };
@@ -243,6 +260,46 @@ describe("Schematic", () => {
       );
       expect(out.length).toBeGreaterThan(0);
       expect(out).toEqual([...out].sort((a, b) => b - a));
+    });
+
+    it("should fade to the ground of a new theme", async () => {
+      let setDark = (_: boolean): void => {};
+      const Themed = ({ children }: PropsWithChildren): ReactElement => {
+        const [dark, set] = useState(false);
+        setDark = set;
+        return (
+          <Theming.Provider
+            el={null}
+            theme={dark ? Theming.SYNNAX_DARK : Theming.SYNNAX_LIGHT}
+          >
+            {children}
+          </Theming.Provider>
+        );
+      };
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+        Themed,
+      });
+      await utils.findByText("Pump");
+      const matrixOf = (filter: string): string | null | undefined => {
+        const id = /#([^")]+)/.exec(filter)?.[1];
+        assertDefined(id);
+        return document
+          .getElementById(id)
+          ?.querySelector("feColorMatrix")
+          ?.getAttribute("values");
+      };
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const light = filterOf(utils);
+      const lightMatrix = matrixOf(light);
+      assertDefined(lightMatrix);
+      act(() => setDark(true));
+      // WebKit draws the symbol again only when its filter names another element.
+      await waitFor(() => expect(filterOf(utils)).not.toBe(light));
+      const darkMatrix = matrixOf(filterOf(utils));
+      assertDefined(darkMatrix);
+      expect(darkMatrix).not.toBe(lightMatrix);
     });
 
     it("should show a faded symbol at full strength under the pointer", async () => {
