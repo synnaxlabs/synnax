@@ -69,7 +69,7 @@ var _ = Describe("Sibling names", Ordered, func() {
 	}
 	taken := func(table, name string) types.GomegaMatcher {
 		return MatchError(MatchRegexp(
-			"a %s named %s already exists (in the same group|at the top level)",
+			"a %s named %s already exists( in the same group)?$",
 			table,
 			name,
 		))

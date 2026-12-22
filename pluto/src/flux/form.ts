@@ -266,9 +266,9 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   written: z.infer<Schema>,
 ): boolean => {
   if (!PathError.matchExact(error)) return false;
-  // A create of one record sends a list, so its error starts with a position.
+  // A create of one record sends a list of one, so its error starts with position 0.
   const [first, ...rest] = error.path;
-  const own = rest.length > 0 && /^\d+$/.test(first) ? rest : error.path;
+  const own = rest.length > 0 && first === "0" ? rest : error.path;
   const { path: camel } = caseconv.snakeToCamelPath(own, { schema });
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
   if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;

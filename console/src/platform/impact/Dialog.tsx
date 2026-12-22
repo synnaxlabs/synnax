@@ -835,12 +835,12 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     );
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
   if (PathError.matchExact(err)) {
-    // A path that ends in a position names a record of the change, not a field.
-    const field = err.path.at(-1) ?? "";
+    // The path of a rename or a move is the position of a record, its name, or both.
+    // The text of any other path keeps it, since it can point into an imported file.
+    const path = err.path.join(".");
     const { message } = err.error;
-    return /^\d*$/.test(field)
-      ? strings.capitalize(message)
-      : Flux.refusalText(field, message);
+    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
   }
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;

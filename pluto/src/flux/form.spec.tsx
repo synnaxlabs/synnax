@@ -790,6 +790,18 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
+    it("should show the error of another record of a create in a toast", async () => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(
+          ["1", "config", "display_name"],
+          new ValidationError("must be unique"),
+        ),
+      );
+      expect(await save().settled()).toBe(false);
+      await expectToast(result, "1.config.display_name: must be unique");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
     it("should show the error in a toast when only a part above the value takes focus", async () => {
       const { result, save } = await renderRefused(
         new PathError(["config", "owner"], new ValidationError("must exist")),
