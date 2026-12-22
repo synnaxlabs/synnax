@@ -249,10 +249,13 @@ def check_labels_of_write(
     :raises ValidationError: If a label is the name of a top-level channel with another
         key, since the data could go to the wrong channel.
     """
+    columns = columns_of(data)
+    if isinstance(columns, (str, channel.Key, channel.Payload)):
+        return
     if not (_is_record(data) or isinstance(data, Frame)):
         return
     keys: dict[str, channel.Key] = {}
-    for label in columns_of(data):  # type: ignore[union-attr]
+    for label in columns:
         if isinstance(label, str):
             key = channel.record_lookup(label)
             if isinstance(key, channel.Key) and key >= channel.MIN_KEY:
@@ -263,8 +266,8 @@ def check_labels_of_write(
         if ch.key != keys[ch.name]:
             raise ValidationError(
                 f"{ch.name} is the name of channel {ch.key}, and also reads as the key "
-                f"{ch.name}. Give the key as a number, or give the name in a list, "
-                "with the data in series."
+                f"{keys[ch.name]}. Give the key as a number, or give the name in a "
+                "list, with the data in series."
             )
 
 

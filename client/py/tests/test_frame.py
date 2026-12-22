@@ -1377,32 +1377,62 @@ class TestWriteFrameAdapter:
         """
         assert channels_of_write(data) == want
 
-    @pytest.mark.parametrize("table", [False, True])
-    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
-        """Should fail and open no stream when a label of digits is the name of a
-        channel and the key of none.
-        """
+    @staticmethod
+    def one_shot_client(*channels: sy.channel.Payload) -> tuple[Client, Any]:
+        """Returns a client over channels, and the mock transport of its writers."""
 
-        class OnlyNamed:
+        class Retriever:
             def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
-                named = TestWriteFrameAdapter.float_channel(65538, "2024")
-                if sy.channel.lookups(refs) != ["2024"]:
-                    raise sy.NotFoundError(f"{refs} does not exist")
-                return [named]
+                found = {ch.key: ch for ch in channels} | {
+                    ch.name: ch for ch in channels
+                }
+                try:
+                    return [found[ref] for ref in sy.channel.lookups(refs)]
+                except KeyError as e:
+                    raise sy.NotFoundError(f"{refs} does not exist") from e
 
-        stream: Any = Mock()
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                return [ch for ch in channels if ch.name in names]
+
+        stream = Mock()
         client = Client(
             stream_client=stream,
             async_client=Mock(),
             unary_client=Mock(),
             file_transport=Mock(),
-            retriever=OnlyNamed(),  # type: ignore[arg-type]
+            retriever=Retriever(),  # type: ignore[arg-type]
             deleter=Mock(),
             registry=Mock(),
         )
+        return client, stream
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
+        """Should fail and open no stream when a label of digits is the name of a
+        channel and the key of none.
+        """
+        client, stream = self.one_shot_client(self.float_channel(65538, "2024"))
         data: Any = {"2024": [1.0]}
         with pytest.raises(sy.NotFoundError, match="2024"):
             client.write(0, pd.DataFrame(data) if table else data)
+        assert stream.mock_calls == []
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    @pytest.mark.parametrize("keyed", [False, True])
+    def test_one_shot_write_of_digits_that_name_another_channel(
+        self, form: Callable[[Any], Any], keyed: bool
+    ) -> None:
+        """Should fail and open no stream when a label of digits is the name of a
+        channel with another key, also when no channel has the key.
+        """
+        channels = [self.float_channel(65538, "1048580")]
+        if keyed:
+            channels.append(self.float_channel(1048580, "other"))
+        client, stream = self.one_shot_client(*channels)
+        with pytest.raises(
+            sy.ValidationError, match="1048580 is the name of channel 65538"
+        ):
+            client.write(0, form({"1048580": [1.0]}))
         assert stream.mock_calls == []
 
     def test_adapt_single_string(self, client: sy.Synnax) -> None:

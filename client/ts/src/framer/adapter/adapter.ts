@@ -281,6 +281,7 @@ export class WriteAdapter {
     const fetched = await this.retrieveChannels(lookups);
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
+    const newKeySet = new Set(newKeys);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
     this.namedAsKey = new Map();
     // So a property of a record that names a top-level channel of the writer by digits
@@ -289,11 +290,10 @@ export class WriteAdapter {
       const key = channel.recordLookup(c.name);
       if (c.group != null || typeof key !== "number") return;
       this.byLookup.set(c.name, c);
-      if (key !== c.key && newKeys.includes(key)) this.namedAsKey.set(key, c);
+      if (key !== c.key && newKeySet.has(key)) this.namedAsKey.set(key, c);
     });
     this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
-    const newKeySet = new Set(newKeys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
       return false;
     this.byKey = new Map(results.map((c) => [c.key, c]));
