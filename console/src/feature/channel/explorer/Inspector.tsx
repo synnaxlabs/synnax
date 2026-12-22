@@ -99,6 +99,7 @@ const Uses = ({ item, isSelected }: UsesProps): ReactElement => {
     }
   };
   const retry = current instanceof Error || current?.variant === "unresolved";
+  const label = retry ? "Retry" : "Refresh uses";
   return (
     <>
       <Flex.Box x align="center">
@@ -109,8 +110,8 @@ const Uses = ({ item, isSelected }: UsesProps): ReactElement => {
           ref={button}
           variant="text"
           size="small"
-          aria-label={retry ? "Retry" : "Refresh uses"}
-          tooltip={retry ? "Retry" : "Refresh uses"}
+          aria-label={label}
+          tooltip={label}
           onClick={refresh}
         >
           {retry ? "Retry" : <Icon.Refresh />}

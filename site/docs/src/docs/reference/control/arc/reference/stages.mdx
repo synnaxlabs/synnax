@@ -14,7 +14,7 @@ separate the items. To learn what happens when a stage starts and stops, see
 [entering a stage](/reference/control/arc/execution-model#entering-a-stage).
 
 ```text
-stage = "stage" name? ("(" params ")")? "{" item* "}"
+stage = "stage" name? ("(" params? ")")? "{" item* "}"
 ```
 
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"

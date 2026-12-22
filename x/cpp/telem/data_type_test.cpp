@@ -81,6 +81,7 @@ TEST(DataTypeTests, testDensity) {
     ASSERT_EQ(UUID_T.density(), 16);
     ASSERT_EQ(STRING_T.density(), 0);
     ASSERT_EQ(JSON_T.density(), 0);
+    ASSERT_EQ(VIDEO_T.density(), 0);
     ASSERT_EQ(BOOLEAN_T.density(), 1);
 }
 
@@ -88,6 +89,7 @@ TEST(DataTypeTests, testDensity) {
 TEST(DataTypeTests, testIsVariable) {
     ASSERT_TRUE(STRING_T.is_variable());
     ASSERT_TRUE(JSON_T.is_variable());
+    ASSERT_TRUE(VIDEO_T.is_variable());
     ASSERT_FALSE(FLOAT32_T.is_variable());
     ASSERT_FALSE(INT64_T.is_variable());
     ASSERT_FALSE(BOOLEAN_T.is_variable());
