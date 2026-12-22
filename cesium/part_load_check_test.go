@@ -370,7 +370,7 @@ func (p *partLoadWriter) finish(ctx context.Context, start int) error {
 func (p *partLoadWriter) end(ctx context.Context, start int, err error) error {
 	GinkgoHelper()
 	if err = errors.Join(err, p.close(ctx)); err == nil && p.r.twin && !p.stored {
-		var want []float64
+		want := make([]float64, 0, p.n)
 		for i := range p.n {
 			want = append(want, p.value+float64(i))
 		}
