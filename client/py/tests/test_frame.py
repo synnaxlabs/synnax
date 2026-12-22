@@ -2353,7 +2353,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed, or its stamps are in another frame of the read$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(fr[3].series[0])
 
@@ -2370,7 +2371,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed, or its stamps are in another frame of the read$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(between)
 
@@ -2414,7 +2416,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for d\. The read marked it untimed, or "
-            r"its stamps are in another frame of the read$",
+            r"its stamps are in another frame of the read\. To get them in this "
+            r"frame, leave its index out of the read$",
         ):
             fr.time(3)
 

@@ -20,7 +20,6 @@
 #include <span>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -43,9 +42,9 @@ namespace driver::arc {
 /// so that the Arc does not need the Core to compute them.
 class Calculator {
 public:
-    /// @brief returns the newest stored samples of a channel and the stamps of its
-    /// index, as an iterator reads them. It runs on a thread of its own that can
-    /// outlive the calculator, so it must own everything that it uses.
+    /// @brief returns the newest stored samples of a channel, with the stamps of each
+    /// series under its clock in the times of the frame. It runs on a thread of its own
+    /// that can outlive the calculator, so it must own everything that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
         const ::arc::runtime::state::ChannelDigest &
     )>;
@@ -141,55 +140,74 @@ private:
         return channels;
     }
 
-    /// @brief returns the samples of key in frame as one series of type, with the
-    /// alignment of the first, or nothing when frame holds none. A read gives each
-    /// series in its stored type, so they convert as live samples do. It leaves out the
-    /// newest series that does not convert and every one before it, and returns how
-    /// many samples these hold.
-    static std::pair<std::optional<x::telem::Series>, size_t> flatten(
+    /// @brief appends to stamps the stamps of the samples of s, a series of key in
+    /// frame, which a read holds under the clock of s.
+    /// @returns whether frame holds all of them.
+    static bool append_stamps(
+        std::vector<std::int64_t> &stamps,
         const x::telem::Frame &frame,
         const ::arc::types::ChannelKey key,
-        const x::telem::DataType &type
+        const x::telem::Series &s
     ) {
-        std::vector<x::telem::Series> parts;
-        size_t left_out = 0;
-        for (const auto &[k, s]: frame) {
-            if (k != key) continue;
-            auto [converted, err] = x::telem::convert(s, type);
-            if (!err) {
-                parts.push_back(std::move(converted));
-                continue;
-            }
-            for (const auto &part: parts)
-                left_out += part.size();
-            left_out += s.size();
-            parts.clear();
-        }
-        if (parts.empty()) return {std::nullopt, left_out};
-        size_t cap = 0;
-        for (const auto &part: parts)
-            cap += type.is_variable() ? part.byte_size() : part.size();
-        std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (const auto &part: parts)
-            out->write(part);
-        out->alignment = parts.front().alignment;
-        return {std::move(out), left_out};
+        const auto append = [&stamps, &s](const x::telem::Series &time) {
+            const auto lower = time.alignment.uint64(), at = s.alignment.uint64();
+            if (at < lower || at - lower > time.size() ||
+                s.size() > time.size() - (at - lower))
+                return false;
+            const auto values = time.values<std::int64_t>();
+            const auto first = values.begin() + static_cast<std::ptrdiff_t>(at - lower);
+            stamps.insert(
+                stamps.end(),
+                first,
+                first + static_cast<std::ptrdiff_t>(s.size())
+            );
+            return true;
+        };
+        if (s.clock == key) return append(s);
+        if (s.clock == 0 || frame.times == nullptr) return false;
+        return std::ranges::any_of(*frame.times, [&](const x::telem::GroupTime &t) {
+            return t.series.clock == s.clock && append(t.series);
+        });
     }
 
-    /// @brief returns stamps without its first n samples, or nothing when it holds no
-    /// more than n.
-    static std::optional<x::telem::Series>
-    without_first(const x::telem::Series &stamps, const size_t n) {
-        if (stamps.size() <= n) return std::nullopt;
-        const auto values = stamps.values<std::int64_t>();
-        std::optional<x::telem::Series> out(
-            std::in_place,
-            values.data() + n,
-            values.size() - n,
-            stamps.data_type()
-        );
-        out->alignment = stamps.alignment + x::telem::Alignment(n);
-        return out;
+    /// @brief sets the data and time of out to the samples of ch in frame, a read of
+    /// ch, or leaves them empty when frame holds none. A read gives each series in its
+    /// stored type and on the clock that timed it, so the samples convert as live ones
+    /// do, and take the stamps of that clock. It leaves out the newest series that does
+    /// not convert and every one before it.
+    static x::errors::Error fill(
+        ::arc::stl::join::Stored &out,
+        const x::telem::Frame &frame,
+        const ::arc::runtime::state::ChannelDigest &ch
+    ) {
+        std::vector<x::telem::Series> parts;
+        std::vector<std::int64_t> stamps;
+        for (const auto &[key, s]: frame) {
+            if (key != ch.key || s.empty()) continue;
+            auto [converted, err] = x::telem::convert(s, ch.data_type);
+            if (err) {
+                parts.clear();
+                stamps.clear();
+                continue;
+            }
+            if (!append_stamps(stamps, frame, key, s))
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "the read holds no time for stored samples of " + ch.name
+                );
+            parts.push_back(std::move(converted));
+        }
+        if (parts.empty()) return x::errors::NIL;
+        size_t cap = 0;
+        for (const auto &part: parts)
+            cap += ch.data_type.is_variable() ? part.byte_size() : part.size();
+        out.data.emplace(ch.data_type, cap);
+        for (const auto &part: parts)
+            out.data->write(part);
+        out.data->alignment = parts.front().alignment;
+        out.time.emplace(stamps.data(), stamps.size(), x::telem::TIMESTAMP_T);
+        out.time->alignment = out.data->alignment;
+        return x::errors::NIL;
     }
 
     /// @brief reads the stored samples of each input in reads with read. Any failure,
@@ -206,25 +224,7 @@ private:
             s.input = input;
             try {
                 auto [frame, err] = read(ch);
-                if (err) {
-                    s.err = err;
-                    continue;
-                }
-                size_t left_out = 0;
-                std::tie(s.data, left_out) = flatten(frame, ch.key, ch.data_type);
-                s.time = flatten(frame, ch.index, x::telem::TIMESTAMP_T).first;
-                if (left_out > 0 && s.time.has_value())
-                    s.time = without_first(*s.time, left_out);
-                if (s.data.has_value() != s.time.has_value() ||
-                    (s.data.has_value() && s.data->size() != s.time->size())) {
-                    s.err = x::errors::Error(
-                        x::errors::VALIDATION,
-                        "the stored samples of " + ch.name +
-                            " do not match the stamps of its index"
-                    );
-                    s.data.reset();
-                    s.time.reset();
-                }
+                s.err = err ? err : fill(s, frame, ch);
             } catch (const std::exception &e) {
                 s.err = x::errors::Error(x::errors::INTERNAL, e.what());
             }
@@ -256,7 +256,7 @@ private:
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
         // The digest of each input to read, or none for an input that stores no
-        // sample: a virtual or calculated channel, or one with no index.
+        // sample: a virtual or calculated channel.
         std::vector<std::optional<::arc::runtime::state::ChannelDigest>> stored(
             channels.size()
         );
@@ -268,8 +268,7 @@ private:
                 continue;
             }
             names[i] = it->second.name;
-            if (!it->second.is_virtual && it->second.index != 0 &&
-                !calculated_keys.contains(it->second.key))
+            if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
                 stored[i] = it->second;
         }
         ::arc::stl::join::ModuleConfig join_cfg{
