@@ -151,7 +151,11 @@ var _ = Describe("Check: live calculations while others change", func() {
 					for range outlet.Outlet() {
 					}
 				}()
-				return func() { end(); <-done }
+				return func() {
+					GinkgoHelper()
+					end()
+					Eventually(done).Should(BeClosed())
+				}
 			}
 			r.stall = func(keys ...channel.Key) func() {
 				GinkgoHelper()
