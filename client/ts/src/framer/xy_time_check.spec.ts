@@ -9,6 +9,7 @@
 import {
   DataType,
   id,
+  sleep,
   staticWindow,
   TimeRange,
   TimeSpan,
@@ -25,7 +26,7 @@ const POLL = { timeout: 10000, interval: 50 };
 
 // An XY plot draws the samples of one channel against those of another. It asks the
 // feed for each with the decimate aggregation, and reads no time.
-describe("Check: an XY plot of a caller with no access to the time", () => {
+describe("Check: a plot of a caller with no access to the time", () => {
   const admin = createTestClient();
   let caller: Synnax;
   let window: TimeRange;
@@ -68,6 +69,102 @@ describe("Check: an XY plot of a caller with no access to the time", () => {
   afterAll(async () => {
     await caller.close();
     await admin.close();
+  });
+
+  // The parts of the window with no samples have no time to refuse. The samples are at
+  // the start, in the middle, and at the end of the window.
+  it.each([
+    [0, 60],
+    [30, 30],
+    [60, 1],
+  ])(
+    "should name the refused time in a window with %i empty minutes before the samples " +
+      "and %i after",
+    async (before, after) => {
+      const feed = caller.openFeed();
+      const { key } = calcs[0];
+      const sub = feed.subscribe({
+        keys: [key],
+        window: staticWindow(
+          new TimeRange(
+            window.start.sub(TimeSpan.minutes(before)),
+            window.start.add(TimeSpan.minutes(after)),
+          ),
+        ),
+        limit: { variant: "points", count: 1000, aggregation: "min_max" },
+      });
+      const state = () => {
+        const { series, time, timeStatus, status } = sub.value(key);
+        return {
+          samples: Array.from(series),
+          timed: time != null,
+          status: status.variant,
+          timeStatus: timeStatus?.variant,
+        };
+      };
+      try {
+        await expect
+          .poll(state, POLL)
+          .toMatchObject({ samples: [2, 4], status: "success" });
+        // Every part of the window has landed after this.
+        await sleep.sleep(TimeSpan.seconds(1));
+        expect(state()).toEqual({
+          samples: [2, 4],
+          timed: false,
+          status: "success",
+          timeStatus: "error",
+        });
+      } finally {
+        sub.close();
+        await feed.close();
+      }
+    },
+  );
+
+  it("should name the refused time after a pan to where no samples are", async () => {
+    const feed = caller.openFeed();
+    const { key } = calcs[0];
+    const { start } = window;
+    // The view moves inside the window. The samples stay in it.
+    const request = (offset: TimeSpan) => ({
+      keys: [key],
+      window: staticWindow(
+        new TimeRange(start.sub(TimeSpan.hours(1)), start.add(TimeSpan.minutes(5))),
+      ),
+      limit: {
+        variant: "points" as const,
+        count: 1000,
+        aggregation: "min_max" as const,
+        view: new TimeRange(start.sub(offset), start.sub(offset).add(TimeSpan.minutes(1))),
+      },
+    });
+    const sub = feed.subscribe(request(TimeSpan.ZERO));
+    const state = () => {
+      const { series, time, timeStatus, status } = sub.value(key);
+      return {
+        samples: Array.from(series),
+        timed: time != null,
+        status: status.variant,
+        timeStatus: timeStatus?.variant,
+      };
+    };
+    const refused = {
+      samples: [2, 4],
+      timed: false,
+      status: "success",
+      timeStatus: "error",
+    };
+    try {
+      await expect.poll(state, POLL).toEqual(refused);
+      sub.update(request(TimeSpan.seconds(50)));
+      state();
+      // The tiles of the new view have landed after this.
+      await sleep.sleep(TimeSpan.seconds(1));
+      expect(state()).toEqual(refused);
+    } finally {
+      sub.close();
+      await feed.close();
+    }
   });
 
   it("should give the samples of both axes", async () => {
