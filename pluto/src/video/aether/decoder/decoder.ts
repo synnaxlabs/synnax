@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, type VideoCodec, type VideoSample } from "@synnaxlabs/x";
+import {
+  decodeVideoSample,
+  errors,
+  type VideoCodec,
+  type VideoSample,
+} from "@synnaxlabs/x";
 
 import { codec } from "@/video/aether/codec";
 
@@ -30,6 +35,9 @@ export class Decoder {
   private readonly props: Props;
   private decoder: VideoDecoder | null = null;
   private config = "";
+  // The latest time of a sample, and the time of the last picture. The second is later
+  // when samples have equal times.
+  private latest = 0;
   private timestamp = 0;
   private closed = false;
 
@@ -44,14 +52,26 @@ export class Decoder {
 
   /**
    * Decodes a sample.
+   * @param bytes - The sample of a VIDEO series.
    * @param timestamp - The time of the sample in microseconds. The picture carries it,
-   * or the next whole number when it does not ascend.
+   * or the next whole number when it does not ascend. A keyframe can set the time back.
    */
-  decode(sample: VideoSample, timestamp: number): void {
+  decode(bytes: Uint8Array, timestamp: number): void {
     if (this.closed) return;
     try {
-      if (sample.keyframe) this.configure(sample);
+      const sample = decodeVideoSample(bytes);
+      if (sample.keyframe) {
+        // The times that one browser decoder gets must ascend, so an earlier one opens
+        // another.
+        if (timestamp < this.latest) {
+          this.release();
+          this.latest = timestamp;
+          this.timestamp = timestamp - 1;
+        }
+        this.configure(sample);
+      }
       if (this.decoder == null) return;
+      this.latest = Math.max(timestamp, this.latest);
       this.timestamp = Math.max(timestamp, this.timestamp + 1);
       this.decoder.decode(
         new EncodedVideoChunk({

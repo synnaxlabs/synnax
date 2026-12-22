@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
+import { encodeVideoSample, VideoCodec, type VideoSample } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decoder } from "@/video/aether/decoder";
@@ -28,8 +28,11 @@ describe("Decoder", () => {
     return current;
   };
 
+  const decode = (d: decoder.Decoder, sample: VideoSample, time: number): void =>
+    d.decode(encodeVideoSample(sample), time);
+
   const feed = (d: decoder.Decoder, samples: VideoSample[], start = 0): void =>
-    samples.forEach((s, i) => d.decode(s, start + i * 1000));
+    samples.forEach((s, i) => decode(d, s, start + i * 1000));
 
   afterEach(() => {
     current.close();
@@ -60,9 +63,41 @@ describe("Decoder", () => {
 
   it("should give ascending times to samples with equal ones", async () => {
     const d = open();
-    H264.slice(0, 4).forEach((s) => d.decode(s, 7000));
+    H264.slice(0, 4).forEach((s) => decode(d, s, 7000));
     await expect.poll(() => pictures.length).toEqual(4);
     expect(pictures.map((p) => p.timestamp)).toEqual([7000, 7001, 7002, 7003]);
+  });
+
+  it("should follow a clock that goes back from the next keyframe", async () => {
+    const d = open();
+    feed(d, H264.slice(0, 2), 1_000_000);
+    feed(d, H264.slice(2, 4), 2000);
+    await expect.poll(() => pictures.length).toEqual(4);
+    feed(d, H264.slice(4), 4000);
+    await expect.poll(() => pictures.length).toEqual(8);
+    expect(pictures.map((p) => p.timestamp)).toEqual([
+      1_000_000, 1_001_000, 1_001_001, 1_001_002, 4000, 5000, 6000, 7000,
+    ]);
+    expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
+    expect(errors).toEqual([]);
+  });
+
+  it.each([
+    ["no header", new Uint8Array([1]), "a video sample starts with a 2-byte header"],
+    [
+      "an unknown codec",
+      new Uint8Array([1, 99]),
+      "a video sample has unknown codec 99",
+    ],
+  ])("should wait for a keyframe after a sample with %s", async (_, bytes, message) => {
+    const d = open();
+    decode(d, H264[0], 0);
+    await expect.poll(() => pictures.length).toEqual(1);
+    d.decode(bytes, 1000);
+    expect(errors).toEqual([[expect.stringContaining(message), undefined]]);
+    feed(d, H264.slice(1), 2000);
+    await expect.poll(() => pictures.length).toEqual(5);
+    expect(pictures.slice(1).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
   });
 
   it("should skip the samples before the first keyframe", async () => {
@@ -85,7 +120,7 @@ describe("Decoder", () => {
 
   it("should report a keyframe with no settings and go on from the next", async () => {
     const d = open();
-    d.decode({ ...H264[0], data: new Uint8Array([0, 0, 1, 0x65, 1, 2]) }, 0);
+    decode(d, { ...H264[0], data: new Uint8Array([0, 0, 1, 0x65, 1, 2]) }, 0);
     expect(errors).toEqual([
       ["a keyframe holds no H.264 sequence parameter set", undefined],
     ]);
@@ -97,10 +132,10 @@ describe("Decoder", () => {
   // drops, so the stream goes on from a later keyframe.
   it("should go on from a later keyframe after a sample that does not decode", async () => {
     const d = open();
-    d.decode(H264[0], 0);
+    decode(d, H264[0], 0);
     await expect.poll(() => pictures.length).toEqual(1);
     const data = H264[0].data.slice(0, -30).fill(0xff, -8);
-    d.decode({ ...H264[0], data }, 1000);
+    decode(d, { ...H264[0], data }, 1000);
     let time = 2000;
     await expect
       .poll(() => {
@@ -145,7 +180,7 @@ describe("Decoder", () => {
       await expect.poll(() => pictures.length).toEqual(4);
       const data = H264[4].data.slice();
       data[data.indexOf(0x67) + 3] = 11;
-      d.decode({ ...H264[4], data }, 10_000);
+      decode(d, { ...H264[4], data }, 10_000);
       expect(decoders.map((dec) => dec.state)).toEqual(["closed", "configured"]);
       // A late error of the first decoder does not stop the second.
       inits[0].error(new DOMException("broken", "EncodingError"));
@@ -156,7 +191,7 @@ describe("Decoder", () => {
 
     it("should close a picture and drop an error that arrive after it closes", async () => {
       const d = open();
-      d.decode(H264[0], 0);
+      decode(d, H264[0], 0);
       await expect.poll(() => pictures.length).toEqual(1);
       const late = pictures[0].clone();
       inits[0].error(new DOMException("broken", "EncodingError"));
@@ -175,7 +210,7 @@ describe("Decoder", () => {
     const d = open();
     feed(d, H264.slice(0, 4));
     await expect.poll(() => pictures.length).toEqual(4);
-    d.decode({ ...H264[4], data: new Uint8Array([0, 0, 1, 0x65]) }, 10_000);
+    decode(d, { ...H264[4], data: new Uint8Array([0, 0, 1, 0x65]) }, 10_000);
     expect(errors).toHaveLength(1);
     feed(d, H264.slice(1, 4), 20_000);
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -185,7 +220,7 @@ describe("Decoder", () => {
 
   it("should decode nothing after it closes", async () => {
     const d = open();
-    d.decode(H264[0], 0);
+    decode(d, H264[0], 0);
     await expect.poll(() => pictures.length).toEqual(1);
     d.close();
     expect(d.pending).toEqual(0);

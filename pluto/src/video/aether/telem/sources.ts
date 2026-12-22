@@ -9,7 +9,6 @@
 
 import { channel, type framer, query } from "@synnaxlabs/client";
 import {
-  decodeVideoSample,
   type destructor,
   type Series,
   TimeStamp,
@@ -157,7 +156,7 @@ export class StreamVideo
     for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
       const stamp =
         time == null ? this.client!.now() : new TimeStamp(time.at(i, true) as bigint);
-      decoder.decode(decodeVideoSample(sample), Number(stamp.valueOf() / 1000n));
+      decoder.decode(sample, Number(stamp.valueOf() / 1000n));
       i++;
     }
   }
