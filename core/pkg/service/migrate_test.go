@@ -406,6 +406,9 @@ var _ = Describe("Metrics upgrade", func() {
 		for _, ch := range chs {
 			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Name)
 		}
+		// The size metrics that the calculated one reads, in the order of dataNames.
+		Expect(calculationOf(ctx, n, layer.Calculation, calc.Key()).Primary).
+			To(HaveValue(BeElementOf(stored[3].Key(), stored[4].Key())))
 	})
 })
 
