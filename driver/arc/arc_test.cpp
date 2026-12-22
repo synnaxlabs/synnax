@@ -3475,15 +3475,11 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_time_groups_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_time_groups_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_time_groups_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     const auto now = x::telem::Timestamp::now();
     const auto indexed_stamp = now - 2 * x::telem::MINUTE;
