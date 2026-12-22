@@ -19,7 +19,7 @@ import StreamProcess from "@/components/stream/StreamProcess.astro";
 import CalcChannels from "@/components/stream/CalcChannels.astro";
 import Alarms from "@/components/stream/Alarms.astro";
 import Contact from "@/components/contact/Contact.astro";
-import RigettiBanner from "@/components/rigetti/Banner.astro";
+import RigettiQuote from "@/components/rigetti/Quote.astro";
 
 import { DOWNLOAD_URL } from "@/download";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -69,8 +69,8 @@ const structuredData = {
     />
     <Hero />
     <Divider.Divider direction="x" />
-    <div class="partnership-placement" id="partnership">
-        <RigettiBanner />
+    <div class="rigetti-placement">
+        <RigettiQuote />
     </div>
     <Visualize />
     <Divider.Divider direction="x" />
@@ -90,10 +90,9 @@ const structuredData = {
 </Layout>
 
 <style>
-    .partnership-placement {
+    .rigetti-placement {
         max-width: var(--max-width);
         margin: 0 auto;
         padding: var(--space-xl) var(--content-padding) 0;
-        scroll-margin-top: calc(var(--nav-height) + 24px);
     }
 </style>
