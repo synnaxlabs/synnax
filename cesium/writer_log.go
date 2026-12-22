@@ -202,6 +202,10 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
+	// rising is true once a write found that the open segment of the key holds no stamp
+	// at or after its own. It turns false when the key gets a segment from the state or
+	// another writer, and at the start of a stretch.
+	rising bool
 	// newDir is true for a key with no segment and no part until its directory is
 	// durable.
 	newDir bool
@@ -688,6 +692,7 @@ func (w *logWriter) resume(
 		return failed, errors.Join(err, h.Close())
 	}
 	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, int64(seg.Length)
+	lk.rising = false
 	return "", nil
 }
 
@@ -813,6 +818,11 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 			w.excluded = append(w.excluded, k)
 			continue
 		}
+		if !lk.rising {
+			if err := w.rise(ctx, lk, first); err != nil {
+				return fr, false, err
+			}
+		}
 		w.track(lk, alignment, uint32(n), first, last, 0)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
@@ -906,6 +916,9 @@ func (w *logWriter) stretch(
 		return false, nil
 	}
 	w.next, w.since = 0, 0
+	for _, lk := range w.keys {
+		lk.rising = false
+	}
 	if w.unstored {
 		a, err := w.e.unstored.Next()
 		w.number = a.DomainIndex()
@@ -1570,6 +1583,33 @@ func (w *logWriter) carry(ctx context.Context, lk *logKey) error {
 	return nil
 }
 
+// rise seals the open segment of lk when it holds a stamp at or after first, the first
+// stamp of a write, so the stamps of each segment rise. A repair relies on that to find
+// the stamps of a lost commit. A writer can hold such a segment when it gained the key
+// after later samples, or when its claim moved back.
+func (w *logWriter) rise(
+	ctx context.Context,
+	lk *logKey,
+	first telem.TimeStamp,
+) error {
+	lk.rising = true
+	if lk.w == nil {
+		return nil
+	}
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return nil
+	}
+	seg, ok := ch.OpenSegment(lk.id)
+	if !ok {
+		return nil
+	}
+	if last, ok := seg.Pointers.Last(); !ok || last.Last < first {
+		return nil
+	}
+	return w.carry(ctx, lk)
+}
+
 // full returns true when the segment of lk is at a bound at its last stamp. A Drop of
 // the key can take the segment out of the state at any time, and it is then not full.
 func (w *logWriter) full(lk *logKey) bool {
@@ -1753,6 +1793,7 @@ func (w *logWriter) handTo(
 		}
 		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
 			lk.h, lk.w, lk.id, lk.committed, lk.dirty
+		dst.rising = false
 		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
 	}
 	w.extra = slices.DeleteFunc(w.extra, func(lk *logKey) bool {

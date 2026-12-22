@@ -2816,6 +2816,37 @@ var _ = Describe("Repair", func() {
 			},
 		)
 
+		It(
+			"Should place it at stamps before the last one that its writer took over",
+			func(
+				ctx SpecContext,
+			) {
+				session(ctx, func(db *cesium.DB) {
+					commitEach(ctx, db, keys, []telem.TimeStamp{50, 51})
+					w := live(ctx, db, 60, keys...)
+					step(ctx, w, keys, 20, 21)
+					step(ctx, w, keys, 22)
+					Expect(w.Close(ctx)).To(Succeed())
+				})
+				breakCommits(1)
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Unplaced).To(BeEmpty())
+				Expect(rep.Rebuilt).To(ConsistOf(
+					SatisfyAll(
+						HaveField("Key", idx),
+						HaveField("Samples", BeEquivalentTo(2)),
+					),
+					SatisfyAll(
+						HaveField("Key", data),
+						HaveField("Samples", BeEquivalentTo(2)),
+					),
+				))
+				stamps, values := read(ctx)
+				Expect(stamps).To(Equal(seconds(20, 21, 22, 50, 51)))
+				Expect(values).To(Equal([]int64{20, 21, 22, 50, 51}))
+			},
+		)
+
 		It("Should place it when the lost range starts a stretch", func(
 			ctx SpecContext,
 		) {
