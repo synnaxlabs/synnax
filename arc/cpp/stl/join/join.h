@@ -283,7 +283,8 @@ class Join {
     add(size_t i,
         const x::telem::Series &data,
         const x::telem::Series &t,
-        size_t count);
+        size_t count,
+        bool load);
     void
     load_before_push(size_t i, const x::telem::Series &data, const x::telem::Series &t);
     void next_stamp(Output &out);
@@ -299,8 +300,9 @@ class Join {
     /// @brief returns the end of a time range whose last stamp is stamp.
     [[nodiscard]] static std::int64_t after(std::int64_t stamp);
     void start_run(Output &out, std::uint64_t alignment, std::int64_t stamp) const;
-    /// @brief reports whether a sample of in can repeat its last stamp.
-    [[nodiscard]] bool repeats(const In &in, std::int64_t last) const;
+    /// @brief reports whether a sample of in, from a load or a push, can repeat its
+    /// last stamp.
+    [[nodiscard]] bool repeats(const In &in, bool load, std::int64_t last) const;
 
     x::errors::Error automate(const Config &cfg);
     void next_automatic(std::int64_t until, Output &out);

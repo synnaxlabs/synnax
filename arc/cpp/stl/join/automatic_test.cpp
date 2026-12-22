@@ -538,6 +538,23 @@ TEST(Automatic, PutsPartsThatLoadAfterAPushInOrder) {
     EXPECT_EQ(got[0].samples, (std::vector{0, 4}));
 }
 
+/// @brief it should count the last sample at a stamp that two loads repeat.
+TEST(Automatic, CountsTheLastSampleAtAStampThatTwoLoadsRepeat) {
+    Fixture f(2);
+    f.now = 10 * SECOND;
+    const auto in = numbered(2, 0, {5 * SECOND, 5 * SECOND, 5 * SECOND, 8 * SECOND});
+    f.push(1, in, 0, 2, true);
+    f.push(1, in, 2, 3, true);
+    f.push(0, numbered(1, 0, {11 * SECOND / 2}), 0, 1);
+    f.push(1, in, 3, 4);
+    Output out;
+    f.join->next(FOREVER, out);
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 2);
+    EXPECT_EQ(got[0].samples, (std::vector{0, 2}));
+    EXPECT_EQ(got[1].samples, (std::vector{0, 3}));
+}
+
 /// @brief it should refuse a join with no primary that has no clock, or only
 /// arrival-timed inputs.
 TEST(Automatic, RefusesAConfigThatIsNotComplete) {

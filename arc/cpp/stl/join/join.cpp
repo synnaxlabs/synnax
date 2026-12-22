@@ -140,7 +140,7 @@ Join::load(const size_t i, const x::telem::Series &data, const x::telem::Series 
         this->load_before_push(i, data, t);
         return x::errors::NIL;
     }
-    this->add(i, data, t, t.size());
+    this->add(i, data, t, t.size(), true);
     if (in.added) {
         in.loaded_to = in.last;
         in.loaded = true;
@@ -160,7 +160,7 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         return x::errors::NIL;
     }
     const auto from = in.stamps.size();
-    this->add(i, data, t, t.size());
+    this->add(i, data, t, t.size(), false);
     if (!in.pushed && in.stamps.size() > from) {
         in.pushed_from = in.stamps[from];
         in.pushed = true;
@@ -216,7 +216,7 @@ void Join::load_before_push(
     in.offsets.resize(in.density == 0 ? at : 0);
     in.added = in.full || at > in.first;
     if (in.added) in.last = at > in.first ? in.stamps.back() : in.held_stamp;
-    this->add(i, data, t, count);
+    this->add(i, data, t, count, true);
     if (in.added) {
         in.loaded_to = in.last;
         in.loaded = true;
@@ -236,7 +236,8 @@ void Join::add(
     const size_t i,
     const x::telem::Series &data,
     const x::telem::Series &t,
-    const size_t count
+    const size_t count,
+    const bool load
 ) {
     auto &in = this->inputs[i];
     const auto *ts = reinterpret_cast<const std::int64_t *>(t.data());
@@ -253,7 +254,7 @@ void Join::add(
     size_t kept = 0;
     size_t first = 0;
     if (in.density > 0) {
-        first = ordered(ts, count, last, added, this->repeats(in, last));
+        first = ordered(ts, count, last, added, this->repeats(in, load, last));
         pos = first * in.density;
         kept = pos;
         in.stamps.insert(in.stamps.end(), ts, ts + first);
@@ -274,7 +275,8 @@ void Join::add(
         size_t next = pos + in.density;
         if (in.density == 0) next = pos + variable_sample(bytes + pos, n_bytes - pos);
         const auto stamp = ts[k];
-        if (added && stamp <= last && (stamp < last || !this->repeats(in, last))) {
+        if (added && stamp <= last &&
+            (stamp < last || !this->repeats(in, load, last))) {
             in.data.insert(in.data.end(), bytes + kept, bytes + pos);
             pos = next;
             kept = next;
@@ -518,9 +520,9 @@ void Join::In::bound() {
         this->pass(1);
 }
 
-bool Join::repeats(const In &in, const std::int64_t last) const {
+bool Join::repeats(const In &in, const bool load, const std::int64_t last) const {
     // A stream can repeat the samples that load added.
-    return this->automatic && !(in.loaded && last == in.loaded_to);
+    return this->automatic && (load || !in.loaded || last != in.loaded_to);
 }
 
 bool Join::add_missing(const std::int64_t stamp, Output &out) const {
