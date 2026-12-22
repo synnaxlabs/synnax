@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -113,14 +114,6 @@ func (c *useCore) calculation(
 	return MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
 		Name: name, Expression: "return " + expression,
 	}))
-}
-
-// primaryOf returns the name of the channel that times the calculation of ch.
-func (c *useCore) primaryOf(ctx context.Context, ch channel.Channel) string {
-	GinkgoHelper()
-	primary := MustSucceed(c.creator.CalculationOf(ctx, ch.Key())).Primary
-	Expect(primary).ToNot(BeNil())
-	return c.named(ctx, channel.MatchKeys(*primary)).Name
 }
 
 func (c *useCore) named(ctx context.Context, filter channel.Filter) channel.Channel {
@@ -380,9 +373,13 @@ var _ = Describe("Check: use cases of calculations", func() {
 				c.calculation(ctx, name, expression)
 			}
 			output := c.calculation(ctx, "use_out", u.expression)
-			if u.chain == nil {
-				Expect(c.primaryOf(ctx, output)).To(Equal(u.inputs[0].name))
-			}
+			Expect(MustSucceed(c.creator.CalculationOf(ctx, output.Key())).Primary).
+				To(BeNil())
+			Expect(MustSucceed(c.cfg.Calculation.Clocks(
+				ctx,
+				c.node.DB,
+				channel.Keys{output.Key()},
+			))).To(HaveKeyWithValue(output.Key(), compiler.OwnClock(output.Key())))
 			request := make([]channel.Channel, 1, 1+len(u.inputs))
 			request[0] = output
 			for _, in := range u.inputs {

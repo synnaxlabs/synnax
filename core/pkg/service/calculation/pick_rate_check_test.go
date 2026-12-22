@@ -31,18 +31,19 @@ var _ = Describe("Pick rate checks", func() {
 	var (
 		node     disttestutil.Node
 		channels *channel.Service
-		svc      *calculation.Service
+		upgrade  pickUpgrade
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		groups := channeltestutil.OpenGroups(ctx, node.DB)
 		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
 			Framer:  node.Framer,
 		}))
+		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
 	})
 
 	start := 10 * telem.SecondTS
@@ -93,18 +94,16 @@ var _ = Describe("Pick rate checks", func() {
 	repeat := func(n int, span telem.TimeSpan) []telem.TimeSpan {
 		return slices.Repeat([]telem.TimeSpan{span}, n)
 	}
-	create := func(ctx SpecContext, expression string) calculation.Calculation {
+	// clockOf upgrades a calculation of expression and returns the clock that a record
+	// on its v0.62 index moves to. Neither the save nor the upgrade stores a primary.
+	clockOf := func(ctx SpecContext, expression string) channel.Key {
 		GinkgoHelper()
-		out := createChannel(ctx, channel.Channel{
-			Name:     "out",
-			DataType: telem.Float32T,
-			Virtual:  true,
-		})
-		c := calculation.Calculation{Output: out.Key(), Expression: expression}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
-		return c
+		out, c := upgrade.create(ctx, "out", expression)
+		Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
+		holder := upgrade.hold(ctx, out)
+		Expect(upgrade.run(ctx)).To(Succeed())
+		Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
+		return upgrade.held(ctx, holder)
 	}
 
 	DescribeTable("Should rate an input by the median of its newest 16 intervals", func(
@@ -113,12 +112,11 @@ var _ = Describe("Pick rate checks", func() {
 		steadySpan telem.TimeSpan,
 		winner string,
 	) {
-		keys := map[string]channel.Key{
-			"rated":  stored(ctx, "rated", intervals...).Key(),
-			"steady": stored(ctx, "steady", repeat(16, steadySpan)...).Key(),
+		clocks := map[string]channel.Key{
+			"rated":  stored(ctx, "rated", intervals...).Index(),
+			"steady": stored(ctx, "steady", repeat(16, steadySpan)...).Index(),
 		}
-		Expect(create(ctx, "return rated + steady").Primary).
-			To(Equal(new(keys[winner])))
+		Expect(clockOf(ctx, "return rated + steady")).To(Equal(clocks[winner]))
 	},
 		// The mean of the intervals is about 719 ms, and the largest and the newest are
 		// 10 s.
@@ -159,32 +157,14 @@ var _ = Describe("Pick rate checks", func() {
 		),
 	)
 
-	It("Should pick the first input in the text at the upgrade, though its key is "+
-		"larger", func(ctx SpecContext) {
-		a := stored(ctx, "a")
-		b := stored(ctx, "b")
-		Expect(b.Key()).To(BeNumerically(">", a.Key()))
-		c := create(ctx, "return b + a")
-		Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
-			Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](c.Key)).
-			Change(func(
-				_ gorp.Context,
-				c *calculation.Calculation,
-			) *calculation.Calculation {
-				c.Primary = nil
-				return c
-			}).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-			DB:         node.DB,
-			Namespace:  "pick_rate_check",
-			Migrations: []gorp.Migration{svc.PrimaryMigration()},
-		})).To(Succeed())
-		var upgraded calculation.Calculation
-		Expect(svc.NewRetrieve().
-			Where(calculation.MatchKeys(c.Key)).
-			Entry(&upgraded).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(upgraded.Primary).To(Equal(new(b.Key())))
-	})
+	It(
+		"Should pick the first input in the text with no stored data, though its key is "+
+			"larger",
+		func(ctx SpecContext) {
+			a := stored(ctx, "a")
+			b := stored(ctx, "b")
+			Expect(b.Key()).To(BeNumerically(">", a.Key()))
+			Expect(clockOf(ctx, "return b + a")).To(Equal(b.Index()))
+		},
+	)
 })
