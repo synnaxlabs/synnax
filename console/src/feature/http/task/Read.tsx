@@ -47,7 +47,6 @@ import {
   endpointName,
   heldOf,
   httpOf,
-  type Line,
   replyName,
 } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
@@ -140,10 +139,6 @@ const requestMessage = (
 /** @returns the request that an endpoint sends, as the server keys its channels. */
 const sentOf = (messages: ICD.Messages, ep: ReadEndpoint): Server.Request =>
   Server.requestOf(requestMessage(messages, ep), ep.request?.bindings);
-
-/** @returns the method and path of the request of an endpoint. */
-const lineOf = (messages: ICD.Messages, ep: ReadEndpoint): Line =>
-  httpOf(requestMessage(messages, ep));
 
 /** Gives the key of the request that each endpoint sends. */
 type RequestKeyOf = (ep: ReadEndpoint) => string;
@@ -963,7 +958,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   // Every format is checked before any channel is created.
   const bound = enabled.flatMap((ep) =>
     ep.messages.map((_, read) =>
-      ICD.boundMessage(messages, ep, read, endpointName(lineOf(messages, ep))),
+      ICD.boundMessage(messages, ep, read, endpointName(sentOf(messages, ep))),
     ),
   );
   // A deploy that fails partway keeps the channels it made for the next one.

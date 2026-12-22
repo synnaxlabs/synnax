@@ -35,8 +35,9 @@ export const messageName = ({ method, path }: Line): string =>
 export const replyName = (line: Line): string => `${messageName(line)} response`;
 
 /**
- * @returns the name of an endpoint in a status, as the Core and the Driver name it:
- * `endpoint GET /a`, or `new GET endpoint` for an empty path.
+ * @returns the name of an endpoint in a status by the method and the filled path of
+ * the request it sends, as the Core and the Driver name it: `endpoint GET /units/3`,
+ * or `new GET endpoint` for an empty path.
  */
 export const endpointName = ({ method, path }: Line): string =>
   path === "" ? `new ${method} endpoint` : `endpoint ${method} ${path}`;

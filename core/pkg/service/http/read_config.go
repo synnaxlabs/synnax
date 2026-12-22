@@ -246,20 +246,21 @@ func icdsOf(
 	return icds, nil
 }
 
-// endpointName names the endpoint that sends message key of ic in an error, as the
-// task tree of the Console shows it: "endpoint GET /a", or "new GET endpoint" for an
-// empty path, which reads the base URL of the device. It is empty when ic has no such
-// message with an HTTP request.
-func endpointName(ic icd.ICD, key icd.MessageKey) string {
-	m, ok := ic.Message(key)
-	if !ok || m.HTTP == nil {
+// endpointName names the endpoint that sends request w of ic in an error by its
+// address, as the task tree of the Console shows it: "endpoint GET /units/3", with the
+// path that requestOf fills, or "new GET endpoint" for an empty path, which reads the
+// base URL of the device. It is empty when ic has no such message with an HTTP
+// request.
+func endpointName(ic icd.ICD, w icd.WriteMessage) string {
+	r, ok := requestOf(ic, w.Message, w.Bindings)
+	if !ok {
 		return ""
 	}
-	method := string(m.HTTP.Method)
-	if m.HTTP.Path == "" {
+	method := string(r.method)
+	if r.path == "" {
 		return "new " + method + " endpoint"
 	}
-	return "endpoint " + method + " " + m.HTTP.Path
+	return "endpoint " + method + " " + r.path
 }
 
 // readName names the read endpoint ep after its request in icds.
@@ -267,7 +268,7 @@ func readName(ep ReadEndpoint, icds map[icd.Key]icd.ICD) string {
 	if ep.ICD == nil || ep.Request == nil {
 		return ""
 	}
-	return endpointName(icds[*ep.ICD], ep.Request.Message)
+	return endpointName(icds[*ep.ICD], *ep.Request)
 }
 
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD, named

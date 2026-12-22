@@ -478,6 +478,61 @@ var _ = Describe("Read config", func() {
 		}, "endpoints.0.request.bindings.0.value", "header"),
 	)
 
+	DescribeTable("Should name each endpoint of one request by the path that its "+
+		"path parameter fills",
+		func(ctx SpecContext, broken int, msg string) {
+			unit := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+			}
+			m := jsonMessage("Reading", jsonField("v", "/v", icd.FloatJSONField{}))
+			request := httpMessage(xhttp.MethodGet, "/units/{unit}/readings", m)
+			request.HTTP.Parameters = []icd.HTTPParameter{unit}
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{request, m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			endpoints := make([]any, 2)
+			for i, value := range []string{"3", "7"} {
+				read := m
+				if i == broken {
+					read = lacked
+				}
+				ch := createChannel(ctx, telem.Float64T, idx)
+				endpoints[i] = map[string]any{
+					"key": uuid.New().String(),
+					"icd": ic.Key,
+					"request": map[string]any{
+						"message": request.Key,
+						"bindings": []any{map[string]any{
+							"type":  "value",
+							"field": unit.Key,
+							"value": map[string]any{"type": "string", "value": value},
+						}},
+					},
+					"messages": []any{readMessage(read, binding(read, 0, ch))},
+				}
+			}
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": endpoints},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(msg)),
+			))
+		},
+		Entry("unit 3", 0, "endpoints.0.messages.0.message: "+
+			"endpoint GET /units/3/readings: the ICD Plant does not have the message"),
+		Entry("unit 7", 1, "endpoints.1.messages.0.message: "+
+			"endpoint GET /units/7/readings: the ICD Plant does not have the message"),
+	)
+
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {
 		var (
 			f      format

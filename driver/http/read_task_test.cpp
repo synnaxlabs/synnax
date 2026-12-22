@@ -2168,6 +2168,30 @@ TEST(HTTPReadTask, BuildEndpointsRejectsChannelOfTwoEndpoints) {
     );
 }
 
+/// @brief it should name each of two endpoints that send one request by the path that
+/// its path parameter fills, so that a clash of their channels names both apart.
+TEST(HTTPReadTask, BuildEndpointsNamesEndpointsByFilledPath) {
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    const auto three = local_endpoint(
+        "/units/{unit}/readings",
+        {.parameters = {unit}, .bindings = {text(unit.key, "3")}}
+    );
+    auto seven = three.endpoint;
+    seven.key = "seven";
+    seven.request = synnax::icd::WriteMessage{
+        .message = three.ic.messages[0].key,
+        .bindings = {text(unit.key, "7")},
+    };
+    const auto err = build_endpoints(resources_of(three), {three.endpoint, seven})
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /units/3/readings and endpoint GET /units/7/readings write to "
+        "the same channel 2"
+    );
+}
+
 /// @brief it should reject two endpoints whose channels share one index channel, since
 /// each would write it with its own arrival time.
 TEST(HTTPReadTask, BuildEndpointsRejectsIndexOfTwoEndpoints) {

@@ -80,12 +80,6 @@ inline std::string endpoint_name(const std::string &method, const std::string &p
     return "endpoint " + method + " " + path;
 }
 
-/// @brief names an endpoint in an error by the method and the path of its request, as
-/// endpoint_name with a method and a path does.
-inline std::string endpoint_name(const synnax::icd::HTTPRequest &request) {
-    return endpoint_name(request.method, request.path);
-}
-
 /// @brief returns true if the method allows a request body.
 constexpr bool has_request_body(const Method m) {
     switch (m) {
@@ -123,6 +117,12 @@ struct RequestConfig {
     std::string request_content_type;
     /// @brief the idempotent flag of the request that device::build_request builds.
     bool idempotent = false;
+
+    /// @returns the name of the endpoint that sends the request, as endpoint_name gives
+    /// it for the method and the filled path, to name the endpoint in an error.
+    [[nodiscard]] std::string name() const {
+        return endpoint_name(to_string(this->method), this->path);
+    }
 };
 
 /// @brief default cap on in-flight requests sharing a base URL.
@@ -212,7 +212,8 @@ struct MessageRequest {
 /// parameter with neither is not sent. A {name} in the path of a path parameter takes
 /// its value as one encoded segment, and any other {name} stays.
 /// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns
-/// CONFIGURATION_ERROR that names the endpoint as endpoint_name does when the method is
+/// CONFIGURATION_ERROR that names the endpoint as endpoint_name does, with the path
+/// that each path parameter with a value or a default fills, when the method is
 /// unknown, when a parameter has no name, an unknown location, or a name that another
 /// parameter of its location has, when a path parameter has no value, when a header or
 /// a path parameter has an empty value, and when a binding puts a parameter on a

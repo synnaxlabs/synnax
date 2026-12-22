@@ -59,6 +59,30 @@ fill_path(const std::string &path, const std::map<std::string, std::string> &val
     out.append(path, at);
     return out;
 }
+
+/// @returns the string of each value binding of bindings by its field. Where two
+/// bindings give one field a string, the last wins, as the Core and the Console read
+/// them.
+std::map<synnax::icd::FieldKey, std::string>
+string_values(const std::vector<synnax::icd::WriteBinding> &bindings) {
+    std::map<synnax::icd::FieldKey, std::string> values;
+    for (const auto &b: bindings) {
+        const auto *vb = std::get_if<synnax::icd::ValueWriteBinding>(&b);
+        if (vb == nullptr) continue;
+        if (const auto *sv = std::get_if<synnax::icd::StringWriteValue>(&vb->value))
+            values[vb->field] = sv->value;
+    }
+    return values;
+}
+
+/// @returns the value of p: its string in values, or else its default.
+std::optional<std::string> value_of(
+    const synnax::icd::HTTPParameter &p,
+    const std::map<synnax::icd::FieldKey, std::string> &values
+) {
+    const auto bound = values.find(p.key);
+    return bound != values.end() ? std::optional(bound->second) : p.default_;
+}
 }
 
 std::pair<MessageRequest, x::errors::Error> request_config(
@@ -77,15 +101,24 @@ std::pair<MessageRequest, x::errors::Error> request_config(
     if (!msg.http.has_value())
         return refuse("message " + msg.name, "it has no HTTP request");
     const auto &http = *msg.http;
-    const auto name = endpoint_name(http);
+    const auto values = string_values(bindings);
+    MessageRequest out;
+    auto &cfg = out.config;
+    // The path is filled before any check, so that each refusal names the endpoint by
+    // its address, as the Core and the Console name it.
+    std::map<std::string, std::string> segments;
+    for (const auto &p: http.parameters)
+        if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
+            if (const auto value = value_of(p, values)) segments[p.name] = *value;
+    cfg.path = fill_path(http.path, segments);
+    const auto name = endpoint_name(http.method, cfg.path);
     const auto [method, method_err] = parse_method(http.method);
     if (method_err) return refuse(name, method_err.data());
 
     std::map<synnax::icd::FieldKey, const synnax::icd::HTTPParameter *> parameters;
     for (const auto &p: http.parameters)
         parameters.emplace(p.key, &p);
-    MessageRequest out;
-    std::map<synnax::icd::FieldKey, std::string> values;
+    std::set<synnax::icd::FieldKey> bound;
     for (const auto &b: bindings) {
         const auto parameter = parameters.find(synnax::icd::base(b).field);
         if (parameter == parameters.end()) {
@@ -99,49 +132,42 @@ std::pair<MessageRequest, x::errors::Error> request_config(
                 name,
                 "parameter " + p.name + " takes a value, not a channel"
             );
-        const auto *sv = std::get_if<synnax::icd::StringWriteValue>(&vb->value);
-        if (sv == nullptr)
+        if (!std::holds_alternative<synnax::icd::StringWriteValue>(vb->value))
             return refuse(name, "parameter " + p.name + " takes a string value");
-        if (!values.emplace(p.key, sv->value).second)
+        if (!bound.insert(p.key).second)
             return refuse(name, "parameter " + p.name + " has two values");
     }
 
-    auto &cfg = out.config;
-    std::map<std::string, std::string> path_values;
     std::set<std::pair<std::string, std::string>> named;
     for (const auto &p: http.parameters) {
         const auto &location = p.location;
         if (p.name.empty())
             return refuse(name, "a " + location + " parameter has no name");
+        // into stays null for a path parameter, whose value is in the path already.
         std::map<std::string, std::string> *into = nullptr;
         if (location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
             into = &cfg.headers;
         else if (location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
             into = &cfg.query_params;
-        else if (location == synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
-            into = &path_values;
-        else
+        else if (location != synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
             return refuse(
                 name,
                 "parameter " + p.name + " has an unknown location " + location
             );
         if (!named.emplace(location, p.name).second)
             return refuse(name, "two " + location + " parameters are named " + p.name);
-        const auto bound = values.find(p.key);
-        const auto value = bound != values.end() ? std::optional(bound->second)
-                                                 : p.default_;
+        const auto value = value_of(p, values);
         if (!value.has_value()) {
             // OpenAPI 3.1 makes only a path parameter required, so a header or a query
             // parameter with no value and no default is not sent.
-            if (into != &path_values) continue;
+            if (into != nullptr) continue;
             return refuse(name, "parameter " + p.name + " needs a value");
         }
         if (value->empty() && into != &cfg.query_params)
             return refuse(name, location + " parameter " + p.name + " has no value");
-        into->emplace(p.name, *value);
+        if (into != nullptr) into->emplace(p.name, *value);
     }
     cfg.method = method;
-    cfg.path = fill_path(http.path, path_values);
     cfg.idempotent = http.idempotent;
     if (has_request_body(method)) cfg.request_content_type = content_type(msg.payload);
     return {std::move(out), x::errors::NIL};

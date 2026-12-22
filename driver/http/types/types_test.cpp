@@ -178,18 +178,6 @@ TEST(EndpointNameTest, EmptyPath) {
     EXPECT_EQ(endpoint_name("GET", ""), "new GET endpoint");
 }
 
-/// @brief it should name an endpoint by the method and the path of its request.
-TEST(EndpointNameTest, Request) {
-    EXPECT_EQ(
-        endpoint_name(synnax::icd::HTTPRequest{.method = "POST", .path = "/a"}),
-        "endpoint POST /a"
-    );
-    EXPECT_EQ(
-        endpoint_name(synnax::icd::HTTPRequest{.method = "GET"}),
-        "new GET endpoint"
-    );
-}
-
 TEST(HasResponseBodyTest, GET) {
     EXPECT_TRUE(has_response_body(Method::GET));
 }
@@ -390,6 +378,57 @@ TEST(RequestConfigTest, SetsContentTypeOfFormat) {
         EXPECT_EQ(type(method, synnax::icd::JSONPayload{}), "") << method;
 }
 
+/// @brief it should name each endpoint that sends one request by the path that the
+/// value of its path parameter fills, encoded as it is sent.
+TEST(RequestConfigTest, NamesEndpointByFilledPath) {
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    const auto msg = message("GET", "/units/{unit}/readings", {unit});
+    for (const auto &[value, name]:
+         {std::pair{"3", "endpoint GET /units/3/readings"},
+          std::pair{"7", "endpoint GET /units/7/readings"},
+          std::pair{"a/b", "endpoint GET /units/a%2Fb/readings"}}) {
+        const auto req = ASSERT_NIL_P(request_config(msg, {text(unit.key, value)}));
+        EXPECT_EQ(req.config.name(), name);
+    }
+    const auto post = ASSERT_NIL_P(request_config(message("POST", ""), {}));
+    EXPECT_EQ(post.config.name(), "new POST endpoint");
+}
+
+/// @brief it should name the endpoint of a refusal by the path that its path parameter
+/// fills, so that two endpoints of one request get two names.
+TEST(RequestConfigTest, RefusalNamesFilledPath) {
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    const auto token = parameter(
+        "X-Token",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    const auto msg = message("GET", "/units/{unit}/readings", {unit, token});
+    for (const std::string value: {"3", "7"})
+        EXPECT_EQ(
+            refusal(msg, {text(unit.key, value), text(token.key, "")}).data(),
+            "endpoint GET /units/" + value +
+                "/readings: header parameter X-Token has no value"
+        );
+}
+
+/// @brief it should name an endpoint by the default of its path parameter when no
+/// binding gives it a value.
+TEST(RequestConfigTest, RefusalNamesPathOfDefault) {
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "5");
+    const auto token = parameter(
+        "X-Token",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    EXPECT_EQ(
+        refusal(
+            message("GET", "/units/{unit}/readings", {unit, token}),
+            {text(token.key, "")}
+        )
+            .data(),
+        "endpoint GET /units/5/readings: header parameter X-Token has no value"
+    );
+}
+
 /// @brief it should refuse a message with no HTTP request, and name the message.
 TEST(RequestConfigTest, RefusesMessageWithNoRequest) {
     auto msg = message("GET", "/a");
@@ -422,9 +461,15 @@ TEST(RequestConfigTest, RefusesDuplicateNameInLocation) {
           synnax::icd::HTTP_PARAMETER_LOCATION_PATH}) {
         const auto a = parameter("p", location, "1");
         const auto b = parameter("p", location, "2");
+        // Where two path parameters share a name, the last fills the path, as the
+        // Core and the Console fill it.
+        const std::string path = std::string(location) ==
+                                         synnax::icd::HTTP_PARAMETER_LOCATION_PATH
+                                   ? "/2"
+                                   : "/{p}";
         EXPECT_EQ(
             refusal(message("GET", "/{p}", {a, b})).data(),
-            "endpoint GET /{p}: two " + std::string(location) +
+            "endpoint GET " + path + ": two " + std::string(location) +
                 " parameters are named p"
         );
     }
@@ -457,7 +502,7 @@ TEST(RequestConfigTest, RefusesEmptyHeaderOrPathValue) {
     const auto path = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "");
     EXPECT_EQ(
         refusal(message("GET", "/{id}", {path})).data(),
-        "endpoint GET /{id}: path parameter id has no value"
+        "endpoint GET /: path parameter id has no value"
     );
 }
 
@@ -509,7 +554,7 @@ TEST(RequestConfigTest, RefusesChannelOnParameter) {
     b.channel = 5;
     EXPECT_EQ(
         refusal(message("GET", "/{id}", {p}), {b}).data(),
-        "endpoint GET /{id}: parameter id takes a value, not a channel"
+        "endpoint GET /1: parameter id takes a value, not a channel"
     );
 }
 

@@ -1293,6 +1293,59 @@ describe("Read", () => {
     );
   });
 
+  it.each(["3", "7"])(
+    "should name the endpoint with unit %s in a deploy status by the path that its path parameter fills",
+    async (value) => {
+      const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+      const bind = (v: string): icd.WriteBinding[] => [
+        { type: "value", field: unit.key, value: { type: "string", value: v } },
+      ];
+      const three = await createEndpoint({
+        key: "ep1",
+        path: "/units/{unit}/readings",
+        parameters: [unit],
+        values: bind("3"),
+        fields: [createField("v")],
+        disabled: value !== "3",
+      });
+      assertDefined(three.icd, "the endpoint reads no ICD");
+      assertDefined(three.request, "the endpoint sends no request");
+      const seven = {
+        ...three,
+        key: "ep2",
+        disabled: value !== "7",
+        request: { ...three.request, bindings: bind("7") },
+      };
+      const httpServer = await createHTTPServer(client);
+      const draft = await createDraft(
+        client,
+        createReadConfig(httpServer.key, [three, seven]),
+      );
+      await client.icds.dispatch(
+        three.icd,
+        icd.remove({ path: ["messages"], key: three.messages[0].message }),
+      );
+      const statuses: Status.NotificationSpec[] = [];
+      const { container } = await renderRead({
+        taskKey: draft.key,
+        onStatuses: (next) => {
+          statuses.length = 0;
+          statuses.push(...next);
+        },
+      });
+      await screen.findByRole("treeitem", { name: /\/units\/7\/readings/ });
+      await clickDeploy(container);
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to start task",
+            description: `The message of endpoint GET /units/${value}/readings is missing`,
+          }),
+        ),
+      );
+    },
+  );
+
   it("should skip a disabled endpoint on deploy", async () => {
     const ep = await createEndpoint({
       key: "ep1",
