@@ -313,11 +313,15 @@ describe("Panel.Mosaic", () => {
         style: { width: PANE_WIDTH, height: 300 },
       });
       await waitFor(() => expect(utils.getByText(LONG_NAME)).toBeTruthy());
+      // The create button takes room in the strip once the user's access has loaded.
+      const create = await waitFor(() => {
+        const button = utils
+          .getByRole("tablist")
+          .querySelector(".pluto-panel-mosaic__create");
+        assert(button != null, "create button not found");
+        return button;
+      });
       const strip = utils.getByRole("tablist").getBoundingClientRect();
-      const create = utils
-        .getByRole("tablist")
-        .querySelector(".pluto-panel-mosaic__create");
-      assert(create != null, "create button not found");
       expect(
         tabEl(utils, before.key).getBoundingClientRect().left,
       ).toBeGreaterThanOrEqual(strip.left);
