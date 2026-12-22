@@ -615,3 +615,79 @@ var _ = Describe("ValidateSpec", func() {
 			To(MatchError(ContainSubstring("cannot format type")))
 	})
 })
+
+var _ = Describe("EscapePlaceholder", func() {
+	const expr = "'a\"b`c\\\\d'"
+
+	DescribeTable("Should write text that the placeholder reads as the expression",
+		func(open, end, want string) {
+			_, flags, ok := literal.StripQuotes(open + end)
+			Expect(ok).To(BeTrue())
+			source := MustBeOk(flags.EscapePlaceholder(expr))
+			Expect(source).To(Equal(want))
+			body, flags, ok := literal.StripQuotes(open + "{" + source + "}" + end)
+			Expect(ok).To(BeTrue())
+			segs := MustSucceed(literal.FmtStrSplit(body, flags))
+			Expect(segs).To(HaveLen(1))
+			Expect(segs[0].Text).To(Equal(expr))
+		},
+		Entry("one line", `f"`, `"`, "'a\\\"b`c\\\\\\\\d'"),
+		Entry("several lines", "f`", "`", "'a\"b\\`c\\\\\\\\d'"),
+	)
+
+	It("Should refuse the quote of a raw literal and keep any other text", func() {
+		raw := literal.StringFlags{Raw: true, Format: true}
+		_, ok := raw.EscapePlaceholder(`'6" valve'`)
+		Expect(ok).To(BeFalse())
+		raw.Multi = true
+		Expect(MustBeOk(raw.EscapePlaceholder(`'6" valve\'s'`))).
+			To(Equal(`'6" valve\'s'`))
+	})
+})
+
+var _ = Describe("Placeholders with a quoted path or a comment", func() {
+	DescribeTable("Should split a placeholder into its expression and its spec",
+		func(body, text, spec string) {
+			segments := MustSucceed(literal.FmtStrParse(body))
+			Expect(segments).To(HaveLen(1))
+			Expect(segments[0].IsPlaceholder).To(BeTrue())
+			Expect(segments[0].Text).To(Equal(text))
+			Expect(segments[0].Spec).To(Equal(spec))
+		},
+		Entry("a path with a brace and a colon", "{'a}b:c'}", "'a}b:c'", ""),
+		Entry("a path with an open brace", "{'a{b'}", "'a{b'", ""),
+		Entry("a path before a spec", "{'a:b':.2f}", "'a:b'", ".2f"),
+		Entry("a path with a bracket before a spec", "{'a]b':d}", "'a]b'", "d"),
+		Entry("a path with an escaped quote", `{'it\'s}':d}`, `'it\'s}'`, "d"),
+		Entry("a path with an escaped backslash at its end", `{'a\\':d}`, `'a\\'`, "d"),
+		Entry("a path with a double quote", `{'5" pipe}':d}`, `'5" pipe}'`, "d"),
+		Entry("a path with the start of a comment", "{'a//b}':d}", "'a//b}'", "d"),
+		Entry("two paths", "{'a}' - 'b}'}", "'a}' - 'b}'", ""),
+		Entry("a path before a comment with a quote", "{'pt-01' // it's\n}",
+			"'pt-01' // it's\n", ""),
+		Entry("a path after a line comment that a carriage return ends",
+			"{0 // it's\r+ 'tc:01'}", "0 // it's\r+ 'tc:01'", ""),
+		Entry("a quote in a line comment", "{x // it's\n}", "x // it's\n", ""),
+		Entry("a quote and a colon in a line comment", "{x // it's:%d}",
+			"x // it's", "%d"),
+		Entry("a quote in a block comment", "{x /* it's */:%d}", "x /* it's */", "%d"),
+		Entry("a bracket in a block comment", "{x /* [0, 100) */:.1f}",
+			"x /* [0, 100) */", ".1f"),
+		Entry("a quote in a string", `{"it's":s}`, `"it's"`, "s"),
+		Entry("the start of a comment in a string", `{"a//b" + 'c}'}`,
+			`"a//b" + 'c}'`, ""),
+		Entry("a bracket in a string", `{"[":s}`, `"["`, "s"),
+	)
+
+	It("Should close a placeholder at a brace in a string", func() {
+		segments := MustSucceed(literal.FmtStrParse(`{x + "}"}`))
+		Expect(segments).To(HaveLen(2))
+		Expect(segments[0].Text).To(Equal(`x + "`))
+		Expect(segments[1].Text).To(Equal(`"}`))
+	})
+
+	It("Should refuse a placeholder whose path does not close", func() {
+		Expect(literal.FmtStrParse("{'a}")).Error().
+			To(MatchError(ContainSubstring("unmatched '{'")))
+	})
+})

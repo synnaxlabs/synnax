@@ -16,7 +16,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -83,8 +82,7 @@ func (s *Service) Export(
 //
 // The Write ignores opts: the writer puts every new Arc in the root directory.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	a, err := versions.DecodeImExEnvelope(ctx, env, cfg)
+	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -135,12 +133,14 @@ func (s *Service) writePaths(
 	if err = s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	renames, err := channel.ImportRename(ctx, tx, channels, cfg)
+	if err = s.quoteDashes(ctx, tx, a, channels); err != nil {
+		return nil, nil, err
+	}
+	renames, err := channel.ImportRename(ctx, tx, channels)
 	if err != nil {
 		return nil, nil, err
 	}
-	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
+	w := channelv1.Rewriter{Renames: renames, Ambient: standardSymbols()}
 	used := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
 		r, wr, err := w.Held(ctx, src, res)
@@ -171,6 +171,53 @@ func (s *Service) writePaths(
 	slices.Sort(reads)
 	slices.Sort(writes)
 	return slices.Compact(reads), slices.Compact(writes), nil
+}
+
+// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
+// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
+// second reading.
+func (s *Service) quoteDashes(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	channels []channel.Channel,
+) error {
+	texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+	}
+	renames, err := channelv1.DashRename(tx, texts)
+	if err != nil {
+		return err
+	}
+	b := a.Base()
+	ambient := standardSymbols()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
+	}
+	statuses := s.cfg.Status.NewWriter(tx)
+	report := func(src channelv1.Source, res channelv1.Result) error {
+		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
+			message, description := site.Report(b.Name)
+			st := status.Status[any]{
+				Name:        b.Name,
+				Variant:     status.VariantWarning,
+				Message:     message,
+				Description: description,
+				Time:        telem.Now(),
+			}
+			if err := statuses.Set(ctx, &st); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
+		return err
+	}
+	a.SetBase(b)
+	return nil
 }
 
 // reportRepeats writes a warning status for each channel of used whose name more than

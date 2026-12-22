@@ -43,8 +43,8 @@ These stop or wait until the Core is back:
 - **Values from outside the Driver** -> an automation gets no new values from another
   Driver, a script, or the Console. A step that waits for one, such as a button on a
   schematic, keeps waiting.
-- **Work on a stopped Core** -> its automations, its MQTT and Kafka tasks, and the
-  Driver embedded in it stop with it.
+- **Work on a stopped Core** -> its automations, its MQTT, Kafka, and RTSP tasks, and
+  the Driver embedded in it stop with it.
 
 When only the network is down, the Core still runs and the Console still opens. It shows
 "Driver not running" and "Task stopped responding", but the tasks on the Driver still

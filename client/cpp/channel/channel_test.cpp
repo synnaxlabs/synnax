@@ -159,11 +159,15 @@ TEST(TestChannel, testRetrieveByNameNotFound) {
     ASSERT_EQ(err.data(), name + " does not exist");
 }
 
-/// @brief it should read a path that holds only digits as a key.
-TEST(TestChannel, testRetrieveDigitsAsKey) {
+/// @brief it should read a string that holds only digits as a path, not as a key.
+TEST(TestChannel, testRetrieveDigitsAsPath) {
     const auto client = new_test_client();
     const auto ch = create_virtual_channel(client);
-    const auto got = ASSERT_NIL_P(client.channels.retrieve(std::to_string(ch.key)));
+    const auto digits = std::to_string(ch.key);
+    const auto [_, err] = client.channels.retrieve(digits);
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(err.data(), digits + " does not exist");
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(ch.key));
     ASSERT_EQ(got.key, ch.key);
 }
 

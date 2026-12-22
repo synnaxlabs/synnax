@@ -55,7 +55,6 @@ type cachingResolver struct {
 type Analyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *cachingResolver
-	cfg      parser.Config
 	// snap reads the folders of the analyzed outputs that are not stored yet, and the
 	// channels that each analysis keeps.
 	snap gorp.Snapshot
@@ -78,7 +77,6 @@ type Analyzer struct {
 func NewAnalyzer(
 	symbols arc.SymbolResolver,
 	snap gorp.Snapshot,
-	cfgs ...parser.Config,
 ) *Analyzer {
 	r := &cachingResolver{}
 	r.temp.stored = make(map[channel.Key]types.Type)
@@ -86,7 +84,6 @@ func NewAnalyzer(
 	return &Analyzer{
 		symbols:  symbols,
 		resolver: r,
-		cfg:      parser.ConfigOf(cfgs...),
 		snap:     snap,
 	}
 }
@@ -166,24 +163,21 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 	return symbol.NewRoot(
 		a.resolver,
 		a.stl,
-		symbol.WithParserConfig(a.cfg),
 		symbol.WithChannelNamesHidden(a.allowed == nil),
 	)
 }
 
 // newRoot returns the root that the expression of a calculation resolves in: the
-// channels that symbols gives, the symbols of calculationSymbols, and extra. cfg is how
-// the expression is lexed. Its diagnostics name no channel that the expression does
-// not, since no reader filters symbols.
+// channels that symbols gives, the symbols of calculationSymbols, and extra. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
-	cfg parser.Config,
 	extra ...*symbol.Symbol,
 ) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
 		append(calculationSymbols(), extra...),
-		symbol.WithParserConfig(cfg),
 		symbol.WithChannelNamesHidden(true),
 	)
 }
@@ -243,8 +237,8 @@ func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. Later calls resolve the output with its analyzed
-// type. kept holds the channels that the stored calculation reads: an expression that
-// reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
+// type. kept holds the channels that the stored calculation reads: an expression whose
+// bare name reads another channel in place of one of kept fails, as resolver.BareGuard
 // describes. Analyzing with kept needs WithChannels. An expression that fails analysis
 // returns *diagnostics.Diagnostics, with positions in the expression. A channel read
 // that fails returns its error.
@@ -260,13 +254,13 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{}, err
 	}
 	a.resolver.reset(guard)
-	t, parseErr := parser.ParseBody(expression, a.cfg)
+	t, parseErr := parser.ParseBody(expression)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
 	root := a.analysisRoot()
 	guard.Bind(root)
-	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
+	aCtx := acontext.NewRoot(ctx, t, root)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
@@ -333,7 +327,6 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
-		nil,
 		kept,
 		a.allowed,
 	)

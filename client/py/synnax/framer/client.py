@@ -27,6 +27,7 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
+    check_labels_of_write,
 )
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
@@ -411,7 +412,8 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :raises ValidationError: If time is given for a write of more than one channel,
-        or if "time" is the time of no channel in the write.
+        or if "time" is the time of no channel in the write, or if a label reads as
+        a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
@@ -421,6 +423,7 @@ class Client:
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
             timed = {TIME: time, channels: series}
+        check_labels_of_write(self._channels, channels)
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),

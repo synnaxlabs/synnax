@@ -27,7 +27,7 @@ def frame(ch: sy.channel.Payload, data: list[float]) -> sy.Frame:
 
 
 class TestState:
-    """Tests reading channel values from State by key, name and string key."""
+    """Tests reading channel values from State by key and by name."""
 
     @staticmethod
     def state() -> State:
@@ -43,9 +43,17 @@ class TestState:
         """Should return the series for a channel name."""
         assert self.state()["pressure"].to_numpy().tolist() == [1.5]
 
-    def test_by_numeric_string_key(self) -> None:
-        """Should read a numeric string as a channel key, not a name."""
-        assert self.state()["12"].to_numpy().tolist() == [1.5]
+    def test_digits_are_a_name(self) -> None:
+        """Should read a string of digits as a name, even beside a channel that has the
+        number as its key.
+        """
+        with pytest.raises(KeyError):
+            self.state()["12"]
+        state = State({PRESSURE.name: PRESSURE.key, "12": TEMPERATURE.key})
+        state.update(frame(PRESSURE, [1.5]))
+        state.update(frame(TEMPERATURE, [20.0]))
+        assert state["12"].to_numpy().tolist() == [20.0]
+        assert state[12].to_numpy().tolist() == [1.5]
 
     def test_by_attribute(self) -> None:
         """Should return the series for a channel name read as an attribute."""

@@ -16,9 +16,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/telem"
@@ -32,7 +32,6 @@ var _ = Describe("RewriteSource", func() {
 				1: {Name: "pt", DataType: telem.Float32T},
 			},
 			map[channelv1.Key]string{1: "plant.pt"},
-			parser.Config{},
 		),
 		Ambient: stl.NewSymbols(),
 	}
@@ -135,9 +134,49 @@ var _ = Describe("RewriteSource", func() {
 	})
 })
 
-var _ = DescribeTable(
-	"TextForm should give the form in which an older Core analyzed the text of an Arc",
-	func(t arc.Type, form channelv1.Form) { Expect(arc.TextForm(t)).To(Equal(form)) },
-	Entry("an automation", arc.TypeAutomation, channelv1.FormProgram),
-	Entry("a module", arc.TypeModule, channelv1.FormModule),
-)
+var _ = Describe("Texts", func() {
+	DescribeTable("Should return the text of a text source in the form of its type",
+		func(t arc.Type, source text.Text, form channelv1.Form) {
+			Expect(arc.Texts(t, arc.Source{
+				Variant: arc.TextSource{Text: source},
+			})).To(Equal([]channelv1.Source{{Text: "x := pt", Form: form}}))
+		},
+		Entry("an automation", arc.TypeAutomation, text.Text{Raw: "x := pt"},
+			channelv1.FormProgram),
+		Entry("an automation with a document", arc.TypeAutomation,
+			text.Text{Doc: text.Create("x := pt")}, channelv1.FormProgram),
+		Entry("a module", arc.TypeModule, text.Text{Raw: "x := pt"},
+			channelv1.FormModule),
+	)
+
+	It("Should return the body of each graph function with what it can name", func() {
+		inputs := types.Params{{Name: "a", Type: types.F64()}}
+		outputs := types.Params{{Name: "output", Type: types.F64()}}
+		fns := []channelv1.GraphFunction{{Key: "scale"}, {Key: "on", Bodiless: true}}
+		Expect(arc.Texts(arc.TypeAutomation, arc.Source{
+			Variant: arc.GraphSource{Graph: graph.Graph{Functions: ir.Functions{
+				{
+					Key:     "scale",
+					Body:    ir.Body{Raw: "{ return a }"},
+					Inputs:  inputs,
+					Outputs: outputs,
+				},
+				{Key: "on"},
+			}}},
+		})).To(Equal([]channelv1.Source{
+			{
+				Text:      "{ return a }",
+				Form:      channelv1.FormBody,
+				Function:  "scale",
+				Inputs:    inputs,
+				Outputs:   outputs,
+				Functions: fns,
+			},
+			{Form: channelv1.FormBody, Function: "on", Functions: fns, Index: 1},
+		}))
+	})
+
+	It("Should return nothing for a source with no variant", func() {
+		Expect(arc.Texts(arc.TypeAutomation, arc.Source{})).To(BeEmpty())
+	})
+})

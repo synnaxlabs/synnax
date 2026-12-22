@@ -21,7 +21,7 @@ import (
 var _ = Describe("ModuleReads", func() {
 	DescribeTable("Should find each member read through a module in scope",
 		func(src v1.Source, reads []parser.Name) {
-			Expect(v1.ModuleReads(src, parser.Config{}, stl.NewSymbols())).
+			Expect(v1.ModuleReads(src, stl.NewSymbols())).
 				To(Equal(reads))
 		},
 		Entry("a program that imports the module",
@@ -46,7 +46,7 @@ var _ = Describe("ModuleReads", func() {
 
 	DescribeTable("Should find no member read",
 		func(src v1.Source) {
-			Expect(v1.ModuleReads(src, parser.Config{}, stl.NewSymbols())).
+			Expect(v1.ModuleReads(src, stl.NewSymbols())).
 				To(BeEmpty())
 		},
 		Entry("in a program that imports no module",
@@ -68,7 +68,7 @@ var _ = Describe("ModuleReads", func() {
 	)
 
 	It("Should fail on an unknown form", func() {
-		Expect(v1.ModuleReads(v1.Source{Text: "x"}, parser.Config{}, nil)).Error().
+		Expect(v1.ModuleReads(v1.Source{Text: "x"}, nil)).Error().
 			To(MatchError(ContainSubstring("unknown text form 0")))
 	})
 })

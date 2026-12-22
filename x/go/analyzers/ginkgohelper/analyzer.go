@@ -248,10 +248,7 @@ func asserts(pass *analysis.Pass, body *ast.BlockStmt) bool {
 // builtin, or a func value.
 func callee(pass *analysis.Pass, call *ast.CallExpr) *types.Func {
 	fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
-	if !ok || fn.Pkg() == nil {
-		return nil
-	}
-	if sig, ok := fn.Type().(*types.Signature); !ok || sig.Recv() != nil {
+	if !ok || fn.Pkg() == nil || fn.Signature().Recv() != nil {
 		return nil
 	}
 	return fn
