@@ -348,7 +348,7 @@ func diffStruct(
 		oldTable,
 		newTable,
 		func(qn string) string { return qn },
-	)
+	) || !typeParamsEqual(old, next, oldTable, newTable)
 
 	hasDescendantChange := false
 	for _, f := range PersistedFields(oldStruct.Fields) {

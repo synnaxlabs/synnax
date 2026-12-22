@@ -241,7 +241,8 @@ func propagateChanges(
 }
 
 // referencesAny reports whether t's fields, variants, extended types, narrowed enum,
-// alias target, or distinct base name a type in names. An inline variant's payload is
+// alias target, distinct base, or type parameter bounds and defaults name a type in
+// names. An inline variant's payload is
 // part of its union, so its references count as the union's.
 func referencesAny(
 	t resolution.Type,
@@ -251,6 +252,14 @@ func referencesAny(
 	var refs []resolution.TypeRef
 	var collect func(form resolution.TypeForm)
 	collect = func(form resolution.TypeForm) {
+		for _, p := range resolution.TypeParams(form) {
+			if p.Constraint != nil {
+				refs = append(refs, *p.Constraint)
+			}
+			if p.Default != nil {
+				refs = append(refs, *p.Default)
+			}
+		}
 		switch form := form.(type) {
 		case resolution.StructForm:
 			for _, f := range form.Fields {

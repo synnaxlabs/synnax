@@ -2960,6 +2960,33 @@ Scan struct {
 			[]string{"Msg: old.Msg", "Data: old.Data"},
 			nil,
 		),
+		Entry("migrates a struct whose type parameter default changed",
+			"channel",
+			`Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`,
+			true,
+			[]string{"func autoMigrateChannel", "Key: old.Key"},
+			[]string{"Value:"},
+		),
 	)
 
 	It("Should keep a member with another live output in a frozen migration", func() {

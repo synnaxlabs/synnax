@@ -1091,6 +1091,50 @@ Channel struct<T extends numeric = float64> {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
+	It("Should count a struct as changed when its type parameter default changes",
+		func() {
+			write("schemas/synnax/versions/channel/v0.oracle", `
+Variant enum {
+	a = "a"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/versions/channel/v1.oracle", `
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+}
+`))
+			Expect(report.Findings).To(BeEmpty())
+			Expect(report.Status).To(Equal(check.StatusPass))
+		})
+
 	It("Should count a subset as changed when its superset changes", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Base enum {
