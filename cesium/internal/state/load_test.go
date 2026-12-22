@@ -67,6 +67,7 @@ var _ = Describe("Load", func() {
 			},
 			Clock: clock,
 			Start: 1,
+			Drops: s.Drops(),
 		}))
 		ids := []uint64{
 			MustSucceed(w.NewSegment(clock)), MustSucceed(w.NewSegment(data)),
