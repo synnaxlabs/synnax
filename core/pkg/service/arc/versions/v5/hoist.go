@@ -15,14 +15,18 @@ import (
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp/migrate"
-	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 )
 
 // HoistArc returns a with each variable that its text declares below another line of a
-// stage or sequence moved to the top of that stage or sequence.
+// stage or sequence moved to the top of that stage or sequence. A text that does not
+// parse (v4.ParseStored) stays as it is.
 func HoistArc(a Arc) Arc {
 	return rewriteText(a, func(src string) string {
-		cfg := channelv1.StoredConfig(src)
+		_, cfg, diag := v4.ParseStored(src)
+		if diag != nil {
+			return src
+		}
 		src = formatter.SplitBodyLines(src, noStep, cfg)
 		return formatter.HoistDeclarations(src, noStep, cfg)
 	})

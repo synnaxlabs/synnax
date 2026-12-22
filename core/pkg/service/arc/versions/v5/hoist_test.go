@@ -86,6 +86,15 @@ var _ = Describe("HoistArc", func() {
 			"stage vent-hold() {\n    top-limit := 5\n    1 -> vent-cmd\n}",
 		))
 	})
+
+	It("Should move a variable of a text that writes a channel with a dash", func() {
+		a := textArc(text.Text{
+			Raw: "stage hold() {\n    1 -> out\n    vent-cmd = 1\n    limit := 5\n}",
+		})
+		Expect(textOf(v5.HoistArc(a).Base()).Raw).To(Equal(
+			"stage hold() {\n    limit := 5\n    1 -> out\n    vent-cmd = 1\n}",
+		))
+	})
 })
 
 var _ = Describe("HoistMigration", func() {

@@ -129,6 +129,18 @@ var _ = Describe("Dashes", func() {
 		))
 	})
 
+	DescribeTable("Should write the new name of a local at its declaration",
+		func(ctx SpecContext, src, expected string) {
+			Expect(rewriteAll(ctx, nil, program(src))[0].Text).To(Equal(expected))
+		},
+		Entry("both variables of a loop",
+			"func f(s series f64) {\n    for i-1, v-1 := s {}\n}",
+			"func f(s series f64) {\n    for i_1, v_1 := s {}\n}"),
+		Entry("the alias of an import",
+			"import lib as my-lib\nx := my-lib.f()",
+			"import lib as my_lib\nx := my_lib.f()"),
+	)
+
 	It("Should write a name that no other name holds", func(ctx SpecContext) {
 		res := rewriteAll(
 			ctx, []string{"my_x_2"}, program("my_x := 1\nmy-x := 2\ny := my-x"),
@@ -200,7 +212,37 @@ var _ = Describe("Dashes", func() {
 			Outputs:  types.Params{{Name: "output", Type: types.F64()}},
 		})[0]
 		Expect(res.Text).To(Equal(body))
-		Expect(dashesOf(res)).To(Equal(map[string]v1.Dash{"win-size": v1.DashParam}))
+		Expect(dashesOf(res)).To(Equal(map[string]v1.Dash{"win-size": v1.DashGraph}))
+	})
+
+	It("Should keep the body of a graph function that calls a dashed function", func(
+		ctx SpecContext,
+	) {
+		const body = "{ return my-fn(1.0) * tank-pt }"
+		res := rewriteAll(ctx, []string{"tank-pt"}, v1.Source{
+			Text:      body,
+			Form:      v1.FormBody,
+			Function:  "scale",
+			Outputs:   types.Params{{Name: "output", Type: types.F64()}},
+			Functions: []v1.GraphFunction{{Key: "my-fn"}, {Key: "scale"}},
+			Index:     1,
+		})[0]
+		Expect(res.Text).To(Equal(body))
+		Expect(dashesOf(res)).To(Equal(map[string]v1.Dash{"my-fn": v1.DashGraph}))
+	})
+
+	It("Should give a local a name that no function of its graph holds", func(
+		ctx SpecContext,
+	) {
+		res := rewriteAll(ctx, nil, v1.Source{
+			Text:      "{\n    my-x := 1.0\n    return my-x\n}",
+			Form:      v1.FormBody,
+			Function:  "scale",
+			Outputs:   types.Params{{Name: "output", Type: types.F64()}},
+			Functions: []v1.GraphFunction{{Key: "my_x"}, {Key: "scale"}},
+			Index:     1,
+		})[0]
+		Expect(res.Text).To(Equal("{\n    my_x_2 := 1.0\n    return my_x_2\n}"))
 	})
 
 	It("Should keep a channel name in text that does not parse", func(ctx SpecContext) {

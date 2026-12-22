@@ -185,8 +185,8 @@ func textOf(b v4.Base) text.Text {
 	return src.Text
 }
 
-// migrateFromV3 runs the v4 migration over a gorp-seeded v3 Arc and returns
-// the migrated current Arc.
+// migrateFromV3 runs the v4 migration over a gorp-seeded v3 Arc and returns the
+// migrated current Arc.
 func migrateFromV3(ctx SpecContext, seed v3.Arc) v4.Arc {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))

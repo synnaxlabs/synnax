@@ -31,8 +31,7 @@ const PathVersion = v5.Version
 func FileType(t Type) string { return v4.FileType(t) }
 
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
-// named after the envelope. An
-// unknown version is a path-scoped validation error.
+// named after the envelope. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(
 	ctx context.Context,
 	env imex.Envelope,

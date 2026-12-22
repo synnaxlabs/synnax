@@ -80,12 +80,12 @@ func (s TextSite) Report(holder string) (message, description string) {
 				"or its path when the channel is in a folder.",
 			where, s.Name, at, spaced, parser.QuotePath(s.Name),
 		)
-	case DashParam:
+	case DashGraph:
 		return "Kept a name with a dash in text", fmt.Sprintf(
-			"%s uses %q, an input or an output of the function, first at %s. Arc now "+
-				"reads the dash as a minus, and the upgrade did not change the text. "+
-				"Rename the input or the output without the dash, then write the new "+
-				"name in the text.",
+			"%s uses %q, a function of the graph or an input or an output of one, "+
+				"first at %s. Arc now reads the dash as a minus, and the upgrade did "+
+				"not change the text. Rename it in the graph without the dash, then "+
+				"write the new name in the text.",
 			where, s.Name, at,
 		)
 	}
@@ -160,8 +160,7 @@ func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 }
 
 // HeldNames returns the old names of renamed channels that the staged sites leave in
-// the
-// text of each holder. Another channel can hold such a name after the upgrade.
+// the text of each holder. Another channel can hold such a name after the upgrade.
 func HeldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
 	sites, err := StagedTextSites(r)
 	if err != nil {

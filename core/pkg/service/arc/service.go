@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/lsp"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
@@ -281,13 +280,11 @@ func (s *Service) newRoot(
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
-	cfg := parser.Config{}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Channels:           modules,
 		Ambient:            standardSymbols,
-		Config:             cfg,
 		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
@@ -1079,12 +1076,11 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	cfg := parser.Config{}
-	parsed, diag := arctext.Parse(src.Text.Materialize(), cfg)
+	parsed, diag := arctext.Parse(src.Text.Materialize())
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}
-	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root, cfg)
+	analysis, diag := arctext.AnalyzeModule(ctx, parsed, root)
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag
 	}

@@ -41,8 +41,7 @@ import (
 // its reads, which their compiles check. A warning status reports each name kept. It
 // also reports each name in a folder whose path the upgrade wrote, when channels in
 // other folders also hold the name. It runs after newRenameReport, so text holds the
-// new
-// names. A text that still holds the old name of a renamed channel keeps it, since
+// new names. A text that still holds the old name of a renamed channel keeps it, since
 // another channel can hold that name now, and newRenameReport reported it.
 func newPathMigration(statuses *status.Service) gorp.Migration {
 	return migrate.New(
