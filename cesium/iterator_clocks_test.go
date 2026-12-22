@@ -315,7 +315,8 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 			cesium.WithPartSize(telem.Byte),
 			watch,
 		)
-		index, parted, open := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+		index, parted := GenerateChannelKey(), GenerateChannelKey()
+		open := GenerateChannelKey()
 		data, beside := GenerateChannelKey(), GenerateChannelKey()
 		db.SetRecordedClocks([]cesium.ChannelKey{index, parted, open})
 		store := func(start telem.TimeStamp, clock cesium.ChannelKey,
@@ -356,8 +357,11 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 			}
 			return names
 		}
-		Expect(store(10, index, []int64{10, 11, 12, 13}, beside, data).Close(ctx)).
+		Expect(store(10, index, []int64{10, 11, 12, 13}, beside).Close(ctx)).
 			To(Succeed())
+		// The first chunks end before data starts, so they load its part and pass over
+		// it.
+		Expect(store(20, index, []int64{20, 21}, data).Close(ctx)).To(Succeed())
 		switchTwice(clock, taken)
 		iter := readOf(db, beside, data)
 		Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
@@ -375,9 +379,9 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 				return nil
 			}
 			before := parts()
-			Expect(store(20, parted, []int64{20, 21}, data).Close(ctx)).To(Succeed())
+			Expect(store(30, parted, []int64{30, 31}, data).Close(ctx)).To(Succeed())
 			// The state keeps the clock open in memory while held holds its segment.
-			held = store(25, open, []int64{25, 26}, data)
+			held = store(35, open, []int64{35, 36}, data)
 			switchTwice(clock, taken)
 			made := slices.DeleteFunc(parts(), func(name string) bool {
 				return slices.Contains(before, name)
@@ -388,7 +392,7 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 		})).To(BeTrue())
 		Expect(chunks).To(BeNumerically(">", 1))
 		Expect(got[beside]).To(Equal([]int64{10, 11, 12, 13}))
-		Expect(got[data]).To(Equal([]int64{10}))
+		Expect(got[data]).To(BeEmpty())
 		Expect(iter.Error()).To(MatchError(errPartRead))
 		Expect(iter.Close()).To(MatchError(errPartRead))
 		disk.fail("")
