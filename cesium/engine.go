@@ -93,11 +93,11 @@ type engine struct {
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
 	partSize int
-	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
+	// cursors, readers, and views pool the *logCursor, *logReader, and *logView
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
-	cursors, readers, clocks sync.Pool
+	cursors, readers, views sync.Pool
 	// reads holds the Reads of each key that the iterators of the key share.
 	reads keyReads
 	// segmentReaders pools the checked segment readers.

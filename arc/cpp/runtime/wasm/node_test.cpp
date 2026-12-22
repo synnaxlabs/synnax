@@ -147,6 +147,7 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
         std::make_shared<stl::math::Module>(),
         std::make_shared<stl::time::Module>(
             str_st,
+            channel_st,
             [](const std::string &, const std::string &) {}
         ),
         std::make_shared<stl::error::Module>(arc::runtime::errors::noop_handler),

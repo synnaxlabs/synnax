@@ -11,6 +11,7 @@ import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
+import { grid } from "@/framer/cache/grid";
 import type { store as cacheStore } from "@/framer/cache/store";
 
 /**
@@ -272,9 +273,10 @@ export class Joins {
 
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
-   * when the channel is null. A joined channel whose open block the span touches waits
-   * for a new catch-up read. A channel that waits when the stream missed its samples
-   * begins its wait again, since its read in flight began before the span dropped.
+   * when the channel is null. A channel waits for a new catch-up read when the span
+   * touches a block that only its join fills: its open block, or one from the block of
+   * the commit point on. A channel that waits when the stream missed its samples begins
+   * its wait again, since its read in flight began before the span dropped.
    * @returns the clocks of the joins that wait.
    */
   invalidate(
@@ -285,11 +287,15 @@ export class Joins {
     if (ch == null) this.members.forEach((m) => this.waitMember(m));
     else {
       const m = this.members.get(ch);
-      const open = this.store.open(ch);
+      const { start } = grid.tileRange({
+        level: cacheBlock.RAW_LEVEL,
+        tile: cacheBlock.rawTile(this.store.commitPoint),
+      });
       if (
         m != null &&
         ((missed && !m.joined) ||
-          (open?.joined === true && open.range.overlapsWith(tr)))
+          tr.end.after(start) ||
+          this.store.open(ch)?.range.overlapsWith(tr) === true)
       )
         this.waitMember(m);
     }

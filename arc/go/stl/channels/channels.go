@@ -127,11 +127,26 @@ func NewHost(
 }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
-	isSource := cfg.Node.Type == "on"
-	isSink := cfg.Node.Type == "write"
-	if !isSource && !isSink {
+	switch cfg.Node.Type {
+	case "on":
+		return newSource(cfg, h.state, false)
+	case "write":
+		return newSink(cfg, h.state)
+	default:
 		return nil, query.ErrNotFound
 	}
+}
+
+// NewTimeSource returns a node that emits, for each new series of the channel that cfg
+// names, the timestamps of the series as both its data and its time. It pairs each
+// series with its time as the on node does.
+func NewTimeSource(cfg node.Config, ps *ProgramState) (node.Node, error) {
+	return newSource(cfg, ps, true)
+}
+
+// channelInput returns the index of the channel input of cfg, or -1 when it has none,
+// and the configured key of the channel.
+func channelInput(cfg node.Config) (int, uint32, error) {
 	channelIdx := -1
 	if idx, terr := cfg.State.ResolveInput("channel"); terr == nil {
 		channelIdx = idx
@@ -142,29 +157,47 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	}
 	var inputs nodeInputs
 	if err := schema.Parse(cfg.Node.Inputs.ValueMap(), &inputs); err != nil {
+		return 0, 0, err
+	}
+	return channelIdx, inputs.Channel, nil
+}
+
+// newSource returns a source of the channel that cfg names. A source of times emits
+// the timestamps of each series in place of its samples.
+func newSource(cfg node.Config, ps *ProgramState, times bool) (node.Node, error) {
+	channelIdx, key, err := channelInput(cfg)
+	if err != nil {
 		return nil, err
 	}
-	if isSource {
-		if len(cfg.Node.Outputs) != 1 {
-			return nil, errors.Newf(
-				"on node %s has %d outputs, not 1",
-				cfg.Node.Key,
-				len(cfg.Node.Outputs),
-			)
-		}
-		out := cfg.Node.Outputs[0].Type
-		dataType, ok := out.ToTelem()
-		if !ok {
-			panic("arc: on node output type " + out.String() + " has no data type")
-		}
-		return &source{
-			State:      cfg.State,
-			key:        inputs.Channel,
-			currKey:    inputs.Channel,
-			channelIdx: channelIdx,
-			state:      h.state,
-			dataType:   dataType,
-		}, nil
+	if len(cfg.Node.Outputs) != 1 {
+		return nil, errors.Newf(
+			"%s node %s has %d outputs, not 1",
+			cfg.Node.Type,
+			cfg.Node.Key,
+			len(cfg.Node.Outputs),
+		)
+	}
+	out := cfg.Node.Outputs[0].Type
+	dataType, ok := out.ToTelem()
+	if !ok {
+		panic("arc: " + cfg.Node.Type + " node output type " + out.String() +
+			" has no data type")
+	}
+	return &source{
+		State:      cfg.State,
+		key:        key,
+		currKey:    key,
+		channelIdx: channelIdx,
+		state:      ps,
+		dataType:   dataType,
+		times:      times,
+	}, nil
+}
+
+func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
+	channelIdx, key, err := channelInput(cfg)
+	if err != nil {
+		return nil, err
 	}
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
 	if err != nil {
@@ -172,8 +205,8 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	}
 	return &sink{
 		State:      cfg.State,
-		state:      h.state,
-		key:        inputs.Channel,
+		state:      ps,
+		key:        key,
 		inputIdx:   inputIdx,
 		channelIdx: channelIdx,
 	}, nil
@@ -215,6 +248,8 @@ type source struct {
 	channelIdx int
 	// dataType is the type of the output, which each series converts to.
 	dataType telem.DataType
+	// times is true when the source emits the timestamps of each series as its data.
+	times bool
 	// cursor is the ingest number after the last series of the bound channel that the
 	// source took or dropped. Only a series at or after it can fire.
 	cursor uint64
@@ -385,17 +420,19 @@ func (s *source) Next(ctx node.Context) {
 			ok         bool
 		)
 		if ser.Clock == 0 {
-			n := int(ser.Len())
-			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
-			timeSeries.Alignment = ser.Alignment
+			timeSeries = s.state.arrivalStamps(data, i, ctx.ReserveStamps)
 		} else if out, timeSeries, ok = s.alignToClock(number, ser, ab); !ok {
 			continue
 		}
-		var err error
-		if out, err = telem.Convert(out, s.dataType); err != nil {
-			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ser, ab)
-			continue
+		if s.times {
+			out = timeSeries
+		} else {
+			var err error
+			if out, err = telem.Convert(out, s.dataType); err != nil {
+				ctx.ReportError(s.state.readError(s.currKey, err))
+				s.take(number, ser, ab)
+				continue
+			}
 		}
 		*s.Output(0) = out
 		*s.OutputTime(0) = timeSeries
@@ -415,39 +452,8 @@ func (s *source) alignToClock(
 	ser telem.Series,
 	ab telem.AlignmentBounds,
 ) (telem.Series, telem.Series, bool) {
-	// Match by alignment, not position: a clock also buffers the time of other
-	// channels' series, and a data series can cover only part of the time series that
-	// holds it. A time series with the same bounds wins over one that holds it: an
-	// averaged result is one sample at the first alignment of a wider input.
-	times := s.state.reads[ser.Clock]
-	if times == nil {
-		return telem.Series{}, telem.Series{}, false
-	}
-	same, holder := -1, -1
-	for i, t := range times.Series {
-		bounds := t.AlignmentBounds()
-		if bounds == ab {
-			same = i
-			break
-		}
-		if holder == -1 && within(bounds, ab) {
-			holder = i
-		}
-	}
-	var timeSeries telem.Series
-	switch {
-	case same != -1:
-		timeSeries = times.Series[same]
-	case holder != -1:
-		timeSeries = times.Series[holder]
-		var (
-			density = int64(timeSeries.DataType.Density())
-			start   = int64(ser.Alignment-timeSeries.Alignment) * density
-		)
-		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
-		timeSeries.Alignment = ser.Alignment
-		timeSeries.TimeRange = ser.TimeRange
-	default:
+	timeSeries, ok := s.state.timesOf(ser, ab)
+	if !ok {
 		return telem.Series{}, telem.Series{}, false
 	}
 	first := firstAtOrAfter(timeSeries, s.entryStamp)

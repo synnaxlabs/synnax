@@ -110,6 +110,7 @@ cc_test(
         "//arc/cpp/runtime/testutil:module",
         "//client/cpp/testutil",
         "//driver/arc",
+        "//vendor/wasmtime",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

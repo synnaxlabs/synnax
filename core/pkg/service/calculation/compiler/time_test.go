@@ -1,0 +1,261 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package compiler_test
+
+import (
+	"fmt"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/ir"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("time.of", func() {
+	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	// timed creates a data channel with an index of its own.
+	timed := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		index := create(ctx, channel.Channel{
+			Name:     name + "_time",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		})
+		return create(ctx, channel.Channel{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		})
+	}
+	// compileCalc creates the calculation name of expression and compiles it. A
+	// calculation that fails to compile cannot be created, so a spec of a failure
+	// creates one that reads a channel and changes its expression in change.
+	compileCalc := func(
+		ctx SpecContext,
+		name, expression string,
+		change ...func(*calculation.Calculation),
+	) (compiler.Module, error) {
+		GinkgoHelper()
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       name,
+			Expression: expression,
+		}))
+		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+		for _, f := range change {
+			f(&c)
+		}
+		return compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation:    c,
+		})
+	}
+	// compileInvalid creates a calculation that reads read, then compiles expression in
+	// its place.
+	compileInvalid := func(
+		ctx SpecContext,
+		name string,
+		read channel.Channel,
+		expression string,
+	) (compiler.Module, error) {
+		GinkgoHelper()
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       name,
+			Expression: "return " + read.Name,
+		}))
+		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+		c.Expression = expression
+		return compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation:    c,
+		})
+	}
+	nodesOf := func(mod compiler.Module, typ string) []ir.Node {
+		return lo.Filter(
+			mod.Nodes,
+			func(n ir.Node, _ int) bool { return n.Type == typ },
+		)
+	}
+	body := func(mod compiler.Module) string {
+		fn := MustBeOk(mod.Functions.Find("calculation"))
+		return fn.Body.Raw
+	}
+
+	It("Should feed the stamps of a channel to an input from a time.of node", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_only_a")
+		mod := MustSucceed(
+			compileCalc(ctx, "time_of_only", "return time.of(time_of_only_a)"),
+		)
+		of := nodesOf(mod, "time.of")
+		Expect(of).To(HaveLen(1))
+		Expect(of[0].Key).To(Equal(fmt.Sprintf("time_of_%d", a.Key())))
+		Expect(nodesOf(mod, "on")).To(BeEmpty())
+		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
+		Expect(body(mod)).ToNot(ContainSubstring("time.of"))
+		Expect(mod.Dependencies.Reads.Contains(a.Key())).To(BeTrue())
+	})
+
+	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {
+		a := timed(ctx, "time_of_both_a")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_both",
+			"t := time.of(time_of_both_a)\n"+
+				"if time_of_both_a > 1.0 {\n"+
+				"\tt = time.of(time_of_both_a)\n"+
+				"}\n"+
+				"return t",
+		))
+		of, on := nodesOf(mod, "time.of"), nodesOf(mod, "on")
+		Expect(of).To(HaveLen(1))
+		Expect(on).To(HaveLen(1))
+		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
+		Expect(mod.JoinInputs).To(BeEmpty())
+		Expect(mod.Primary).To(Equal(a.Key()))
+		Expect(mod.Clock).To(Equal(a.Index()))
+		// The C++ scheduler runs a source only from the first stratum.
+		Expect(mod.Root.Strata).ToNot(BeEmpty())
+		first := lo.FilterMap(
+			mod.Root.Strata[0],
+			func(m ir.Member, _ int) (string, bool) {
+				if m.NodeKey == nil {
+					return "", false
+				}
+				return *m.NodeKey, true
+			},
+		)
+		Expect(first).To(ContainElements(of[0].Key, on[0].Key))
+	})
+
+	It("Should join the stamps of one channel with the samples of another", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_join_a")
+		b := timed(ctx, "time_of_join_b")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_join",
+			"if time_of_join_a > 1.0 {\n"+
+				"\treturn time.of(time_of_join_b)\n"+
+				"}\n"+
+				"return time.of(time_of_join_a)",
+			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
+		))
+		Expect(lo.Map(mod.JoinInputs, func(ch channel.Channel, _ int) channel.Key {
+			return ch.Key()
+		})).To(Equal([]channel.Key{a.Key(), b.Key(), a.Key()}))
+		Expect(mod.JoinTimes).To(Equal(set.New(1, 2)))
+		n := MustBeOk(lo.Find(mod.Nodes, func(n ir.Node) bool {
+			return n.Type == stljoin.Type
+		}))
+		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+	})
+
+	It("Should rewrite a call inside parentheses with a comment in its argument", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_nest_a")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_nest",
+			"x := ((time.of(\n\ttime_of_nest_a // the stamps\n)))\nreturn x",
+		))
+		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
+		Expect(body(mod)).ToNot(ContainSubstring("time.of"))
+		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("((time_of_%d))", a.Key())))
+	})
+
+	It("Should fail on a local with a type error that names a channel", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_local_a")
+		Expect(compileInvalid(
+			ctx,
+			"time_of_local",
+			a,
+			"x := 1.0\nreturn time.of(x)",
+		)).Error().To(MatchError(ContainSubstring("expected a channel, got f64")))
+	})
+
+	It("Should fail when a local takes the name of the input of a call", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_clash_a")
+		Expect(compileInvalid(
+			ctx,
+			"time_of_clash",
+			a,
+			fmt.Sprintf(
+				"time_of_%d := 1.0\nreturn time.of(time_of_clash_a)",
+				a.Key(),
+			),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf("declares time_of_%d", a.Key()))),
+		))
+	})
+
+	It("Should fail when a channel read as a value takes the name of an input", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_named_a")
+		named := create(ctx, channel.Channel{
+			Name:     fmt.Sprintf("time_of_%d", a.Key()),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		})
+		Expect(compileInvalid(
+			ctx,
+			"time_of_named",
+			a,
+			fmt.Sprintf("x := %s\nreturn time.of(time_of_named_a)", named.Name),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("needs that name")),
+		))
+	})
+
+	It("Should resolve no other member of the time module", func(ctx SpecContext) {
+		a := timed(ctx, "time_of_now_a")
+		Expect(
+			compileInvalid(ctx, "time_of_now", a, "return time.now()"),
+		).Error().
+			To(MatchError(ContainSubstring("now")))
+	})
+
+	It("Should read a channel named time", func(ctx SpecContext) {
+		ch := create(ctx, channel.Channel{
+			Name:     "time",
+			DataType: telem.Float32T,
+			Virtual:  true,
+		})
+		mod := MustSucceed(compileCalc(ctx, "time_doubled", "return time * 2"))
+		Expect(mod.Dependencies.Reads.Contains(ch.Key())).To(BeTrue())
+	})
+})

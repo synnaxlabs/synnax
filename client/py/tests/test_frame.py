@@ -2340,6 +2340,33 @@ class TestWriteTime:
         )
         assert _columns(adapter.adapt(data)) == want
 
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 4: [3.0]},
+                {3: [1.0], 8: [2.0], 4: [3.0], 1: [5], 2: [5]},
+            ),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 9: [3.0]},
+                {3: [1.0], 8: [2.0], 9: [3.0], 1: [5]},
+            ),
+        ],
+    )
+    def test_channel_in_no_group(self, data: Any, want: dict[int, list[Any]]) -> None:
+        """Should send the time of a channel with an index channel and no group under
+        that index, or under the clock of a group that the index also times."""
+        adapter = _writer(
+            [3, 8, 4, 9],
+            [_data(3, 1), _data(8, 7), _data(4, 2), _data(9, 7)],
+            clocks=[1],
+            groups=[[3, 8]],
+        )
+        frame = adapter.adapt(data)
+        assert _columns(frame) == want
+        adapter.codec.encode(frame)
+
     def test_virtual_channel_in_a_group(self) -> None:
         """Should refuse a time for a virtual channel, also when a group holds it."""
         adapter = _writer([4, 3], [_CALC, _data(3, 1)], clocks=[1], groups=[[4, 3]])
@@ -2574,7 +2601,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(fr[3].series[0])
 
@@ -2591,7 +2619,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(between)
 
@@ -2610,6 +2639,18 @@ class TestFrameTime:
         fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
         assert list(fr.time(3)) == [5, 6]
 
+    def test_time_of_a_requested_index_in_another_frame(self) -> None:
+        """Should time samples whose stamps come as a requested index in a later
+        frame."""
+        # A read that names an index gives each of its stamps once, in the steps of the
+        # index.
+        fr = _read([3, 1], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]))
+        with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+            fr.time(3)
+        fr.append(_read([3, 1], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
+        assert list(fr.time(3)) == [5, 6]
+        assert list(fr[1]) == [5, 6]
+
     def test_drops_time_of_an_unread_clock(self) -> None:
         """Should drop the stamps of a clock that no requested channel uses."""
         fr = _read([3], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
@@ -2622,7 +2663,9 @@ class TestFrameTime:
         fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
         with pytest.raises(
             sy.NotFoundError,
-            match=r"^The frame holds no time for d\. The read marked it untimed$",
+            match=r"^The frame holds no time for d\. The read marked it untimed, or "
+            r"its stamps are in another frame of the read\. To get them in this "
+            r"frame, leave its index out of the read$",
         ):
             fr.time(3)
 

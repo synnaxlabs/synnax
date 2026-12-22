@@ -34,6 +34,7 @@ import (
 )
 
 var (
+	node       testutil.Node
 	db         *gorp.DB
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
@@ -48,7 +49,7 @@ func TestIngest(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	node = testutil.NewNode(ctx)
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -99,7 +100,8 @@ func createIndex(ctx context.Context) channel.Channel {
 	return idx
 }
 
-// createData creates a data channel of dt on idx with a unique name.
+// createData creates a data channel of dt on idx with a unique name. It has no index
+// when idx is the zero channel.
 func createData(
 	ctx context.Context,
 	idx channel.Channel,

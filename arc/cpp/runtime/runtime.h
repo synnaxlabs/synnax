@@ -418,7 +418,11 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     );
     if (open_err) return {nullptr, open_err};
 
-    auto time_module = std::make_shared<stl::time::Module>(str_st, cfg.report);
+    auto time_module = std::make_shared<stl::time::Module>(
+        str_st,
+        channel_st,
+        cfg.report
+    );
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),

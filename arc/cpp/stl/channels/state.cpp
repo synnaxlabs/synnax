@@ -80,6 +80,8 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     for (const auto &digest: digests) {
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
+        this->named.insert(digest.key);
+        this->named.insert(digest.index);
     }
     std::uint32_t position = 0;
     for (size_t g = 0; g < this->groups.size(); g++) {
@@ -88,6 +90,7 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
             this->group_of[key] = g;
         if (const auto clock = this->groups[g].clock; clock != 0)
             this->clock_of[clock] = g;
+        this->named.insert(this->groups[g].clock);
     }
 }
 
@@ -410,33 +413,89 @@ Read State::read_series(const types::ChannelKey key) {
     read.data = std::move(data);
     if (!ok) return read;
     const auto &buffered = this->reads.at(key).series;
-    read.frame_times.reserve(buffered.size());
     read.writers.reserve(buffered.size());
-    for (const auto &b: buffered) {
+    for (const auto &b: buffered)
         read.writers.push_back(b.writer);
-        if (b.time == nullptr) {
-            read.frame_times.emplace_back(std::nullopt);
-            continue;
-        }
-        read.frame_times.emplace_back(b.time->deep_copy());
-    }
-    const auto &series = read.data.series;
-    for (size_t i = 0; i < series.size(); i++) {
-        const auto clock = series[i].clock;
-        if (clock == 0) continue;
-        const auto earlier = series.begin() + static_cast<std::ptrdiff_t>(i);
-        if (std::ranges::any_of(series.begin(), earlier, [clock](const auto &s) {
-                return s.clock == clock;
-            }))
-            continue;
-        const auto it = this->reads.find(clock);
-        if (it == this->reads.end()) continue;
-        read.time.series.reserve(read.time.series.size() + it->second.series.size());
-        for (const auto &t: it->second.series)
-            read.time.series.push_back(t.data->deep_copy());
-    }
     read.ok = true;
     return read;
+}
+
+State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
+    const auto &data = *b.data;
+    if (const auto clock = data.clock; clock != 0) {
+        const auto stamps_in = [&data](const x::telem::Series *time) -> Stamps {
+            return {
+                .series = time,
+                .offset = data.alignment.uint64() - time->alignment.uint64(),
+            };
+        };
+        // The time of the frame of data comes first. A time with the same alignments
+        // as data comes before a longer one, so that a result that holds fewer samples
+        // than its input, such as an average, takes its own time.
+        if (b.time != nullptr && fit_of(data, *b.time) != Fit::None)
+            return stamps_in(b.time.get());
+        const auto it = this->reads.find(clock);
+        if (it == this->reads.end()) return {};
+        for (const auto fit: {Fit::Exact, Fit::Contains})
+            for (const auto &t: it->second.series)
+                if (fit_of(data, *t.data) == fit) return stamps_in(t.data.get());
+        return {};
+    }
+    if (b.time != nullptr) {
+        if (b.time->size() != data.size()) return {};
+        return {.series = b.time.get()};
+    }
+    if (b.arrival == nullptr) {
+        if (!reserve) return {};
+        const auto n = data.size();
+        const auto first = reserve(n);
+        b.arrival = x::mem::make_local_shared<x::telem::Series>(
+            x::telem::TIMESTAMP_T,
+            n
+        );
+        for (size_t j = 0; j < n; j++)
+            b.arrival->write(first + static_cast<int64_t>(j));
+        b.arrival->alignment = data.alignment;
+    }
+    return {.series = b.arrival.get(), .arrival = true};
+}
+
+std::optional<Time> State::time_of(
+    const types::ChannelKey key,
+    const size_t i,
+    const ReserveStamps &reserve
+) {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || i >= it->second.series.size()) return std::nullopt;
+    const auto &data = *it->second.series[i].data;
+    const auto [series, offset, arrival] = this->find_stamps(
+        it->second.series[i],
+        reserve
+    );
+    if (series == nullptr) return std::nullopt;
+    if (offset == 0 && series->size() == data.size())
+        return Time{.series = series->deep_copy(), .arrival = arrival};
+    const auto density = series->data_type().density();
+    x::telem::Series time(series->data_type(), data.size());
+    time.write(
+        reinterpret_cast<const std::uint8_t *>(series->data()) + offset * density,
+        data.size()
+    );
+    time.alignment = data.alignment;
+    time.time_range = series->time_range;
+    return Time{.series = std::move(time), .arrival = arrival};
+}
+
+x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || it->second.series.empty())
+        return x::telem::Timestamp(0);
+    auto &last = it->second.series.back();
+    if (last.data->empty()) return x::telem::Timestamp(0);
+    const auto stamps = this->find_stamps(last, this->reserve);
+    if (stamps.series == nullptr) return x::telem::Timestamp(0);
+    const auto at = stamps.offset + last.data->size() - 1;
+    return stamps.series->at<x::telem::Timestamp>(static_cast<int>(at));
 }
 
 x::errors::Error State::write_series(
@@ -681,6 +740,17 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 }
 
 void State::clear_reads() {
+    this->in_use.clear();
+    for (const auto &[key, buf]: this->reads) {
+        if (buf.series.empty()) continue;
+        const auto clock = buf.series.back().data->clock;
+        if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
+    }
+    std::erase_if(this->reads, [this](const auto &read) {
+        const auto &[key, buf] = read;
+        return !buf.series.empty() && buf.series.back().data->clock == key &&
+               !this->named.contains(key) && !this->in_use.contains(key);
+    });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
         if (series.size() <= 1) continue;

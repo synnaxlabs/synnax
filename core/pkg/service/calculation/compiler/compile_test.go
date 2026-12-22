@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -445,6 +446,41 @@ var _ = Describe("Join", func() {
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
 
+	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
+		timed(ctx, "join_no_index_a")
+		create(ctx, channel.Channel{Name: "join_no_index_s", DataType: telem.Float32T})
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_no_index",
+			"return join_no_index_a + join_no_index_s",
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+	})
+
+	It("Should pair a calculation of a stored input with no index by its stamps", func(
+		ctx SpecContext,
+	) {
+		timed(ctx, "join_picked_a")
+		create(ctx, channel.Channel{Name: "join_picked_s", DataType: telem.Float32T})
+		scaled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "join_picked_scaled",
+			Expression: "return join_picked_s * 2",
+		}))
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_picked",
+			"return join_picked_a + join_picked_scaled",
+			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(mod.Primary).To(Equal(scaled.Key()))
+		Expect(mod.Clock).To(BeZero())
+	})
+
 	It("Should pair a calculation with no clock by arrival", func(ctx SpecContext) {
 		timed(ctx, "join_unclocked_a")
 		u := unclocked(ctx, "join_unclocked_u")
@@ -513,40 +549,53 @@ var _ = Describe("Join", func() {
 	DescribeTable("Should time the output by the input that times it", func(
 		ctx SpecContext,
 		name string,
-		makeInputs func(SpecContext, string) (string, channel.Channel),
+		makeInputs func(SpecContext, string) (string, channel.Channel, channel.Key),
 	) {
-		expression, primary := makeInputs(ctx, name)
-		mod := MustSucceed(compileCalc(
-			ctx,
-			name,
-			expression,
-			func(c *calculation.Calculation) { c.Primary = new(primary.Key()) },
-		))
+		expression, primary, clock := makeInputs(ctx, name)
+		mod := MustSucceed(compileCalc(ctx, name, expression))
 		Expect(mod.Primary).To(Equal(primary.Key()))
-		Expect(mod.Clock).To(Equal(primary.Index()))
+		Expect(mod.Clock).To(Equal(clock))
+		if primary.Key() == 0 {
+			Expect(mod.Dependencies.Groups).To(BeEmpty())
+			return
+		}
+		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+			Channels: []uint32{uint32(mod.Channel.Key())},
+			Clock:    uint32(clock),
+		}}))
 	},
 		Entry("an input with an index", "time_index", func(
 			ctx SpecContext,
 			name string,
-		) (string, channel.Channel) {
+		) (string, channel.Channel, channel.Key) {
 			a := timed(ctx, name+"_a")
-			return "return " + name + "_a * 2", a
+			return "return " + name + "_a * 2", a, a.Index()
+		}),
+		Entry("a stored input with no index", "time_no_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			s := create(
+				ctx,
+				channel.Channel{Name: name + "_s", DataType: telem.Float32T},
+			)
+			return "return " + name + "_s * 2", s, 0
 		}),
 		Entry("the primary of joined inputs", "time_joined", func(
 			ctx SpecContext,
 			name string,
-		) (string, channel.Channel) {
-			timed(ctx, name+"_a")
-			b := timed(ctx, name+"_b")
-			return "return " + name + "_a + " + name + "_b", b
+		) (string, channel.Channel, channel.Key) {
+			a := timed(ctx, name+"_a")
+			create(ctx, channel.Channel{Name: name + "_s", DataType: telem.Float32T})
+			return "return " + name + "_a + " + name + "_s", a, a.Index()
 		}),
 		Entry("inputs that pair by arrival", "time_arrival", func(
 			ctx SpecContext,
 			name string,
-		) (string, channel.Channel) {
+		) (string, channel.Channel, channel.Key) {
 			virtual(ctx, name+"_a")
 			virtual(ctx, name+"_b")
-			return "return " + name + "_a + " + name + "_b", channel.Channel{}
+			return "return " + name + "_a + " + name + "_b", channel.Channel{}, 0
 		}),
 	)
 

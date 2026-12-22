@@ -158,7 +158,7 @@ func (r *cachingResolver) Resolve(
 // the expression does not, unless a has a reader (WithAllowed).
 func (a *Analyzer) analysisRoot() *symbol.Symbol {
 	if a.stl == nil {
-		a.stl = calculationSymbols()
+		a.stl = append(calculationSymbols(), timeModule())
 	}
 	return symbol.NewRoot(
 		a.resolver,
@@ -168,16 +168,17 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 }
 
 // newRoot returns the root that the expression of a calculation resolves in: the
-// channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none, and extra. Its diagnostics name no
-// channel that the expression does not, since no reader filters symbols.
+// channels that symbols gives, the standard library with no module that a program can
+// import, since a calculation imports none, the time module of timeModule, and extra.
+// Its diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
 	extra ...*symbol.Symbol,
 ) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
-		append(calculationSymbols(), extra...),
+		append(append(calculationSymbols(), timeModule()), extra...),
 		symbol.WithChannelNamesHidden(true),
 	)
 }

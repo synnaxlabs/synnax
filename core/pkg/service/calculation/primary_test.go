@@ -144,6 +144,51 @@ var _ = Describe("LastSample", func() {
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
 
+	It("Should pair each sample with its stamp when a channel with no index moves to "+
+		"another clock", func(ctx SpecContext) {
+		data := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		// write stores the values from first to last, each at the stamp of its seconds,
+		// through a session that stays open, and returns the clock of the session.
+		write := func(name string, auth control.Authority, first, last int) channel.Key {
+			GinkgoHelper()
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{data.Key()},
+				Start:          seconds(first, first)[0],
+				Sync:           new(true),
+				Authorities:    []control.Authority{auth},
+				ControlSubject: control.Subject{Name: name, Key: name},
+			}))
+			clock := w.Clocks[data.Key()]
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{clock, data.Key()},
+				[]telem.Series{
+					telem.NewSeries(seconds(first, last)),
+					telem.NewSeries(values(first, last)),
+				},
+			))).To(BeTrue())
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			return clock
+		}
+		Expect(write("first", 10, 1, 12)).ToNot(Equal(write("second", 200, 13, 20)))
+		d, t := MustSucceed2(
+			calculation.SamplesFrom(ctx, node.Framer, data, seconds(4, 4)[0]),
+		)
+		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 20)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 20)))
+		d, t = MustSucceed2(
+			calculation.LastSample(ctx, node.Framer, data, seconds(13, 13)[0]),
+		)
+		Expect(d.Unmarshal[float64]()).To(Equal(values(12, 12)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(12, 12)))
+	})
+
 	// retyped returns a channel that stores before, one sample per second from 1 s, and
 	// then changes to dataType and stores after in the seconds that follow.
 	retyped := func(

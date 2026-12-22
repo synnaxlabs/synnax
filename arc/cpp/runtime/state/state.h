@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -252,6 +253,18 @@ public:
     /// @brief returns the buffered reads of a channel: its data series, the time series
     /// of each clock they carry, and the ingest number of the first data series.
     [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
+
+    /// @brief returns the time of the series of key at position i of its buffered
+    /// reads, as stl::channels::State::time_of gives it.
+    [[nodiscard]] std::optional<stl::channels::Time> time_of(
+        types::ChannelKey key,
+        size_t i,
+        const stl::channels::ReserveStamps &reserve
+    ) const;
+
+    /// @brief sets the function that a body read of the time of a channel makes stamps
+    /// of an arrival with.
+    void set_reserve_stamps(const stl::channels::ReserveStamps &reserve) const;
 
     /// Writes data and time series to a channel buffer, with data converted to the
     /// data type of the channel. Returns the error of data that does not convert.

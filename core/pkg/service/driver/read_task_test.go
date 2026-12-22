@@ -45,8 +45,10 @@ type readResult struct {
 type queueSource struct {
 	openErr error
 	results chan readResult
-	opens   atomic.Int32
-	closes  atomic.Int32
+	// clocks holds the clocks of the last Start.
+	clocks atomic.Pointer[framer.PickedClocks]
+	opens  atomic.Int32
+	closes atomic.Int32
 }
 
 func newQueueSource() *queueSource {
@@ -60,6 +62,8 @@ func (s *queueSource) Open(context.Context) (driver.Reader, error) {
 	}
 	return s, nil
 }
+
+func (s *queueSource) Start(clocks framer.PickedClocks) { s.clocks.Store(&clocks) }
 
 func (s *queueSource) Read(ctx context.Context) (driver.Batch, error) {
 	select {
@@ -322,6 +326,61 @@ var _ = Describe("ReadTask", func() {
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 			},
 		)
+
+		It("Should write stored channels with no index beside an index", func(
+			ctx SpecContext,
+		) {
+			bare := make([]channel.Channel, 2)
+			for i := range bare {
+				bare[i] = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &bare[i])
+				})).To(Succeed())
+			}
+			a, b := bare[0].Key(), bare[1].Key()
+			rt := MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
+				Channel:    channelSvc,
+				Source:     src,
+				DB:         db,
+				Status:     statusSvc,
+				Framer:     framerSvc,
+				Channels:   channel.Keys{idxCh.Key(), dataCh.Key(), a, b},
+				TimeGroups: []channel.Keys{{a}, {b}},
+				Task:       t,
+			}))
+			DeferCleanup(func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) })
+			StartRun(rt.Run)
+			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
+			Eventually(src.clocks.Load).ShouldNot(BeNil())
+			clocks := *src.clocks.Load()
+			Expect(clocks).To(HaveLen(2))
+			src.results <- samples(1, 2)
+			src.results <- readResult{
+				frame: frame.NewMulti(
+					channel.Keys{clocks[a], a, clocks[b], b},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(5, 6),
+						telem.NewSeriesV[float32](5, 6),
+						telem.NewSeriesSecondsTSV(3),
+						telem.NewSeriesV[float32](3),
+					},
+				),
+				endDomains: channel.Keys{clocks[a]},
+			}
+			Eventually(src.results).Should(BeEmpty())
+			Expect(rt.Stop(ctx)).To(Succeed())
+			Expect(written(ctx, framerSvc, dataCh)).
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
+			Expect(written(ctx, framerSvc, bare[0])).
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](5, 6)))
+			Expect(written(ctx, framerSvc, bare[1])).
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](3)))
+			Expect(driver.LastStored(ctx, framerSvc, a)).To(Equal(6 * telem.SecondTS))
+			Expect(driver.LastStored(ctx, framerSvc, b)).To(Equal(3 * telem.SecondTS))
+		})
 
 		It("Should write an index that starts inside the stored data of another index",
 			func(ctx SpecContext) {

@@ -24,6 +24,10 @@ type StreamWriter = confluence.Segment[Request, Response]
 var ErrClosed = errors.New("writer closed")
 
 type Writer struct {
+	// Clocks holds the clock that storage picked at the open for each stored data
+	// channel of the writer with no index channel. A frame holds the time of such a
+	// channel's group under its clock.
+	Clocks    PickedClocks
 	requests  confluence.Inlet[Request]
 	responses confluence.Outlet[Response]
 	shutdown  io.Closer
@@ -67,10 +71,12 @@ func (w *Writer) SetAuthority(cfg Config) error {
 }
 
 // EndDomain commits the writer, then ends the domains of the given indexes and of the
-// data channels they index. It returns false if another writer controls an index or one
-// of its data channels. The index and its data channels then keep their domains. A
-// writer that does not write an index ends nothing on it, and returns false, with no
-// error, while another writer controls the index or one of the writer's channels on it.
+// data channels they index. A clock that storage picked for the writer, as Clocks
+// returns it, counts as an index that the writer writes. EndDomain returns false if
+// another writer controls an index or one of its data channels. The index and its data
+// channels then keep their domains. A writer that does not write an index ends nothing
+// on it, and returns false, with no error, while another writer controls the index or
+// one of the writer's channels on it.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},

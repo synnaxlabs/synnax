@@ -39,7 +39,7 @@ var _ = Describe("Folder after a user change", func() {
 	folder := func(ctx context.Context) group.Group {
 		var members []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_time")).
+			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
 			Entries(&members).
 			Exec(ctx, db)).To(Succeed())
 		Expect(members).To(HaveLen(1))
@@ -117,12 +117,12 @@ var _ = Describe("Folder after a user change", func() {
 		roots := topLevel(ctx)
 		Expect(roots).To(HaveLen(1))
 		Expect(roots[0].Key).ToNot(Equal(f.Key))
-		var indexes []channel.Channel
+		var cpus []channel.Channel
 		Expect(channels.NewRetrieve().
-			Where(channel.MatchNames("sy_node_1_metrics_time")).
-			Entries(&indexes).
+			Where(channel.MatchNames("sy_node_1_metrics_cpu_percentage")).
+			Entries(&cpus).
 			Exec(ctx, db)).To(Succeed())
-		Expect(indexes).To(ConsistOf(
+		Expect(cpus).To(ConsistOf(
 			HaveField("Group", HaveValue(Equal(f.Key))),
 			HaveField("Group", HaveValue(Equal(roots[0].Key))),
 		))

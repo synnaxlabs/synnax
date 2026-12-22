@@ -48,7 +48,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(400);
   await session.type("float32");
   await selectItem(session, "float32");
-  await session.click(modal.getByText("Select channel", { exact: true }).first(), {
+  await session.click(modal.getByText("No index", { exact: true }).first(), {
     text: true,
   });
   await selectItem(session, "tank_time");
