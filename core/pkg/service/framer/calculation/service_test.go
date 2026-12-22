@@ -926,6 +926,79 @@ var _ = Describe("Calculation", Ordered, func() {
 			},
 		)
 
+		It("Should not count an input as stopped while a frame of it waits for a "+
+			"calculation that is busy", func(ctx SpecContext) {
+			aKeys, a := createStored(ctx, telem.Int64T)
+			bKeys, b := createStored(ctx, telem.Int64T)
+			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+			}))
+			failing := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return 1000 / %s + %s", a.Name, sum.Name),
+			}))
+			flushChanges(ctx)
+			// The service saves the status of a failed step before it takes the next
+			// frame, so an observer of statuses keeps it busy.
+			var (
+				busy    = make(chan struct{})
+				release = make(chan struct{})
+				once    sync.Once
+			)
+			DeferCleanup(statusSvc.Observe().OnChange(func(
+				_ context.Context,
+				changes gorp.TxReader[status.Key, *status.Status[any]],
+			) {
+				for change := range changes {
+					if change.Value == nil ||
+						change.Value.Message != "Failed to run calculation" {
+						continue
+					}
+					once.Do(func() {
+						close(busy)
+						<-release
+					})
+				}
+			}))
+			outputs := openStream(sum.Key())
+			requests := c.OpenRequestManager()
+			Expect(
+				requests.Set(ctx, channel.Keys{sum.Key(), failing.Key()}),
+			).To(Succeed())
+			// The samples of b lie half a step after those of a.
+			send := func(second int, values ...int64) {
+				GinkgoHelper()
+				first := telem.TimeStamp(second) * telem.SecondTS
+				store(
+					ctx,
+					bKeys,
+					telem.NewSeriesV[int64](100, 200, 300, 400),
+					first.Add(125*telem.Millisecond),
+					250*telem.Millisecond,
+				)
+				store(
+					ctx,
+					aKeys,
+					telem.NewSeries(values),
+					first,
+					250*telem.Millisecond,
+				)
+			}
+			send(1, 1, 2, 3, 4)
+			send(2, 5, 6, 7, 0)
+			Eventually(busy).Should(BeClosed())
+			send(3, 9, 10, 11, 12)
+			time.Sleep((join.Stop + 100*telem.Millisecond).Duration())
+			close(release)
+			Expect(receive(outputs, sum, 8)).To(Equal(telem.NewSeriesV[int64](
+				405, 106, 207, 300, 409, 110, 211, 312,
+			).Data))
+			Expect(requests.Close()).To(Succeed())
+		})
+
 		It("Should give the state of two valves at each change of one", func(
 			ctx SpecContext,
 		) {

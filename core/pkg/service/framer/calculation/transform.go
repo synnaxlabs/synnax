@@ -41,10 +41,14 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		timer := time.NewTimer(time.Hour)
 		defer timer.Stop()
 		for {
-			var due <-chan time.Time
+			var (
+				due <-chan time.Time
+				req framer.StreamerResponse
+				ok  bool
+			)
 			// Another transform can still run the calculators until start closes.
 			if g.opened == nil {
-				if wait, ok := g.calculators.Wait(); ok {
+				if wait, waits := g.calculators.Wait(); waits {
 					timer.Reset(wait.Duration())
 					due = timer.C
 				}
@@ -53,26 +57,33 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-due:
-				if err := g.step(ctx, framer.Frame{}); err != nil {
-					return err
-				}
-			case req, ok := <-g.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if g.opened != nil {
-					close(g.opened)
-					g.opened = nil
-					select {
-					case <-ctx.Done():
-						return ctx.Err()
-					case <-g.start:
+				// A frame that waits can hold samples of the input that seems to have
+				// stopped, so it goes first.
+				select {
+				case req, ok = <-g.In.Outlet():
+				default:
+					if err := g.step(ctx, framer.Frame{}); err != nil {
+						return err
 					}
 					continue
 				}
-				if err := g.step(ctx, req.Frame); err != nil {
-					return err
+			case req, ok = <-g.In.Outlet():
+			}
+			if !ok {
+				return nil
+			}
+			if g.opened != nil {
+				close(g.opened)
+				g.opened = nil
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-g.start:
 				}
+				continue
+			}
+			if err := g.step(ctx, req.Frame); err != nil {
+				return err
 			}
 		}
 	}, o.Signal...)

@@ -111,7 +111,7 @@ type buffer struct {
 	// as Series.
 	arrival []telem.Series
 	// ingested counts every series ingested for the channel, and added those since the
-	// last ClearReads.
+	// last ClearReads of a channel that the program names.
 	ingested, added uint64
 	// arrived is the stamp of the cycle that ingested the series before number
 	// arrivedTo, when no read asked for its arrival stamps in that cycle.
@@ -205,7 +205,9 @@ type ProgramState struct {
 	writeErr error
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
-	// mostAdded is the most series ingested for one channel since the last ClearReads.
+	// mostAdded is the most series ingested for one channel that the program names
+	// since
+	// the last ClearReads.
 	mostAdded uint64
 }
 
@@ -280,9 +282,12 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
-		b.added++
-		ps.mostAdded = max(ps.mostAdded, b.added)
-		if dt := ps.dataTypes[key]; !b.truncated && telem.Truncates(ser.DataType, dt) {
+		dt, reads := ps.dataTypes[key]
+		if reads {
+			b.added++
+			ps.mostAdded = max(ps.mostAdded, b.added)
+		}
+		if !b.truncated && telem.Truncates(ser.DataType, dt) {
 			b.truncated = true
 			ps.truncations = append(
 				ps.truncations,
@@ -295,9 +300,9 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	}
 }
 
-// MostAdded returns the most series that Ingest added to one channel since the last
-// ClearReads. A source gives one series of its channel each cycle, so after that many
-// cycles each source has given all of them.
+// MostAdded returns the most series that Ingest added since the last ClearReads to one
+// of the channels in the digests. A source gives one series of its channel each cycle,
+// so after that many cycles each source has given all of them.
 func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
