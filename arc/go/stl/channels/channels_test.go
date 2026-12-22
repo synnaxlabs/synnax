@@ -1852,6 +1852,24 @@ var _ = Describe("Channel", func() {
 				},
 			)
 
+			It("Should hold the newest 64 stretches of a clock and fire on the others",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					for i := range uint32(65) {
+						writeIndexNoise(31, telem.TimeStamp(i+1), st(i+1, 0))
+						expectFire(ctx, src, float32(i+1))
+						channelState.ClearReads()
+					}
+					for i := range uint32(64) {
+						writeIndexNoise(31, telem.TimeStamp(i+2), st(i+2, 0))
+						Expect(firesOn(ctx, src)).To(BeFalse())
+						channelState.ClearReads()
+					}
+					writeIndexNoise(31, 100, st(1, 1))
+					expectFire(ctx, src, 100)
+				},
+			)
+
 			It(
 				"Should fire on each series of two stretches once",
 				func(ctx SpecContext) {

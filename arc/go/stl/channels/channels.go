@@ -14,6 +14,8 @@ package channels
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -200,6 +202,10 @@ func boundKey(s *node.State, channelIdx int, configured uint32) uint32 {
 	return configured
 }
 
+// maxStretches bounds the stretches of a bound clock that a source holds. Each break in
+// the stamps of an index starts a stretch.
+const maxStretches = 64
+
 type source struct {
 	*node.State
 	state   *ProgramState
@@ -220,8 +226,9 @@ type source struct {
 	// starts the mark again.
 	markClock uint32
 	// stretches holds the highest end alignment that the source took or dropped in each
-	// stretch of a bound clock. A calculation can write the stamps of an earlier
-	// stretch under its clock again, and the mark holds only the current stretch.
+	// of the last maxStretches stretches of a bound clock. A calculation can write the
+	// stamps of an earlier stretch under its clock again, and the mark holds only the
+	// current stretch.
 	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
@@ -300,6 +307,9 @@ func (s *source) raise(clock uint32, end telem.Alignment) {
 			s.stretches = make(map[uint32]telem.Alignment)
 		}
 		s.stretches[end.DomainIndex()] = max(s.stretches[end.DomainIndex()], end)
+		if len(s.stretches) > maxStretches {
+			delete(s.stretches, slices.Min(slices.Collect(maps.Keys(s.stretches))))
+		}
 		return
 	}
 	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
