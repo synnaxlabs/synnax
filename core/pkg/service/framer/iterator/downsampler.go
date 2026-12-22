@@ -40,6 +40,7 @@ func (d *downsampler) transform(
 			CommandSetBounds:
 			d.sampler.Reset()
 		case CommandNext, CommandPrev, CommandValid, CommandError:
+		default:
 		}
 	}
 	in.Frame = d.sampler.Sample(in.Frame)

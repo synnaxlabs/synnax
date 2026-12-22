@@ -1074,10 +1074,13 @@ var _ = Describe("Pacer", Ordered, func() {
 				walk := func(keys ...channel.Key) [][]float32 {
 					GinkgoHelper()
 					iter := open(ctx, 4, keys...)
-					var got [][]float32
-					for _, step := range []func(telem.TimeSpan) bool{
-						iter.Prev, iter.Prev, iter.Next,
-					} {
+					steps := []func(telem.TimeSpan) bool{
+						iter.Prev,
+						iter.Prev,
+						iter.Next,
+					}
+					got := make([][]float32, 0, len(steps))
+					for _, step := range steps {
 						Expect(step(iterator.AutoSpan)).To(BeTrue())
 						got = append(got, values(iter.Value().Get(average).Series))
 					}

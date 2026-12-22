@@ -103,7 +103,7 @@ type SampleIterator interface {
 	// SeekLast moves the iterator after its last sample.
 	SeekLast() bool
 	// Prev reads the samples of the span before the iterator.
-	Prev(telem.TimeSpan) bool
+	Prev(span telem.TimeSpan) bool
 	// Value returns the samples that the last Prev read.
 	Value() framer.Frame
 	// Error returns the error that stopped the iterator.
