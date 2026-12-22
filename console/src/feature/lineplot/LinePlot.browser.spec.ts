@@ -10,7 +10,7 @@
 import { DataType, lineplot } from "@synnaxlabs/client";
 import { box, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
@@ -22,6 +22,7 @@ import {
   openPlotMenu,
   openRangeStripMenu,
   renderLinePlot,
+  STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
@@ -82,5 +83,31 @@ describe("LinePlot context menu", () => {
     fireEvent.click(await screen.findByText("Download data"));
     expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
     expect(await screen.findByText(data.name)).toBeDefined();
+  });
+
+  it("should leave the default T0 of a range alone on a save with no edit", async () => {
+    const data = await createDataChannel();
+    const range = await client.ranges.create({
+      name: uniqueName("lp_menu_range"),
+      timeRange: TIME_RANGE,
+    });
+    await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "key", key: range.key }],
+        axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    const openRangeMenu = async () =>
+      fireEvent.contextMenu(await screen.findByText(range.name));
+    await openRangeMenu();
+    fireEvent.click(await screen.findByText("Set T0..."));
+    fireEvent.click(await screen.findByText("Save"));
+    await waitFor(() => expect(screen.queryByText("Save")).toBeNull());
+    await openRangeMenu();
+    expect(await screen.findByText("Set T0...")).toBeDefined();
+    expect(screen.queryByText("Reset T0")).toBeNull();
   });
 });

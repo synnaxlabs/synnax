@@ -229,12 +229,14 @@
 - The text of a text channel sits in the middle of the box. Text wider than the box
   starts at the left and fades at the right.
 - The width of a readout covers the whole box, units included, so two readouts with one
-  width are equally wide. With no width set, the box holds four whole digits in the
-  number's format, and it keeps its decimals and grows for a longer number. A number too
-  long for a width that the user set drops its decimals first, rounded, and gets them
-  back 10 seconds after the last long number. The box grows only when the whole digits
-  do not fit. A readout never hides a number behind a marker and never changes its
-  notation.
+  width are equally wide. With no width set, the box holds four digits in total,
+  decimals included: 8888, 888.8, or 88.88. A percent holds 0 to 100, and a readout
+  beside a symbol holds the range of its rate. Scientific and engineering notation hold
+  a two-digit negative exponent instead. The box keeps its decimals and grows for a
+  longer number. A number too long for a width that the user set drops its decimals
+  first, rounded, and gets them back 10 seconds after the last long number. The box
+  grows only when the whole digits do not fit. A readout never hides a number behind a
+  marker and never changes its notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
   word Unknown, so an operator reads what the device sent. With no data the box shows
   the dashes and has the badge.
@@ -869,10 +871,10 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index and UUID channels make none. Symbols stack in a
-  column from the pointer, are selected, and undo in one step. A drop on a symbol fills
-  its state or command slot, by the `_cmd` name, and never changes its type. A misfit
-  falls through to the canvas. A drop gives the canvas the focus.
+  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
+  stack in a column from the pointer, are selected, and undo in one step. A drop on a
+  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.

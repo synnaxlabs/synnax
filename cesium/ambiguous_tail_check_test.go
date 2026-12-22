@@ -44,7 +44,6 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 			open := func(fs xfs.FS, extra ...cesium.Option) (*cesium.DB, func() error) {
 				GinkgoHelper()
 				opts := []cesium.Option{
-					cesium.WithPointerLog(),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
@@ -254,7 +253,7 @@ var _ = DescribeTable("Check: a lost trailer with all the data still on disk",
 	func(ctx SpecContext, short, checked bool) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		const key = crashClock
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, disk)
 		stop := GoRun(ctx, db.Run)
 		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
 		samples := clock(1, segment.BlockSize/8)
@@ -281,7 +280,6 @@ var _ = DescribeTable("Check: a lost trailer with all the data still on disk",
 		var mu sync.Mutex
 		var reports []string
 		opts := []cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -326,7 +324,7 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		const stored = 20 * telem.SecondTS
 		const changed = stored + 1
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, disk)
 		stop := StartRun(db.Run)
 		chs := []testutil.Channel{
 			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -356,7 +354,6 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		open := func() func() {
 			GinkgoHelper()
 			opts := []cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) {
 					GinkgoWriter.Printf("open status %v\n", err)
 				}),

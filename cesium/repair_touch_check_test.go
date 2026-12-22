@@ -59,7 +59,6 @@ var _ = Describe("Repair check of two parts whose segments touch", func() {
 			"",
 			func(cesium.Report) bool { return true },
 			cesium.WithFS(r.unreadFS), cesium.WithIdentity(held),
-			cesium.WithPointerLog(),
 			cesium.WithClock(r.clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

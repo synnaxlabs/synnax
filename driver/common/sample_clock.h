@@ -129,7 +129,7 @@ struct HardwareTimedSampleClockConfig {
         const x::telem::Rate &stream_rate,
         const bool enable_skew_correction = true
     ) {
-        common::HardwareTimedSampleClockConfig cfg{
+        HardwareTimedSampleClockConfig cfg{
             .sample_rate = sample_rate,
             .stream_rate = stream_rate,
         };

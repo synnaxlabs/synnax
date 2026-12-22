@@ -164,6 +164,76 @@ public:
     }
 };
 
+/// @brief answers the open, then sends the given frames.
+class FramesStream final : public StreamerStream {
+    std::vector<x::telem::Frame> frames;
+    std::size_t next = 0;
+    bool answered = false;
+
+public:
+    explicit FramesStream(std::vector<x::telem::Frame> frames):
+        frames(std::move(frames)) {}
+
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (!this->answered)
+            this->answered = true;
+        else if (this->next == this->frames.size())
+            return {res, freighter::ERR_EOF};
+        else
+            *res.mutable_frame() = this->frames[this->next++].to_proto();
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+};
+
+class FramesClient final : public StreamerClient {
+    std::vector<x::telem::Frame> frames;
+
+public:
+    explicit FramesClient(std::vector<x::telem::Frame> frames):
+        frames(std::move(frames)) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {
+            std::make_unique<FramesStream>(std::move(this->frames)),
+            x::errors::NIL
+        };
+    }
+};
+
+/// @returns a series of n stamps on clock 9 that starts at sample in domain.
+x::telem::Series
+stamps(const std::uint32_t domain, const std::uint32_t sample, const int n = 2) {
+    x::telem::Series s(x::telem::TIMESTAMP_T, n);
+    for (int i = 0; i < n; i++)
+        s.write(x::telem::Timestamp(100 * domain + sample + i));
+    s.clock = 9;
+    s.alignment = x::telem::Alignment(domain, sample);
+    return s;
+}
+
+/// @returns a series of n samples on clock 9 that starts at sample in domain.
+x::telem::Series
+samples(const std::uint32_t domain, const std::uint32_t sample, const int n = 2) {
+    x::telem::Series s(std::vector<float>(n, 1.0f));
+    s.clock = 9;
+    s.alignment = x::telem::Alignment(domain, sample);
+    return s;
+}
+
 class MissedThenFrameClient final : public StreamerClient {
     std::shared_ptr<bool> requested;
 
@@ -477,5 +547,48 @@ TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
     ASSERT_EQ(frame.times->size(), 1);
     EXPECT_EQ(frame.times->at(0).series.clock, 9);
     EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 5);
+}
+
+/// @brief it should give the stamps of an index once, and keep them as the time of the
+/// samples of a later frame that repeats them.
+TEST(StreamerStream, GivesTheStampsOfAnIndexOnce) {
+    std::vector<x::telem::Frame> frames(5);
+    frames[0].emplace(9, stamps(1, 0));
+    // A calculation repeats the stamps that the first frame gave.
+    frames[1].emplace(2, samples(1, 0));
+    frames[1].emplace(9, stamps(1, 0));
+    frames[2].emplace(1, samples(1, 2));
+    frames[2].emplace(9, stamps(1, 2));
+    // One frame holds a repeat and new stamps.
+    frames[3].emplace(2, samples(1, 2));
+    frames[3].emplace(9, stamps(1, 2));
+    frames[3].emplace(1, samples(1, 4));
+    frames[3].emplace(9, stamps(1, 4));
+    // Another domain starts again, also at a lower one.
+    frames[4].emplace(1, samples(0, 0));
+    frames[4].emplace(9, stamps(0, 0));
+    const Client client{
+        std::make_unique<FramesClient>(std::move(frames)),
+        nullptr,
+        nullptr,
+        channel::Client()
+    };
+    auto streamer = ASSERT_NIL_P(
+        client.open_streamer(StreamerConfig{.channels = {1, 2, 9}})
+    );
+    const std::vector<std::vector<std::uint32_t>> want{
+        {9},
+        {2},
+        {1, 9},
+        {2, 9, 1, 9},
+        {1, 9},
+    };
+    for (std::size_t i = 0; i < want.size(); i++) {
+        const auto frame = ASSERT_NIL_P(streamer.read());
+        EXPECT_EQ(*frame.channels, want[i]) << "frame " << i;
+        if (i == 0) continue;
+        ASSERT_NE(frame.times, nullptr) << "frame " << i;
+        EXPECT_EQ(frame.times->at(0).series.clock, 9) << "frame " << i;
+    }
 }
 }

@@ -242,7 +242,7 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				FS:      xfs.NewMem(),
 				counted: strconv.Itoa(int(index)),
 				reads:   reads,
-			}, cesium.WithPointerLog())
+			})
 			write := func(key cesium.ChannelKey, start int, s telem.Series) {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

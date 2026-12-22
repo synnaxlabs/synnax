@@ -115,7 +115,6 @@ var _ = Describe("Repair stamp check", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)

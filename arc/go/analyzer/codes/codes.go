@@ -46,18 +46,6 @@ var (
     return f"value {}"
 }`,
 	}
-	// SubtractionSpacing is a binary minus with no space on one of its sides.
-	SubtractionSpacing = diagnostics.Kind{
-		Code:     "E1003",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "subtraction requires whitespace on both sides of '-'",
-		Problem: "Only possible when the flag for channel names with dashes is " +
-			"on. Then `a-b` is a channel name, so a subtraction needs a space on " +
-			"each side of the `-`.",
-		Example: `func f(a f64, b f64) f64 {
-    return a -b
-}`,
-	}
 	// ParenSpacing is a name with a space before its paren.
 	ParenSpacing = diagnostics.Kind{
 		Code:     "E1004",
@@ -530,18 +518,6 @@ math.inf -> sensor_avg`,
 		Problem:  "The code uses a name that has a replacement.",
 		Example:  `sensor -> avg() -> sensor_avg`,
 	}
-	// UnreadableNamesake is a bare channel name that a channel in a folder also holds,
-	// where the code cannot read the path of that channel.
-	UnreadableNamesake = diagnostics.Kind{
-		Code:     "W4002",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "a channel of the same name cannot be read",
-		Problem: "A bare name reads the channel of that name that is not in a " +
-			"folder. Another channel of the name is in a folder, and the code " +
-			"cannot read its path.",
-		Example: `pressure -> sensor_avg`,
-	}
-
 	// AuthorityPlacement is an authority block after a function, flow, or sequence.
 	AuthorityPlacement = diagnostics.Kind{
 		Code:     "E5000",
@@ -837,7 +813,6 @@ var All = []diagnostics.Kind{
 	Syntax,
 	SourceLimit,
 	InvalidStringLiteral,
-	SubtractionSpacing,
 	ParenSpacing,
 	DivisionByZero,
 	TypeMismatch,
@@ -882,7 +857,6 @@ var All = []diagnostics.Kind{
 	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
-	UnreadableNamesake,
 	AuthorityPlacement,
 	AuthorityDefault,
 	AuthorityDuplicate,

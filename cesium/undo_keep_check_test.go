@@ -52,7 +52,7 @@ var _ = Describe("Check: a restore that undoes the pointer log after an earlier 
 		convertAndRestore := func(start telem.TimeStamp) {
 			GinkgoHelper()
 			putBack := takeOldMeta(fs)
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, fs)
 			stop := StartRun(db.Run)
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
@@ -139,7 +139,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			)
 			putBack := takeOldMeta(fs)
 			db := openDBOnFS(
-				ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(rand.NewPCG(1, 2)),
+				ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)),
 			)
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}

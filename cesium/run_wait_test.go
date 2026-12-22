@@ -30,7 +30,6 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)

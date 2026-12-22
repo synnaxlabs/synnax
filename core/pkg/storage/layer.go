@@ -152,12 +152,8 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 8 MiB.
 	PartSize telem.Size
-	// PointerLogEnabled opens the time-series engine on its pointer log layout.
-	//
-	// [OPTIONAL] - Defaults to true.
-	PointerLogEnabled *bool
 	// ReadsChecked makes each data read of the time-series engine check the checksum of
-	// each block that it reads. It needs PointerLogEnabled.
+	// each block that it reads.
 	//
 	// [OPTIONAL] - Defaults to false.
 	ReadsChecked *bool
@@ -207,7 +203,6 @@ func defaultLayerConfig() LayerConfig {
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
-		PointerLogEnabled:    new(true),
 		ReadsChecked:         new(false),
 	}
 }
@@ -226,7 +221,6 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.Random = override.Nil(cfg.Random, other.Random)
 	cfg.ClockKeys = override.Nil(cfg.ClockKeys, other.ClockKeys)
 	cfg.Executor = override.Nil(cfg.Executor, other.Executor)
-	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.ReadsChecked = override.Nil(cfg.ReadsChecked, other.ReadsChecked)
 	cfg.LogFileSize = override.Numeric(cfg.LogFileSize, other.LogFileSize)
 	cfg.LogDeleteReserve = override.Numeric(
@@ -302,8 +296,6 @@ type Layer struct {
 	KV kv.DB
 	// TS is the time-series engine for the node.
 	TS *cesium.DB
-	// PointerLogEnabled is true when TS is on its pointer log layout.
-	PointerLogEnabled bool
 	// Gorp is the metadata DB of the node, stored in KV.
 	Gorp *gorp.DB
 	// Update is the update of the data that OpenLayer started, or nil when it started
@@ -441,7 +433,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	reportConversion(cfg, backups, tsFS, l.TS.Identity())
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
-	l.PointerLogEnabled = *cfg.PointerLogEnabled
 	l.Update = update
 	return l, nil
 }
@@ -754,9 +745,6 @@ func tsOptions(
 	}
 	if cfg.Executor != nil {
 		opts = append(opts, cesium.WithExecutor(cfg.Executor))
-	}
-	if *cfg.PointerLogEnabled {
-		opts = append(opts, cesium.WithPointerLog())
 	}
 	if *cfg.ReadsChecked {
 		opts = append(opts, cesium.WithReadsChecked())

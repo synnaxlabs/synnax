@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -69,10 +70,11 @@ var _ = Describe("storage", func() {
 	) {
 		kvFS, tsFS := vfs.NewMem(), xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    kvFS,
-			TSFS:    tsFS,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        kvFS,
+			TSFS:        tsFS,
+			LogFileSize: LogFileSize,
 		}))
 		StartRun(l.Run)
 		write(ctx, l, 1, indexCh.Key)
@@ -93,10 +95,11 @@ var _ = Describe("storage", func() {
 		open := func(fs *fault.FS) *storage.Layer {
 			GinkgoHelper()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: path.Join("parent", "data"),
-				Version: "0.0.0",
-				KVFS:    pebblefs.New(fs),
-				TSFS:    fs,
+				Dirname:     path.Join("parent", "data"),
+				Version:     "0.0.0",
+				KVFS:        pebblefs.New(fs),
+				TSFS:        fs,
+				LogFileSize: LogFileSize,
 			}))
 			StartRun(l.Run)
 			return l
@@ -129,6 +132,7 @@ var _ = Describe("storage", func() {
 			KVFS:         vfs.NewMem(),
 			TSFS:         tsFS,
 			ErrorHandler: func(err error) { errs <- err },
+			LogFileSize:  LogFileSize,
 		}))
 		StartRun(l.Run)
 		write(ctx, l, 1, indexCh.Key)
@@ -148,15 +152,14 @@ var _ = Describe("storage", func() {
 		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		cleared := make(chan error, 10)
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			Clock:             clock,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
-			ClearHandler:      func(marker error) { cleared <- marker },
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         xfs.NewMem(),
+			Clock:        clock,
+			Random:       rand.NewPCG(1, 2),
+			LogFileSize:  8 << 20,
+			ClearHandler: func(marker error) { cleared <- marker },
 		}))
 		StartRun(l.Run)
 		Expect(cleared).ToNot(Receive())
@@ -194,6 +197,7 @@ var _ = Describe("storage", func() {
 			Version:         "0.0.0",
 			KVFS:            vfs.NewMem(),
 			TSFS:            syncFailFS{FS: xfs.NewMem(), dir: "data"},
+			LogFileSize:     LogFileSize,
 		}))
 		entries := logs.FilterMessage("failed to sync storage directory").All()
 		Expect(entries).To(HaveLen(1))
@@ -230,13 +234,12 @@ var _ = Describe("storage", func() {
 	) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        tsFS,
+			Random:      rand.NewPCG(1, 2),
+			LogFileSize: 8 << 20,
 		}))
 		StartRun(l.Run)()
 		Expect(tsFS.Exists(
@@ -248,13 +251,12 @@ var _ = Describe("storage", func() {
 		func(ctx SpecContext) {
 			tsFS := xfs.NewMem()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           "data",
-				Version:           "0.0.0",
-				KVFS:              vfs.NewMem(),
-				TSFS:              tsFS,
-				Random:            rand.NewPCG(1, 2),
-				PointerLogEnabled: new(true),
-				LogFileSize:       8 << 20,
+				Dirname:     "data",
+				Version:     "0.0.0",
+				KVFS:        vfs.NewMem(),
+				TSFS:        tsFS,
+				Random:      rand.NewPCG(1, 2),
+				LogFileSize: 8 << 20,
 			}))
 			StartRun(l.Run)()
 			info := MustSucceed(tsFS.Stat(
@@ -267,12 +269,11 @@ var _ = Describe("storage", func() {
 		ctx SpecContext,
 	) {
 		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			PointerLogEnabled: new(true),
-			LogFileSize:       1 << 20,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        xfs.NewMem(),
+			LogFileSize: 1 << 20,
 		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
@@ -280,14 +281,13 @@ var _ = Describe("storage", func() {
 		"of the config", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       512 << 10,
-			LogDeleteReserve:  64 << 10,
+			Dirname:          "data",
+			Version:          "0.0.0",
+			KVFS:             vfs.NewMem(),
+			TSFS:             tsFS,
+			Random:           rand.NewPCG(1, 2),
+			LogFileSize:      512 << 10,
+			LogDeleteReserve: 64 << 10,
 		}))
 		StartRun(l.Run)()
 		info := MustSucceed(tsFS.Stat(
@@ -299,23 +299,23 @@ var _ = Describe("storage", func() {
 	It("Should refuse a log delete reserve below the minimum of the pointer log",
 		func(ctx SpecContext) {
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           "data",
-				Version:           "0.0.0",
-				KVFS:              vfs.NewMem(),
-				TSFS:              xfs.NewMem(),
-				PointerLogEnabled: new(true),
-				LogDeleteReserve:  32 << 10,
+				Dirname:          "data",
+				Version:          "0.0.0",
+				KVFS:             vfs.NewMem(),
+				TSFS:             xfs.NewMem(),
+				LogDeleteReserve: 32 << 10,
+				LogFileSize:      LogFileSize,
 			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
 		})
 
 	It("Should refuse a negative part size", func(ctx SpecContext) {
 		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			PointerLogEnabled: new(true),
-			PartSize:          -1,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        xfs.NewMem(),
+			PartSize:    -1,
+			LogFileSize: LogFileSize,
 		})).Error().To(MatchError(
 			ContainSubstring("part_size: must be greater than or equal to 0"),
 		))
@@ -330,9 +330,8 @@ var _ = Describe("storage", func() {
 		) ([]cesium.ChannelKey, error) {
 			GinkgoHelper()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				InMemory:          new(true),
-				PointerLogEnabled: new(true),
-				LogFileSize:       8 << 20,
+				InMemory:    new(true),
+				LogFileSize: 8 << 20,
 			}, cfg))
 			StartRun(l.Run)
 			l.TS.SetRecordedClocks([]cesium.ChannelKey{1})
@@ -384,14 +383,13 @@ var _ = Describe("storage", func() {
 		"are on", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
-			ReadsChecked:      new(true),
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         tsFS,
+			Random:       rand.NewPCG(1, 2),
+			LogFileSize:  8 << 20,
+			ReadsChecked: new(true),
 		}))
 		StartRun(l.Run)
 		keys := []cesium.ChannelKey{1, 2}
@@ -496,8 +494,9 @@ var _ = Describe("storage", func() {
 			// fire while files are still open and fail RemoveAll on Windows.
 			DeferCleanup(func() { Expect(os.RemoveAll(tempDir)).To(Succeed()) })
 			cfg = storage.LayerConfig{
-				Dirname: filepath.Join(tempDir, "storage"),
-				Version: "0.0.0",
+				Dirname:     filepath.Join(tempDir, "storage"),
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			}
 		})
 		Describe("Acquiring a lock", func() {

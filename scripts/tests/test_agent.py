@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeBlob, FakeGH, git
+from scripts_common import FakeBlob, FakeGH, git, write_stubs
 
 from agent.agent import (
     APPLY,
@@ -531,9 +531,7 @@ RESULT = """printf '{"type": "result", "is_error": false, "result": "%s"}\\n'"""
 
 
 def fake_agent(tmp_path: Path) -> list[str]:
-    fake = tmp_path / "fake-agent"
-    fake.write_text(FAKE_AGENT)
-    fake.chmod(0o755)
+    fake = write_stubs(tmp_path, {"fake-agent": FAKE_AGENT}) / "fake-agent"
     return ["--prompt", "Fix the thing", "--agent", "claude", "--bin", str(fake)]
 
 
@@ -544,10 +542,9 @@ def limited_agent(tmp_path: Path, *, status: str, failed: bool, code: int) -> li
         {"type": "rate_limit_event", "rate_limit_info": info},
         {"type": "result", "is_error": failed, "result": "Stopped."},
     ]
-    fake = tmp_path / "limited-agent"
     lines = "\n".join(json.dumps(e) for e in events)
-    fake.write_text(f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nexit {code}\n")
-    fake.chmod(0o755)
+    script = f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nexit {code}\n"
+    fake = write_stubs(tmp_path, {"limited-agent": script}) / "limited-agent"
     return ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
 
 
@@ -567,10 +564,9 @@ def erring_agent(tmp_path: Path, *, error: str) -> list[str]:
         },
         {"type": "result", "subtype": "success", "is_error": True, "result": text},
     ]
-    fake = tmp_path / "erring-agent"
     lines = "\n".join(json.dumps(e) for e in events)
-    fake.write_text(f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nexit 1\n")
-    fake.chmod(0o755)
+    script = f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nexit 1\n"
+    fake = write_stubs(tmp_path, {"erring-agent": script}) / "erring-agent"
     return ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
 
 

@@ -41,7 +41,6 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 					ctx,
 					"",
 					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()

@@ -97,10 +97,6 @@ const ZOD_SUBPATH = {
 };
 
 const RESTRICTED_SYNTAX = [
-  {
-    selector: "JSXAttribute > JSXExpressionContainer > Literal.expression[value=true]",
-    message: "Write a true boolean attribute without a value.",
-  },
   NAMESPACE_IMPORT,
   // Babel prints `(x as T) < y` without its parentheses, and Vite then reads `T < y` as
   // type arguments, so the build fails.
@@ -271,6 +267,7 @@ const config: Linter.Config[] = [
         "error",
         { props: "never", children: "never" },
       ],
+      "@stylistic/jsx-shorthand-boolean": "error",
       // Prettier leaves comments alone, so this checks only lines that start with one.
       "@stylistic/max-len": [
         "error",

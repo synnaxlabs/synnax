@@ -144,7 +144,6 @@ func openConverted(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	opts = append([]cesium.Option{cesium.WithPointerLog()}, opts...)
 	db = openDBOnFS(ctx, fs, opts...)
 	stop := StartRun(db.Run)
 	closeOnce := sync.OnceValue(func() error {
@@ -544,6 +543,112 @@ var _ = Describe("Conversion on the pointer log", func() {
 			}))
 	})
 
+	DescribeTable(
+		"Should give no sample of an old file that the conversion left unread "+
+			"after a write in a new type, and each other sample in its stored type",
+		func(ctx SpecContext, unread string, first, second telem.Series, kept bool) {
+			const index, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
+			var (
+				stamps = map[uint16]telem.Series{
+					1: telem.NewSeriesSecondsTSV(10, 11, 12),
+					2: telem.NewSeriesSecondsTSV(20, 21, 22),
+				}
+				values = map[uint16]telem.Series{1: first, 2: second}
+				root   = []oldlayout.Key{
+					{Channel: oldlayout.Channel{
+						Key: index, DataType: telem.TimestampT, IsIndex: true,
+						Index: index, Version: 3,
+					}},
+					{Channel: oldlayout.Channel{
+						Key: data, DataType: first.DataType, Index: index, Version: 3,
+					}},
+				}
+			)
+			for i, files := range []map[uint16]telem.Series{stamps, values} {
+				// A data pointer that ends well past its last stamp makes the
+				// conversion count the samples of a variable type from their file.
+				span := 2*telem.SecondTS + 1 + telem.TimeStamp(i)*telem.SecondTS
+				root[i].Counter = 2
+				root[i].Files = make(map[uint16][]byte, len(files))
+				for n := uint16(1); n <= 2; n++ {
+					start := telem.TimeStamp(n) * 10 * telem.SecondTS
+					root[i].Files[n] = files[n].Data
+					root[i].Pointers = append(root[i].Pointers, oldlayout.Pointer{
+						TimeRange: start.Range(start + span),
+						File:      n,
+						Size:      uint32(len(files[n].Data)),
+					})
+				}
+			}
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: unread})
+			Expect(db.Identity().Unread).To(HaveExactElements(
+				HaveField("Name", unread),
+			))
+			expect := func(want ...telem.Series) {
+				GinkgoHelper()
+				got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+				Expect(got.Series).To(HaveLen(len(want)))
+				for i, sr := range got.Series {
+					Expect(sr.DataType).To(Equal(want[i].DataType))
+					Expect(sr.Data).To(Equal(want[i].Data))
+				}
+			}
+			var want []telem.Series
+			if kept {
+				want = append(want, first)
+			}
+			expect(want...)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					index: telem.TimestampT, data: telem.Float64T,
+				},
+				Clock: index,
+				Start: 30 * telem.SecondTS,
+			}))
+			added := telem.NewSeriesV(7.25, 8.25)
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeriesSecondsTSV(30, 31), added},
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			want = append(want, added)
+			expect(want...)
+			closeDB()
+			// The old file reads well from now on, and stays unread.
+			for range 2 {
+				db, closeDB = openConverted(ctx, disk)
+				expect(want...)
+				closeDB()
+			}
+		},
+		Entry(
+			"a data file of the index",
+			"1/2.domain",
+			telem.NewSeriesV[float32](1.5, 2.5, 3.5),
+			telem.NewSeriesV[float32](4.5, 5.5, 6.5),
+			true,
+		),
+		// The conversion never reads a data file of a fixed type.
+		Entry(
+			"a data file of the channel",
+			"2/2.domain",
+			telem.NewSeriesV("a", "bb", "ccc"),
+			telem.NewSeriesV("d", "ee", "fff"),
+			true,
+		),
+		Entry(
+			"the index.domain of the channel",
+			"2/index.domain",
+			telem.NewSeriesV[float32](1.5, 2.5, 3.5),
+			telem.NewSeriesV[float32](4.5, 5.5, 6.5),
+			false,
+		),
+	)
+
 	It("Should skip a channel directory with no meta.json and leave it in place "+
 		"through a reopen", func(ctx SpecContext) {
 		root := oldRootOf("two-writers")
@@ -666,7 +771,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 					"",
 					cesium.WithFS(fs),
 					heldIdentity(fs),
-					cesium.WithPointerLog(),
 				),
 			).
 				Error().

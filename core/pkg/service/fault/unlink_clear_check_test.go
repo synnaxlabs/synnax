@@ -125,7 +125,6 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(8<<20),
 				cesium.WithErrorHandler(reporter.Handle),
 				cesium.WithIdentity(id),

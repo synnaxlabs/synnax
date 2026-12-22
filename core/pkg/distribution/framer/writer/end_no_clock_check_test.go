@@ -29,14 +29,8 @@ var _ = Describe("Check: the end by a writer of data while no writer holds the c
 				DescribeTable("Should refuse the end, and change nothing that is "+
 					"stored, when another writer controls the data channel", func(
 					ctx SpecContext,
-					pointerLog bool,
 				) {
-					var db *testDB
-					if pointerLog {
-						db = mustOpenLogDBOnFS(ctx, openFS())
-					} else {
-						db = mustOpenDBOnFS(ctx, openFS())
-					}
+					db := mustOpenLogDBOnFS(ctx, openFS())
 					idx, data := db.createIndexed(ctx, telem.Int64T)
 					open := func(
 						subject string,
@@ -104,8 +98,7 @@ var _ = Describe("Check: the end by a writer of data while no writer holds the c
 					Expect(series[0].Data).
 						To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
 				},
-					Entry("default layout", false),
-					Entry("pointer log", true),
+					Entry("on the pointer log"),
 				)
 			})
 		}

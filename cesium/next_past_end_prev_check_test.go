@@ -133,14 +133,12 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						"on the pointer log, when the bounds end past the last domain",
 						40*telem.SecondTS,
 						false,
-						cesium.WithPointerLog(),
 					),
 					Entry(
 						"on the pointer log, when the bounds end at the end of the last "+
 							"domain",
 						22*telem.SecondTS+1,
 						false,
-						cesium.WithPointerLog(),
 					),
 					Entry(
 						"under a limit, when the bounds end past the last domain",
@@ -158,14 +156,12 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							"last domain",
 						40*telem.SecondTS,
 						true,
-						cesium.WithPointerLog(),
 					),
 					Entry(
 						"on the pointer log under a limit, when the bounds end at the "+
 							"end of the last domain",
 						22*telem.SecondTS+1,
 						true,
-						cesium.WithPointerLog(),
 					),
 				)
 
@@ -201,12 +197,11 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						Expect(it.Error()).To(Succeed())
 					},
 					Entry("with no reduction", false),
-					Entry("on the pointer log", false, cesium.WithPointerLog()),
+					Entry("on the pointer log", false),
 					Entry("under a limit", true),
 					Entry(
 						"on the pointer log under a limit",
 						true,
-						cesium.WithPointerLog(),
 					),
 				)
 			})

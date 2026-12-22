@@ -118,7 +118,7 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
     if (s_err) return {{}, s_err};
     if (c_err) return {{}, c_err};
     std::ranges::sort(samples);
-    return {samples, x::errors::NIL};
+    return {std::move(samples), x::errors::NIL};
 }
 
 std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
@@ -461,7 +461,7 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
                             x::telem::Timestamp(t)
                         );
                     });
-    return {stored, x::errors::NIL};
+    return {std::move(stored), x::errors::NIL};
 }
 
 x::errors::Error Drainer::write_frames(

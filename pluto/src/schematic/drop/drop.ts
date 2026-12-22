@@ -30,7 +30,7 @@ const NUMBERS: readonly Kind[] = ["number"];
 
 // Index channels and channels of a type that no symbol shows make no symbol.
 const kindOf = ({ dataType, isIndex }: Channel): Kind | null => {
-  if (isIndex) return null;
+  if (isIndex || dataType.equals(DataType.VIDEO)) return null;
   if (dataType.isVariable) return "text";
   return dataType.isNumeric ? "number" : null;
 };

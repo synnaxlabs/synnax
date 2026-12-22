@@ -83,10 +83,7 @@ Endpoint create_message_endpoint(
     const std::vector<x::telem::DataType> &data_types
 ) {
     Endpoint ep;
-    ep.index = ASSERT_NIL_P(
-        client.channels
-            .create(make_unique_channel_name("idx"), x::telem::TIMESTAMP_T, 0, true)
-    );
+    ep.index = create_index_channel(client, "idx");
     synnax::icd::Message m;
     m.key = x::uuid::create();
     m.name = "Status";
@@ -95,12 +92,12 @@ Endpoint create_message_endpoint(
         [&](const auto &p) {
             for (std::size_t i = 0; i < p.fields.size(); i++) {
                 const auto &base = synnax::icd::base(p.fields[i]);
-                auto ch = ASSERT_NIL_P(client.channels.create(
-                    make_unique_channel_name(base.name),
+                auto ch = create_indexed_channel(
+                    client,
+                    base.name,
                     data_types.at(i),
-                    ep.index.key,
-                    false
-                ));
+                    ep.index.key
+                );
                 rm.bindings.push_back({.field = base.key, .channel = ch.key});
                 ep.channels.push_back(std::move(ch));
             }
@@ -1882,12 +1879,12 @@ TEST(HTTPReadTask, BuildReadersRejectsChannelOfTwoEndpoints) {
 TEST(HTTPReadTask, BuildReadersRejectsIndexOfTwoEndpoints) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
-    const auto beside = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("value"),
+    const auto beside = create_indexed_channel(
+        client,
+        "value",
         x::telem::FLOAT64_T,
-        a.index.key,
-        false
-    ));
+        a.index.key
+    );
     auto b = create_float_endpoint(client, "/b");
     b.endpoint.messages[0].bindings[0].channel = beside.key;
     const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;

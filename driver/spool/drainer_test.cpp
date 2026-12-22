@@ -279,6 +279,7 @@ protected:
     /// @returns a drainer that reaches the Core through pipe and commits each frame.
     [[nodiscard]] std::unique_ptr<Drainer> drainer_through(const CorePipe &pipe) const {
         auto cfg = test_client_config();
+        cfg.host = "127.0.0.1";
         cfg.port = pipe.port;
         return std::make_unique<Drainer>(DrainerConfig{
             .spool = this->spool,
@@ -627,12 +628,12 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
     const auto create = [this](const std::string &name) {
-        return ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name),
+        return create_indexed_channel(
+            *this->client,
+            name,
             x::telem::FLOAT32_T,
-            this->index.key,
-            false
-        ));
+            this->index.key
+        );
     };
     const auto first_only = create("first_only");
     const auto second_only = create("second_only");
@@ -1364,12 +1365,12 @@ TEST_F(DrainerTest, DrainsTheFrameOfTheV1Fixture) {
     std::filesystem::remove_all(fixture);
     // The fixture holds a timestamp, a float32, and a string channel, so the frame
     // goes to channels of the same types that the Core has.
-    const auto strings = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("strings"),
+    const auto strings = create_indexed_channel(
+        *this->client,
+        "strings",
         x::telem::STRING_T,
-        this->index.key,
-        false
-    ));
+        this->index.key
+    );
     const std::vector keys{this->index.key, this->data.key, strings.key};
     x::telem::Frame fr(read.size());
     for (std::size_t i = 0; i < read.size(); i++)

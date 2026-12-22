@@ -2538,6 +2538,36 @@ TEST_F(SpoolTest, MarksTheSegmentsItOpensWith) {
     ASSERT_EQ(order.first_forwarder({1}), x::telem::Timestamp(20));
 }
 
+/// @brief it should mark the channels of a frame that it keeps after its sync fails.
+TEST_F(SpoolTest, MarksFrameKeptWhenSyncFails) {
+    auto failing = std::make_shared<bool>(false);
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .sync_interval = x::telem::TimeSpan(1),
+                .on_sync = [failing](const x::errors::Error &err) {
+                    return *failing
+                             ? x::errors::Error(journal::BASE_ERROR, "disk failed")
+                             : err;
+                },
+            }
+        )
+    );
+    auto &order = spool->order();
+    const auto a = order.owner();
+    const auto b = order.owner();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, false, a));
+    ASSERT_NIL(writer->write(stamped_at(1, 10)));
+    *failing = true;
+    auto series = x::telem::Series(std::vector<float>{2});
+    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(21)};
+    const x::telem::Frame second(2, std::move(series));
+    ASSERT_MATCHES(writer->write(second), journal::BASE_ERROR);
+    ASSERT_TRUE(writer->kept_last());
+    ASSERT_TRUE(order.blocked(b, {2}, x::telem::Timestamp(21)));
+}
+
 /// @brief it should find one past the last timestamp of a frame in its index channels,
 /// or the end of the time ranges of its series without one.
 TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {

@@ -32,7 +32,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 			var faults syncFaults
 			fs := MustSucceed(fault.New(fault.Config{}))
 			faulty := syncFaultFS{FS: fs, faults: &faults}
-			db := openDBOnFS(ctx, faulty, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, faulty)
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			types := testutil.Types(metaIndexCh, metaDataCh)
@@ -100,7 +100,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 			Expect(values()).To(BeEmpty())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = openDBOnFS(ctx, fs)
 			Expect(values()).To(BeEmpty())
 			Expect(db.Close(ctx)).To(Succeed())
 		},

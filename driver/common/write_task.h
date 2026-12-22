@@ -523,26 +523,24 @@ class WriteTask final : public driver::task::Task {
 
         /// @brief implements pipeline::Sink.
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening) {
-                    this->p.state.error(err, "Failed to start task");
-                    this->p.answer_pending_starts();
-                } else if (
-                    err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->p.cmd_write_pipe.running()
-                )
-                    this->p.state.error(
-                        {err,
-                         error_sentence(err) +
-                             " The task stopped after too many failed tries. Check the "
-                             "hardware, then start the task again."},
-                        "Failed to write commands"
-                    );
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening) {
+                this->p.state.error(err, "Failed to start task");
+                this->p.answer_pending_starts();
+            } else if (
+                err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                this->p.cmd_write_pipe.running()
+            )
+                this->p.state.error(
+                    {err,
+                     error_sentence(err) +
+                         " The task stopped after too many failed tries. Check the "
+                         "hardware, then start the task again."},
+                    "Failed to write commands"
+                );
+            else
+                this->p.state.error(err, "Failed to write commands");
+            this->p.request_stop();
         }
 
         // The start status waits for the streamer, so a client that waits for it can
@@ -662,15 +660,13 @@ class WriteTask final : public driver::task::Task {
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening || !this->writer_open)
-                    this->p.state.error(err, "Failed to start task");
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                if (this->p.opening) this->p.answer_pending_starts();
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening || !this->writer_open)
+                this->p.state.error(err, "Failed to start task");
+            else
+                this->p.state.error(err, "Failed to write commands");
+            if (this->p.opening) this->p.answer_pending_starts();
+            this->p.request_stop();
         }
 
         x::errors::Error read(
