@@ -170,9 +170,15 @@ import { TopoCanvas } from "@/components/contact/TopoCanvas";
         width: 100%;
     }
 
-    .contact-message-input textarea {
+    .lyra-input.contact-message-input textarea {
         min-height: 20rem;
         resize: vertical;
+        white-space: pre-wrap;
+    }
+
+    /* Keeps its space while empty, so the form does not move when a send fails. */
+    .contact-form-error {
+        min-height: 1lh;
     }
 
     @media (width <= 900px) {
@@ -189,6 +195,10 @@ import { TopoCanvas } from "@/components/contact/TopoCanvas";
     @media (width <= 600px) {
         .contact-form-row {
             grid-template-columns: 1fr;
+        }
+
+        .contact-form-error {
+            min-height: 2lh;
         }
 
         .contact-form-container .lyra-btn--filled {

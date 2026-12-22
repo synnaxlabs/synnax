@@ -123,11 +123,6 @@ export const ContactForm = (): ReactElement => {
               />
             )}
           </Form.Field>
-          {failed && (
-            <Text.Text level="p" status="error" role="alert">
-              Your message did not send. Try again, or email {EMAIL}.
-            </Text.Text>
-          )}
           <Button.Button
             level="p"
             size="large"
@@ -139,6 +134,14 @@ export const ContactForm = (): ReactElement => {
             {success && <Icon.Check />}
             Send message
           </Button.Button>
+          <Text.Text
+            level="p"
+            status="error"
+            role="alert"
+            className="contact-form-error"
+          >
+            {failed && `Your message did not send. Try again, or email ${EMAIL}.`}
+          </Text.Text>
         </Flex.Box>
         <Flex.Box
           className="contact-success-message"

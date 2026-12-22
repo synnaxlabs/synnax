@@ -178,9 +178,9 @@ describe("ContactForm", () => {
       setup(async () => new Response("{}", { status: responses.shift() }));
       fill();
       await send();
-      expect(screen.getByRole("alert")).toBeTruthy();
+      expect(screen.getByRole("alert").textContent).toBe(FAILURE);
       await send();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe("");
       expect(container().classList).toContain("success");
     });
 
