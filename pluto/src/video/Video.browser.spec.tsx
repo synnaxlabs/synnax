@@ -11,7 +11,7 @@ import { type channel, DataType, type video } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
-import { id, uuid } from "@synnaxlabs/x";
+import { box, id, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
@@ -90,6 +90,8 @@ describe("Video", () => {
     await renderThemed(
       <Wrapper>
         <Suspense>
+          {/* Stands in for the canvas that the region is relative to. */}
+          <canvas className="pluto-canvas--lower2d" />
           <DragSource channelKey={dragged} />
           <Video.Suspended videoKey={key}>
             <Video.Video {...props} />
@@ -103,10 +105,12 @@ describe("Video", () => {
   it("should stream the channel of the view", async () => {
     const { key: channel } = await createChannel();
     const { key } = await createVideo(channel);
-    await renderVideo(key);
+    const area = await renderVideo(key);
     await waitFor(() =>
       expect(recorder.last()?.telem).toEqual(streamVideo({ channel })),
     );
+    const { width } = area.getBoundingClientRect();
+    await waitFor(() => expect(box.width(recorder.last()!.region)).toBe(width));
   });
 
   it("should show the caller's content while the view has no channel", async () => {
@@ -136,18 +140,28 @@ describe("Video", () => {
       const { key: dragged } = await createChannel();
       const { key: other } = await createChannel();
       const { key } = await createVideo(held ? dragged : other);
-      const area = await renderVideo(key, { dragged, editable });
+      const area = await renderVideo(key, {
+        dragged,
+        editable,
+        extraContextMenuItems: <p>Extra</p>,
+      });
       fireEvent.dragStart(screen.getByText(DRAG_HANDLE), DRAG);
       fireEvent.dragEnter(area, DRAG);
       return { key, dragged, other, area };
     };
 
-    it("should replace the channel of the view", async () => {
-      const { key, dragged, area } = await drag(true);
+    it("should replace the channel of the view, and undo it from the menu", async () => {
+      const { key, dragged, other, area } = await drag(true);
       expect(dropHighlight(area)).toBe("strong");
       fireEvent.drop(area, DRAG);
       await waitFor(async () =>
         expect((await client.videos.retrieve(key)).channel).toBe(dragged),
+      );
+      fireEvent.contextMenu(area);
+      expect(await screen.findByText("Extra")).toBeTruthy();
+      fireEvent.click(screen.getByText("Undo"));
+      await waitFor(async () =>
+        expect((await client.videos.retrieve(key)).channel).toBe(other),
       );
     });
 

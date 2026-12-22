@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { VideoCodec, type VideoSample } from "@synnaxlabs/x";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decoder } from "@/video/aether/decoder";
 import { videoTest } from "@/video/aether/testutil";
@@ -110,24 +110,62 @@ describe("Decoder", () => {
       .toBe(true);
   });
 
-  it("should report no error when the browser takes its decoder back", async () => {
-    let reclaim: VideoDecoderInit["error"] | undefined;
-    class Reclaimable extends VideoDecoder {
-      constructor(init: VideoDecoderInit) {
-        super(init);
-        reclaim = init.error;
+  describe("callbacks of the browser", () => {
+    // Keeps the callbacks that each decoder gets, so a spec can call them itself.
+    const inits: VideoDecoderInit[] = [];
+    const decoders: VideoDecoder[] = [];
+    beforeEach(() => {
+      inits.length = 0;
+      decoders.length = 0;
+      class Recorded extends VideoDecoder {
+        constructor(init: VideoDecoderInit) {
+          super(init);
+          inits.push(init);
+          decoders.push(this);
+        }
       }
-    }
-    vi.stubGlobal("VideoDecoder", Reclaimable);
-    const d = open();
-    feed(d, H264.slice(0, 4));
-    await expect.poll(() => pictures.length).toEqual(4);
-    reclaim?.(new DOMException("Codec reclaimed", "QuotaExceededError"));
-    vi.unstubAllGlobals();
-    feed(d, H264.slice(1), 10_000);
-    await expect.poll(() => pictures.length).toEqual(8);
-    expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
-    expect(errors).toEqual([]);
+      vi.stubGlobal("VideoDecoder", Recorded);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("should report no error when the browser takes its decoder back", async () => {
+      const d = open();
+      feed(d, H264.slice(0, 4));
+      await expect.poll(() => pictures.length).toEqual(4);
+      inits[0].error(new DOMException("Codec reclaimed", "QuotaExceededError"));
+      feed(d, H264.slice(1), 10_000);
+      await expect.poll(() => pictures.length).toEqual(8);
+      expect(pictures.slice(4).map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
+      expect(errors).toEqual([]);
+    });
+
+    it("should close each decoder that it replaces, and the last when it closes", async () => {
+      const d = open();
+      feed(d, H264.slice(0, 4));
+      await expect.poll(() => pictures.length).toEqual(4);
+      const data = H264[4].data.slice();
+      data[data.indexOf(0x67) + 3] = 11;
+      d.decode({ ...H264[4], data }, 10_000);
+      expect(decoders.map((dec) => dec.state)).toEqual(["closed", "configured"]);
+      d.close();
+      expect(decoders[1].state).toEqual("closed");
+    });
+
+    it("should close a picture and drop an error that arrive after it closes", async () => {
+      const d = open();
+      d.decode(H264[0], 0);
+      await expect.poll(() => pictures.length).toEqual(1);
+      const late = pictures[0].clone();
+      inits[0].error(new DOMException("broken", "EncodingError"));
+      d.close();
+      inits[0].output(late);
+      inits[0].error(new DOMException("broken", "EncodingError"));
+      await VideoDecoder.isConfigSupported({ codec: "avc1.42c00a" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(late.format).toBeNull();
+      expect(pictures).toHaveLength(1);
+      expect(errors).toEqual([]);
+    });
   });
 
   it("should decode nothing after it closes", async () => {

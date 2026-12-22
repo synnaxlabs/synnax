@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { box, TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { telem } from "@/telem/aether";
 import { renderAether } from "@/testutil/internal";
-import { video } from "@/video/aether";
+import { streamVideo, video, VideoFactory } from "@/video/aether";
 import { videoTest } from "@/video/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -25,10 +26,14 @@ describe("video/aether/Video", () => {
     recorder = canvasTest.record();
   });
 
-  const mount = (state: Record<string, unknown> = {}) =>
+  const mount = ({
+    factories,
+    ...state
+  }: Record<string, unknown> & { factories?: telem.Factory[] } = {}) =>
     renderAether(video.Video, {
       state: { region: REGION, telem: source.spec, ...state },
       render: recorder,
+      telem: { factories },
     });
 
   const show = (width: number, height: number, end = TimeStamp.now()): void => {
@@ -141,5 +146,80 @@ describe("video/aether/Video", () => {
     source.unsupported = undefined;
     show(100, 100);
     expect(h.state.unsupported).toBeUndefined();
+  });
+
+  describe("draw requests", () => {
+    it("should ask for one draw for each picture, however often it updates", () => {
+      const h = mount();
+      h.setState((s) => ({ ...s }));
+      recorder.clear();
+      show(100, 100);
+      expect(recorder.loopCalls).toHaveLength(1);
+    });
+
+    it("should ask for no draw while hidden", () => {
+      const h = mount({ visible: false });
+      show(100, 100);
+      recorder.restore2D();
+      expect(h.state.empty).toBe(false);
+      expect(recorder.loopCalls).toEqual([]);
+    });
+
+    it("should ask for a draw after the 2D canvases are restored", () => {
+      mount();
+      recorder.clear();
+      recorder.restore2D();
+      expect(recorder.loopCalls).toHaveLength(1);
+    });
+
+    it("should draw only in its region", () => {
+      mount();
+      show(100, 100);
+      recorder.renderLast(video.Video.TYPE);
+      expect(recorder.scissorCalls).toMatchObject([
+        { region: REGION, canvases: ["lower2d"] },
+      ]);
+    });
+  });
+
+  describe("when the pictures stop", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("should dim the last picture and give its time", () => {
+      const h = mount({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
+      const end = TimeStamp.now();
+      show(100, 100, end);
+      recorder.clear();
+      vi.advanceTimersByTime(1500);
+      expect(h.state.stale).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(h.state.pictureTime).toBe(secondOf(end));
+      expect(recorder.loopCalls).toHaveLength(1);
+      expect(alpha()).toBeLessThan(1);
+    });
+  });
+
+  it("should post the statuses of its source", () => {
+    const h = mount({
+      telem: streamVideo({ channel: 1 }),
+      factories: [new VideoFactory(null)],
+    });
+    expect(h.providers.status?.state.statuses.map((s) => s.message)).toEqual([
+      "Core disconnected",
+    ]);
+  });
+
+  it("should release its source and leave the canvas when it is deleted", () => {
+    const h = mount();
+    show(100, 100);
+    const cleanup = vi.spyOn(source, "cleanup");
+    recorder.clear();
+    h.unmount();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(recorder.removeCalls).toHaveLength(1);
+    source.setValue(null);
+    recorder.restore2D();
+    expect(recorder.loopCalls).toEqual([]);
   });
 });

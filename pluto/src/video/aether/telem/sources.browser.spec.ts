@@ -133,6 +133,53 @@ describe("StreamVideo", () => {
     expect(Math.abs(end!.span(core.now()).seconds)).toBeLessThan(1);
   });
 
+  it("should close each picture that a newer one replaces", async () => {
+    await open();
+    const seen = new Set<VideoFrame>();
+    source.onChange(() => seen.add(source.value().data!));
+    write(...BLUE);
+    await expect.poll(() => seen.size).toEqual(BLUE.length);
+    const { data } = source.value();
+    const unclosed = [...seen].filter((picture) => picture.format != null);
+    expect(unclosed).toEqual([data]);
+  });
+
+  it("should leave samples unread while its decoder is behind, then skip to the newest keyframe", async () => {
+    let behind = false;
+    let decoded = 0;
+    let output: VideoDecoderInit["output"] | undefined;
+    class Slow extends VideoDecoder {
+      constructor(init: VideoDecoderInit) {
+        super(init);
+        ({ output } = init);
+      }
+
+      override get decodeQueueSize(): number {
+        return behind ? 100 : super.decodeQueueSize;
+      }
+
+      override decode(chunk: EncodedVideoChunk): void {
+        super.decode(chunk);
+        decoded++;
+      }
+    }
+    vi.stubGlobal("VideoDecoder", Slow);
+    await open();
+    vi.unstubAllGlobals();
+    behind = true;
+    decoded = 0;
+    write(...RED);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    write(...BLUE);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(decoded).toEqual(0);
+    behind = false;
+    // The next picture shows that the decoder has room again.
+    output?.(source.value().data!.clone());
+    await expect.poll(color).toEqual("blue");
+    expect(decoded).toEqual(BLUE.length);
+  });
+
   it("should hold its picture, and go on from the newest keyframe", async () => {
     await open();
     source.setHeld(true);
@@ -224,6 +271,22 @@ describe("StreamVideo", () => {
     source.value();
     await expect.poll(() => statuses.length).toEqual(1);
     expect(source.value().status.variant).toEqual("error");
+    expect(changes).toBeGreaterThan(0);
+  });
+
+  it("should report a channel that was deleted before it opened", () => {
+    core.delete(key);
+    expect(source.value()).toEqual({ data: null, status: telem.DELETED_STATUS });
+  });
+
+  it("should close its stream and stop following the channel on cleanup", async () => {
+    await open();
+    expect(core.streams(key)).toBe(true);
+    source.cleanup();
+    await expect.poll(() => core.streams(key)).toBe(false);
+    const before = changes;
+    core.delete(key);
+    expect(changes).toEqual(before);
   });
 
   it("should drop its picture when the Core deletes the channel", async () => {

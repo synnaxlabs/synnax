@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { connection } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -20,7 +21,11 @@ import { video, VideoFactory } from "@/video/aether";
 import { videoTest } from "@/video/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
-const BINDINGS: Record<string, string[]> = { [Video.PAUSE_COMMAND]: ["H"] };
+const BINDINGS: Record<string, string[]> = {
+  [Video.PAUSE_COMMAND]: ["H"],
+  [Shortcut.UNDO_COMMAND]: ["U"],
+  [Shortcut.REDO_COMMAND]: ["R"],
+};
 
 describe("Video.Base", () => {
   stubResizeObserver();
@@ -32,9 +37,13 @@ describe("Video.Base", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const mount = async (props: Video.BaseProps = {}) => {
+  const mount = async (
+    props: Video.BaseProps = {},
+    connectionStatus?: connection.Status,
+  ) => {
     const SynnaxWrapper = createSynnaxWrapper({
       client: null,
+      connectionStatus,
       additionalRegistry: video.REGISTRY,
       renderContext: canvasTest.record(),
       telemFactories: [new telemTest.TestFactory(), new VideoFactory(null)],
@@ -87,6 +96,39 @@ describe("Video.Base", () => {
     expect(screen.queryByText("Live")).toBeNull();
   });
 
+  it("should stop calling a picture live after two seconds", async () => {
+    await mount();
+    await show(TimeSpan.seconds(3));
+    expect(await screen.findByText(/^No new picture/)).toBeTruthy();
+  });
+
+  it("should remove the clock skew from the age", async () => {
+    const clockSkew = TimeSpan.minutes(10);
+    const { details } = connection.DEFAULT_STATUS;
+    const status: connection.Status = {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      details: { ...details, clockSkew },
+    };
+    await mount({ paused: true }, status);
+    await show(TimeSpan.minutes(10).add(TimeSpan.hours(4)));
+    expect(await screen.findByText("Paused, 4h ago")).toBeTruthy();
+  });
+
+  it("should hold its source while it is not visible", async () => {
+    await mount({ visible: false });
+    expect(source.held).toBe(true);
+  });
+
+  it("should undo and redo with their keys", async () => {
+    const undoRedo = { undo: vi.fn(), redo: vi.fn(), canUndo: true, canRedo: true };
+    await mount({ undoRedo });
+    press("u");
+    expect(undoRedo.undo).toHaveBeenCalledOnce();
+    press("r");
+    expect(undoRedo.redo).toHaveBeenCalledOnce();
+  });
+
   it("should pause and return to live with its command", async () => {
     await mount();
     await show();
@@ -126,7 +168,9 @@ describe("Video.Base", () => {
 
     it("should ask for a secure connection when the page has none", async () => {
       vi.stubGlobal("isSecureContext", false);
+      const value = vi.spyOn(source, "value");
       await mount();
+      expect(value).not.toHaveBeenCalled();
       expect(await screen.findByText("Video needs a secure connection")).toBeTruthy();
     });
 
