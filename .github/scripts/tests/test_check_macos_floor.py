@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from check_macos_floor import main, problem
+from check_macos_floor import main, problems
 
 
 def build(minos: str) -> str:
@@ -29,30 +29,30 @@ Load command 11
 """
 
 
-class TestProblem:
+class TestProblems:
     """Tests for finding why a binary misses the macOS floor."""
 
     @pytest.mark.parametrize("minos", ["13.3", "13.0", "11.0", "9.10"])
     def test_should_accept_a_target_at_or_below_the_floor(self, minos: str) -> None:
         """Should pass a target at or below 13.3, compared as numbers."""
-        assert problem(build(minos)) is None
+        assert problems(build(minos)) == []
 
     @pytest.mark.parametrize("minos", ["27.2", "14.0", "13.10", "13.3.1"])
     def test_should_reject_a_target_above_the_floor(self, minos: str) -> None:
         """Should name the version of a target above 13.3."""
-        assert problem(build(minos)) == (
+        assert problems(build(minos)) == [
             f"targets macOS {minos}, newer than the 13.3 floor"
-        )
+        ]
 
     def test_should_check_each_architecture(self) -> None:
         """Should fail a universal binary when one architecture is above the floor."""
-        assert problem(build("27.2") + build("11.0")) == (
+        assert problems(build("27.2") + build("11.0")) == [
             "targets macOS 27.2, newer than the 13.3 floor"
-        )
+        ]
 
     def test_should_reject_a_binary_with_no_version(self) -> None:
         """Should fail when vtool shows no minimum version."""
-        assert problem("driver:\n") == "states no minimum macOS version"
+        assert problems("driver:\n") == ["states no minimum macOS version"]
 
 
 class TestMain:

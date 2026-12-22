@@ -12,7 +12,7 @@
 Usage: check_macos_floor.py <binary>...
 
 A Mach-O file states the oldest macOS it targets as its minos. A universal binary has
-one for each architecture.
+one for each architecture. Keep the script valid for Python 3.9, which Xcode ships.
 """
 
 import re
@@ -23,15 +23,17 @@ FLOOR = (13, 3)
 MINOS = re.compile(r"^\s*minos (\d+(?:\.\d+)*)$", re.MULTILINE)
 
 
-def problem(build: str) -> str | None:
-    """Returns what is wrong with the given vtool -show-build output, if anything."""
+def problems(build: str) -> list[str]:
+    """Returns why a binary with the given vtool -show-build output misses the floor."""
     versions = [tuple(map(int, v.split("."))) for v in MINOS.findall(build)]
     if not versions:
-        return "states no minimum macOS version"
-    if (newest := max(versions)) > FLOOR:
-        version, floor = (".".join(map(str, v)) for v in (newest, FLOOR))
-        return f"targets macOS {version}, newer than the {floor} floor"
-    return None
+        return ["states no minimum macOS version"]
+    floor = ".".join(map(str, FLOOR))
+    return [
+        f"targets macOS {'.'.join(map(str, v))}, newer than the {floor} floor"
+        for v in sorted(set(versions))
+        if v > FLOOR
+    ]
 
 
 def main(binaries: list[str]) -> int:
@@ -41,8 +43,8 @@ def main(binaries: list[str]) -> int:
     failed = False
     for binary in binaries:
         build = subprocess.check_output(["vtool", "-show-build", binary], text=True)
-        if found := problem(build):
-            print(f"{binary} {found}", file=sys.stderr)
+        for problem in problems(build):
+            print(f"{binary} {problem}", file=sys.stderr)
             failed = True
     return 1 if failed else 0
 
