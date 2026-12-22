@@ -969,7 +969,7 @@ export class StreamMultiChannelLog
 const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
   // A calculated channel has no index. The Core reads its history at the times of its
   // primary input.
-  const stored = ch.isIndex || ch.calculated || (ch.index !== 0 && !ch.virtual);
+  const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,
     stored,
