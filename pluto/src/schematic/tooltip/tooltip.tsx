@@ -123,28 +123,38 @@ interface SampleAgeProps {
   channel: channel.Key;
 }
 
-// Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
-const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
+const FrameDivider = (): ReactElement => (
+  <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
+);
+
+// Mounted only once the tooltip shows, so a mouse sweep creates no worker component. A
+// channel with no known sample, such as a command channel that stores nothing, has no
+// age to show.
+const SampleAge = ({ channel }: SampleAgeProps): ReactElement | null => {
   const time = LatestSample.use({ channel });
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(
     "semantic",
   );
+  if (time == null) return null;
   return (
-    <Description.List level="small" justify="between" className={LIST_CLASS}>
-      <Row
-        valueClassName={CSS.BE("schematic-tooltip", "sample-age")}
-        valueVariant="numeric"
-        label={
-          <>
-            <Icon.TimeOutline />
-            Sample age
-          </>
-        }
-        value={time == null ? undefined : since}
-      />
-    </Description.List>
+    <>
+      <FrameDivider />
+      <Description.List level="small" justify="between" className={LIST_CLASS}>
+        <Row
+          valueClassName={CSS.BE("schematic-tooltip", "sample-age")}
+          valueVariant="numeric"
+          label={
+            <>
+              <Icon.TimeOutline />
+              Sample age
+            </>
+          }
+          value={since}
+        />
+      </Description.List>
+    </>
   );
 };
 
@@ -236,9 +246,6 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
     return <Row key={field} label={label ?? strings.toSentence(field)} value={text} />;
   });
   if (channels.length + fields.length === 0) return null;
-  const divider = (
-    <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
-  );
   return (
     <Base.Frame
       anchor={anchor}
@@ -250,18 +257,13 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
           {channels}
         </Description.List>
       )}
-      {channels.length > 0 && fields.length > 0 && divider}
+      {channels.length > 0 && fields.length > 0 && <FrameDivider />}
       {fields.length > 0 && (
         <Description.List level="small" justify="between" className={LIST_CLASS}>
           {fields}
         </Description.List>
       )}
-      {followed != null && (
-        <>
-          {divider}
-          <SampleAge key={followed.key} channel={followed.key} />
-        </>
-      )}
+      {followed != null && <SampleAge key={followed.key} channel={followed.key} />}
     </Base.Frame>
   );
 };
