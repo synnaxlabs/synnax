@@ -38,68 +38,132 @@ var _ = Describe("Load", func() {
 		Eventually(s.Count).ShouldNot(Equal(count))
 	})
 
-	It("Should give one state of a clock and its key while their writer and a writer "+
-		"of other keys commit", func(ctx SpecContext) {
-		s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
-		run(s)
-		var (
-			stop    atomic.Bool
-			writers sync.WaitGroup
-		)
-		// Each commit of a writer adds one sample to its clock and to its key.
-		for _, keys := range [][2]uint32{{1, 2}, {3, 4}} {
-			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
-				Keys: []state.WriterKey{
-					{Key: keys[0], DataType: 4}, {Key: keys[1], DataType: 4},
-				},
-				Clock: keys[0],
-				Start: 1,
-			}))
-			clock, data := MustSucceed(w.NewSegment(keys[0])),
-				MustSucceed(w.NewSegment(keys[1]))
-			number := MustSucceed(w.NewAlignment())
-			writers.Go(func() {
-				defer GinkgoRecover()
-				for i := uint32(0); !stop.Load(); i++ {
-					Expect(w.Commit(nil, &log.Commit{
-						Samples:   1,
-						Alignment: uint64(telem.NewAlignment(number, i)),
-						First:     int64(i + 1),
-						Last:      int64(i + 1),
-						Slots: []log.Slot{
-							{Segment: clock, Length: 8 * (i + 1)},
-							{Segment: data, Length: 4 * (i + 1)},
-						},
-					})).Error().To(Succeed())
-				}
-				Expect(w.Close()).To(Succeed())
-			})
+	// open opens a writer of clock and data, and returns a function that commits one
+	// sample of both at a second.
+	open := func(
+		ctx context.Context,
+		s *state.State,
+		clock, data uint32,
+	) (*state.Writer, func(second uint32)) {
+		GinkgoHelper()
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+			Keys: []state.WriterKey{
+				{Key: clock, DataType: 4}, {Key: data, DataType: 4},
+			},
+			Clock: clock,
+			Start: 1,
+		}))
+		ids := []uint64{
+			MustSucceed(w.NewSegment(clock)), MustSucceed(w.NewSegment(data)),
 		}
-		chs := make([]*state.Channel, 2)
-		Eventually(func() bool { return s.Channel(2) != nil }).Should(BeTrue())
-		last := telem.TimeStampMin
-		for range 20000 {
+		number := MustSucceed(w.NewAlignment())
+		return w, func(second uint32) {
+			GinkgoHelper()
+			Expect(w.Commit(nil, &log.Commit{
+				Samples:   1,
+				Alignment: uint64(telem.NewAlignment(number, second-1)),
+				First:     int64(second),
+				Last:      int64(second),
+				Slots: []log.Slot{
+					{Segment: ids[0], Length: 8 * second},
+					{Segment: ids[1], Length: 4 * second},
+				},
+			})).Error().To(Succeed())
+		}
+	}
+	// lastOf returns the last stamp of ch, or telem.TimeStampMin when it is nil.
+	lastOf := func(ch *state.Channel) telem.TimeStamp {
+		if ch == nil {
+			return telem.TimeStampMin
+		}
+		return ch.Last()
+	}
+	// loadPairs loads keys, whose first two are a clock and its key, n times while
+	// others run, and expects one state of the two in each load.
+	loadPairs := func(s *state.State, keys []uint32, n int) {
+		GinkgoHelper()
+		chs := make([]*state.Channel, len(keys))
+		for range n {
 			before := s.Count()
-			if count := s.Load([]uint32{1, 2}, chs); count < before || count%2 != 0 {
+			if count := s.Load(keys, chs); count < before || count%2 != 0 {
 				Fail(
 					fmt.Sprintf(
-						"the load returned %d after a count of %d",
+						"a load returned %d after a count of %d",
 						count,
 						before,
 					),
 				)
 			}
-			at := chs[0].Last()
-			if at != chs[1].Last() || at < last {
-				Fail(fmt.Sprintf(
-					"the clock ends at %d and its key at %d, after a load at %d",
-					at, chs[1].Last(), last,
-				))
+			if a, b := lastOf(chs[0]), lastOf(chs[1]); a != b {
+				Fail(
+					fmt.Sprintf(
+						"one load ends the clock at %d and its key at %d",
+						a,
+						b,
+					),
+				)
 			}
-			last = at
 		}
+	}
+
+	// Many keys make a pass slower than a commit, so the owner runs some of the loads.
+	DescribeTable(
+		"Should give one state of a clock and its key while their writer and "+
+			"a writer of other keys commit",
+		func(ctx SpecContext, others, n int) {
+			s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
+			run(s)
+			var (
+				stop    atomic.Bool
+				writers sync.WaitGroup
+			)
+			for _, clock := range []uint32{1, 3} {
+				w, commit := open(ctx, s, clock, clock+1)
+				writers.Go(func() {
+					defer GinkgoRecover()
+					for i := uint32(1); !stop.Load(); i++ {
+						commit(i)
+					}
+					Expect(w.Close()).To(Succeed())
+				})
+			}
+			keys := []uint32{1, 2}
+			for i := range others {
+				keys = append(keys, uint32(100+i))
+			}
+			loadPairs(s, keys, n)
+			stop.Store(true)
+			writers.Wait()
+		},
+		Entry("of only the two keys", 0, 20000),
+		Entry("with many keys that the state does not hold", 5000, 300),
+	)
+
+	It("Should give one state of a clock and its key while they come and go", func(
+		ctx SpecContext,
+	) {
+		s := MustSucceed(state.Open(config(&appended{}), &state.Snapshot{}))
+		run(s)
+		var (
+			stop    atomic.Bool
+			changes sync.WaitGroup
+		)
+		changes.Go(func() {
+			defer GinkgoRecover()
+			for sequence := uint64(1); !stop.Load(); sequence++ {
+				w, commit := open(ctx, s, 1, 2)
+				commit(1)
+				Expect(w.Close()).To(Succeed())
+				Expect(s.Durable(
+					sequence, []log.Record{&log.Drop{Key: 2}, &log.Drop{Key: 1}},
+				)).To(Succeed())
+			}
+			Expect(s.Settle()).To(Succeed())
+		})
+		loadPairs(s, []uint32{1, 2}, 20000)
 		stop.Store(true)
-		writers.Wait()
+		changes.Wait()
+		Expect(s.Err()).To(Succeed())
 	})
 
 	It("Should set the Channel of a key with no segment to nil", func() {
