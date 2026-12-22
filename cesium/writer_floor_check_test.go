@@ -10,7 +10,9 @@
 package cesium_test
 
 import (
+	"fmt"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,7 +39,7 @@ type movedWriter struct {
 var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 	DescribeTable("Should store each sample once, at the stamp of the model",
 		func(ctx SpecContext, picked bool) {
-			for walk := range uint64(60) {
+			for walk := range uint64(200) {
 				var (
 					rng     = rand.New(rand.NewPCG(walk, 8169))
 					disk    = MustSucceed(fault.New(fault.Config{}))
@@ -54,6 +56,17 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 				)
 				db.SetRecordedClocks([]cesium.ChannelKey{clock})
 				stop := StartRun(db.Run)
+				var steps []string
+				failed := true
+				defer func() {
+					if failed {
+						AddReportEntry(
+							fmt.Sprintf("walk %d", walk),
+							strings.Join(steps, "\n"),
+						)
+						println("DUMP walk", walk, strings.Join(steps, " | "))
+					}
+				}()
 				open := func() *movedWriter {
 					GinkgoHelper()
 					w := &movedWriter{
@@ -100,7 +113,7 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 						largest = max(largest, m.Largest)
 					}
 				}
-				for range 40 {
+				for range 2 + walk/5 {
 					switch at := rng.IntN(10); {
 					case at < 6:
 						n := 1 + rng.IntN(3)
@@ -123,11 +136,15 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 							last = stored
 							stamps[holder.clock] = append(stamps[holder.clock], stored)
 						}
+						steps = append(
+							steps,
+							fmt.Sprintf("write %v, last stored %v", sent, last),
+						)
 						values = append(values, vs...)
-						mustWrite(ctx, holder.Writer, telem.MultiFrame(
+						MustSucceed2(holder.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{holder.clock, data},
 							[]telem.Series{telem.NewSeries(sent), telem.NewSeries(vs)},
-						))
+						), nil))
 						if rng.IntN(3) > 0 {
 							mustCommit(ctx, holder.Writer)
 						}
@@ -137,10 +154,12 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 							synced = len(values)
 						}
 					case at < 9:
-						to := writers[rng.IntN(len(writers))]
+						t := rng.IntN(len(writers))
+						to := writers[t]
 						if to == holder {
 							continue
 						}
+						steps = append(steps, fmt.Sprintf("move to %d", t))
 						if picked {
 							Expect(db.Takeover(ctx, holder.Writer, to.Writer, data)).
 								To(Succeed(), "walk %d", walk)
@@ -153,6 +172,10 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 					default:
 						i := rng.IntN(len(writers))
 						closed := writers[i]
+						steps = append(
+							steps,
+							fmt.Sprintf("close %d, holder %t", i, closed == holder),
+						)
 						mustCommit(ctx, closed.Writer)
 						take(closed)
 						Expect(closed.Close(ctx)).To(Succeed(), "walk %d", walk)
@@ -202,6 +225,7 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 				Expect(got).To(Equal(values[:len(got)]), "walk %d", walk)
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
+				failed = false
 			}
 		},
 		Entry("of a whole clock", SpecTimeout(time.Minute), false),
