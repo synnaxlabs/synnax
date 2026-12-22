@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // lateModel holds what an Arc's writer and other writers of one clock sent, and what
@@ -252,13 +253,18 @@ func lateMoveCase(ctx SpecContext, runKey uint64) {
 		}[rng.IntN(3)]
 		name := fmt.Sprintf("other %d", i)
 		start := front.Load() + 3
-		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+		w, err := db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 			ControlSubject: control.Subject{Key: name, Name: name},
 			Keys:           otherKeys,
 			Start:          telem.TimeStamp(start) * telem.SecondTS,
 			Authorities:    []control.Authority{200},
 			SkipsLate:      new(true),
-		}))
+		})
+		if err != nil {
+			// The Arc stored a sample at start in the meantime.
+			Expect(err).To(MatchError(validate.ErrValidation))
+			continue
+		}
 		if len(otherKeys) > 1 {
 			Expect(w.Write(other.frame(otherKeys, []int64{start, start + 1}))).
 				Error().ToNot(HaveOccurred())
