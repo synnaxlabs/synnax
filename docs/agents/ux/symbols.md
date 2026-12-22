@@ -220,6 +220,16 @@
   vertical. A name or a control chip that nobody moved keeps its side of the screen. A
   body that stays still, such as a tank, a box, or a gauge, keeps its places on the
   sides of the screen. Change symbol keeps each placed item on its side of the screen.
+- In edit mode a drag on an item shows a dot at each free place and a box at the place
+  that it takes. The drop stores each item on the sides it touches, in one undo step.
+  Hold ⌘ (Ctrl on Windows) to put the item anywhere, which stores a nudge from its
+  place. A drag with no key clears the nudge, and Esc cancels the drag. Lines keep their
+  route until the item lands.
+- The Label tab holds the Places section: a picture of the symbol with its items to
+  drag, then Arrange (stacked or side by side) and Align for the side of the picked
+  item. Reset clears the places and makes the name level. With several symbols the
+  picture shows the one with the most items, and each change goes to them all. No form
+  has a position or a direction field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the
@@ -282,7 +292,7 @@
   with other values for it, the form stores an exact match, so each entry shows its own
   name.
 - A readout starts on the side of the body away from the actuator, and it turns with the
-  symbol. A person drags it to another side, as a label.
+  symbol. A person moves it as any item around a symbol.
 - The readout of a valve's state and of a rate shows by default. Every other readout
   hides by default, because the motion or the fill of the symbol shows its state. Show
   readout on the Telemetry tab changes it. A node stores a choice only when it differs

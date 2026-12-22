@@ -483,8 +483,19 @@ lists it.
 | **Wrap width** | The width at which the label wraps.                                          |
 | **Size**       | The text size of the label.                                                  |
 | **Alignment**  | The side that the lines of the label line up on.                             |
-| **Direction**  | Whether the text reads across or down.                                       |
-| **Position**   | The side of the symbol that the label is on.                                 |
+
+**Places** shows the symbol with the items around it: its name, its readout, and its
+control state. Drag an item to a side, then set how that side holds its items:
+
+| Field       | Description                                                          |
+| ----------- | -------------------------------------------------------------------- |
+| **Arrange** | Stacks the items of the side, or sets them side by side.             |
+| **Align**   | The end of the side that the items line up on, or its center.        |
+| **Reset**   | Puts each item back where it starts, and makes the name read across. |
+
+You can also turn on editing, select the symbol, and drag an item on the schematic. Hold
+**Ctrl** (**Cmd** on macOS) during the drag to put it anywhere. A drag without the key
+puts it back on a side.
 
 A button and an **Off page** symbol have no **Show**, because the label is the text on
 them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text
