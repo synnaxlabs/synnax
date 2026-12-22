@@ -9,8 +9,7 @@
 
 // Package v3 holds the version 3 format of the threshold bands and their scale, the
 // current one. Each band says whether its values are normal. A color keeps the format
-// of
-// version 2.
+// of version 2.
 package v3
 
 import (
