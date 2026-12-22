@@ -26,8 +26,8 @@ import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
 
-// Returns the stamps at the alignments of series, or null when times, the time series of
-// its clock, lack one. Several of times can hold them: a read that asks for an index
+// Returns the stamps at the alignments of series, or null when times, the time series
+// of its clock, lack one. Several of times can hold them: a read that asks for an index
 // gives its samples in the steps of the index, not in those of the channels on it.
 const stampsOf = (times: Series[], series: Series): Series | null => {
   const step = series.alignmentMultiple;

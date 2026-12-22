@@ -912,6 +912,59 @@ var _ = Describe("Writer", func() {
 				To(Equal(new(restarted.Key())))
 		})
 
+		It("Should rate a channel with no index on the clock of its newest samples",
+			func(ctx SpecContext) {
+				moved := createChannel(ctx, channel.Channel{
+					Name:     "moved",
+					DataType: telem.Float32T,
+				})
+				// write stores each of stretches through a session on its own clock,
+				// which stays open.
+				write := func(
+					name string,
+					auth control.Authority,
+					stretches ...[]telem.TimeStamp,
+				) {
+					GinkgoHelper()
+					w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:           channel.Keys{moved.Key()},
+						Start:          stretches[0][0],
+						Sync:           new(true),
+						Authorities:    []control.Authority{auth},
+						ControlSubject: control.Subject{Name: name, Key: name},
+					}))
+					for _, stamps := range stretches {
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{w.Clocks()[moved.Key()], moved.Key()},
+							[]telem.Series{
+								telem.NewSeriesV(stamps...),
+								telem.NewSeries(make([]float32, len(stamps))),
+							},
+						))).To(BeTrue())
+						_, authorized := MustSucceed2(w.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w.EndDomain(nil)).To(BeTrue())
+					}
+				}
+				// The later stretches of the old clock have larger alignments than the
+				// one stretch of the new clock.
+				write(
+					"old",
+					10,
+					every(start, telem.Second, 4),
+					every(start.Add(10*telem.Second), telem.Second, 4),
+					every(start.Add(20*telem.Second), telem.Second, 4),
+				)
+				write(
+					"new",
+					200,
+					every(start.Add(60*telem.Second), telem.Millisecond, 5),
+				)
+				stored(ctx, "steady", every(start, 100*telem.Millisecond, 17))
+				Expect(primaryOf(ctx, "return steady + moved")).
+					To(Equal(new(moved.Key())))
+			})
+
 		It("Should count an input whose newest stretch holds 1 sample as having no "+
 			"stored data", func(ctx SpecContext) {
 			stored(

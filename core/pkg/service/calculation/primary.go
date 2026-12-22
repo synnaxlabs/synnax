@@ -92,23 +92,39 @@ func flatten(m telem.MultiSeries) telem.Series {
 }
 
 // medianInterval returns the median interval between the stamps of series, a read of an
-// index, in the stretch of its newest sample: the samples whose alignments share the
-// domain of that sample. It returns false when the stretch holds fewer than 2 samples.
+// index, or of the clocks of a channel with no index, in the stretch of its newest
+// sample: the samples on the clock of the newest stamp whose alignments share the
+// domain of the newest sample there. It returns false when the stretch holds fewer than
+// 2 samples.
 func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	var (
 		newest telem.Alignment
+		last   telem.TimeStamp
+		clock  uint32
 		found  bool
 	)
+	// Alignments on two clocks do not compare, so the stamps pick the clock.
 	for _, s := range series {
-		if s.Len() > 0 {
-			newest, found = max(newest, s.AlignmentBounds().Upper-1), true
+		if s.Len() == 0 {
+			continue
+		}
+		if at := s.ValueAt[telem.TimeStamp](-1); !found || at > last {
+			last, clock, found = at, s.Clock, true
 		}
 	}
 	if !found {
 		return 0, false
 	}
+	for _, s := range series {
+		if s.Len() > 0 && s.Clock == clock {
+			newest = max(newest, s.AlignmentBounds().Upper-1)
+		}
+	}
 	var stamps []telem.TimeStamp
 	for _, s := range series {
+		if s.Clock != clock {
+			continue
+		}
 		for i := range int(s.Len()) {
 			if s.Alignment.AddSamples(uint32(i)).DomainIndex() == newest.DomainIndex() {
 				stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
