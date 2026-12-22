@@ -1165,6 +1165,58 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("ClaimNewest", func() {
+		// stored commits a sample of key 5 at each of 200 and 300.
+		stored := func() {
+			GinkgoHelper()
+			w := open(clockWriter(200, true, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(1, n, 0, 200, 200, slot(id, 8)))).Error().
+				To(Succeed())
+			n = MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(1, n, 0, 300, 300, slot(id, 16)))).Error().
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		}
+		BeforeEach(func() { start(head(5, 3)) })
+
+		DescribeTable(
+			"Should refuse a stamp that a stored sample reaches or comes after, and move "+
+				"no claim",
+			func(ctx SpecContext, first telem.TimeStamp) {
+				stored()
+				w := open(clockWriter(400, false, 5))
+				Expect(w.ClaimNewest(ctx, first)).To(SatisfyAll(
+					MatchError(state.ErrWriteConflict),
+					MatchError(state.TakenError{Key: 5, First: 300, Last: 300}),
+				))
+				Expect(open(clockWriter(350, true, 5)).Close()).To(Succeed())
+			},
+			Entry("before all of them", telem.TimeStamp(100)),
+			Entry("in a gap", telem.TimeStamp(250)),
+			Entry("at the newest one", telem.TimeStamp(300)),
+		)
+
+		It("Should claim a stamp after every stored sample", func(ctx SpecContext) {
+			stored()
+			w := open(clockWriter(400, false, 5))
+			Expect(w.ClaimNewest(ctx, 301)).To(Succeed())
+			Expect(s.OpenWriter(ctx, clockWriter(301, false, 5))).Error().
+				To(MatchError(claim.ErrHeld))
+		})
+
+		It("Should count the claim of a bounded writer with no data as stored", func(
+			ctx SpecContext,
+		) {
+			open(clockWriter(200, true, 5))
+			w := open(clockWriter(300, false, 5))
+			Expect(w.ClaimNewest(ctx, 100)).
+				To(MatchError(state.TakenError{Key: 5, First: 200, Last: 200}))
+			Expect(w.ClaimNewest(ctx, 201)).To(Succeed())
+		})
+	})
+
 	Describe("ClaimFrom", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 

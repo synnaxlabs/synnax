@@ -209,6 +209,20 @@ func (w *Writer) group(clock ChannelKey) *logWriter {
 	return nil
 }
 
+// SetNewestOnly sets whether a Write of clock by a writer with WriterConfig.SkipsLate
+// also fails with a LateError when its time has room, but a stored sample or the claim
+// of a bounded writer comes after it. The Last of that error is then the newest stamp
+// that they hold. It changes nothing for a clock that the writer does not write. A new
+// writer has it off.
+func (w *Writer) SetNewestOnly(clock ChannelKey, only bool) {
+	w.guard.check()
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	if g := w.group(clock); g != nil {
+		g.newestOnly = only
+	}
+}
+
 // eachGroup calls f for each group. An error breaks the writer at once.
 func (w *Writer) eachGroup(f func(*logWriter) error) error {
 	for _, g := range w.groups {

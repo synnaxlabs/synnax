@@ -54,6 +54,8 @@ type logWriter struct {
 	streamed bool
 	// skipsLate is WriterConfig.SkipsLate.
 	skipsLate bool
+	// newestOnly is as Writer.SetNewestOnly sets it.
+	newestOnly bool
 	// room is the stamp of the first stored sample after the stretch of a writer with
 	// skipsLate.
 	room telem.TimeStamp
@@ -785,13 +787,22 @@ func (w *logWriter) claim(ctx context.Context) error {
 // claimRoom claims the time of the checked frame. A frame that comes after stored
 // samples that w has not passed ends the stretch, since the time of a stretch holds no
 // sample of another one. claimRoom fails with a LateError, and claims nothing, when
-// stored data reaches the time of the frame.
+// stored data reaches the time of the frame. When w is newestOnly, it also fails so
+// when stored data comes after that time.
 func (w *logWriter) claimRoom(ctx context.Context) error {
 	first, last := w.in.first, w.in.last
-	if w.number != 0 && last < w.room {
+	// No other writer stores a sample after last while w holds its claim and has the
+	// room up to the end of time.
+	if w.number != 0 && last < w.room &&
+		(!w.newestOnly || w.room == telem.TimeStampMax) {
 		return nil
 	}
-	room, err := w.st.ClaimFor(ctx, first, last)
+	room, err := telem.TimeStampMax, error(nil)
+	if w.newestOnly {
+		err = w.st.ClaimNewest(ctx, first)
+	} else {
+		room, err = w.st.ClaimFor(ctx, first, last)
+	}
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
 		return newLate(w.clock, first, taken.Last, err)
 	} else if err != nil {

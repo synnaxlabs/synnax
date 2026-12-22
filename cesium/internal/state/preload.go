@@ -246,6 +246,27 @@ func (p *preloads) next(c *keyEntry, first, last telem.TimeStamp) telem.TimeStam
 	return next.First
 }
 
+// newest returns the last visible pointer of c, and false when it ends before first,
+// when c has none, or when p lacks the records of c.
+func (p *preloads) newest(c *keyEntry, first telem.TimeStamp) (Pointer, bool) {
+	l, ok := p.of(c, first, telem.TimeStampMax)
+	if !ok {
+		return Pointer{}, false
+	}
+	var newest Pointer
+	if n := len(c.order); n > 0 {
+		newest = c.visible(c.order[n-1])
+	}
+	if l != nil && len(l.order) > 0 {
+		parts := l.ordered()
+		_, ptr := parts.pointer(len(parts.order) - 1)
+		if newest.Samples == 0 || ptr.Last > newest.Last {
+			newest = ptr
+		}
+	}
+	return newest, newest.Samples != 0 && newest.Last >= first
+}
+
 // A step can check a smaller range than the load, or use it again before Next. The
 // records that reached the load can then supply either neighbor.
 func (p *Preload) nearest(

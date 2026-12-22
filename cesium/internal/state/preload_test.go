@@ -170,6 +170,23 @@ var _ = Describe("Preloads", func() {
 		Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(5)))
 	})
 
+	It("Should take the newest stamp of a key from the records that parts hold", func(
+		ctx SpecContext,
+	) {
+		open(load, func(d *draft) { d.five = d.five[:1] })
+		w := MustOpen(s.OpenWriter(ctx, clockWriter(31, false, 5)))
+		records[5] = []state.Segment{five}
+		Expect(w.ClaimNewest(ctx, 5)).
+			To(MatchError(state.TakenError{Key: 5, First: 10, Last: 30}))
+		// The state knows only that no sample in a part comes after 30.
+		records[5] = nil
+		Expect(w.ClaimNewest(ctx, 20)).To(Succeed())
+		load := state.Needs{Keys: []uint32{5}, First: 5, Last: telem.TimeStampMax}
+		again := load
+		again.First = 20
+		Expect(loads).To(HaveExactElements(load, again))
+	})
+
 	It("Should load nothing for a step after the last stamp of a key", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(31)))
 		Expect(w.Close()).To(Succeed())

@@ -2336,7 +2336,9 @@ func (TakenError) Unwrap() error { return errConflict }
 type claimForRequest struct {
 	w           *Writer
 	first, last telem.TimeStamp
-	room        telem.TimeStamp
+	// newest is true for ClaimNewest.
+	newest bool
+	room   telem.TimeStamp
 	// released is as in claimFromRequest.
 	released <-chan struct{}
 }
@@ -2345,10 +2347,45 @@ func (r *claimForRequest) fail(err error) { r.w.done <- err }
 
 func (r *claimForRequest) run(s *State) {
 	var err error
-	if r.room, err = s.room(r.w, r.first, r.last); err == nil {
+	if r.newest {
+		r.room, err = telem.TimeStampMax, s.checkNewest(r.w, r.first)
+	} else {
+		r.room, err = s.room(r.w, r.first, r.last)
+	}
+	if err == nil {
 		r.released, err = s.claimFrom(r.w, r.first)
 	}
 	r.w.done <- err
+}
+
+// checkNewest returns a TakenError when a stored sample of a key of w, or the claim of
+// a bounded writer on one, reaches first or comes after it. The Last of the error is
+// the last stamp of all of them.
+func (s *State) checkNewest(w *Writer, first telem.TimeStamp) error {
+	taken := TakenError{Last: telem.TimeStampMin}
+	hold := func(key uint32, start, end telem.TimeStamp) {
+		if end >= first && end > taken.Last {
+			taken = TakenError{Key: key, First: start, Last: end}
+		}
+	}
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		for _, o := range ch.claims {
+			if o.bounded && !o.pinned && !o.idle && o.w != nil && o.w != w {
+				hold(key, o.start, o.end)
+			}
+		}
+		if p, ok := w.pre.newest(ch, first); ok {
+			hold(key, p.First, p.Last)
+		}
+	}
+	if w.pre.missing || taken.Last == telem.TimeStampMin {
+		return s.missingFirst(w, nil)
+	}
+	return taken
 }
 
 // room returns the first stamp after last that stored data of a key of w or the claim
@@ -2394,8 +2431,24 @@ func (w *Writer) ClaimFor(
 	ctx context.Context,
 	first, last telem.TimeStamp,
 ) (telem.TimeStamp, error) {
+	return w.claimFor(ctx, claimForRequest{w: w, first: first, last: last})
+}
+
+// ClaimNewest is ClaimFrom for a write of samples from first on that must come after
+// every stored sample. It fails with a TakenError, and moves no claim, when a stored
+// sample of a key of w, or the claim of a bounded writer on one, reaches first or comes
+// after it. The Last of that error is the newest stamp that they hold.
+func (w *Writer) ClaimNewest(ctx context.Context, first telem.TimeStamp) error {
+	_, err := w.claimFor(ctx, claimForRequest{w: w, first: first, newest: true})
+	return err
+}
+
+func (w *Writer) claimFor(
+	ctx context.Context,
+	req claimForRequest,
+) (telem.TimeStamp, error) {
 	for {
-		r := &claimForRequest{w: w, first: first, last: last}
+		r := &req
 		if err := w.s.preloaded(
 			&w.pre,
 			func() error { return waitFor(ctx, w.s, r, w.done) },

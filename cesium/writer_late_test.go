@@ -167,6 +167,122 @@ var _ = Describe("Writer that skips late samples", func() {
 				Entry("on both sides of it", 9*s, 11*s),
 			)
 
+			Describe("SetNewestOnly", func() {
+				// openNewest stores samples at 10 s and 13 s, and opens a writer from
+				// 5 s that writes only after them.
+				openNewest := func(ctx SpecContext) *cesium.Writer {
+					GinkgoHelper()
+					Expect(write(ctx, db, 13*s, at(13*s), chs()...)).To(Succeed())
+					w := openLive(ctx, true)
+					w.SetNewestOnly(clock, true)
+					return w
+				}
+
+				DescribeTable("Should name the newest stored stamp",
+					func(ctx SpecContext, late ...telem.TimeStamp) {
+						w := openNewest(ctx)
+						Expect(w.Write(ctx, at(late...), nil)).Error().
+							To(matchLate(late[0], 13*s))
+						mustWrite(ctx, w, at(13*s+1, 14*s))
+						Expect(w.Close(ctx)).To(Succeed())
+						Expect(stored(ctx)).To(Equal(
+							[]telem.TimeStamp{10 * s, 13 * s, 13*s + 1, 14 * s},
+						))
+					},
+					Entry("before every stored sample", 8*s),
+					Entry("in a gap with room", 11*s, 12*s),
+					Entry("at a stored stamp that is not the newest", 10*s),
+					Entry("at the newest one", 13*s),
+					Entry("on both sides of the newest one", 12*s, 14*s),
+				)
+
+				It("Should store in a gap again once it is off", func(ctx SpecContext) {
+					w := openNewest(ctx)
+					Expect(w.Write(ctx, at(11*s), nil)).Error().
+						To(matchLate(11*s, 13*s))
+					w.SetNewestOnly(clock, false)
+					mustWrite(ctx, w, at(11*s))
+					w.SetNewestOnly(clock, true)
+					Expect(w.Write(ctx, at(12*s), nil)).Error().
+						To(matchLate(12*s, 13*s))
+					mustWrite(ctx, w, at(14*s))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal(
+						[]telem.TimeStamp{10 * s, 11 * s, 13 * s, 14 * s},
+					))
+				})
+
+				It("Should count no deleted sample as stored", func(ctx SpecContext) {
+					Expect(write(ctx, db, 13*s, at(13*s), chs()...)).To(Succeed())
+					Expect(write(ctx, db, 10*s, at(10*s), chs()...)).To(Succeed())
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data, clock},
+						nil,
+						(12 * s).Range(20*s),
+					)).To(Succeed())
+					cfg := config(5 * s)
+					cfg.SkipsLate = true
+					w := MustSucceed(db.OpenWriter(ctx, cfg))
+					w.SetNewestOnly(clock, true)
+					Expect(w.Write(ctx, at(9*s), nil)).Error().To(matchLate(9*s, 10*s))
+					mustWrite(ctx, w, at(11*s))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 11 * s}))
+				})
+
+				It("Should name the claim of a bounded writer that comes after", func(
+					ctx SpecContext,
+				) {
+					cfg := config(10 * s)
+					cfg.Bounded = true
+					replay := MustSucceed(db.OpenWriter(ctx, cfg))
+					cfg = config(20 * s)
+					cfg.SkipsLate = true
+					w := MustSucceed(db.OpenWriter(ctx, cfg))
+					w.SetNewestOnly(clock, true)
+					Expect(w.Write(ctx, at(9*s), nil)).Error().To(matchLate(9*s, 10*s))
+					mustWrite(ctx, w, at(11*s))
+					mustWrite(ctx, replay, at(10*s))
+					Expect(replay.Close(ctx)).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 11 * s}))
+				})
+
+				It("Should name a sample that another writer stored in between", func(
+					ctx SpecContext,
+				) {
+					cfg := config(5 * s)
+					cfg.SkipsLate, cfg.Inheriting = true, true
+					w := MustSucceed(db.OpenWriter(ctx, cfg))
+					w.SetNewestOnly(clock, true)
+					mustWrite(ctx, w, at(8*s))
+					taker := config(5 * s)
+					taker.Inheriting = true
+					other := MustSucceed(db.OpenWriter(ctx, taker))
+					Expect(db.Handoff(ctx, clock, w, other)).To(Succeed())
+					mustWrite(ctx, other, at(10*s))
+					Expect(db.Handoff(ctx, clock, other, w)).To(Succeed())
+					Expect(other.Close(ctx)).To(Succeed())
+					Expect(w.Write(ctx, at(9*s), nil)).Error().To(matchLate(9*s, 10*s))
+					mustWrite(ctx, w, at(11*s))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(
+						stored(ctx),
+					).To(Equal([]telem.TimeStamp{8 * s, 10 * s, 11 * s}))
+				})
+
+				It("Should change nothing for a clock of another writer", func(
+					ctx SpecContext,
+				) {
+					w := openNewest(ctx)
+					w.SetNewestOnly(clock, false)
+					w.SetNewestOnly(GenerateChannelKey(), true)
+					mustWrite(ctx, w, at(11*s))
+					Expect(w.Close(ctx)).To(Succeed())
+				})
+			})
+
 			Describe("Beside a bounded writer", func() {
 				open := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 					GinkgoHelper()
