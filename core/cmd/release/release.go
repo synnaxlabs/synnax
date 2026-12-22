@@ -130,17 +130,16 @@ func Verify(args []string, cfg release.Config, stdout, stderr io.Writer) error {
 }
 
 func verifyFile(cfg release.Config, path, version string) error {
-	path = filepath.Clean(path)
 	s := release.Statement{File: filepath.Base(path), Version: version}
 	var err error
 	if s.SHA512, err = hashFile(path); err != nil {
 		return err
 	}
-	ed25519Text, err := os.ReadFile(path + ".ed25519")
+	ed25519Text, err := os.ReadFile(filepath.Clean(path + ".ed25519"))
 	if err != nil {
 		return err
 	}
-	mldsaText, err := os.ReadFile(path + ".mldsa")
+	mldsaText, err := os.ReadFile(filepath.Clean(path + ".mldsa"))
 	if err != nil {
 		return err
 	}
