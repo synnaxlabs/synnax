@@ -78,6 +78,9 @@ export const recordLookup = (text: string): Lookup => {
   return key <= math.MAX_UINT32 ? key : text;
 };
 
+/** The lowest key that a channel can have: a key holds its Core above 20 bits. */
+export const MIN_KEY = 2 ** 20;
+
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>
   array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));

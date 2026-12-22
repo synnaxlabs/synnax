@@ -33,6 +33,8 @@ def lookups(channels: Params) -> list[Lookup]:
 
 
 _MAX_KEY = 2**32 - 1
+# The lowest key that a channel can have: a key holds its Core above 20 bits.
+MIN_KEY = 2**20
 
 
 def record_lookup(text: str) -> Lookup:

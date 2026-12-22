@@ -1108,6 +1108,17 @@ class TestChannelGroup:
         )
         return ch, f"{g.name}.{ch.name}"
 
+    def test_top_level(self, client: sy.Synnax) -> None:
+        """Should return the channel of a name that is in no group, and nothing for a
+        name that finds none.
+        """
+        ch, _ = self.in_folder(client)
+        top = client.channels.create(
+            name=ch.name, data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        found = client.channels._retriever.top_level([ch.name, channel_name()])
+        assert [c.key for c in found] == [top.key]
+
     def test_retrieve_one_by_path(self, client: sy.Synnax) -> None:
         """Should look up one channel in a folder by its path."""
         ch, path = self.in_folder(client)

@@ -119,6 +119,18 @@ class Retriever:
             return found
 
     @trace("debug")
+    def top_level(self, names: list[str]) -> list[Payload]:
+        """Returns the channels of names that are in no group. A name that finds no
+        channel, or one that the caller cannot retrieve, returns no channel.
+        """
+        # The Core fails a request that names a channel that the caller cannot retrieve,
+        # but inside an and it leaves the channel out.
+        named = Where(name=filter.String(in_=names))
+        return self.filter(
+            RetrieveRequest(where=Where(and_=[named, Where(grouped=False)]))
+        )
+
+    @trace("debug")
     def filter(self, req: RetrieveRequest) -> list[Payload]:
         """Returns the channels req selects."""
         return self._client.send("/channel/retrieve", req, RetrieveResponse).channels
