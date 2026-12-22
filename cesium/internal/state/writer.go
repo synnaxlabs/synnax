@@ -12,6 +12,7 @@ package state
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -2311,6 +2312,104 @@ func (w *Writer) ClaimFrom(ctx context.Context, first telem.TimeStamp) error {
 		case <-w.s.exit:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+	}
+}
+
+// TakenError is the refusal of samples whose time range reaches stored data, or the
+// claim of a bounded writer.
+type TakenError struct {
+	// Key is the channel that holds the data or the claim.
+	Key uint32
+	// First and Last are the ends of the data or the claim.
+	First, Last telem.TimeStamp
+}
+
+func (e TakenError) Error() string {
+	return fmt.Sprintf(
+		"%s: key %d is taken from %d to %d", errConflict, e.Key, e.First, e.Last,
+	)
+}
+
+func (TakenError) Unwrap() error { return errConflict }
+
+type claimForRequest struct {
+	w           *Writer
+	first, last telem.TimeStamp
+	room        telem.TimeStamp
+	// released is as in claimFromRequest.
+	released <-chan struct{}
+}
+
+func (r *claimForRequest) fail(err error) { r.w.done <- err }
+
+func (r *claimForRequest) run(s *State) {
+	var err error
+	if r.room, err = s.room(r.w, r.first, r.last); err == nil {
+		r.released, err = s.claimFrom(r.w, r.first)
+	}
+	r.w.done <- err
+}
+
+// room returns the first stamp after last that stored data of a key of w or the claim
+// of a bounded writer on one holds, or telem.TimeStampMax when there is none. It
+// returns a TakenError when one of them reaches the range from first to last.
+func (s *State) room(w *Writer, first, last telem.TimeStamp) (telem.TimeStamp, error) {
+	room := telem.TimeStampMax
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		for _, o := range ch.claims {
+			if !o.bounded || o.pinned || o.idle || o.w == nil || o.w == w {
+				continue
+			}
+			if o.reaches(first, last) {
+				return 0, TakenError{Key: key, First: o.start, Last: o.end}
+			}
+			if o.start > last {
+				room = min(room, o.start)
+			}
+		}
+		if ch.last() < first {
+			continue
+		}
+		if p, ok := w.pre.overlaps(ch, first, last); ok {
+			return 0, s.missingFirst(w, TakenError{
+				Key: key, First: p.First, Last: p.Last,
+			})
+		}
+		room = min(room, w.pre.next(ch, first, last))
+	}
+	return room, s.missingFirst(w, nil)
+}
+
+// ClaimFor is ClaimFrom for a write of samples from first to last. It returns the first
+// stamp after last that stored data of a key of w, or the claim of a bounded writer on
+// one, holds, or telem.TimeStampMax. While w holds its claims, no other writer stores
+// data before that stamp. ClaimFor fails with a TakenError, and moves no claim, when
+// such data or such a claim reaches the time of the write.
+func (w *Writer) ClaimFor(
+	ctx context.Context,
+	first, last telem.TimeStamp,
+) (telem.TimeStamp, error) {
+	for {
+		r := &claimForRequest{w: w, first: first, last: last}
+		if err := w.s.preloaded(
+			&w.pre,
+			func() error { return waitFor(ctx, w.s, r, w.done) },
+		); err != nil {
+			return 0, err
+		}
+		if r.released == nil {
+			return r.room, nil
+		}
+		select {
+		case <-r.released:
+		case <-w.s.exit:
+		case <-ctx.Done():
+			return 0, ctx.Err()
 		}
 	}
 }

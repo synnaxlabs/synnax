@@ -75,8 +75,9 @@ const LeadingDomain uint32 = 1 << 31
 const (
 	// leadingEpoch is 2026-01-01T00:00:00Z.
 	leadingEpoch TimeStamp = 1767225600 * SecondTS
-	// leadingStarts is the number of starts that LeadingDomainAt can return. It leaves
-	// as many domains above the last one.
+	// leadingStarts is the number of starts that LeadingDomainAt can return. The
+	// domains above the last one belong to the bus of a Driver, from FIRST_STRETCH in
+	// driver/bypass/bypass.h.
 	leadingStarts = 1 << 30
 )
 

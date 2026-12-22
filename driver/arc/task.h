@@ -44,6 +44,7 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "driver/arc/blocked.h"
 #include "driver/arc/calculator.h"
+#include "driver/arc/late.h"
 #include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
@@ -296,6 +297,10 @@ class Task final : public task::Task {
     bool closed = false;
     // Declared after state, so the status module stops its reports before state ends.
     std::shared_ptr<::arc::runtime::Runtime> runtime;
+    /// @brief counts the samples that the Core does not stream for their time. Null
+    /// when the program writes no channel. Declared before acquisition, whose thread
+    /// uses it.
+    std::unique_ptr<late::Counter> late;
     std::unique_ptr<pipeline::Acquisition> acquisition;
     /// @brief the write channels that other writers control, or null when the Driver
     /// has no control state.
@@ -965,6 +970,7 @@ class Task final : public task::Task {
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
+        if (this->late != nullptr) this->late->reset();
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
@@ -1177,19 +1183,29 @@ public:
                 cfg.program.authorities,
                 task->runtime->write_channels
             );
+            auto [channels, ch_err] = ctx->client->channels.retrieve(
+                task->runtime->write_channels
+            );
+            if (ch_err) return {nullptr, ch_err};
+            std::unordered_map<synnax::channel::Key, std::string> names;
+            for (const auto &ch: channels)
+                names[ch.key] = ch.name;
+            task->late = std::make_unique<late::Counter>(
+                !cfg.data_saving_disabled,
+                names,
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::LateSamples,
+                        warning
+                    );
+                }
+            );
             if (const auto states = ctx->control_states(); states != nullptr) {
-                auto [channels, ch_err] = ctx->client->channels.retrieve(
-                    task->runtime->write_channels
-                );
-                if (ch_err) return {nullptr, ch_err};
-                std::unordered_map<synnax::channel::Key, std::string> names;
                 std::unordered_set<synnax::channel::Key> shared;
-                for (const auto &ch: channels) {
-                    names[ch.key] = ch.name;
+                for (const auto &ch: channels)
                     if (ch.is_virtual ||
                         ch.concurrency == x::control::Concurrency::Shared)
                         shared.insert(ch.key);
-                }
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
                     subject,
@@ -1212,6 +1228,15 @@ public:
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                     .time_groups = task->runtime->time_groups,
                     .data_types = task->runtime->data_types,
+                    .on_late =
+                        [task_ptr = task.get(),
+                         name = task_meta.name](const synnax::framer::LateSamples &l) {
+                            if (task_ptr->late->add(l)) return;
+                            LOG_EVERY_N_SEC(WARNING, 60)
+                                << "[arc] " << name
+                                << " has late samples with the unknown outcome "
+                                << static_cast<std::int32_t>(l.outcome);
+                        },
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),
