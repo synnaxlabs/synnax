@@ -494,11 +494,14 @@ describe("Feed", () => {
   it("should give a two-clock calculation's streamed values to history once the stream leaves their block", async () => {
     const a = await createChannels();
     const b = await createChannels();
-    // a leads, since its samples come faster than those of b.
-    const calc = await newCalculatedChannel(
-      client,
-      `return ${a.data.name} + ${b.data.name}`,
-    );
+    // Each sample of the primary gives an output, also the first two, at which no input
+    // is known to be the faster one yet.
+    const { output } = await client.calculations.create({
+      name: id.create(),
+      expression: `return ${a.data.name} + ${b.data.name}`,
+      primary: a.data.key,
+    });
+    const calc = await client.channels.retrieve(output);
     // From 3 s past a raw block boundary, the commit point has passed the boundary. A
     // window no wider than two raw blocks draws only raw samples, and a 120 s window
     // holds the block before the boundary for 50 s past the latest start.
