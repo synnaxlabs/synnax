@@ -72,6 +72,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -4561,6 +4562,42 @@ var _ = Describe("Task", func() {
 					"in the gap before the click",
 					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
 				),
+			)
+
+			It(
+				"Should count the samples in one warning a second",
+				func(ctx SpecContext) {
+					_, valve := createIndexed(ctx, "refused_valve")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)}, "test-refused-count")
+					stamp := telem.Now()
+					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					receive(valve, 1)
+					var (
+						older  = stamp.Add(-telem.Second)
+						write  = openSensors(ctx, older, second)
+						start  = time.Now()
+						warned = make(set.Set[string])
+					)
+					for i := range 50 {
+						write(sample{older + telem.TimeStamp(i), 2})
+					}
+					Eventually(func() string {
+						stat := retrieveStatus(ctx, t)
+						if stat.Variant == status.VariantWarning {
+							warned.Add(stat.Description)
+						}
+						return stat.Description
+					}, 10*time.Second, 5*time.Millisecond).
+						Should(ContainSubstring(valve.Name + " (50)"))
+					most := int(time.Since(start)/time.Second) + 2
+					Expect(warned).To(HaveLen(BeNumerically("<=", most)))
+				},
 			)
 
 			It(
