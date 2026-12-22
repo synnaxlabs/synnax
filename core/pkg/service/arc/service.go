@@ -702,7 +702,7 @@ func (s *Service) recordDeploy(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	if len(tasks) == 0 || tasks[0].Rack != driver {
+	if len(tasks) == 0 || tasks[0].Rack == nil || *tasks[0].Rack != driver {
 		return nil
 	}
 	var a Arc

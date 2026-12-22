@@ -58,7 +58,7 @@ var _ = Describe("Environment scan", func() {
 		rackKey = r.Key
 		scanTask = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackKey,
+			Rack:   new(rackKey),
 			Name:   "Sift Scanner",
 			Type:   sift.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),

@@ -15,7 +15,7 @@ import (
 	"strconv"
 
 	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	socket "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )

@@ -83,6 +83,9 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+// testRack is the rack that each task in these specs runs on.
+const testRack rack.Key = 1
+
 // graphNodeSpec describes a graph node along with its function type and configuration
 // parameter values, which live in the graph's Inputs map keyed by node key.
 type graphNodeSpec struct {
@@ -375,6 +378,7 @@ var _ = Describe("Task", func() {
 			Key:    uuid.New(),
 			Name:   name,
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
@@ -392,6 +396,7 @@ var _ = Describe("Task", func() {
 			Key:    uuid.New(),
 			Name:   "test-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
@@ -590,6 +595,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -610,6 +616,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -628,6 +635,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-zero-period",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -654,6 +662,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-invalid-config",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -683,6 +692,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-module-not-found",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -724,6 +734,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-lookups-changed",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -749,6 +760,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-config-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -780,6 +792,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-start-ack",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -819,6 +832,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -849,6 +863,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart:   true,
 						ArcKey:      uuid.New(),
@@ -877,6 +892,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-cmd",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -908,6 +924,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-silent-stop",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -947,6 +964,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-invalid-config",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 				}
 				createTask(ctx, svcTask)
@@ -978,6 +996,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-module-not-found",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1009,6 +1028,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-boot-auto-start-failure",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -1043,6 +1063,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-silent-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1072,6 +1093,7 @@ var _ = Describe("Task", func() {
 				Key:  uuid.New(),
 				Name: "test-boot-auto-start",
 				Type: arctask.Type,
+				Rack: new(testRack),
 				Config: configToMap(arctask.Config{
 					AutoStart: true,
 					ArcKey:    uuid.New(),
@@ -1277,6 +1299,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bad-node",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1336,6 +1359,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-write-storage-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1467,6 +1491,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-shared-index",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1658,6 +1683,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1691,6 +1717,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bytes-flow",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1729,6 +1756,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -1776,6 +1804,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-canceled",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -2531,6 +2560,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-exit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2801,6 +2831,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-status",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2951,6 +2982,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2991,6 +3023,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-none",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -3049,6 +3082,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-blocked-writes",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -3455,6 +3489,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-blocked-restart",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -4400,6 +4435,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-status-report",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -4513,6 +4549,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "performance-task",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: performance,
@@ -4639,6 +4676,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-forward",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -5754,6 +5792,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-batch-capacity",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -5786,6 +5825,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-tick-limit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -6042,6 +6082,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-retype-restart",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -6193,6 +6234,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-div-recover",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -6286,6 +6328,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-error-log",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6800,6 +6843,7 @@ START => main()
 				Key:    uuid.New(),
 				Name:   "test-convert-flow",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -6952,6 +6996,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-retyped-read",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -7020,6 +7065,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-body-write",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -7071,6 +7117,7 @@ START => main()
 					Key:    uuid.New(),
 					Name:   "test-body-partial",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)

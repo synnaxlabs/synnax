@@ -220,7 +220,7 @@ var _ = Describe("Scan task", func() {
 				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				g.Expect(stat.Message).To(Equal("Broker connected"))
-				g.Expect(stat.Details.Rack).To(Equal(rackKey))
+				g.Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 			}).Should(Succeed())
 			broker.refusing.Store(true)
 			Eventually(func(g Gomega) {

@@ -164,7 +164,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			"arc_key": key.String(),
 		}))
 		tsk := task.Task{
-			Rack: testRack.Key, Name: "kb3_no_record", Type: arc.TaskType,
+			Rack: new(testRack.Key), Name: "kb3_no_record", Type: arc.TaskType,
 			Config: cfg,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
