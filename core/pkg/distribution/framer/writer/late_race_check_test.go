@@ -38,13 +38,12 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				frames = 150
 			)
 			var (
-				opens, went, stopped int
-				mu                   sync.Mutex
-				counts               = map[string]int{}
-				first                = map[string]string{}
+				stopped int
+				mu      sync.Mutex
+				first   = map[string]string{}
 			)
-			// count counts err by who got it and by its kind.
-			count := func(who string, err error) {
+			// note keeps the first error of each kind that who got.
+			note := func(who string, err error) {
 				mu.Lock()
 				defer mu.Unlock()
 				kind := "other"
@@ -56,7 +55,7 @@ var _ = Describe("Check: a write while other writers take control", func() {
 					kind = "unauthorized"
 				}
 				who += " " + kind
-				if counts[who]++; counts[who] == 1 {
+				if _, ok := first[who]; !ok {
 					first[who] = err.Error()
 				}
 			}
@@ -130,20 +129,17 @@ var _ = Describe("Check: a write while other writers take control", func() {
 								},
 							)
 							if err != nil {
-								count("open", err)
+								note("open", err)
 								continue
 							}
-							mu.Lock()
-							opens++
-							mu.Unlock()
 							if writes && len(otherKeys) > 1 {
 								_, err = w.Write(of(otherKeys, start, 2))
 							}
 							if err != nil {
-								count("taker", err)
+								note("taker", err)
 							}
 							if cErr := w.Close(); cErr != nil && err == nil {
-								count("taker close", cErr)
+								note("taker close", cErr)
 							}
 						}
 					})
@@ -155,25 +151,14 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				done.Store(true)
 				wg.Wait()
 				if err != nil {
-					count("arc", err)
+					note("arc", err)
 					stopped++
-					if _, err = arc.Write(of(keys, stamps.Add(8)-8, 8)); err == nil {
-						went++
-					}
 				}
 				if cErr := arc.Close(); cErr != nil && err == nil {
-					count("arc close", cErr)
+					note("arc close", cErr)
 				}
 			}
-			fmt.Printf(
-				"\nskips %t, writes %t, takers %d: %d tries, %d opens, "+
-					"%d stopped, %d went on, %v\n",
-				skips, writes, takers, tries, opens, stopped, went, counts,
-			)
-			for who, text := range first {
-				fmt.Printf("  first %s: %s\n", who, text)
-			}
-			Expect(counts).ToNot(HaveKey(HaveSuffix("held")), "%v", first)
+			Expect(first).ToNot(HaveKey(HaveSuffix("held")))
 			if skips {
 				Expect(stopped).To(BeZero(), "%v", first)
 			}
