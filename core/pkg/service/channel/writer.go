@@ -176,7 +176,7 @@ func (w Writer) apply(
 		return nil, err
 	}
 	if next.Name != prev.Name {
-		if err = w.checkRename(prev, next.Name, false); err != nil {
+		if err = w.svc.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
 		}
 	}
@@ -1217,18 +1217,13 @@ func checkNameRule(name string, identifiers bool) error {
 	case name == "":
 		return nil
 	case identifiers && !validate.IsIdentifier(name):
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"channel name '%s' contains invalid characters. Only letters, digits, and "+
-				"underscores are allowed, and it cannot start with a digit",
+		return validate.Errorf(
+			"'%s' contains invalid characters. Only letters, digits, and underscores "+
+				"are allowed, and it cannot start with a digit",
 			name,
 		)
 	case !identifiers && (strings.ContainsRune(name, '.') || !utf8.ValidString(name)):
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"channel name '%s' cannot hold a '.' or invalid UTF-8",
-			name,
-		)
+		return validate.Errorf("'%s' cannot hold a '.' or invalid UTF-8", name)
 	}
 	return nil
 }
@@ -1421,11 +1416,7 @@ func (w Writer) rename(
 // form.
 func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if !allowBuiltin && s.IsBuiltin(c.Key()) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"can't rename built-in channel %q",
-			c.Name,
-		)
+		return validate.Errorf("can't rename built-in channel %q", c.Name)
 	}
 	v := validate.New()
 	if v.NotEmptyString("name", next) {
@@ -1464,7 +1455,7 @@ func (s *Service) CheckRename(
 		return nil
 	}
 	place := siblingOf(c.Group, name)
-	holder, found, err := s.indexes.sibling.Taken(ctx, snap, place)
+	holder, found, err := s.indexes.sibling.Holder(ctx, snap, place)
 	if err != nil || !found {
 		return err
 	}
