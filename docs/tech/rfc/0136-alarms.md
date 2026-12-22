@@ -21,15 +21,15 @@ builds it.
   is past a high limit at or above it, and past a low limit at or below it.
 - **Severity**: The rank of a limit, which is `info`, `warning`, or `critical`.
 - **Active**: The value is past one or more limits, and the alarm is on.
-- **Raise**: The alarm goes into the list, or goes to a higher severity.
+- **Raise**: The alarm goes into the list, or a new problem replaces the last one (§2).
 - **Clear**: The value goes back inside all limits. A user cannot clear an alarm.
 - **In the list**: The alarm raised, and no user reset it since.
 - **Acknowledge**: A user records that they saw the alarm.
 - **Reset**: A user takes an acknowledged alarm off the list.
 - **Snooze**: A user hides an alarm that is in the list for a set time.
 - **Peak**: The value that went the farthest past the limit of the raise.
-- **On** and **off**: An alarm is off while its precondition is false or does not
-  compile. Otherwise it is on.
+- **On** and **off**: An alarm is on while its precondition is empty, disabled, or true.
+  Otherwise it is off.
 
 ## 2 Principles
 
@@ -41,9 +41,9 @@ builds it.
    never the record.
 4. **Nothing leaves the list by itself**: Only a reset or a delete takes an alarm off
    the list.
-5. **Only a higher severity raises again**: It ends the acknowledgment and the snooze,
-   because both were for a smaller problem. A limit of the same severity does not raise
-   again, even on the other side.
+5. **Only a new problem raises again**: A new problem is a higher severity, or the same
+   severity on the other side. It ends the acknowledgment and the snooze, because both
+   were for the last problem.
 
 ## 3 Anatomy
 
@@ -66,14 +66,14 @@ Limit struct {
 Alarm struct {
     key                   Key = create
     name                  string
-    channel               channel.Key
+    channel               channel.Key  // Cannot be deleted while an alarm uses it.
     low_low               Limit?
     low                   Limit?
     high                  Limit?
     high_high             Limit?
     precondition          string = ""  // An Arc expression.
     precondition_disabled bool = false // Stays stored, and the alarm is always on.
-    status                Status?      // Joined on retrieve.
+    status                Status?      // Joined on retrieve. Deleted with the alarm.
 }
 ```
 
@@ -101,14 +101,14 @@ Acknowledgment struct {
 }
 
 Raise struct {
-    channel       channel.Key
+    channel       channel.Key    // Stays when the channel is deleted.
     limit         LimitName      // low_low, low, high, or high_high.
     limit_value   float64
     severity      Severity
     message       string
     time          telem.TimeStamp
     active        bool = false
-    peak          float64
+    peak          float64        // Debounced, not written on each sample.
     acknowledged  Acknowledgment?
     snoozed_until telem.TimeStamp?
 }
