@@ -330,12 +330,14 @@ var _ = Describe("Router", func() {
 				conn   net.Conn
 				reader *bufio.Reader
 			)
-			receive := func() *http.Response {
+			// receive reads a response, and returns its status and whether the server
+			// closes the connection after it.
+			receive := func() (status int, closes bool) {
 				GinkgoHelper()
 				res := MustSucceed(http.ReadResponse(reader, nil))
 				MustSucceed(io.Copy(io.Discard, res.Body))
 				Expect(res.Body.Close()).To(Succeed())
-				return res
+				return res.StatusCode, res.Close
 			}
 			BeforeEach(func(ctx SpecContext) {
 				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
@@ -383,20 +385,21 @@ var _ = Describe("Router", func() {
 						)
 					}
 					send(conn, headers, body)
-					res := receive()
+					got, closes := receive()
 					if strings.Contains(headers, "Expect:") {
-						Expect(res.StatusCode).To(Equal(http.StatusContinue))
-						res = receive()
+						Expect(got).To(Equal(http.StatusContinue))
+						got, closes = receive()
 					}
-					Expect(res.StatusCode).To(Equal(status))
+					Expect(got).To(Equal(status))
 					if chunked {
 						// net/http closes the connection of a body that passes its
 						// limit as it reads.
 						return
 					}
-					Expect(res.Close).To(BeFalse())
+					Expect(closes).To(BeFalse())
 					send(conn, isJSON+"Content-Length: 8\r\n", []byte(`{"id":1}`))
-					Expect(receive().StatusCode).To(Equal(http.StatusOK))
+					got, _ = receive()
+					Expect(got).To(Equal(http.StatusOK))
 				},
 				Entry(
 					"for a declared length past the limit",
@@ -435,9 +438,9 @@ var _ = Describe("Router", func() {
 			DescribeTable("should answer without the body",
 				func(headers string) {
 					send(conn, isJSON+headers, nil)
-					res := receive()
-					Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
-					Expect(res.Close).To(BeTrue())
+					got, closes := receive()
+					Expect(got).To(Equal(http.StatusRequestEntityTooLarge))
+					Expect(closes).To(BeTrue())
 				},
 				Entry(
 					"when it is too large to discard",

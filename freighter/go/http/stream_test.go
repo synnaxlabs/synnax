@@ -140,8 +140,11 @@ var _ = Describe("Stream", Ordered, func() {
 			) error {
 				for {
 					req, err := srv.Receive()
-					if err != nil {
+					if errors.Is(err, io.EOF) {
 						return nil
+					}
+					if err != nil {
+						return err
 					}
 					if err = srv.Send(testutil.Response{ID: req.ID}); err != nil {
 						return err
