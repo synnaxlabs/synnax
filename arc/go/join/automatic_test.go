@@ -20,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -407,6 +408,24 @@ func numberOf(counted map[uint32]uint64) telem.Alignment {
 	return telem.Alignment(leading | domain>>33<<32 | sum%(1<<32))
 }
 
+// fastAt returns the median of the last 16 intervals up to ts[k], the last sample at or
+// before t, and false when the input is slow or does not run at t.
+func fastAt(ts []telem.TimeStamp, k int, t telem.TimeStamp) (telem.TimeStamp, bool) {
+	if k < 2 {
+		return 0, false
+	}
+	var gaps []telem.TimeStamp
+	for g := max(1, k-15); g <= k; g++ {
+		gaps = append(gaps, ts[g]-ts[g-1])
+	}
+	slices.Sort(gaps)
+	n := len(gaps)
+	m := (gaps[(n-1)/2] + gaps[n/2]) / 2
+	runs := ts[k] == t ||
+		k+1 < len(ts) && ts[k+1]-ts[k] <= telem.TimeStamp(join.Stop)
+	return m, m <= 750*ms && runs
+}
+
 // leadReference is the rule of join.Automatic as a function of all stamps.
 func leadReference(
 	inputs []leadInput,
@@ -423,19 +442,7 @@ func leadReference(
 			ts := in.stamps
 			k := sort.Search(len(ts), func(k int) bool { return ts[k] > t }) - 1
 			o.Samples[i] = k
-			if k < 2 {
-				continue
-			}
-			var gaps []telem.TimeStamp
-			for g := max(1, k-15); g <= k; g++ {
-				gaps = append(gaps, ts[g]-ts[g-1])
-			}
-			slices.Sort(gaps)
-			n := len(gaps)
-			m := (gaps[(n-1)/2] + gaps[n/2]) / 2
-			runs := ts[k] == t ||
-				k+1 < len(ts) && ts[k+1]-ts[k] <= telem.TimeStamp(join.Stop)
-			if m <= 750*ms && runs {
+			if m, ok := fastAt(ts, k, t); ok {
 				running = append(running, fast{place: i, median: m})
 			}
 		}
@@ -770,6 +777,33 @@ var _ = Describe("Join with no primary", func() {
 		}
 		// The intervals of one part are too few for input 1 to lead at 2.75 s.
 		Expect(got).To(Equal([]leadOutput{{Stamp: 3 * s, Samples: []int{0, 4}}}))
+	})
+
+	It("Should count the last sample at a stamp that two loads repeat", func() {
+		const s = telem.SecondTS
+		inputs := []leadInput{
+			numbered(1, 0, []telem.TimeStamp{11 * s / 2}),
+			numbered(2, 0, []telem.TimeStamp{5 * s, 5 * s, 5 * s, 8 * s}),
+		}
+		j := MustSucceed(join.New(join.Config{
+			Inputs:  floatInputs(2),
+			Primary: join.Automatic,
+			Live:    true,
+			Now:     func() telem.TimeStamp { return 10 * s },
+		}))
+		stamps := inputs[1].stamps
+		Expect(j.Load(1, values(0, 1), telem.NewSeries(stamps[:2]))).To(Succeed())
+		Expect(j.Load(1, values(2), telem.NewSeries(stamps[2:3]))).To(Succeed())
+		inputs[0].push(j, 0, 0, 1)
+		inputs[1].push(j, 1, 3, 4)
+		var out join.Output
+		j.Next(telem.TimeStampMax, &out)
+		samples := func(outputs []leadOutput) [][]int {
+			return lo.Map(outputs, func(o leadOutput, _ int) []int { return o.Samples })
+		}
+		want := [][]int{{0, 2}, {0, 3}}
+		Expect(samples(leadOutputs(out))).To(Equal(want))
+		Expect(samples(readLead(inputs, 0, 0, 1))).To(Equal(want))
 	})
 
 	DescribeTable("Refused configurations", func(cfg join.Config, message string) {

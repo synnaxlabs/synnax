@@ -455,13 +455,12 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 	lead, known := first(a.running, least), true
 	for _, u := range a.unknown {
 		// Several unknown inputs together change the lead only if one alone does.
-		if u.leads(min(least, u.median)) && (lead.place < 0 || u.place < lead.place) ||
-			lead.place >= 0 && !lead.leads(u.median) {
-			known = false
-			if at := a.inputs[u.place].stopsAt(); j.live &&
-				(a.wake == 0 || at < a.wake) {
-				a.wake = at
-			}
+		if !u.changes(lead, least) {
+			continue
+		}
+		known = false
+		if at := a.inputs[u.place].stopsAt(); j.live && (a.wake == 0 || at < a.wake) {
+			a.wake = at
 		}
 	}
 	return lead, known
@@ -493,6 +492,16 @@ func (j *Join) onOneClock(stamp telem.TimeStamp) bool {
 
 // leads reports whether r can lead beside an input whose median is least.
 func (r running) leads(least telem.TimeSpan) bool { return 5*r.median <= 7*least }
+
+// changes reports whether lead, the first of the running inputs whose least median is
+// least, is another one when r runs too.
+func (r running) changes(lead running, least telem.TimeSpan) bool {
+	if lead.place < 0 {
+		return r.leads(min(least, r.median))
+	}
+	return r.place < lead.place && r.leads(min(least, r.median)) ||
+		!lead.leads(r.median)
+}
 
 // first returns the first of rs that can lead beside an input whose median is least, or
 // one with place -1.

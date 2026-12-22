@@ -261,7 +261,7 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 	case in.pushed:
 		return j.loadBefore(i, data, t)
 	}
-	if err := j.add(i, data, t, j.live); err != nil {
+	if err := j.add(i, data, t, true); err != nil {
 		return err
 	}
 	if in.added {
@@ -346,7 +346,7 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 		return nil
 	}
 	from := len(in.stamps)
-	if err := j.add(i, data, t, j.live); err != nil {
+	if err := j.add(i, data, t, false); err != nil {
 		return err
 	}
 	if !in.pushed && len(in.stamps) > from {
@@ -359,8 +359,9 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 }
 
 // add appends the samples of input i whose stamps follow its last. A stamp that does
-// not follow is skipped when skip is true, or refused with the input kept as it was.
-func (j *Join) add(i int, data, t telem.Series, skip bool) error {
+// not follow is skipped in a live join, or refused with the input kept as it was. load
+// is true when Load gives the samples.
+func (j *Join) add(i int, data, t telem.Series, load bool) error {
 	in := j.inputs[i]
 	ts := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
 	stamps, alignments := len(in.stamps), len(in.alignments)
@@ -371,7 +372,7 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 	// end.
 	pos, kept, first := 0, 0, 0
 	if in.density > 0 {
-		first = ordered(ts, last, added, j.repeats(in, skip, last))
+		first = ordered(ts, last, added, j.repeats(in, load, last))
 		pos, kept = first*in.density, first*in.density
 		in.stamps = append(in.stamps, ts[:first]...)
 		in.data = append(in.data, data.Data[:pos]...)
@@ -401,8 +402,8 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 		}
 		stamp := ts[k]
 		if added && stamp <= last &&
-			(stamp < last || !j.repeats(in, skip, last)) {
-			if !skip {
+			(stamp < last || !j.repeats(in, load, last)) {
+			if !j.live {
 				in.stamps, in.alignments = in.stamps[:stamps], in.alignments[:alignments]
 				in.clocks = in.clocks[:min(stamps, len(in.clocks))]
 				in.offsets, in.data = in.offsets[:offsets], in.data[:bytes]
@@ -438,8 +439,9 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 
 // repeats reports whether a sample of in can repeat its last stamp. A live push cannot
 // repeat one that Load added, as a stream can repeat the loaded samples.
-func (j *Join) repeats(in *input, live bool, last telem.TimeStamp) bool {
-	return j.auto != nil && (!live || !in.loaded || last != in.loadedTo)
+func (j *Join) repeats(in *input, load bool, last telem.TimeStamp) bool {
+	return j.auto != nil &&
+		(load || !j.live || !in.loaded || last != in.loadedTo)
 }
 
 // ordered returns how many stamps of ts, from the first, each follow the one before
