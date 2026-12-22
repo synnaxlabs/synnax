@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -79,8 +80,9 @@ var _ = Describe("Load", func() {
 		return ch.Last()
 	}
 	// loadPairs loads keys, whose first two are a clock and its key, n times while
-	// others run, and expects one state of the two in each load.
-	loadPairs := func(s *state.State, keys []uint32, n int) {
+	// others run, and expects one state of the two in each load. With stay, the state
+	// never drops them.
+	loadPairs := func(s *state.State, keys []uint32, n int, stay bool) {
 		GinkgoHelper()
 		chs := make([]*state.Channel, len(keys))
 		for range n {
@@ -93,6 +95,9 @@ var _ = Describe("Load", func() {
 						before,
 					),
 				)
+			}
+			if stay && (chs[0] == nil || chs[1] == nil) {
+				Fail("a load lacks a key that the state holds")
 			}
 			if a, b := lastOf(chs[0]), lastOf(chs[1]); a != b {
 				Fail(
@@ -131,13 +136,59 @@ var _ = Describe("Load", func() {
 			for i := range others {
 				keys = append(keys, uint32(100+i))
 			}
-			loadPairs(s, keys, n)
+			loadPairs(s, keys, n, true)
 			stop.Store(true)
 			writers.Wait()
 		},
 		Entry("of only the two keys", 0, 20000),
 		Entry("with many keys that the state does not hold", 5000, 300),
 	)
+
+	It("Should end on each worker of the executor that also runs the steps of the "+
+		"owner", func(ctx SpecContext) {
+		// The two workers are both busy with loads at times, so no step can start.
+		workers := make(chan struct{}, 2)
+		execute := func(f func()) {
+			go func() {
+				workers <- struct{}{}
+				defer func() { <-workers }()
+				f()
+			}()
+		}
+		cfg := config(&appended{})
+		cfg.Executor = execute
+		s := MustSucceed(state.Open(cfg, &state.Snapshot{}))
+		run(s)
+		var (
+			stop    atomic.Bool
+			writers sync.WaitGroup
+			keys    = []uint32{1, 2}
+			ended   = make(chan struct{}, 40)
+		)
+		for i := range 5000 {
+			keys = append(keys, uint32(100+i))
+		}
+		w, commit := open(ctx, s, 1, 2)
+		writers.Go(func() {
+			defer GinkgoRecover()
+			for i := uint32(1); !stop.Load(); i++ {
+				commit(i)
+			}
+			Expect(w.Close()).To(Succeed())
+		})
+		for range cap(ended) {
+			execute(func() {
+				defer GinkgoRecover()
+				loadPairs(s, keys, 5, true)
+				ended <- struct{}{}
+			})
+		}
+		for range cap(ended) {
+			Eventually(ctx, ended).Should(Receive())
+		}
+		stop.Store(true)
+		writers.Wait()
+	}, SpecTimeout(time.Minute))
 
 	It("Should give one state of a clock and its key while they come and go", func(
 		ctx SpecContext,
@@ -160,7 +211,7 @@ var _ = Describe("Load", func() {
 			}
 			Expect(s.Settle()).To(Succeed())
 		})
-		loadPairs(s, []uint32{1, 2}, 20000)
+		loadPairs(s, []uint32{1, 2}, 20000, false)
 		stop.Store(true)
 		changes.Wait()
 		Expect(s.Err()).To(Succeed())

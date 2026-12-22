@@ -206,8 +206,13 @@ type State struct {
 	}
 	step    func()
 	stepped chan bool
-	// running is true from the start of Run, when the owner takes requests.
-	running atomic.Bool
+	// asked holds the loads that the owner runs at the end of its next request. any is
+	// true while it holds one, so a request without them takes no lock.
+	asked struct {
+		sync.Mutex
+		loads []*askedLoad
+		any   atomic.Bool
+	}
 	// replayed is true once replay mode ends.
 	replayed bool
 	// whole is true when PutBack put every live part record back, so replay needs none.
@@ -390,7 +395,6 @@ func (s *State) Run(ctx context.Context) error {
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
-	s.running.Store(true)
 	var after <-chan struct{}
 	done := ctx.Done()
 	for {
@@ -452,6 +456,7 @@ func (s *State) run() {
 		r.run(s)
 		s.core.count.end()
 		s.pushDead()
+		s.runLoads()
 	}
 	clear(queue)
 	s.spare = queue[:0]
@@ -545,29 +550,34 @@ func (s *State) Channel(key uint32) *Channel {
 // Keys returns the keys that the state holds, in no order, as Channel sees them.
 func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 
-// maxPasses is the most passes over its keys that a Load makes before it asks the owner
-// for the load.
+// maxPasses is the number of passes over its keys that a Load makes before it asks the
+// owner for the load.
 const maxPasses = 8
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
-// request of the owner, or to nil for a key that the state does not hold. While the
-// owner publishes none of keys, it makes at most two passes over them. It passes over
-// them again after a publish of one of them, and then asks the owner for the load, so
-// writers cannot hold it up. It returns the publish count of the loads, which is at or
-// past a Count read before the call. chs must be as long as keys. A step of the owner
-// must not call it.
+// request of the owner, or to nil for a key that the state does not hold. A publish of
+// other keys does not make it load keys again and again: only a publish of one of keys
+// does, or a Create or a Drop while the state lacks one of them. After maxPasses such
+// passes, the owner loads keys at the end of its next request, so writers cannot hold
+// the call up. It never waits for a step of the owner to start. It returns the publish
+// count of the loads, which is at or past a Count read before the call. chs must be as
+// long as keys.
 func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
+	var asked *askedLoad
 	count := s.Count()
 	held, _ := s.loadAll(keys, chs)
 	for passes := 1; ; passes++ {
 		now := s.Count()
 		if now == count && now%2 == 0 {
+			s.withdraw(asked)
 			return now
 		}
-		if passes >= maxPasses && s.running.Load() {
-			if at, ok := s.askLoad(keys, chs); ok {
-				return at
-			}
+		if passes == maxPasses {
+			asked = s.askLoad(keys)
+		}
+		if asked != nil && asked.done.Load() {
+			copy(chs, asked.chs)
+			return asked.count
 		}
 		for now%2 == 1 {
 			runtime.Gosched()
@@ -579,36 +589,62 @@ func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
 		count = now
 		m, same := s.loadAll(keys, chs)
 		if same && (m == held || !slices.Contains(chs[:len(keys)], nil)) {
+			s.withdraw(asked)
 			return now
 		}
 		held = m
 	}
 }
 
-// loadRequest is a Load that the owner runs between two publishes.
-type loadRequest struct {
+// askedLoad is a Load that the owner runs between two requests.
+type askedLoad struct {
 	keys  []uint32
 	chs   []*Channel
 	count uint64
-	done  chan error
+	// done is true once the owner set chs and count.
+	done atomic.Bool
 }
 
-func (r *loadRequest) run(s *State) {
-	s.loadAll(r.keys, r.chs)
-	r.count = s.Count()
-	r.done <- nil
+// askLoad asks the owner to load keys. The caller must not change keys until the load
+// is done or withdrawn.
+func (s *State) askLoad(keys []uint32) *askedLoad {
+	a := &askedLoad{keys: keys, chs: make([]*Channel, len(keys))}
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	s.asked.loads = append(s.asked.loads, a)
+	s.asked.any.Store(true)
+	return a
 }
 
-func (r *loadRequest) fail(err error) { r.done <- err }
-
-// askLoad gives keys and chs to the owner as Load does, and returns the count of the
-// loads. It returns false when the state failed or closed, and publishes no more.
-func (s *State) askLoad(keys []uint32, chs []*Channel) (uint64, bool) {
-	r := &loadRequest{keys: keys, chs: chs, done: make(chan error, 1)}
-	if s.enqueue(r) != nil || wait(s, r.done) != nil {
-		return 0, false
+// withdraw takes back a, unless it is nil or done. The owner does not use a after it.
+func (s *State) withdraw(a *askedLoad) {
+	if a == nil {
+		return
 	}
-	return r.count, true
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	s.asked.loads = slices.DeleteFunc(s.asked.loads, func(l *askedLoad) bool {
+		return l == a
+	})
+	s.asked.any.Store(len(s.asked.loads) > 0)
+}
+
+// runLoads runs each asked load. Only the owner calls it, between two requests, when no
+// publish is open.
+func (s *State) runLoads() {
+	if !s.asked.any.Load() {
+		return
+	}
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	for _, a := range s.asked.loads {
+		s.loadAll(a.keys, a.chs)
+		a.count = s.Count()
+		a.done.Store(true)
+	}
+	clear(s.asked.loads)
+	s.asked.loads = s.asked.loads[:0]
+	s.asked.any.Store(false)
 }
 
 // loadAll sets each of chs to the visible state of the key of keys at its index. It
