@@ -352,6 +352,44 @@ var _ = Describe("Sparkplug B read entries", func() {
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		})
 
+		It("Should fill an outage of several channels with no index beside an index",
+			func(ctx SpecContext) {
+				_, indexed := createIndexed(ctx, telem.Float64T)
+				chs := []channel.Channel{
+					createBare(ctx, telem.Float64T),
+					createBare(ctx, telem.Float64T),
+					indexed[0],
+				}
+				names := []string{"temperature", "pressure", "flow"}
+				entries := make([]map[string]any, len(chs))
+				for i, ch := range chs {
+					entries[i] = tagEntry("plant", "line1", "", names[i], ch)
+				}
+				values := func(of func(float64) tagValue, value float64) []tagValue {
+					tags := make([]tagValue, len(names))
+					for i, name := range names {
+						tags[i] = of(value)
+						tags[i].name, tags[i].alias = name, uint64(i+1)
+					}
+					return tags
+				}
+				node.setTags("", values(live, 1)...)
+				t := start(ctx, readConfig(ctx, dev, entries...))
+				for _, ch := range chs {
+					expectStored(ctx, ch, 1)
+				}
+				node.death()
+				node.setTags("", values(live, 4)...)
+				node.birth()
+				node.data("", values(past, 2)...)
+				node.data("", values(past, 3)...)
+				for _, ch := range chs {
+					expectStored(ctx, ch, 1, 2, 3, 4)
+				}
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should fill an outage whose death never arrived", func(ctx SpecContext) {
 			data, _ := startTemperature(ctx)
 			node.setTags("", live(4))
