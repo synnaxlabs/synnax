@@ -737,13 +737,14 @@ type resolveOpts struct {
 // use it from analysis paths that surface symbols to user code.
 func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 
-// WithoutUsageTracking causes Resolve to leave the alias Used flag and the record of
-// ResolvedChannels untouched. Marking an alias Used is a write into the symbol tree,
-// which is unsafe when the tree is a shared, already-analyzed snapshot read
-// concurrently by other callers. Feature queries (hover, rename, definition,
+// WithoutUsageTracking causes Resolve to leave the alias Used flag and the records of
+// ResolvedChannels and UsedAsChannel untouched. Marking an alias Used is a write into
+// the symbol tree, which is unsafe when the tree is a shared, already-analyzed snapshot
+// read concurrently by other callers. Feature queries (hover, rename, definition,
 // completion) run against such snapshots and must pass this, and so must a lookup that
 // only probes a name, such as the conflict check of Add. A lookup of the analysis pass
-// that reads a name must not, since unused imports and ResolvedChannels rely on it.
+// that reads a name must not, since unused imports, ResolvedChannels, and UsedAsChannel
+// rely on it.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 
 // withoutGlobals causes Resolve to skip the global resolver, so it finds only the

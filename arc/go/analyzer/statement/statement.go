@@ -1989,7 +1989,7 @@ func analyzeValueAssignment(
 }
 
 // CheckDeclarationOrder rejects each declaration under the scope of ctx whose name the
-// code above it uses as a channel. It runs once the scope holds each declaration.
+// code above it uses as a channel. Call it after the scope holds each declaration.
 func CheckDeclarationOrder[T antlr.ParserRuleContext](ctx context.Context[T]) {
 	for _, sym := range ctx.Scope.UsedAsChannel() {
 		ctx.Diagnostics.Add(codes.UseBeforeDeclaration.Atf(

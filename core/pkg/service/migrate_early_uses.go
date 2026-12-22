@@ -161,8 +161,8 @@ func reportEarlyUses(
 				"The text of %s %q uses %q at line %d, column %d, and declares a "+
 					"variable of that name below. An older Core compiled this text, "+
 					"but did not use the channel there. The %s now does not compile. "+
-					"To use the channel, write %s there. To use the variable, declare "+
-					"it above that line.",
+					"To use the channel, write `%s` there. To use the variable, "+
+					"declare it above that line.",
 				text,
 				holder,
 				r.Name,
