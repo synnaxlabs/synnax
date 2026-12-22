@@ -12,12 +12,14 @@ import type { z } from "zod";
 const SENSITIVE_SYMBOL = "synnax.zod.sensitive";
 
 /** The text that replaces a sensitive value in a ParseError. */
-export const REDACTED = "[redacted]";
+const REDACTED = "[redacted]";
 
 /**
  * Marks a schema whose values must not be shown, such as a password. A ParseError holds
- * REDACTED in place of each value that the schema checks. The mark carries through
- * wrappers, such as optional, and through later checks, such as min.
+ * "[redacted]" in place of each value that the schema checks, and of each field that an
+ * object with a marked field does not know, which can be the same value under a wrong
+ * name. The mark carries through wrappers, such as optional, and through later checks,
+ * such as min.
  *
  * @example
  * const credentialsZ = z.object({
@@ -70,6 +72,14 @@ const childOf = (
   }
 };
 
+const holdsSensitive = (schema: z.core.$ZodType): boolean => {
+  const { def } = (schema as z.core.$ZodTypes)._zod;
+  return (
+    def.type === "object" &&
+    Object.values(def.shape).some((field) => expand(field).some(isSensitive))
+  );
+};
+
 const CONTAINERS = new Set<string>(["object", "record", "array", "tuple"]);
 
 const redactAll = (candidates: z.core.$ZodType[], value: unknown): unknown => {
@@ -79,11 +89,13 @@ const redactAll = (candidates: z.core.$ZodType[], value: unknown): unknown => {
   if (typeof value !== "object") return value;
   const containers = schemas.filter((s) => CONTAINERS.has(s._zod.def.type));
   if (containers.length === 0) return value;
+  const hidesUnknown = containers.some(holdsSensitive);
   const changes = Object.entries(value).flatMap(([key, child]) => {
-    const next = redactAll(
-      containers.map((s) => childOf(s, key)).filter((s) => s != null),
-      child,
-    );
+    const known = containers.map((s) => childOf(s, key)).filter((s) => s != null);
+    const next =
+      known.length === 0 && hidesUnknown && child != null
+        ? REDACTED
+        : redactAll(known, child);
     return next === child ? [] : [[key, next] as const];
   });
   if (changes.length === 0) return value;
@@ -92,8 +104,8 @@ const redactAll = (candidates: z.core.$ZodType[], value: unknown): unknown => {
 };
 
 /**
- * Returns value with REDACTED in place of each value that a sensitive schema checks. In
- * a union, a value is replaced when any option marks it. Returns value itself when it
+ * Returns value with REDACTED in place of each value that `sensitive` hides. In a
+ * union, a value is replaced when any option marks it. Returns value itself when it
  * holds nothing sensitive.
  */
 export const redact = (schema: z.ZodType, value: unknown): unknown =>

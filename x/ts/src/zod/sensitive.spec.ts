@@ -99,6 +99,23 @@ describe("zod.sensitive", () => {
     expect(err.message).toContain("[redacted]");
   });
 
+  it.each<[string, unknown]>([
+    ["a field with a wrong name", { passwrd: SECRET }],
+    ["an array in place of the object", [SECRET]],
+  ])("should redact %s beside a sensitive field", (_, input) => {
+    const err = parseExpectingError(z.object({ password: secretZ }), input);
+    expect(textOf(err)).not.toContain(SECRET);
+  });
+
+  it("should show a field that another option of the union knows", () => {
+    const schema = z.discriminatedUnion("source", [
+      z.object({ source: z.literal("stored"), value: secretZ }),
+      z.object({ source: z.literal("file"), path: z.string(), n: z.number() }),
+    ]);
+    const err = parseExpectingError(schema, { source: "file", path: "key.pem" });
+    expect(err.message).toContain('"path": "key.pem"');
+  });
+
   it("should show a missing sensitive field as missing", () => {
     const err = parseExpectingError(z.object({ password: secretZ }), {});
     expect(err.message).toContain('"password": <missing>');
