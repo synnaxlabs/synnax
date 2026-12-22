@@ -888,9 +888,11 @@ var _ = Describe("Channels with no index", func() {
 		It("Should store a first write of a session with no start in a gap between "+
 			"the samples of the other session", func(ctx SpecContext) {
 			k := data(ctx)
-			first := session(ctx, "first", 10, telem.SecondTS, k)
-			write(first, k, 1, 10)
-			Expect(first.EndDomain(nil)).To(BeTrue())
+			// Each session starts a segment, and a gap inside of one takes no write.
+			before := session(ctx, "before", 10, telem.SecondTS, k)
+			write(before, k, 1, 10)
+			Expect(before.Close()).To(Succeed())
+			first := session(ctx, "first", 10, 9*telem.SecondTS, k)
 			write(first, k, 9, 90)
 			idle := session(ctx, "idle", 200, 0, k)
 			write(idle, k, 5, 50)
