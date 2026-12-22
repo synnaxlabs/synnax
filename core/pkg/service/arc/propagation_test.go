@@ -345,7 +345,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
-		It("Should keep the hash when a channel is renamed", func(ctx SpecContext) {
+		It("Should drift an automation until a channel's name goes back", func(
+			ctx SpecContext,
+		) {
 			a := createArc(
 				ctx,
 				arc.TypeAutomation,
@@ -354,10 +356,16 @@ var _ = Describe("Change propagation", Ordered, func() {
 			)
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), "pt_in_2", false)
-			})).To(Succeed())
-			Consistently(configHash(ctx, key), "300ms", "10ms").Should(Equal(before))
+			rename := func(name string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), name, false)
+				})).To(Succeed())
+			}
+			rename("pt_in_2")
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+			rename("pt_in")
+			resynced(configHash(ctx, key)).Should(Equal(before))
 		})
 
 		It("Should show the compile error of a flow until the type goes back", func(
