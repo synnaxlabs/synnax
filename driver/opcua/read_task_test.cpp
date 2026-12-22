@@ -2843,6 +2843,39 @@ TEST_F(TestReadTask, testRejectsChannelWithNoIndexBesideIndexEntry) {
     );
 }
 
+/// @brief it should store a channel beside a virtual channel on the same index, which
+/// has no stored time and so is in no time group.
+TEST_F(TestReadTask, testStoresChannelBesideVirtualOneOnSameIndex) {
+    synnax::channel::Channel live;
+    live.name = make_unique_channel_name("virtual_on_index");
+    live.data_type = x::telem::FLOAT32_T;
+    live.index = this->index_channel.key;
+    live.is_virtual = true;
+    ASSERT_NIL(this->ctx->client->channels.create(live));
+    const auto source = this->create_source(this->create_cfg(
+        x::json::json::array({
+            {{"node_id", "NS=1;S=TestFloat"}, {"channel", live.key}},
+            {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->double_channel.key}},
+        })
+    ));
+    const auto cfg = source->writer_config();
+    EXPECT_THAT(
+        cfg.time_groups,
+        ::testing::ElementsAre(::testing::ElementsAre(this->double_channel.key))
+    );
+    auto writer = ASSERT_NIL_P(this->ctx->client->telem.open_writer(cfg));
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    EXPECT_EQ(samples<float>(fr, live.key).size(), 2);
+    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 2);
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(source->stop());
+}
+
 /// @brief it should skip only a virtual channel whose node returns a bad value.
 TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
     const auto bad = ASSERT_NIL_P(this->ctx->client->channels.create(
@@ -2855,9 +2888,16 @@ TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
         x::telem::FLOAT32_T,
         true
     ));
+    synnax::channel::Channel bad_on_index;
+    bad_on_index.name = make_unique_channel_name("bad_virtual_on_index");
+    bad_on_index.data_type = x::telem::FLOAT32_T;
+    bad_on_index.index = this->index_channel.key;
+    bad_on_index.is_virtual = true;
+    ASSERT_NIL(this->ctx->client->channels.create(bad_on_index));
     const auto source = this->create_source(this->create_cfg(
         x::json::json::array({
             {{"node_id", "NS=1;S=NonExistentNode"}, {"channel", bad.key}},
+            {{"node_id", "NS=1;S=NonExistentNode"}, {"channel", bad_on_index.key}},
             {{"node_id", "NS=1;S=TestFloat"}, {"channel", good.key}},
             {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->double_channel.key}},
         })
@@ -2869,6 +2909,7 @@ TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_FALSE(fr.contains(bad.key));
+    EXPECT_FALSE(fr.contains(bad_on_index.key));
     EXPECT_EQ(samples<float>(fr, good.key).size(), 2);
     EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 2);
     EXPECT_EQ(group_times(fr, 0).size(), 2);

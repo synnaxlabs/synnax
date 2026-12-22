@@ -112,8 +112,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the number of samples to read on each iteration.
     const size_t samples_per_chan;
     /// @brief the index of each channel, in the order of channels. An index channel is
-    /// its own index. 0 for a stored channel with no index, and nothing for a virtual
-    /// channel with none, which has no time.
+    /// its own index. 0 for a stored channel with no index, and nothing for any other
+    /// virtual channel, which has no stored time.
     std::vector<std::optional<synnax::channel::Key>> indexes;
     /// @brief the node that gives the time of each of index_keys, or nothing when the
     /// Driver stamps them.
@@ -258,9 +258,10 @@ private:
             auto &index = this->indexes.emplace_back();
             if (ch.is_index)
                 index = ch.key;
-            else if (ch.index != 0 || !ch.is_virtual)
+            else if (!ch.is_virtual) {
                 index = ch.index;
-            if (ch.index != 0 || index == 0) this->index_keys.insert(ch.index);
+                this->index_keys.insert(ch.index);
+            }
             this->channels[i]->ch = ch;
         }
         for (const auto &ch: sy_channels) {
