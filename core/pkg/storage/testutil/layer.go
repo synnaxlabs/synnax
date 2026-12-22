@@ -22,8 +22,7 @@ import (
 
 // LogFileSize is the log file size for specs that open a storage layer. An open writes
 // and reads back a whole log file, so the 64 MiB default makes each open slow. It is
-// the
-// smallest size that the default delete reserve allows.
+// the smallest size that the default delete reserve allows.
 const LogFileSize telem.Size = 8 << 20
 
 // Layer is an in-memory storage layer that runs until it closes.
