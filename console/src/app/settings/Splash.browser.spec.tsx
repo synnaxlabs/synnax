@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +19,7 @@ import { Settings } from "@/app/settings";
 import { Core } from "@/feature/core";
 import { Project } from "@/feature/project";
 import { Session } from "@/session";
-import { renderWithConsole } from "@/testutil";
+import { createConsoleWrapper, renderWithConsole } from "@/testutil";
 
 await Settings.TABS.settings.Content.preload();
 
@@ -69,6 +73,24 @@ describe("Settings.Splash", () => {
       await waitFor(() =>
         expect(screen.getAllByText("Keyboard shortcuts")).toHaveLength(2),
       );
+    });
+
+    it("should switch the theme from the account menu", async () => {
+      const { store } = await renderGuard();
+      fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+      const item = await screen.findByRole("menuitem", { name: /^Switch to/ });
+      const next = item.textContent.includes("light") ? "light" : "dark";
+      fireEvent.click(item);
+      expect(store.getState()[Session.Theme.SLICE_NAME].mode).toBe(next);
+    });
+
+    it("should hide the Core settings that a Viewer cannot use", async () => {
+      const viewer = await createTestClientWithRole(createTestClient(), "Viewer");
+      const { wrapper } = await createConsoleWrapper({ client: viewer });
+      render(<Core.Badge coreItems={<Settings.CoreItems />} />, { wrapper });
+      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
+      expect(await screen.findByRole("menuitem", { name: "About" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Users" })).toBeNull();
     });
 
     it("should log out of the Core from Settings", async () => {

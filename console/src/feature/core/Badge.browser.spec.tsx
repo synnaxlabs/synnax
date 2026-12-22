@@ -13,7 +13,8 @@ import {
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable?: boolean } => ({
   engine: "web",
@@ -198,6 +199,20 @@ describe("Core.Badge", () => {
     await within(dialog).findByText("Connected");
     // The stream can report the connection before the check reports the version.
     expect(await within(dialog).findByText(/^Core v/)).toBeTruthy();
+  });
+
+  it("should show the copy button of the address on hover only", async () => {
+    const { container } = await renderWithConsole(<Core.Badge />, {
+      preloadedState: createStateWithUser("Core-user"),
+    });
+    clickCoreBadge(container);
+    const dialog = await screen.findByRole("dialog");
+    const address = within(dialog).getByText(/^localhost:/);
+    const button = address.parentElement?.querySelector("button");
+    assert(button != null);
+    expect(getComputedStyle(button).opacity).toBe("0");
+    await userEvent.hover(address);
+    await waitFor(() => expect(getComputedStyle(button).opacity).toBe("1"));
   });
 
   it("should close the dialog and open the connect modal from Edit connection", async () => {

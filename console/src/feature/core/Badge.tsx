@@ -72,10 +72,8 @@ const Content = ({ items }: ItemsProps): ReactElement => {
   const skewDirection = details.clockSkew.greaterThan(TimeSpan.ZERO)
     ? "ahead of"
     : "behind";
-  const copyAddress = (): void => {
-    if (core != null)
-      copy(url.formatAddress(core.host, core.port), "Core address", core.name);
-  };
+  const address = core == null ? "" : url.formatAddress(core.host, core.port);
+  const copyAddress = (): void => copy(address, "Core address", core?.name);
   // a page that a Core serves, and a pinned dev Console, talk to that Core alone
   const selectable =
     activeKey != null &&
@@ -89,12 +87,7 @@ const Content = ({ items }: ItemsProps): ReactElement => {
   return (
     <>
       <Flex.Box y gap="small" className={CSS.BE("core-badge", "body")}>
-        <Flex.Box
-          x
-          align="center"
-          gap="medium"
-          className={CSS.BE("core-badge", "name")}
-        >
+        <Flex.Box x align="center" gap="medium">
           <Text.Text weight={500} color={10} overflow="fade">
             {core?.name ?? "Core"}
           </Text.Text>
@@ -114,12 +107,12 @@ const Content = ({ items }: ItemsProps): ReactElement => {
             className={CSS.BE("core-badge", "address")}
           >
             <Text.Text level="small" color={9} overflow="fade" onClick={copyAddress}>
-              {url.formatAddress(core.host, core.port)}
+              {address}
             </Text.Text>
             <Button.Copy
               variant="text"
               size="tiny"
-              text={url.formatAddress(core.host, core.port)}
+              text={address}
               tooltip="Copy address"
             />
           </Flex.Box>
