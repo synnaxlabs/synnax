@@ -5090,6 +5090,24 @@ protected:
         this->bus->publish(frame);
     }
 
+    /// @brief stores value of ch at stamp of index in the Core.
+    void store(
+        const synnax::channel::Channel &ch,
+        const synnax::channel::Channel &index,
+        const double value,
+        const x::telem::Timestamp stamp
+    ) const {
+        auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+            absolute_writer_config({index.key, ch.key}, stamp)
+        ));
+        x::telem::Frame frame(2);
+        frame.emplace(index.key, x::telem::Series(stamp));
+        frame.emplace(ch.key, x::telem::Series(value));
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    }
+
     /// @brief a value that the task wrote, with its stamp in nanoseconds.
     using Written = std::pair<double, std::int64_t>;
 
@@ -5441,16 +5459,9 @@ TEST_F(OutageTest, HoldsTheStoredSampleOfAQuietInput) {
     const auto [offset, offset_time] = this->create_indexed("offset");
     const auto [out, out_time] = this->create_indexed("out");
     const auto now = x::telem::Timestamp::now();
-    const auto set_at = now - x::telem::HOUR;
-    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
-        absolute_writer_config({offset_time.key, offset.key}, set_at)
-    ));
-    x::telem::Frame stored(2);
-    stored.emplace(offset_time.key, x::telem::Series(set_at));
-    stored.emplace(offset.key, x::telem::Series(100.0));
-    ASSERT_NIL(writer.write(stored));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
+    ASSERT_NO_FATAL_FAILURE(
+        this->store(offset, offset_time, 100, now - x::telem::HOUR)
+    );
     const auto sum = this->create_calculated("sum", a.name + " + " + offset.name);
     const auto task = this->create_task(
         sum.name + " -> " + out.name,
@@ -5472,6 +5483,134 @@ TEST_F(OutageTest, HoldsTheStoredSampleOfAQuietInput) {
         return !this->written(out, out_time).empty();
     }());
     EXPECT_EQ(this->written(out, out_time).front().first, 105);
+}
+
+/// @brief it should give the first live sample after a start an output at its stamp,
+/// with the stored sample of a quiet input, when no other sample follows.
+TEST_F(OutageTest, GivesTheFirstSampleAfterAStartAnOutput) {
+    const auto [setpoint, setpoint_time] = this->create_indexed("setpoint");
+    const auto [offset, offset_time] = this->create_indexed("offset");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto now = x::telem::Timestamp::now();
+    ASSERT_NO_FATAL_FAILURE(
+        this->store(offset, offset_time, 100, now - x::telem::HOUR)
+    );
+    const auto sum = this->create_calculated(
+        "sum",
+        setpoint.name + " + " + offset.name
+    );
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {setpoint.key, setpoint_time.key, offset.key, offset_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    this->publish_timed(setpoint, setpoint_time, {5}, {now});
+    this->expect_written(out, out_time, {{105, now.nanoseconds()}});
+}
+
+/// @brief it should stop while a read of a stored sample is in flight, and read the
+/// sample again after the next start.
+TEST_F(OutageTest, ReadsTheStoredSampleAgainAfterAStopDuringTheRead) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [offset, offset_time] = this->create_indexed("offset");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto now = x::telem::Timestamp::now();
+    ASSERT_NO_FATAL_FAILURE(
+        this->store(offset, offset_time, 100, now - x::telem::HOUR)
+    );
+    const auto sum = this->create_calculated("sum", a.name + " + " + offset.name);
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {a.key, a_time.key, offset.key, offset_time.key}
+    );
+    std::uint32_t i = 0;
+    const auto publish = [&] {
+        const auto stamp = now + x::telem::MILLISECOND * static_cast<int>(i);
+        this->publish_timed(a, a_time, {5}, {stamp}, i);
+        i++;
+    };
+    for (int stops = 0; stops < 5; stops++) {
+        this->start(*task);
+        publish();
+        task->stop("test_stop", true);
+    }
+    const auto before = this->written(out, out_time).size();
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_TRUE([&] {
+        publish();
+        return this->written(out, out_time).size() > before;
+    }());
+    std::set<std::int64_t> stamps;
+    for (const auto &[value, stamp]: this->written(out, out_time)) {
+        EXPECT_EQ(value, 105);
+        EXPECT_TRUE(stamps.insert(stamp).second) << "two outputs at " << stamp;
+    }
+}
+
+/// @brief it should pair two channels of one local task that have no index sample by
+/// sample, from the stored samples to the live ones, and give each stamp once.
+TEST_F(OutageTest, JoinsTwoStoredChannelsOfOneLocalTask) {
+    const auto create = [this](const std::string &name) {
+        synnax::channel::Channel ch{
+            .name = make_unique_channel_name(name),
+            .data_type = x::telem::FLOAT64_T,
+        };
+        EXPECT_NIL(this->client->channels.create(ch));
+        return ch;
+    };
+    const auto a = create("a"), b = create("b");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto start = x::telem::Timestamp::now() - x::telem::SECOND;
+    const auto at = [&](const int k) { return start + x::telem::MILLISECOND * 10 * k; };
+    // Sample k gives a - b = 9k. A pair of two samples gives a value that no k gives.
+    const auto frame_of = [&](const int from, const int to) {
+        std::vector<double> as, bs;
+        std::vector<x::telem::Timestamp> stamps;
+        for (int k = from; k < to; k++) {
+            as.push_back(10 * k);
+            bs.push_back(k);
+            stamps.push_back(at(k));
+        }
+        x::telem::Frame frame(2);
+        x::telem::Series a_data(as), b_data(bs), time(stamps);
+        a_data.alignment = b_data.alignment = time.alignment = x::telem::Alignment(
+            1,
+            static_cast<std::uint32_t>(from)
+        );
+        frame.emplace(a.key, std::move(a_data));
+        frame.emplace(b.key, std::move(b_data));
+        frame.emplace_time(0, std::move(time));
+        return frame;
+    };
+    constexpr int STORED = 20;
+    auto cfg = absolute_writer_config({a.key, b.key}, at(0));
+    cfg.time_groups = {{a.key, b.key}};
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(cfg));
+    ASSERT_NIL(writer.write(frame_of(0, STORED)));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+
+    const auto diff = this->create_calculated("diff", a.name + " - " + b.name);
+    const auto task = this->create_task(diff.name + " -> " + out.name, {a.key, b.key});
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const bypass::Origin origin(7, {{a.key, b.key}});
+    // The first live samples are stored ones that arrive again.
+    int k = STORED - 5;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->bus->publish(frame_of(k, k + 1), origin);
+        k++;
+        return this->written(out, out_time).size() >= 10;
+    }());
+    std::set<std::int64_t> stamps;
+    for (const auto &[value, stamp]: this->written(out, out_time)) {
+        EXPECT_TRUE(stamps.insert(stamp).second) << "two outputs at " << stamp;
+        const auto sample = (stamp - at(0).nanoseconds()) /
+                            (x::telem::MILLISECOND * 10).nanoseconds();
+        EXPECT_EQ(value, static_cast<double>(9 * sample)) << "at sample " << sample;
+    }
 }
 
 /// @brief it should give an Arc each sample of the primary input once, beside a plain

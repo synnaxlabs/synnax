@@ -120,6 +120,16 @@ func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
 // stretch of alignments on one clock.
 func (in leadInput) push(j *join.Join, i, from, to int) {
 	GinkgoHelper()
+	in.add(j.Push, i, from, to)
+}
+
+// add adds the samples of in from from to to as input i of a join with its Push or
+// Load, in a call for each stretch of alignments on one clock.
+func (in leadInput) add(
+	call func(i int, data, t telem.Series) error,
+	i, from, to int,
+) {
+	GinkgoHelper()
 	for from < to {
 		end := from + 1
 		for end < to && in.numbers[end] == in.numbers[end-1]+1 &&
@@ -132,7 +142,7 @@ func (in leadInput) push(j *join.Join, i, from, to int) {
 		}
 		t := telem.NewSeries(in.stamps[from:end])
 		t.Alignment, t.Clock = in.numbers[from], in.clocks[from]
-		Expect(j.Push(i, telem.NewSeries(vs), t)).To(Succeed())
+		Expect(call(i, telem.NewSeries(vs), t)).To(Succeed())
 		from = end
 	}
 }
@@ -370,15 +380,19 @@ var _ = Describe("Lead vectors", func() {
 	}
 })
 
+type leadLiveSamples struct {
+	Input  int      `json:"input"`
+	At     string   `json:"at"`
+	Stamps []string `json:"stamps"`
+}
+
 type leadLiveVector struct {
 	Name   string            `json:"name"`
 	Starts []telem.Alignment `json:"starts"`
 	Steps  []struct {
-		Push *struct {
-			Input  int      `json:"input"`
-			At     string   `json:"at"`
-			Stamps []string `json:"stamps"`
-		} `json:"push"`
+		// Push and Load add samples to an input. A load has no time.
+		Push *leadLiveSamples `json:"push"`
+		Load *leadLiveSamples `json:"load"`
 		Next *struct {
 			At      string       `json:"at"`
 			Outputs []leadOutput `json:"outputs"`
@@ -405,8 +419,12 @@ var _ = Describe("Live lead vectors", func() {
 			}))
 			pushed := make([][]telem.TimeStamp, len(v.Starts))
 			for step, s := range v.Steps {
-				if p := s.Push; p != nil {
+				add, p := j.Load, s.Load
+				if s.Push != nil {
+					add, p = j.Push, s.Push
 					now = parse(p.At)
+				}
+				if p != nil {
 					in := p.Input
 					from := len(pushed[in])
 					pushed[in] = append(pushed[in], parseAll(p.Stamps)...)
@@ -414,7 +432,7 @@ var _ = Describe("Live lead vectors", func() {
 						uint32(in+1),
 						v.Starts[in],
 						pushed[in],
-					).push(j, in, from, len(pushed[in]))
+					).add(add, in, from, len(pushed[in]))
 					continue
 				}
 				now = parse(s.Next.At)

@@ -50,12 +50,13 @@ inline types::ChannelKey bound_key(
     return configured;
 }
 
-/// @brief returns count samples of s from index from.
+/// @brief returns count samples of s from index from, on its clock.
 inline ::x::telem::Series
 slice(const ::x::telem::Series &s, const size_t from, const size_t count) {
     const auto &dt = s.data_type();
     ::x::telem::Series out(dt, dt.is_variable() ? s.byte_size() : count);
     out.time_range = s.time_range;
+    out.clock = s.clock;
     if (dt.is_variable()) {
         for (size_t j = from; j < from + count; j++)
             out.write(s.at<std::string>(j));
@@ -228,7 +229,6 @@ public:
                     continue;
                 }
                 auto rest = tail(ser, held);
-                rest.clock = ser.clock;
                 rest.alignment = this->mark;
                 ser = std::move(rest);
             }

@@ -51,17 +51,20 @@ std::vector<Stored::Part> one_part(
     return parts;
 }
 
-/// @brief a program of two sources that feed the inputs of a join. Input 0 is the
-/// primary, a float64, and input 1 is of type other.
+/// @brief a program of sources that feed the inputs of a join. Input 0 is a float64,
+/// input 1 is of type other, and with third there is an input 2, a float64. Input 0 is
+/// the primary, unless automatic is true.
 struct Program {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
 
     explicit Program(
         const bool arrival = false,
-        const types::Kind other = types::Kind::F64
+        const types::Kind other = types::Kind::F64,
+        const bool automatic = false,
+        const bool third = false
     ):
-        ir(build(arrival, other)) {
+        ir(build(arrival, other, automatic, third)) {
         this->state = testutil::open_state(this->ir);
     }
 
@@ -70,7 +73,7 @@ struct Program {
         return ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
-                this->ir.nodes[2],
+                this->ir.nodes.back(),
                 ASSERT_NIL_P(this->state->node("join"))
             )
         ));
@@ -84,8 +87,8 @@ struct Program {
         const std::vector<double> &seconds,
         const std::uint64_t alignment = 0,
         const std::uint32_t clock = 0
-    ) {
-        auto source = ASSERT_NIL_P(this->state->node(i == 0 ? "a" : "b"));
+    ) const {
+        auto source = ASSERT_NIL_P(this->state->node(this->ir.nodes.at(i).key));
         std::vector<x::telem::Timestamp> ts;
         ts.reserve(seconds.size());
         for (const auto s: seconds)
@@ -100,19 +103,24 @@ struct Program {
     }
 
     /// @brief returns the output i of the join.
-    [[nodiscard]] runtime::state::Series output(const size_t i) {
+    [[nodiscard]] runtime::state::Series output(const size_t i) const {
         auto join = ASSERT_NIL_P(this->state->node("join"));
         return join.output(i);
     }
 
     /// @brief returns the stamps of output i of the join.
-    [[nodiscard]] runtime::state::Series output_time(const size_t i) {
+    [[nodiscard]] runtime::state::Series output_time(const size_t i) const {
         auto join = ASSERT_NIL_P(this->state->node("join"));
         return join.output_time(i);
     }
 
 private:
-    static ir::IR build(const bool arrival, const types::Kind other) {
+    static ir::IR build(
+        const bool arrival,
+        const types::Kind other,
+        const bool automatic,
+        const bool third
+    ) {
         const auto f64 = types::Kind::F64;
         ir::IR ir;
         ir.nodes.push_back(
@@ -131,6 +139,15 @@ private:
                 {param(ir::default_output_param, other)}
             )
         );
+        if (third)
+            ir.nodes.push_back(
+                testutil::make_node(
+                    "c",
+                    "producer",
+                    {},
+                    {param(ir::default_output_param, f64)}
+                )
+            );
         ir.nodes.push_back(
             testutil::make_node(
                 "join",
@@ -138,7 +155,7 @@ private:
                 {
                     param("in_0", f64),
                     param("in_1", other),
-                    param("primary", types::Kind::I64, 0),
+                    param("primary", types::Kind::I64, automatic ? NO_PRIMARY : 0),
                     param("arrival_0", types::Kind::U8, 0),
                     param("arrival_1", types::Kind::U8, arrival ? 1 : 0),
                 },
@@ -153,6 +170,15 @@ private:
         b.target = ir::Handle("join", "in_1");
         ir.edges.push_back(a);
         ir.edges.push_back(b);
+        if (third) {
+            auto &join = ir.nodes.back();
+            join.inputs.push_back(param("in_2", f64));
+            join.outputs.push_back(param("out_2", f64));
+            ir::Edge c;
+            c.source = ir::Handle("c", ir::default_output_param);
+            c.target = ir::Handle("join", "in_2");
+            ir.edges.push_back(c);
+        }
         ir::Function fn;
         fn.key = "test";
         ir.functions.push_back(fn);
@@ -351,7 +377,7 @@ TEST(JoinNode, GivesNoMissingInputWhileTheReadIsPending) {
     std::vector<size_t> heard;
     std::promise<std::vector<Stored>> promise;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
         return promise.get_future();
     };
     cfg.missing = [&](const std::span<const size_t> inputs) {
@@ -369,6 +395,206 @@ TEST(JoinNode, GivesNoMissingInputWhileTheReadIsPending) {
     EXPECT_EQ(heard, (std::vector<size_t>{1}));
 }
 
+/// @brief returns the result of a read of input 1 that failed and can work later.
+std::vector<Stored> fails_for_now() {
+    std::vector<Stored> all(1);
+    all[0].input = 1;
+    all[0].err = x::errors::Error(x::errors::UNEXPECTED, "away");
+    all[0].retry = true;
+    return all;
+}
+
+/// @brief returns the result of a read that found value at second for input 1.
+std::vector<Stored> one_stored(const double value, const double second) {
+    std::vector<Stored> all;
+    all.push_back({
+        .input = 1,
+        .parts = one_part({value}, {x::telem::Timestamp(secs(second))}),
+        .err = x::errors::NIL,
+    });
+    return all;
+}
+
+/// @brief it should hold the other inputs at a stamp that waits for a read, so that the
+/// stamp gets the samples of its own time.
+TEST(JoinNode, HoldsALiveInputAtAStampThatWaits) {
+    Program setup(false, types::Kind::F64, false, true);
+    std::promise<std::vector<Stored>> promise;
+    ModuleConfig cfg;
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        return promise.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {1}, {10}, 0);
+    setup.write(2, {100, 200}, {10, 11});
+    ASSERT_NIL(node->next(ctx));
+    setup.write(2, {300}, {12}, 2);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 0U);
+    promise.set_value(one_stored(7, 1));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(setup.output(0)->values<double>(), std::vector<double>{1});
+    EXPECT_EQ(setup.output(1)->values<double>(), std::vector<double>{7});
+    EXPECT_EQ(setup.output(2)->values<double>(), std::vector<double>{100});
+    EXPECT_EQ(setup.output_time(0)->values<std::int64_t>(), std::vector{secs(10)});
+}
+
+/// @brief it should wait for no read once each input of it has a live sample.
+TEST(JoinNode, WaitsNoMoreOnceTheInputHasALiveSample) {
+    Program setup;
+    std::promise<std::vector<Stored>> promise;
+    ModuleConfig cfg;
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        return promise.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {1}, {10}, 0);
+    ASSERT_NIL(node->next(ctx));
+    setup.write(1, {9}, {11});
+    setup.write(0, {2}, {12}, 1);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(setup.output(0)->values<double>(), std::vector<double>{2});
+    EXPECT_EQ(setup.output(1)->values<double>(), std::vector<double>{9});
+}
+
+/// @brief it should ask for a wake while a stamp waits for a read, and give its output
+/// at that wake with no new sample.
+TEST(JoinNode, WakesUntilTheReadLands) {
+    for (const bool automatic: {false, true}) {
+        SCOPED_TRACE(automatic);
+        Program setup(false, types::Kind::F64, automatic);
+        std::promise<std::vector<Stored>> promise;
+        std::int64_t now = secs(100);
+        std::optional<std::int64_t> wake;
+        ModuleConfig cfg;
+        cfg.clock = 5;
+        cfg.now = [&] { return now; };
+        cfg.wake = [&](const std::optional<std::int64_t> at) { wake = at; };
+        cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+            return promise.get_future();
+        };
+        auto node = setup.create(cfg);
+        Counts counts;
+        auto ctx = counts.context();
+        setup.write(0, {1}, {10}, 0);
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_EQ(wake, now + POLL_INTERVAL);
+        EXPECT_EQ(counts.self, 1U);
+        now += POLL_INTERVAL;
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_EQ(wake, now + POLL_INTERVAL);
+        EXPECT_EQ(counts.self, 2U);
+        EXPECT_EQ(counts.changed, 0U);
+        promise.set_value(one_stored(7, 1));
+        now += POLL_INTERVAL;
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_EQ(wake, std::nullopt);
+        EXPECT_EQ(setup.output(1)->values<double>(), std::vector<double>{7});
+        EXPECT_EQ(setup.output_time(0)->values<std::int64_t>(), std::vector{secs(10)});
+    }
+}
+
+/// @brief it should end the wait with no output, and give the missing input, in the
+/// pass that sees that the read failed.
+TEST(JoinNode, EndsTheWaitWhenTheReadFails) {
+    for (const bool automatic: {false, true})
+        for (const bool retry: {false, true}) {
+            SCOPED_TRACE(testing::Message() << automatic << " " << retry);
+            Program setup(false, types::Kind::F64, automatic);
+            std::promise<std::vector<Stored>> promise;
+            std::vector<size_t> missing;
+            std::optional<std::int64_t> wake;
+            ModuleConfig cfg;
+            cfg.clock = 5;
+            cfg.now = [] { return std::int64_t{0}; };
+            cfg.retry_interval = x::telem::SECOND;
+            cfg.wake = [&](const std::optional<std::int64_t> at) { wake = at; };
+            cfg.missing = [&](const std::span<const size_t> inputs) {
+                missing.insert(missing.end(), inputs.begin(), inputs.end());
+            };
+            cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+                return promise.get_future();
+            };
+            auto node = setup.create(cfg);
+            Counts counts;
+            auto ctx = counts.context();
+            setup.write(0, {1, 2}, {10, 12}, 0);
+            ASSERT_NIL(node->next(ctx));
+            EXPECT_TRUE(missing.empty());
+            auto failed = fails_for_now();
+            failed[0].retry = retry;
+            promise.set_value(std::move(failed));
+            ASSERT_NIL(node->next(ctx));
+            EXPECT_EQ(missing, std::vector<size_t>{1});
+            EXPECT_EQ(wake, std::nullopt);
+            EXPECT_EQ(counts.changed, 0U);
+            setup.write(1, {9}, {13});
+            setup.write(0, {3}, {13}, 2);
+            ASSERT_NIL(node->next(ctx));
+            EXPECT_EQ(setup.output(0)->values<double>(), std::vector<double>{3});
+            EXPECT_EQ(
+                setup.output_time(0)->values<std::int64_t>(),
+                std::vector{secs(13)}
+            );
+        }
+}
+
+/// @brief it should keep the newest 65,536 samples that wait for a read, and pass the
+/// ones before them with no output.
+TEST(JoinNode, KeepsTheNewestSamplesOfALongWait) {
+    constexpr size_t MORE = 10;
+    for (const bool automatic: {false, true}) {
+        SCOPED_TRACE(automatic);
+        Program setup(false, types::Kind::F64, automatic);
+        std::promise<std::vector<Stored>> promise;
+        ModuleConfig cfg;
+        cfg.clock = 5;
+        cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+            return promise.get_future();
+        };
+        auto node = setup.create(cfg);
+        Counts counts;
+        auto ctx = counts.context();
+        std::vector<double> values(MOST + MORE);
+        for (size_t k = 0; k < values.size(); k++)
+            values[k] = static_cast<double>(k);
+        auto seconds = values;
+        for (auto &s: seconds)
+            s = 10 + s / 1024;
+        const auto split = static_cast<std::ptrdiff_t>(MOST);
+        setup.write(
+            0,
+            {values.begin(), values.begin() + split},
+            {seconds.begin(), seconds.begin() + split},
+            0,
+            1
+        );
+        ASSERT_NIL(node->next(ctx));
+        setup.write(
+            0,
+            {values.begin() + split, values.end()},
+            {seconds.begin() + split, seconds.end()},
+            MOST,
+            1
+        );
+        ASSERT_NIL(node->next(ctx));
+        EXPECT_EQ(counts.changed, 0U);
+        promise.set_value(one_stored(7, 1));
+        std::vector<double> got;
+        for (size_t changed = 0;; changed = counts.changed) {
+            ASSERT_NIL(node->next(ctx));
+            if (counts.changed == changed) break;
+            const auto part = setup.output(0)->values<double>();
+            got.insert(got.end(), part.begin(), part.end());
+        }
+        EXPECT_EQ(got, std::vector(values.begin() + MORE, values.end()));
+    }
+}
+
 /// @brief it should start the read of stored samples at the first stamp of the primary,
 /// for each other input with a clock, and load them once the read lands.
 TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
@@ -376,7 +602,9 @@ TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
     std::vector<std::pair<std::vector<size_t>, x::telem::Timestamp>> asked;
     std::promise<std::vector<Stored>> promise;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<size_t> &inputs, const x::telem::Timestamp at) {
+    cfg.load = [&](const std::vector<size_t> &inputs,
+                   const x::telem::Timestamp at,
+                   const size_t) {
         asked.emplace_back(inputs, at);
         return promise.get_future();
     };
@@ -408,7 +636,12 @@ TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
     setup.write(0, {2}, {19}, 1);
     ASSERT_NIL(node->next(ctx));
     EXPECT_EQ(asked.size(), 1U);
-    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{18}));
+    EXPECT_EQ(setup.output(0)->values<double>(), (std::vector<double>{1, 2}));
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{18, 18}));
+    EXPECT_EQ(
+        setup.output_time(0)->values<std::int64_t>(),
+        (std::vector{secs(18), secs(19)})
+    );
     EXPECT_TRUE(counts.errors.empty());
 }
 
@@ -428,7 +661,7 @@ TEST(JoinNode, ConvertsStoredSamplesToTheTypeOfTheInput) {
         Program setup(false, types::Kind::String);
         std::promise<std::vector<Stored>> promise;
         ModuleConfig cfg;
-        cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+        cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
             return promise.get_future();
         };
         auto node = setup.create(cfg);
@@ -455,10 +688,10 @@ TEST(JoinNode, LoadsStoredSamplesUpToALiveSampleThatCameFirst) {
     std::promise<std::vector<Stored>> promise;
     std::vector<size_t> failed;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
         return promise.get_future();
     };
-    cfg.failed = [&](const size_t input, const x::errors::Error &) {
+    cfg.failed = [&](const size_t input, const x::errors::Error &, bool) {
         failed.push_back(input);
     };
     auto node = setup.create(cfg);
@@ -492,7 +725,7 @@ TEST(JoinNode, ReadsNothingForAnInputWithALiveSample) {
     Program setup;
     size_t reads = 0;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
         reads++;
         return std::future<std::vector<Stored>>();
     };
@@ -506,16 +739,169 @@ TEST(JoinNode, ReadsNothingForAnInputWithALiveSample) {
     EXPECT_EQ(reads, 0U);
 }
 
+/// @brief it should read an input again after a failure that can end, no sooner than
+/// retry_interval later, and hold the sample that the new read gives.
+TEST(JoinNode, ReadsAgainAfterAFailureThatCanEnd) {
+    constexpr std::int64_t INTERVAL = 5;
+    Program setup;
+    std::int64_t now = 0;
+    size_t reads = 0;
+    std::vector<bool> retries;
+    ModuleConfig cfg;
+    cfg.now = [&] { return now; };
+    cfg.retry_interval = x::telem::TimeSpan(INTERVAL);
+    cfg.load = [&](const std::vector<size_t> &inputs, x::telem::Timestamp, size_t) {
+        EXPECT_EQ(inputs, (std::vector<size_t>{1}));
+        std::promise<std::vector<Stored>> promise;
+        Stored stored{.input = 1};
+        if (reads++ == 0) {
+            stored.err = x::errors::Error(x::errors::UNEXPECTED, "away");
+            stored.retry = true;
+        } else
+            stored.parts.push_back(
+                {x::telem::Series(std::vector<double>{7}),
+                 x::telem::Series(std::vector{x::telem::Timestamp(x::telem::SECOND)})}
+            );
+        std::vector<Stored> all;
+        all.push_back(std::move(stored));
+        promise.set_value(std::move(all));
+        return promise.get_future();
+    };
+    cfg.failed = [&](const size_t, const x::errors::Error &, const bool retry) {
+        retries.push_back(retry);
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {1}, {2}, 0);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(retries, std::vector<bool>{true});
+    now = INTERVAL - 1;
+    setup.write(0, {2}, {3}, 1);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(reads, 1);
+    now = INTERVAL;
+    setup.write(0, {3}, {4}, 2);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(reads, 2);
+    EXPECT_EQ(retries.size(), 1);
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{7}));
+}
+
+/// @brief it should give no output to a sample whose read failed, and read again for a
+/// later one, which waits for that read and gets its output.
+TEST(JoinNode, GivesTheNextSampleAnOutputAfterAFailedRead) {
+    constexpr std::int64_t INTERVAL = 5;
+    Program setup;
+    std::int64_t now = 0;
+    size_t reads = 0;
+    std::promise<std::vector<Stored>> second;
+    ModuleConfig cfg;
+    cfg.now = [&] { return now; };
+    cfg.retry_interval = x::telem::TimeSpan(INTERVAL);
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        if (reads++ > 0) return second.get_future();
+        std::promise<std::vector<Stored>> first;
+        first.set_value(fails_for_now());
+        return first.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {50}, {10}, 0);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 0U);
+    now = INTERVAL;
+    setup.write(0, {60}, {11}, 1);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(reads, 2U);
+    EXPECT_EQ(counts.changed, 0U);
+    std::vector<Stored> stored;
+    stored.push_back({
+        .input = 1,
+        .parts = one_part({7}, {x::telem::Timestamp(x::telem::SECOND)}),
+        .err = x::errors::NIL,
+    });
+    second.set_value(std::move(stored));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 2U);
+    EXPECT_EQ(setup.output(0)->values<double>(), std::vector<double>{60});
+    EXPECT_EQ(setup.output(1)->values<double>(), std::vector<double>{7});
+    EXPECT_EQ(setup.output_time(0)->values<std::int64_t>(), std::vector{secs(11)});
+}
+
+/// @brief it should not read an input again that had a live sample after its read
+/// failed, and hold that sample.
+TEST(JoinNode, ReadsNoInputAgainThatHadALiveSample) {
+    Program setup;
+    size_t reads = 0;
+    ModuleConfig cfg;
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        reads++;
+        std::promise<std::vector<Stored>> promise;
+        promise.set_value(fails_for_now());
+        return promise.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {1}, {2}, 0);
+    ASSERT_NIL(node->next(ctx));
+    setup.write(1, {9}, {3});
+    setup.write(0, {2}, {4}, 1);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(reads, 1);
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{9}));
+}
+
+/// @brief it should keep a live sample that came before the stored ones of a second
+/// read landed.
+TEST(JoinNode, KeepsALiveSampleWhenASecondReadLandsAfterIt) {
+    Program setup;
+    size_t reads = 0;
+    std::promise<std::vector<Stored>> second;
+    ModuleConfig cfg;
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        if (reads++ > 0) return second.get_future();
+        std::promise<std::vector<Stored>> first;
+        first.set_value(fails_for_now());
+        return first.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {1}, {2}, 0);
+    ASSERT_NIL(node->next(ctx));
+    setup.write(0, {2}, {3}, 1);
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(reads, 2);
+    setup.write(1, {9}, {4});
+    setup.write(0, {3}, {5}, 2);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{9}));
+    Stored stored{.input = 1};
+    stored.parts.push_back(
+        {x::telem::Series(std::vector<double>{7}),
+         x::telem::Series(std::vector{x::telem::Timestamp(x::telem::SECOND)})}
+    );
+    std::vector<Stored> all;
+    all.push_back(std::move(stored));
+    second.set_value(std::move(all));
+    setup.write(0, {4}, {6}, 3);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{9}));
+}
+
 /// @brief it should give the input of a failed read to the failed hook.
 TEST(JoinNode, GivesAFailedReadToTheFailedHook) {
     Program setup;
     std::promise<std::vector<Stored>> promise;
     std::vector<size_t> failed;
     ModuleConfig cfg;
-    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp) {
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
         return promise.get_future();
     };
-    cfg.failed = [&](const size_t input, const x::errors::Error &) {
+    cfg.failed = [&](const size_t input, const x::errors::Error &, bool) {
         failed.push_back(input);
     };
     auto node = setup.create(cfg);
