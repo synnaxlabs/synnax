@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -35,6 +36,7 @@ var _ = Describe(
 			db                  *cesium.DB
 			clock, data, beside cesium.ChannelKey
 			chTypes             map[cesium.ChannelKey]telem.DataType
+			stop                func()
 		)
 		start := func(ctx SpecContext) {
 			GinkgoHelper()
@@ -45,6 +47,12 @@ var _ = Describe(
 				cesium.WithClockKeys((&clockLease{}).take),
 			)
 			db.SetRecordedClocks([]cesium.ChannelKey{clock})
+			stop = StartRun(db.Run)
+		}
+		closeDB := func(ctx SpecContext) {
+			GinkgoHelper()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		BeforeEach(func(ctx SpecContext) {
 			root = fs.NewMem()
@@ -56,7 +64,7 @@ var _ = Describe(
 				beside: telem.Int64T,
 			}
 			start(ctx)
-			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
+			DeferCleanup(closeDB)
 		})
 		// openAt opens an inheriting writer of keys, which hold the clock, from start.
 		openAt := func(
@@ -365,10 +373,30 @@ var _ = Describe(
 			Expect(ahead.Close(ctx)).To(Succeed())
 			put(ctx, behind, clock, at(8*s, 9*s, 11*s), data)
 			Expect(behind.Close(ctx)).To(Succeed())
-			Expect(db.Close(ctx)).To(Succeed())
+			closeDB(ctx)
 			start(ctx)
 			Expect(stampsOf(ctx, clock)).To(Equal(at(10*s, 10*s+1, 10*s+2, 11*s)))
 			Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 8000, 9000, 11000}))
+		})
+
+		It("Should read the synced moved stamps after a crash", func(ctx SpecContext) {
+			closeDB(ctx)
+			disk := MustSucceed(fault.New(fault.Config{}))
+			root = disk
+			start(ctx)
+			ahead, behind := open(ctx, clock, data), open(ctx, clock, data)
+			put(ctx, ahead, clock, at(10*s), data)
+			Expect(db.Handoff(ctx, clock, ahead, behind)).To(Succeed())
+			put(ctx, behind, clock, at(8*s, 9*s), data)
+			Expect(behind.Sync(ctx)).To(Succeed())
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(ahead.Close(ctx)).To(Succeed())
+			Expect(behind.Close(ctx)).To(Succeed())
+			closeDB(ctx)
+			root = image
+			start(ctx)
+			Expect(stampsOf(ctx, clock)).To(Equal(at(10*s, 10*s+1, 10*s+2)))
+			Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 8000, 9000}))
 		})
 
 		Context("on another clock", func() {
