@@ -7,31 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, status, type task } from "@synnaxlabs/client";
+import { ni, type rack, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createRunningRack } from "@/platform/device/testutil";
-import { answerNextCommand } from "@/platform/task/testutil";
+import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
+import { answerNextCommand, reportTaskRunning } from "@/platform/task/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-const createNIRackWithScanner = async () => {
-  const r = await createRunningRack(client, "ni");
-  const scanTask = await r.createTask(
+const createScanner = async (r: rack.Rack, config: { disabled?: boolean } = {}) =>
+  await r.createTask(
     {
       name: uniqueName("ni_scanner"),
       type: NI.Task.SCAN_TYPE,
-      config: ni.scanConfigZ.parse({}),
+      config: ni.scanConfigZ.parse(config),
     },
     NI.Task.SCAN_SCHEMAS,
   );
-  return { rack: r, scanTask };
+
+const createNIRackWithScanner = async () => {
+  const r = await createRunningRack(client, "ni");
+  return { rack: r, scanTask: await createScanner(r) };
 };
 
 const renderToggle = async (rackKey: rack.Key) => {
@@ -104,25 +106,45 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(false);
   });
 
-  it("should put the setting back when the Driver is away", async () => {
-    const { rack: r, scanTask } = await createNIRackWithScanner();
+  it("should keep the setting when the Driver is away, and apply it once back", async () => {
+    const r = await client.racks.create({
+      name: uniqueName("ni_rack"),
+      integrations: ["ni"],
+    });
+    const scanTask = await createScanner(r);
     const { toggle, expectNotification } = await renderToggle(r.key);
     await toggle();
-    await waitFor(async () => expect(await isDisabled(scanTask.key)).toBe(true));
-    await client.statuses.set(
-      status.create<typeof rack.statusDetailsZ>({
-        owner: rack.resourceID(r.key),
-        name: r.name,
-        variant: "warning",
-        message: "Driver not running",
-        details: { running: false },
-      }),
-    );
     await expectNotification({
-      variant: "error",
-      message: "Failed to toggle NI device scanner",
-      description: expect.stringContaining("Driver not running"),
+      variant: "warning",
+      message: "Setting saved, but the Driver did not take it",
     });
-    expect(await isDisabled(scanTask.key)).toBe(false);
+    expect(await isDisabled(scanTask.key)).toBe(true);
+    // The Driver comes back, and the scanner never stopped.
+    onTestFinished(await startRackHeartbeat(client, r));
+    await reportTaskRunning(client, scanTask);
+    const { answered } = await answerNextCommand(client, scanTask, {
+      type: "start",
+      variant: "disabled",
+      message: "Scanner disabled",
+    });
+    await toggle();
+    await answered;
+    await expectNotification({
+      variant: "success",
+      message: "Disabled NI device scanning",
+    });
+    expect(await isDisabled(scanTask.key)).toBe(true);
+  });
+
+  it("should follow the saved setting while the Driver is away", async () => {
+    const r = await client.racks.create({
+      name: uniqueName("ni_rack"),
+      integrations: ["ni"],
+    });
+    const scanTask = await createScanner(r, { disabled: true });
+    await reportTaskRunning(client, scanTask);
+    const { toggle } = await renderToggle(r.key);
+    await toggle();
+    await waitFor(async () => expect(await isDisabled(scanTask.key)).toBe(false));
   });
 });

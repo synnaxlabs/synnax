@@ -11,7 +11,7 @@ import { DisconnectedError, type rack } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
-import { SCAN_SCHEMAS, SCAN_TYPE } from "@/feature/ni/task/types";
+import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 
 /**
@@ -30,12 +30,16 @@ export const useToggleScanner = (rackKey: rack.Key) => {
         type: SCAN_TYPE,
         rack: rackKey,
         one: true,
+        includeStatus: true,
       });
-      const disabled = !SCAN_SCHEMAS.config.parse(scanner.config).disabled;
-      await Device.setScanDisabled(client, scanner.key, disabled);
-      addStatus({
-        variant: "success",
-        message: `${disabled ? "Disabled" : "Enabled"} NI device scanning`,
-      });
+      const r = await client.racks.retrieve({ key: rackKey, includeStatus: true });
+      const disabled = !Device.isScanDisabled(r, scanner);
+      const warning = await Device.setScanDisabled(client, scanner.key, disabled);
+      addStatus(
+        warning ?? {
+          variant: "success",
+          message: `${disabled ? "Disabled" : "Enabled"} NI device scanning`,
+        },
+      );
     }, "Failed to toggle NI device scanner");
 };
