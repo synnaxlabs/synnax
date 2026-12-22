@@ -849,7 +849,7 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(
 				DataOf(stored),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
-			Expect(stored.TimeRange()).To(Equal(sec(10).Range(sec(14) + 1)))
+			Expect(TimeRangeOf(stored)).To(Equal(sec(10).Range(sec(14) + 1)))
 			Expect(reports).ToNot(Receive())
 		})
 
@@ -1024,7 +1024,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(source).To(HaveLen(1))
 		stored := telem.NewMultiSeries(read(ctx, a))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
-		Expect(stored.TimeRange()).To(Equal(sec(7).Range(sec(10) + 1)))
+		Expect(TimeRangeOf(stored)).To(Equal(sec(7).Range(sec(10) + 1)))
 		Expect(
 			stored.AlignmentBounds().Lower,
 		).To(Equal(source[0].Alignment.AddSamples(2)))
