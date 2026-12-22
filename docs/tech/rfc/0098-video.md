@@ -132,8 +132,9 @@ video key, and it finds video by the data type of each series:
   that acknowledges a request is never dropped.
 - **Key updates**: Responses leave in the order of the requests they apply, so a queued
   frame never follows a response with a later `Applied`
-  (`core/pkg/distribution/framer/codec/codec.go:311`). A request that removes a video
-  key drops its queue, as the relay streamer drops the frames it buffered.
+  (`core/pkg/distribution/framer/codec/codec.go:311`). After a request removes a video
+  key, its queued frames still leave, with their earlier `Applied`. The limits above
+  keep them to 2 s.
 - **New viewers**: A viewer waits for the next keyframe. The camera form advises a
   keyframe every 2 s or less.
 - **Downsampling**: A stream with a `downsample_factor` above 1 refuses a video key, at
@@ -231,9 +232,10 @@ takes its place, so no other segment changes on disk. Three groups of code take 
 
 - **Buffers and bounds**: `cache.go:68`, `read.go:194`, `read_vec_unix.go:73`,
   `search.go:42`, and `segment.go:223`, `:310`, `:420`, and `:548`.
-- **Field offsets**: `trailerAt` (`seek.go:136`), the search for a valid trailer
-  (`search.go:163`), and the place of `tcrc` (`segment.go:469`).
-- **Callers that set the flag**: `cesium/engine.go:1396`, `cesium/writer_log.go:598`,
+- **Field offsets**: `trailerAt` (`seek.go:136`), the `tcrc` check of `readTrailer`
+  (`seek.go:163`), `crcOffset` (`read.go:317`), the search for a valid trailer
+  (`search.go:163` to `:165`), and the place of `tcrc` (`segment.go:469`).
+- **Callers that set the flag**: `cesium/engine.go:1396`, `cesium/writer_log.go:597`,
   and `cesium/repair_place.go:347`.
 
 | Offset | Field       | Meaning                                                                             |
