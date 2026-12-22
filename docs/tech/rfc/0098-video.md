@@ -120,10 +120,10 @@ the `video` series of a stream. It is in every stream, because a later request c
 video key, and it finds video by the data type of each series:
 
 - **Queue**: It holds at most 2 s and 16 MB of each video channel. Past either limit it
-  drops the queued frames of that channel, and the live frames up to the next keyframe,
-  and sends a missed marker. It takes the place of the 200-response buffer of the API
-  link (`core/pkg/api/framer/framer.go:911`), so the queue is the only backlog after the
-  relay.
+  drops the frames of that channel up to the newest keyframe in the queue, or up to the
+  next live one, and sends a missed marker. It takes the place of the 200-response
+  buffer of the API link (`core/pkg/api/framer/framer.go:911`), so the queue is the only
+  backlog after the relay.
 - **After an upstream marker**: It drops the frames of each lost video channel up to the
   next keyframe. It always asks the relay for markers, and passes them on only to a
   client that asked.
@@ -144,13 +144,14 @@ video key, and it finds video by the data type of each series:
 ### 3.4 The Console feed
 
 `client/ts/src/framer/subscription.ts` has two limits, `points` and `latest`. Neither
-gives a reader every sample, and neither reports a loss. A third, `frames`, gives every
-sample of one channel from a keyframe on, and a count that changes when frames were
-lost. It works for virtual channels, which `recordMiss` skips today
-(`client/ts/src/framer/cache/streamer/streamer.ts:466`).
+gives a reader every sample, and neither reports a loss. A third, `video`, gives the
+samples of each channel in order from a keyframe on, and a count that changes when
+frames were lost. A reader that falls behind goes on from the newest keyframe, and the
+client keeps at most 16 MB unread for a channel. It works for virtual channels, which
+`recordMiss` skips today (`client/ts/src/framer/cache/streamer/streamer.ts:466`).
 
-A `frames` subscription opens its own stream. The Core drops a whole response at a time,
-so a shared stream would let a heavy camera cost a plot its samples.
+A `video` subscription opens a stream for each channel. The Core drops a whole response
+at a time, so a shared stream would let a heavy camera cost a plot its samples.
 
 ### 3.5 The video view
 
@@ -193,6 +194,8 @@ beside `ChangeDataType`:
 - It needs a channel that a Core leases, since the storage of a channel is on its
   leaseholder. A camera's channel is leased, never free.
 - The channel then counts toward the channel limit, as each stored channel does.
+- Its live frames then carry times. When the last stage of the streamer (§3.3) drops
+  video, it also drops the times of that video, unless the reader asked for them.
 - It goes one way. With `recording` off again, the task writes with
   `WriterModeStreamOnly`, as the MQTT read task does
   (`core/pkg/service/mqtt/factory.go:509`), and the recorded video stays.
@@ -288,7 +291,7 @@ frame shows the last picture dimmed with its age, never as current. The player i
 view's own.
 
 Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s, against a 128 MB
-budget, so a `frames` subscription reads by GOP and keeps its own 64 MB.
+budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 
 ## 5 Targets
 

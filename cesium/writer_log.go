@@ -212,6 +212,10 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
+	// rising is true once a write found that the open segment of the key holds no stamp
+	// at or after its own. It turns false when the key gets a segment from the state or
+	// another writer, and at the start of a stretch.
+	rising bool
 	// newDir is true for a key with no segment and no part until its directory is
 	// durable.
 	newDir bool
@@ -702,6 +706,7 @@ func (w *logWriter) resume(
 		return failed, errors.Join(err, h.Close())
 	}
 	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, int64(seg.Length)
+	lk.rising = false
 	return "", nil
 }
 
@@ -827,6 +832,11 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 			w.excluded = append(w.excluded, k)
 			continue
 		}
+		if !lk.rising {
+			if err := w.rise(lk, first); err != nil {
+				return fr, false, err
+			}
+		}
 		w.track(lk, alignment, uint32(n), first, last, 0)
 		if k != w.clock {
 			lk.moving.add(uint64(w.in.moved), w.in.largest)
@@ -924,6 +934,9 @@ func (w *logWriter) stretch(
 		return false, nil
 	}
 	w.next, w.since = 0, 0
+	for _, lk := range w.keys {
+		lk.rising = false
+	}
 	if w.unstored {
 		a, err := w.e.unstored.Next()
 		w.number = a.DomainIndex()
@@ -979,7 +992,7 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		// The clock takes int64 stamps too, as the index writer of the old layout does.
+		// The clock takes int64 stamps too.
 		if err := lk.ch.ValidateSeries(s); err != nil {
 			return clock, 0, channel.Wrap(k, err)
 		}
@@ -1436,7 +1449,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 			continue
 		}
 		// A commit that goes on in a stretch changes the time from the end of the
-		// commit before it, as the domain of the old layout does.
+		// commit before it.
 		start := telem.TimeStamp(c.First)
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
@@ -1530,7 +1543,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
 	for lk := range w.claimed() {
-		if lk.w == nil || !w.full(lk) {
+		if !w.full(lk) {
 			continue
 		}
 		if err := w.carry(ctx, lk); err != nil {
@@ -1593,14 +1606,30 @@ func (w *logWriter) carry(ctx context.Context, lk *logKey) error {
 	return nil
 }
 
-// full returns true when the segment of lk is at a bound at its last stamp. A Drop of
-// the key can take the segment out of the state at any time, and it is then not full.
-func (w *logWriter) full(lk *logKey) bool {
-	ch := w.e.state.Channel(lk.ch.Key)
-	if ch == nil {
-		return false
+// rise seals the open segment of lk when it holds a stamp at or after first, the first
+// stamp of a write, so the stamps of each segment rise. A repair relies on that to find
+// the stamps of a lost commit. A writer can hold such a segment when it gained the key
+// after later samples, when its claim moved back, or when it ended a stretch. lk has no
+// uncommitted samples then.
+func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
+	lk.rising = true
+	seg, ok := w.openSegment(lk)
+	if !ok {
+		return nil
 	}
-	seg, ok := ch.OpenSegment(lk.id)
+	if last, ok := seg.Pointers.Last(); !ok || last.Last < first {
+		return nil
+	}
+	if err := w.seal(lk); err != nil {
+		return err
+	}
+	w.signalDue()
+	return nil
+}
+
+// full returns true when the segment of lk is at a bound at its last stamp.
+func (w *logWriter) full(lk *logKey) bool {
+	seg, ok := w.openSegment(lk)
 	if !ok {
 		return false
 	}
@@ -1609,6 +1638,19 @@ func (w *logWriter) full(lk *logKey) bool {
 		return w.e.bounds.Reached(seg, 0)
 	}
 	return w.e.bounds.Reached(seg, last.Last)
+}
+
+// openSegment returns the open segment that w holds for lk, or false when it holds
+// none. A Drop of the key can take the segment out of the state at any time.
+func (w *logWriter) openSegment(lk *logKey) (state.Segment, bool) {
+	if lk.w == nil {
+		return state.Segment{}, false
+	}
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return state.Segment{}, false
+	}
+	return ch.OpenSegment(lk.id)
 }
 
 func (w *logWriter) seal(lk *logKey) error {
@@ -1782,6 +1824,7 @@ func (w *logWriter) handTo(
 		}
 		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
 			lk.h, lk.w, lk.id, lk.committed, lk.dirty
+		dst.rising = false
 		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
 	}
 	w.extra = slices.DeleteFunc(w.extra, func(lk *logKey) bool {
@@ -2508,4 +2551,60 @@ func (w *logWriter) closeFiles() error {
 		}
 	}
 	return err
+}
+
+// maxListedDataChannels is the most data channels that the error for a missing index
+// lists.
+const maxListedDataChannels = 8
+
+func oneSeriesPerChannelError(ch channel.Channel) error {
+	return channel.Wrap(ch.Key, errors.Wrap(
+		validate.ErrValidation,
+		"frame must have exactly one series per channel, found more than one for "+
+			"the channel",
+	))
+}
+
+func sameLengthForAllSeriesError(
+	ch channel.Channel,
+	lengthOfFrame int64,
+	series telem.Series,
+) error {
+	return channel.Wrap(ch.Key, errors.Wrapf(
+		validate.ErrValidation,
+		"frame must have the same length for all series. The rest of the series in "+
+			"the frame have length %d, while the series for the channel has length "+
+			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
+		lengthOfFrame,
+		series.Len(),
+	))
+}
+
+// missingChannelError returns the error for a frame of the group of index, whose data
+// channels are data, with no series for missing. It sorts data.
+func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
+	if index == missing {
+		slices.Sort(data)
+		shown := min(len(data), maxListedDataChannels)
+		needs := make([]error, 0, shown+2)
+		needs = append(needs, validate.ErrValidation)
+		for _, k := range data[:shown] {
+			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
+		}
+		if hidden := len(data) - shown; hidden > 0 {
+			needs = append(needs, errors.Newf("and %d more", hidden))
+		}
+		return channel.Wrap(index, errors.Wrap(
+			errors.Join(needs...),
+			"received no data for index channel, which must be provided when "+
+				"writing to its data channels",
+		))
+	}
+	return channel.Wrap(index, errors.Wrap(
+		channel.Wrap(missing, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel",
+		)),
+		"frame must have exactly one series for each data channel of the index",
+	))
 }

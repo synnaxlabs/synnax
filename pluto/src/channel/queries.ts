@@ -549,24 +549,28 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export interface SetDescriptionParams {
+export interface EditParams {
   key: channel.Key;
-  /** The description of the channel. An empty one removes it. */
-  description: string;
+  /** The new description. An empty one removes it. Absent, the description stays. */
+  description?: string;
+  /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
+  dataType?: string;
 }
 
-export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
-  {
-    name: RESOURCE_NAME,
-    verbs: verbs.UPDATE,
-    update: async ({ client, data }) => {
-      const { key } = data;
-      const value = descriptionZ.parse(data.description);
-      await client.channels.dispatch(
-        key,
-        channel.set({ path: ["description"], value }),
+/** Edits the properties of one channel together, so a refused edit changes none. */
+export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, description, dataType } = data;
+    const edits: channel.Action[] = [];
+    if (description != null)
+      edits.push(
+        channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
       );
-      return data;
-    },
+    if (dataType != null)
+      edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (edits.length > 0) await client.channels.dispatch(key, edits);
+    return data;
   },
-);
+});

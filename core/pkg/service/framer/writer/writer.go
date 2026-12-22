@@ -139,12 +139,12 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // It returns false if another writer controls an index or one of its data channels. The
 // index and its data channels then keep their domains. It returns a validation error if
 // indexes is empty, or if a key is neither an index the writer was opened with nor a
-// clock that storage picked for the writer. On the pointer log, a key may also be the
-// index of a stored data channel of the writer when the Clocks of its config hold the
-// index. When the writer does not write that index, EndDomain ends nothing on it or its
-// data channels, and returns false, with no error, while another writer controls the
-// index or one of the writer's channels on it. It returns an error that wraps
-// access.ErrDenied for the index of such a channel outside Clocks.
+// clock that storage picked for the writer. A key may also be the index of a stored
+// data channel of the writer when the Clocks of its config hold the index. When the
+// writer does not write that index, EndDomain ends nothing on it or its data channels,
+// and returns false, with no error, while another writer controls the index or one of
+// the writer's channels on it. It returns an error that wraps access.ErrDenied for the
+// index of such a channel outside Clocks.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},

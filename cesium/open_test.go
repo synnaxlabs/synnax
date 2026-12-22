@@ -110,7 +110,6 @@ var _ = Describe("Options", func() {
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(size),

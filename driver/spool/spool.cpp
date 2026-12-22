@@ -1170,8 +1170,11 @@ Writer::put(const x::telem::Frame &frame, const std::vector<std::uint32_t> &drop
     }
     if (const auto w_err = this->file->write(
             {.type = FRAME_TYPE, .payload = std::move(payload)}
-        ))
-        return this->fail(w_err, bytes, marker);
+        )) {
+        const auto f_err = this->fail(w_err, bytes, marker);
+        if (this->kept) this->mark(frame);
+        return f_err;
+    }
     this->size += bytes;
     this->unflushed = this->file->buffered() == 0 ? 0 : this->unflushed + 1;
     this->mark(frame);

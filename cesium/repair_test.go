@@ -74,7 +74,6 @@ var _ = Describe("Repair", func() {
 	opts := func() []cesium.Option {
 		return append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			lateOption(func() cesium.Option {
@@ -2815,6 +2814,50 @@ var _ = Describe("Repair", func() {
 				Expect(stamps).To(Equal(seconds(10, 11, 12, 13, 14, 15, 16)))
 				Expect(values).To(Equal([]int64{10, 13}))
 			},
+		)
+
+		DescribeTable(
+			"Should place it at stamps before the last one of the open segment",
+			func(ctx SpecContext, before func(context.Context, *cesium.DB) *cesium.Writer) {
+				session(ctx, func(db *cesium.DB) {
+					w := before(ctx, db)
+					step(ctx, w, keys, 20, 21)
+					step(ctx, w, keys, 22)
+					Expect(w.Close(ctx)).To(Succeed())
+				})
+				breakCommits(1)
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Unplaced).To(BeEmpty())
+				Expect(rep.Rebuilt).To(ConsistOf(
+					SatisfyAll(
+						HaveField("Key", idx),
+						HaveField("Samples", BeEquivalentTo(2)),
+					),
+					SatisfyAll(
+						HaveField("Key", data),
+						HaveField("Samples", BeEquivalentTo(2)),
+					),
+				))
+				stamps, values := read(ctx)
+				Expect(stamps).To(Equal(seconds(20, 21, 22, 50, 51)))
+				Expect(values).To(Equal([]int64{20, 21, 22, 50, 51}))
+			},
+			Entry("that its writer took over", func(
+				ctx context.Context,
+				db *cesium.DB,
+			) *cesium.Writer {
+				commitEach(ctx, db, keys, []telem.TimeStamp{50, 51})
+				return live(ctx, db, 60, keys...)
+			}),
+			Entry("that its writer wrote in an earlier stretch", func(
+				ctx context.Context,
+				db *cesium.DB,
+			) *cesium.Writer {
+				w := live(ctx, db, 50, keys...)
+				step(ctx, w, keys, 50, 51)
+				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+				return w
+			}),
 		)
 
 		It("Should place it when the lost range starts a stretch", func(

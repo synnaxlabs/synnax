@@ -23,13 +23,12 @@ import (
 // skip, and syncs them. It leaves out a key that from does not claim, or that to claims
 // or does not write.
 //
-// to claims each moved key from its start, from the end of the last commit of the key
-// when that is later, or from its first write when it opened with no start. The commit
-// of a first write of such a to fails when it overlaps stored samples of a moved key.
-// to starts a new segment of the key, in its own data type. A write of a moved key on
-// from fails as a write of a key that another writer claims, until a Takeover moves the
-// key back. Takeover waits for a time range delete of a moved key, and fails as an open
-// of to does when its start lies in other stored data of the key.
+// to claims each moved key from its start, after the newest stored sample of the key
+// when that is later, or from its first write when it opened with no start. to starts a
+// new segment of the key, in its own data type. A write of a moved key on from fails as
+// a write of a key that another writer claims, until a Takeover moves the key back.
+// Takeover waits for a time range delete of a moved key, and never fails for stored
+// data: each commit of to checks it.
 //
 // Each clock of from moves its keys as one event. After an error, the keys of an
 // earlier clock have moved, and those of the failed clock have not. An error that is

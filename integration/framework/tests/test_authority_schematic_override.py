@@ -42,6 +42,7 @@ class TestAuthoritySchematicOverrideTeardown:
             "_modules": [],
             "_directories": [],
             "_cleanup_pages": [],
+            "_cleanup_enumerations": [],
             "proxies": [],
             "_project": None,
             "_error_message": None,

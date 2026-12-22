@@ -43,7 +43,6 @@ var _ = Describe(
 			db = openDBOnFS(
 				ctx,
 				root,
-				cesium.WithPointerLog(),
 				cesium.WithClockKeys((&clockLease{}).take),
 			)
 			db.SetRecordedClocks([]cesium.ChannelKey{clock})
@@ -368,17 +367,8 @@ var _ = Describe(
 		DescribeTable(
 			"Should move samples past the last live writer when a replay closed after it",
 			func(ctx SpecContext, replayed []telem.TimeStamp) {
-				ahead, behind := openAt(
-					ctx,
-					0,
-					clock,
-					data,
-				), openAt(
-					ctx,
-					0,
-					clock,
-					data,
-				)
+				ahead := openAt(ctx, 0, clock, data)
+				behind := openAt(ctx, 0, clock, data)
 				put(ctx, ahead, clock, at(7*s, 10*s), data)
 				Expect(ahead.Close(ctx)).To(Succeed())
 				replay := openBounded(ctx, clock, data)
@@ -392,6 +382,61 @@ var _ = Describe(
 			},
 			Entry("before the samples of that writer", at(2*s, 3*s)),
 			Entry("after the samples of that writer", at(20*s, 30*s)),
+		)
+
+		DescribeTable("Should move samples past the last writer that stored some",
+			func(
+				ctx SpecContext,
+				pass func(ctx SpecContext, ahead, silent, behind *cesium.Writer),
+			) {
+				ahead := openAt(ctx, 0, clock, data)
+				silent := openAt(ctx, 0, clock, data)
+				behind := openAt(ctx, 0, clock, data)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				pass(ctx, ahead, silent, behind)
+				put(ctx, behind, clock, at(8*s), data)
+				Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s, 10*s+1)))
+				Expect(valuesOf(ctx, data)).To(Equal([]int64{7000, 10_000, 8000}))
+				Expect(behind.Close(ctx)).To(Succeed())
+			},
+			Entry("when the writer between them closed with no commit", func(
+				ctx SpecContext,
+				ahead, silent, _ *cesium.Writer,
+			) {
+				Expect(ahead.Close(ctx)).To(Succeed())
+				mustWrite(ctx, silent, frame(clock, at(9*s), data))
+				Expect(silent.Close(ctx)).To(Succeed())
+			}),
+			Entry("when the writer between them handed off with no commit", func(
+				ctx SpecContext,
+				ahead, silent, behind *cesium.Writer,
+			) {
+				Expect(db.Handoff(ctx, clock, ahead, silent)).To(Succeed())
+				Expect(ahead.Close(ctx)).To(Succeed())
+				Expect(db.Handoff(ctx, clock, silent, behind)).To(Succeed())
+				Expect(silent.Close(ctx)).To(Succeed())
+			}),
+		)
+
+		It(
+			"Should store a sample at its own stamp after a delete of the later ones",
+			func(
+				ctx SpecContext,
+			) {
+				ahead := openAt(ctx, 0, clock, data)
+				behind := openAt(ctx, 0, clock, data)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{data},
+					[]cesium.ChannelKey{clock},
+					telem.TimeRange{Start: 0, End: 11 * s},
+				)).To(Succeed())
+				put(ctx, behind, clock, at(8*s), data)
+				Expect(stampsOf(ctx, clock)).To(Equal(at(8 * s)))
+				Expect(behind.Close(ctx)).To(Succeed())
+			},
 		)
 
 		It(

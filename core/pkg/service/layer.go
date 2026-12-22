@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	passwordversions "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
@@ -91,6 +92,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -104,6 +106,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -317,6 +320,8 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
+	// Avatar makes and stores the pictures of users.
+	Avatar *avatar.Service
 	// RBAC implements role-based access control for users.
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
@@ -345,6 +350,8 @@ type Layer struct {
 	ICD *icd.Service
 	// Log is for working with log visualizations.
 	Log *log.Service
+	// Video is for working with video views.
+	Video *video.Service
 	// Table is for working with table visualizations.
 	Table *table.Service
 	// Panel is for working with Panels.
@@ -405,6 +412,8 @@ type Layer struct {
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
+	// RTSPCamera stores the RTSP cameras.
+	RTSPCamera *camera.Service
 	// Sift owns the Sift environments and the stored configuration records of the Sift
 	// task types.
 	Sift *sift.Service
@@ -614,6 +623,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Schematic.MoveGroups,
 				l.LinePlot.MoveGroups,
 				l.Log.MoveGroups,
+				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Panel.MoveGroups,
 			} {
@@ -711,7 +721,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			if svc == nil {
 				return nil
 			}
-			return svc.NewWriter(tx).SyncKinds(ctx, key)
+			return gorp.Derive(tx, func() error {
+				return svc.NewWriter(tx).SyncKinds(ctx, key)
+			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -766,14 +778,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation:   cfg.Child("framer"),
-			DB:                cfg.Distribution.DB,
-			Framer:            cfg.Distribution.Framer,
-			Channel:           l.Channel,
-			Calculation:       l.Calculation,
-			ChannelGraph:      channelGraph,
-			Reserved:          l.Signals.Publishes,
-			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+			Instrumentation: cfg.Child("framer"),
+			DB:              cfg.Distribution.DB,
+			Framer:          cfg.Distribution.Framer,
+			Channel:         l.Channel,
+			Calculation:     l.Calculation,
+			ChannelGraph:    channelGraph,
+			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
 		return nil, err
@@ -1017,6 +1028,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{
+		Instrumentation: cfg.Child("avatar"),
+		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
+	}); !ok(err, l.Avatar) {
+		return nil, err
+	}
 	if l.APIKey, err = apikey.OpenService(ctx, apikey.ServiceConfig{
 		Instrumentation: cfg.Child("apikey"),
 		DB:              cfg.Distribution.DB,
@@ -1235,6 +1253,34 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 	}); !ok(err, l.Log) {
+		return nil, err
+	}
+	if l.Video, err = video.OpenService(ctx, video.ServiceConfig{
+		Instrumentation: cfg.Child("video"),
+		DB:              cfg.Distribution.DB,
+		ImEx:            l.ImEx,
+	}); !ok(err, l.Video) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[video.Key, video.Action]{
+			Name:     "sy_video_set",
+			Actions:  l.Video.Actions(),
+			Resource: video.ResourceID,
+			Table:    "video",
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(ctx, signals.TableConfig[video.Key, *video.Video]{
+		Changes:     l.Video.Changes,
+		Resource:    video.ResourceID,
+		SetDisabled: new(true),
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if l.Panel, err = panel.OpenService(ctx, panel.ServiceConfig{
@@ -1464,6 +1510,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.MQTT) {
 		return nil, err
 	}
+	if l.RTSPCamera, err = camera.OpenService(ctx, camera.ServiceConfig{
+		Instrumentation: cfg.Child("rtsp"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
+	}); !ok(err, l.RTSPCamera) {
+		return nil, err
+	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
@@ -1569,6 +1626,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
+			resource.TypeRTSPCamera:      l.RTSPCamera.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
 			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
 			resource.TypeNIDevice:        l.NI.Devices.Resources(),
@@ -1591,6 +1649,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
+			resource.TypeVideo:           l.Video.Resources(),
 			resource.TypeView:            l.View.Resources(),
 			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
 		},
@@ -1863,6 +1922,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeRTSPCamera,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also
@@ -1903,17 +1963,19 @@ var typedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeRTSPCamera,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the channels of line plots and logs, the display fields of schematics and tables, the
-// lists and read inputs of Arcs, and the reads, primary, and reset of calculations move
-// onto the channel that takes the path, while schematic command fields, the Arc inputs
-// that can write, the records that holders names, typed devices, Kafka clusters, the
-// index, statuses, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// the channels of line plots, logs, and video views, the display fields of schematics
+// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
+// calculations move onto the channel that takes the path, while schematic command
+// fields, the Arc inputs that can write, the records that holders names, typed devices,
+// Kafka clusters, the index, statuses, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1929,6 +1991,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "video", Name: "channel"}:                                retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,

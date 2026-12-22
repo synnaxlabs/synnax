@@ -22,8 +22,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -330,6 +332,26 @@ func (p *partLoadWriter) close(ctx context.Context) error {
 	return w.Close(ctx)
 }
 
+// handoff hands the writer to a new writer from start, whose first value is value.
+func (p *partLoadWriter) handoff(
+	ctx context.Context,
+	start int,
+	value float64,
+) error {
+	cfg := p.config(start)
+	cfg.Inheriting = true
+	w, err := p.r.db.OpenWriter(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	if err := p.r.db.Handoff(ctx, partDelIndex, p.w, w); err != nil {
+		return errors.Join(err, w.Close(ctx))
+	}
+	err = p.close(ctx)
+	p.w, p.start, p.value = w, start, value
+	return err
+}
+
 // finish writes from start, commits, and closes, when the writer is open.
 func (p *partLoadWriter) finish(ctx context.Context, start int) error {
 	GinkgoHelper()
@@ -340,8 +362,15 @@ func (p *partLoadWriter) finish(ctx context.Context, start int) error {
 	if err == nil {
 		err = p.commit(ctx)
 	}
+	return p.end(ctx, start, err)
+}
+
+// end closes the writer after its commit from start, which gave err. The twin checks
+// that it reads the samples of the commit.
+func (p *partLoadWriter) end(ctx context.Context, start int, err error) error {
+	GinkgoHelper()
 	if err = errors.Join(err, p.close(ctx)); err == nil && p.r.twin && !p.stored {
-		var want []float64
+		want := make([]float64, 0, p.n)
 		for i := range p.n {
 			want = append(want, p.value+float64(i))
 		}
@@ -411,11 +440,12 @@ func partLoadCommit(start, n, cut int, value float64, stored bool) partLoadPlan 
 	}
 }
 
-// partLoadHandoff writes n samples from start and hands the writer to a writer from
-// next, with the handoff as the load step.
+// partLoadHandoff writes n samples from start, hands the writer to a writer from next,
+// and writes n samples from next with that writer. The commit after the handoff is the
+// load step: a handoff reads no part.
 func partLoadHandoff(start, next, n int, value float64) partLoadPlan {
 	return partLoadPlan{
-		kind: "handoff",
+		kind: "commit after a handoff",
 		at:   next,
 		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
 			p := &partLoadWriter{r: r, start: start, n: n, value: value}
@@ -425,25 +455,19 @@ func partLoadHandoff(start, next, n int, value float64) partLoadPlan {
 					err = p.commit(ctx)
 				}
 			}
+			if err == nil {
+				err = p.handoff(ctx, next, value+100)
+			}
 			return partLoadSteps{
 				load: func() error {
-					if err != nil {
-						return err
+					if err == nil {
+						if err = p.write(ctx, next); err == nil {
+							err = p.commit(ctx)
+						}
 					}
-					cfg := p.config(next)
-					cfg.Inheriting = true
-					w, err := r.db.OpenWriter(ctx, cfg)
-					if err != nil {
-						return errors.Join(err, p.close(ctx))
-					}
-					if err := r.db.Handoff(ctx, partDelIndex, p.w, w); err != nil {
-						return errors.Join(err, w.Close(ctx), p.close(ctx))
-					}
-					err = p.close(ctx)
-					p.w, p.value = w, value+100
 					return err
 				},
-				rest: func() error { return p.finish(ctx, next) },
+				rest: func() error { return p.end(ctx, next, err) },
 				drop: func() error { return p.close(ctx) },
 			}
 		},
@@ -487,7 +511,7 @@ func partLoadOutcome(err error) string {
 		return "ok"
 	case errors.Is(err, errPartLoad):
 		return "disk"
-	case errors.Is(err, domain.ErrWriteConflict):
+	case errors.Is(err, state.ErrWriteConflict):
 		return "conflict"
 	default:
 		text, _, _ := strings.Cut(err.Error(), " at alignment ")
@@ -576,7 +600,7 @@ func partLoadBeside(
 	r.switchHead(ctx)
 	r.switchHead(ctx)
 	r.barrier(ctx)
-	if errors.Is(err, domain.ErrWriteConflict) {
+	if errors.Is(err, state.ErrWriteConflict) {
 		return nil
 	}
 	return err
@@ -867,8 +891,8 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 			}
 			AddReportEntry("landed", fmt.Sprint(landed))
 			for _, kind := range []string{
-				"open", "stored open", "commit", "stored commit", "handoff",
-				"take of the clock", "delete",
+				"open", "stored open", "commit", "stored commit",
+				"commit after a handoff", "take of the clock", "delete",
 			} {
 				Expect(landed[kind]+landed["fault, "+kind]).
 					To(BeNumerically(">", 2), "%s: %v", kind, landed)
@@ -876,4 +900,104 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 		},
 		SpecTimeout(10*time.Minute),
 	)
+
+	DescribeTable(
+		"Should give a handoff a start after the stored data, and keep that data, when "+
+			"no part has whole bytes",
+		func(ctx SpecContext, damage func(b []byte), next int, result types.GomegaMatcher) {
+			r := newPartLoadRun(ctx, telem.Kilobyte)
+			Expect(r.whole(ctx, partLoadOpen(100, 20, 0, false))).To(Equal("ok, ok"))
+			r.switchHead(ctx)
+			r.switchHead(ctx)
+			r.barrier(ctx)
+			stored := r.values(ctx, partDelData, telem.TimeRangeMax)
+			Expect(stored).To(HaveLen(20))
+
+			r.close(ctx)
+			parts := map[string][]byte{}
+			for _, name := range MustSucceed(partIterFiles(r.disk)) {
+				if !strings.HasSuffix(name, ".part") {
+					continue
+				}
+				f := MustSucceed(r.disk.Open(name, os.O_RDWR))
+				b := make([]byte, MustSucceed(f.Stat()).Size())
+				MustSucceed(f.ReadAt(b, 0))
+				parts[name] = slices.Clone(b)
+				damage(b)
+				MustSucceed(f.WriteAt(b, 0))
+				Expect(f.Close()).To(Succeed())
+			}
+			Expect(parts).ToNot(BeEmpty())
+			r.open(ctx)
+
+			p := &partLoadWriter{r: r, start: 1000, n: 3}
+			Expect(p.open(ctx)).To(Succeed())
+			Expect(p.handoff(ctx, next, 500)).To(Succeed())
+			err := p.write(ctx, next)
+			if err == nil {
+				err = p.commit(ctx)
+			}
+			Expect(errors.Join(err, p.close(ctx))).To(result)
+			if err == nil {
+				stored = append(stored, 500, 501, 502)
+			}
+
+			r.close(ctx)
+			for name, b := range parts {
+				f := MustSucceed(r.disk.Open(name, os.O_RDWR))
+				MustSucceed(f.WriteAt(b, 0))
+				Expect(f.Close()).To(Succeed())
+			}
+			r.open(ctx)
+			Expect(r.values(ctx, partDelData, telem.TimeRangeMax)).To(Equal(stored))
+			r.close(ctx)
+		},
+		Entry("changed records, a commit inside the data", partLoadFlip, 105,
+			MatchError(place.ErrCorrupt)),
+		Entry("changed records, a commit at the last sample", partLoadFlip, 119,
+			MatchError(place.ErrCorrupt)),
+		Entry("changed records, a commit just after the data", partLoadFlip, 120,
+			Succeed()),
+		Entry("only zeros, a commit inside the data", partLoadZero, 105,
+			MatchError(place.ErrCorrupt)),
+		Entry("only zeros, a commit just after the data", partLoadZero, 120,
+			Succeed()),
+	)
+})
+
+// partLoadFlip changes each byte of b, the bytes of a part, after its header sector.
+func partLoadFlip(b []byte) {
+	for i := 4096; i < len(b); i++ {
+		b[i] ^= 0xFF
+	}
+}
+
+func partLoadZero(b []byte) { clear(b) }
+
+var _ = Describe("Check: a delete of an index and its data with a part fault", func() {
+	It("Should fail with the fault of the part", func(ctx SpecContext) {
+		p := newPartLoadPair(ctx, 1)
+		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
+		landed := map[string]int{}
+		for start := 100; start < 900; start += 37 {
+			landed[p.fault(ctx, partLoadDelete(
+				start, 47, partDelIndex, partDelData, partLoadOther,
+			))]++
+		}
+		p.finish(ctx)
+		Expect(landed["fault"]).To(BeNumerically(">", 0), "%v", landed)
+	})
+})
+
+var _ = Describe("Check: an empty delete with a part fault", func() {
+	It("Should read no part and change nothing", func(ctx SpecContext) {
+		p := newPartLoadPair(ctx, 1)
+		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
+		for start := 100; start < 900; start += 37 {
+			Expect(p.fault(ctx, partLoadDelete(
+				start, 0, partDelIndex, partDelData, partLoadOther,
+			))).To(BeEmpty(), "delete at %d", start)
+		}
+		p.finish(ctx)
+	})
 })

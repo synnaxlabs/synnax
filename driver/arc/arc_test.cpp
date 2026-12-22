@@ -5680,6 +5680,46 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
     this->expect_written(out, out_time, {{13, stamps[2].nanoseconds()}});
 }
 
+/// @brief it should hold the stored sample of an input that wrote its last one before
+/// the task started.
+TEST_F(OutageTest, HoldsTheStoredSampleOfAQuietInput) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [offset, offset_time] = this->create_indexed("offset");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto now = x::telem::Timestamp::now();
+    const auto set_at = now - x::telem::HOUR;
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        absolute_writer_config({offset_time.key, offset.key}, set_at)
+    ));
+    x::telem::Frame stored(2);
+    stored.emplace(offset_time.key, x::telem::Series(set_at));
+    stored.emplace(offset.key, x::telem::Series(100.0));
+    ASSERT_NIL(writer.write(stored));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    const auto sum = this->create_calculated("sum", a.name + " + " + offset.name);
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {a.key, a_time.key, offset.key, offset_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    // The samples that arrive before the stored one is read give no output.
+    std::uint32_t i = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish_timed(
+            a,
+            a_time,
+            {5},
+            {now + x::telem::MILLISECOND * static_cast<int>(i)},
+            i
+        );
+        i++;
+        return !this->written(out, out_time).empty();
+    }());
+    EXPECT_EQ(this->written(out, out_time).front().first, 105);
+}
+
 /// @brief it should give an Arc each sample of the primary input once, beside a plain
 /// and an averaged calculation of it, each with its own stamps.
 TEST_F(OutageTest, StampsTwoCalculationsBesideThePrimary) {

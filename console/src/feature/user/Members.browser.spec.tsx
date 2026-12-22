@@ -13,6 +13,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -21,6 +22,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -132,6 +134,57 @@ describe("User.Members", () => {
     await search(name);
     const member = await screen.findByRole("option", { name });
     expect(within(member).getByText("ZQ")).toBeTruthy();
+  });
+
+  it("should show the picture of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    await renderMembers();
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+  });
+
+  it("should let an Owner remove the picture of another user", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const { as } = await logInAsOwner();
+    await renderMembers(as);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    await clickAndSettle("Remove picture");
+    await waitFor(() => expect(member.querySelector("img")).toBeNull());
+    const [stored] = await client.avatars.retrieve({ users: [u.key] });
+    expect(stored.source).toBe("removed");
+  });
+
+  it("should not offer Remove picture for a user with none", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
+  });
+
+  it("should not offer Remove picture to a user who may not update users", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const limited = await createTestClientWithPolicy(client, {
+      name: uniqueName("policy"),
+      objects: [user.TYPE_RESOURCE_ID, access.role.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    });
+    await awaitGranted(limited, user.TYPE_RESOURCE_ID, "retrieve");
+    await renderMembers(limited);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
   });
 
   it("should change a user's role in place", async () => {

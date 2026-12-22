@@ -47,6 +47,7 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
         client.ni.chassis,
         client.ni.devices,
         client.opcua.servers,
+        client.rtsp.cameras,
         client.serial.ports,
         client.sift.environments,
         client.tcp.servers,

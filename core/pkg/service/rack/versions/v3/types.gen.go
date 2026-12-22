@@ -63,6 +63,8 @@ const (
 	IntegrationOpc Integration = "opc"
 	// IntegrationPagerduty sends alerts to PagerDuty.
 	IntegrationPagerduty Integration = "pagerduty"
+	// IntegrationRTSP reads RTSP cameras.
+	IntegrationRTSP Integration = "rtsp"
 	// IntegrationSerial reads and writes serial ports.
 	IntegrationSerial Integration = "serial"
 	// IntegrationSift uploads data to Sift.
@@ -79,7 +81,7 @@ const (
 // values.
 func (i Integration) IsValid() bool {
 	switch i {
-	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
+	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationRTSP, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
 		return true
 	default:
 		return false
@@ -102,6 +104,7 @@ func IntegrationValues() []Integration {
 		IntegrationNI,
 		IntegrationOpc,
 		IntegrationPagerduty,
+		IntegrationRTSP,
 		IntegrationSerial,
 		IntegrationSift,
 		IntegrationTCP,

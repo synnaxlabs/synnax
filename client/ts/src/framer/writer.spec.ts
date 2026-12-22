@@ -242,6 +242,35 @@ describe("Writer", () => {
       expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 2));
     });
 
+    test("should store a channel in no group at the times of its index channel", async () => {
+      const [, a] = await newIndexedPair(client);
+      const [indexB, b] = await newIndexedPair(client);
+      const [indexC, c] = await newIndexedPair(client);
+      const d = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        index: indexB.key,
+      });
+      await using writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [a, b, c, d],
+        timeGroups: [[a.key, b.key]],
+      });
+      await writer.write({
+        time: stamps(1, 1),
+        [a.key]: [1],
+        [b.key]: [2],
+        [c.key]: [3],
+        [d.key]: [4],
+      });
+      await writer.write({ time: stamps(2, 1), [c.key]: [5] });
+      await writer.commit();
+      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 1));
+      expect(Array.from(await d.read(TimeRange.MAX))).toEqual([4]);
+      expect(Array.from(await indexC.read(TimeRange.MAX))).toEqual(stamps(1, 2));
+      expect(Array.from(await c.read(TimeRange.MAX))).toEqual([3, 5]);
+    });
+
     test("should store samples at the stamps of the timeOf channel", async () => {
       const [index, source] = await newIndexedPair(client);
       await client.write(TimeStamp.seconds(1), {
