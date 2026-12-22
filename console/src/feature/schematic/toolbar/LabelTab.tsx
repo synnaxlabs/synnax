@@ -12,11 +12,12 @@ import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Direction, Schematic } from "@synnaxlabs/pluto";
-import type { direction, location, text } from "@synnaxlabs/x";
+import { Schematic } from "@synnaxlabs/pluto";
+import type { text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { LineLabelSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
+import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
 import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -69,11 +70,6 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
         ? base
         : { ...base, label: { ...base.label, [key]: value } },
     );
-  const side = MultiEdit.common(
-    [...configs.values()].filter(isLabeled).map(Schematic.Node.labelSide),
-  );
-  const handleSide = (side: location.Outer): void =>
-    update((base) => ({ ...base, places: Schematic.Node.moveLabel(base, side) }));
   const lines = linesOf(configs);
   const hideable = [...labels.keys()].find((key) => canHide(configs.get(key)));
   return (
@@ -114,22 +110,9 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
               onChange={(v: Flex.Alignment) => handleLabel("align", v)}
             />
           </Input.Item>
-          <Input.Item label="Direction">
-            <Direction.Select
-              value={common("direction")}
-              onChange={(v: direction.Direction) => handleLabel("direction", v)}
-              yDirection="down"
-            />
-          </Input.Item>
-          <Input.Item label="Position">
-            <Schematic.Node.Orientation.Select
-              value={{ inner: "top", outer: side }}
-              onChange={(v) => v.outer !== "center" && handleSide(v.outer)}
-              hideInner
-            />
-          </Input.Item>
         </Form.Section>
       )}
+      <PlacesSection configs={configs} total={total} />
       {lines.size > 0 && (
         <LineLabelSection
           configs={lines}

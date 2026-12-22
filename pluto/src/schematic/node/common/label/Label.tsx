@@ -54,6 +54,7 @@ const Internal = ({
   onChange,
   onNameChange,
   style: baseStyle,
+  className,
   ...rest
 }: InternalProps) => {
   const { level = "p", direction: dir, align, maxInlineSize } = config;
@@ -69,7 +70,7 @@ const Internal = ({
       {...rest}
       style={style}
       alignSelf={align}
-      className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir))}
+      className={CSS.cls(CSS.BE("symbol", "label"), CSS.dir(dir), className)}
       level={level}
       value={drawnText(config, name)}
       onChange={handleTextChange}
