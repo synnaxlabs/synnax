@@ -640,6 +640,96 @@ Board struct {
 			},
 			[]string{"Entries(old)", "Named(old)", "Coded(old)"},
 		),
+		Entry("converts a distinct struct field by field and a distinct union "+
+			"variant by variant",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+}
+`,
+			true,
+			[]string{
+				"\treturn Wrapped{\n\t\tName: old.Name,\n\t}, nil",
+				"return Pane{}, err",
+				"\t\treturn Pane{Variant: LinkTab{",
+			},
+			[]string{"Wrapped(old)", "Pane(old)", "return Tab{}"},
+		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
 			`Color struct {

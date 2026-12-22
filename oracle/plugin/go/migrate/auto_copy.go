@@ -550,13 +550,24 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
-	targetResolved, targetRef, ok := resolution.Dealias(form.Target, c.oldTable)
+	return c.targetFunc(typ, goName, oldName, newName, form.Target, form.TypeParams)
+}
+
+// targetFunc converts an alias or distinct type of typ through the fields of the
+// struct or the variants of the union that target names. It casts any other target.
+func (c *collector) targetFunc(
+	typ resolution.Type,
+	goName, oldName, newName string,
+	target resolution.TypeRef,
+	typeParams []resolution.TypeParam,
+) funcData {
+	targetResolved, targetRef, ok := resolution.Dealias(target, c.oldTable)
 	if !ok {
-		targetRef = form.Target
-		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, form.Target.Name)
+		targetRef = target
+		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, target.Name)
 	}
 	if !ok {
-		return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+		return decorateWithTypeParams(c.castFunc(typ), typeParams)
 	}
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
 		newTarget, _ := c.newCounterpart(targetResolved)
@@ -567,34 +578,44 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
 		return decorateWithTypeParams(
 			c.flatStructFunc(
-				goName, oldName, newName, oldSF, c.newAliasForm(typ, newSF),
+				goName, oldName, newName, oldSF, c.newTargetForm(typ, newSF),
 			),
-			form.TypeParams,
+			typeParams,
 		)
 	}
-	// A Go alias is its target's type, so the variants keep the union's names.
+	// A Go alias is its target's type, and a distinct type has its target's fields, so
+	// the variants keep the union's names.
 	if uf, isUnion := targetResolved.Form.(resolution.UnionForm); isUnion {
 		fn := c.unionFunc(targetResolved, uf)
 		fn.GoName, fn.OldTypeName, fn.NewTypeName = goName, oldName, newName
+		fn.ZeroValue = newName + "{}"
+		for i := range fn.Cases {
+			fn.Cases[i].ZeroValue = fn.ZeroValue
+		}
 		return fn
 	}
-	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+	return decorateWithTypeParams(c.castFunc(typ), typeParams)
 }
 
-// newAliasForm returns newSF with the type arguments of the new alias of typ, or newSF
-// itself when the new alias has none to apply.
-func (c *collector) newAliasForm(
+// newTargetForm returns newSF with the type arguments of the target of the new alias or
+// distinct type of typ, or newSF itself when the new type has none to apply.
+func (c *collector) newTargetForm(
 	typ resolution.Type, newSF resolution.StructForm,
 ) resolution.StructForm {
-	newAlias, ok := c.newCounterpart(typ)
+	newType, ok := c.newCounterpart(typ)
 	if !ok {
 		return newSF
 	}
-	af, ok := newAlias.Form.(resolution.AliasForm)
-	if !ok {
+	var target resolution.TypeRef
+	switch form := newType.Form.(type) {
+	case resolution.AliasForm:
+		target = form.Target
+	case resolution.DistinctForm:
+		target = form.Base
+	default:
 		return newSF
 	}
-	if _, newTargetRef, ok := resolution.Dealias(af.Target, c.newTable); ok {
+	if _, newTargetRef, ok := resolution.Dealias(target, c.newTable); ok {
 		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
 	}
 	return newSF
@@ -617,7 +638,7 @@ func (c *collector) distinctFunc(
 			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
 		)
 	}
-	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+	return c.targetFunc(typ, goName, oldName, newName, form.Base, form.TypeParams)
 }
 
 // mapFunc converts each value of the map that an alias or distinct type is. A map
