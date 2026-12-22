@@ -11,6 +11,8 @@ package writer_test
 
 import (
 	"context"
+	"math/rand/v2"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -194,6 +196,161 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 		Entry("before each other channel, in time groups", 0, true),
 		Entry("after each other channel, in time groups", 3, true),
 	)
+
+	// Control of one channel moves at random between three sessions by authorities and
+	// closes. The sessions without control are silent, or write and are refused. Between
+	// them come new sessions, which start in the present, and deletes with no session
+	// open.
+	DescribeTable(
+		"Should keep every sample of a channel that moves between sessions at random",
+		func(ctx SpecContext, silent bool) {
+			for walk := range uint64(60) {
+				var (
+					rng    = rand.New(rand.NewPCG(walk, 12898))
+					shared = data(ctx, 1)[0]
+					sec    int64
+					want   []int64
+					ws     = make([]*writer.Writer, 3)
+					own    = make(channel.Keys, 3)
+					wants  = make(map[channel.Key][]int64)
+					leader = -1
+				)
+				start := func(i int) {
+					GinkgoHelper()
+					own[i] = data(ctx, 1)[0]
+					name := string(rune('a' + i))
+					ws[i] = MustSucceed(db.svc.Open(
+						context.WithoutCancel(ctx),
+						writer.Config{
+							Keys:       channel.Keys{own[i], shared},
+							TimeGroups: []channel.Keys{{own[i], shared}},
+							Start: telem.TimeStamp(
+								sec+1,
+							) * telem.SecondTS,
+							Authorities: []control.Authority{low},
+							ControlSubject: control.Subject{
+								Key:  name,
+								Name: name,
+							},
+							EnableAutoCommit:         new(true),
+							AutoIndexPersistInterval: telem.Hour,
+							Sync:                     new(true),
+						},
+					))
+				}
+				for i := range ws {
+					start(i)
+				}
+				for range 5 + walk/2 {
+					i := rng.IntN(len(ws))
+					switch at := rng.IntN(20); {
+					case at < 8:
+						if leader < 0 {
+							continue
+						}
+						sec++
+						if i != leader && silent {
+							i = leader
+						}
+						Expect(ws[i].Write(frameAt(ws[i], sec, own[i], shared))).
+							To(Equal(i == leader), "walk %d", walk)
+						wants[own[i]] = append(wants[own[i]], sec)
+						if i == leader {
+							want = append(want, sec)
+						}
+					case at < 14:
+						lead(ws[i], high, shared)
+						if leader >= 0 && leader != i {
+							lead(ws[leader], low, shared)
+						}
+						leader = i
+					case at < 19:
+						Expect(ws[i].Close()).To(Succeed(), "walk %d", walk)
+						if i == leader {
+							leader = -1
+						}
+						start(i)
+					default:
+						for _, w := range ws {
+							Expect(w.Close()).To(Succeed(), "walk %d", walk)
+						}
+						Expect(db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{uint32(shared)},
+							nil,
+							telem.TimeRangeMax,
+						)).To(Succeed())
+						want, leader = nil, -1
+						for i := range ws {
+							start(i)
+						}
+					}
+				}
+				check := func(
+					read func(SpecContext, channel.Key) []int64,
+					when string,
+				) {
+					GinkgoHelper()
+					Expect(slices.Equal(read(ctx, shared), want)).
+						To(BeTrue(), "walk %d, shared, %s", walk, when)
+					for key, values := range wants {
+						Expect(slices.Equal(read(ctx, key), values)).
+							To(BeTrue(), "walk %d, own, %s", walk, when)
+					}
+				}
+				check(live, "live")
+				for _, w := range ws {
+					Expect(w.Close()).To(Succeed(), "walk %d", walk)
+				}
+				if walk%10 == 0 {
+					check(crashed, "after a crash")
+				}
+			}
+		},
+		Entry("while the others are silent", SpecTimeout(2*time.Minute), true),
+		Entry("while the others write too", SpecTimeout(2*time.Minute), false),
+	)
+
+	It("Should store the samples of a waiting session after a session that got the "+
+		"channel back closes with no commit", func(ctx SpecContext) {
+		keys := data(ctx, 4)
+		shared := keys[3]
+		start := func(i int, at int64, commits bool) *writer.Writer {
+			GinkgoHelper()
+			name := string(rune('a' + i))
+			return MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				Keys:             channel.Keys{keys[i], shared},
+				TimeGroups:       []channel.Keys{{keys[i], shared}},
+				Start:            telem.TimeStamp(at) * telem.SecondTS,
+				Authorities:      []control.Authority{low},
+				ControlSubject:   control.Subject{Key: name, Name: name},
+				EnableAutoCommit: new(commits),
+				Sync:             new(true),
+			}))
+		}
+		write := func(w *writer.Writer, i int, at int64) {
+			GinkgoHelper()
+			Expect(w.Write(frameAt(w, at, keys[i], shared))).To(BeTrue())
+		}
+		first, second := start(0, 1, false), start(1, 1, true)
+		lead(first, high, shared)
+		write(first, 0, 1)
+		MustSucceed2(first.Commit())
+		lead(first, low, shared)
+		lead(second, high, shared)
+		write(second, 1, 2)
+		third := start(2, 3, true)
+		write(second, 1, 4)
+		Expect(second.Close()).To(Succeed())
+		lead(first, high, shared)
+		write(first, 0, 5)
+		Expect(first.Close()).To(Succeed())
+		lead(third, high, shared)
+		write(third, 2, 6)
+		Expect(third.Close()).To(Succeed())
+		Expect(live(ctx, shared)).To(Equal([]int64{1, 2, 4, 6}))
+		Expect(crashed(ctx, shared)).To(Equal([]int64{1, 2, 4, 6}))
+	})
 
 	It("Should move two channels between a session that groups them and one that does "+
 		"not", func(ctx SpecContext) {

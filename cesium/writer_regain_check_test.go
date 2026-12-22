@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -33,6 +35,33 @@ type sharer struct {
 	own     cesium.ChannelKey
 	pending int
 	ownLast int
+}
+
+// sharedGap is a gap in the shared channel from start, before the sample with the value
+// before.
+type sharedGap struct {
+	start  telem.TimeStamp
+	before int64
+}
+
+// merged returns values, which rise, with the values of each gap in filled before the
+// first value that is not less than its key.
+func merged(values []int64, filled map[int64][]int64) []int64 {
+	var (
+		all  []int64
+		keys = slices.Sorted(maps.Keys(filled))
+	)
+	for _, v := range values {
+		for len(keys) > 0 && keys[0] <= v {
+			all = append(all, filled[keys[0]]...)
+			keys = keys[1:]
+		}
+		all = append(all, v)
+	}
+	for _, key := range keys {
+		all = append(all, filled[key]...)
+	}
+	return all
 }
 
 var _ = Describe("Check: a channel that comes back to a writer", func() {
@@ -64,9 +93,12 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 
 	// The walk moves the shared channel between three writers by takeovers and closes.
 	// The writers without it are silent, or write only their own channel. Between them
-	// come closes that commit nothing, new writers, deletes, and restarts.
+	// come closes that commit nothing, new writers, backfills into earlier gaps,
+	// deletes,
+	// and restarts.
 	DescribeTable("Should store each committed sample of each writer over a walk",
 		func(ctx SpecContext, drops bool) {
+			var backfills [2]int
 			for walk := range uint64(300) {
 				var (
 					rng     = rand.New(rand.NewPCG(walk, 7653))
@@ -80,11 +112,15 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 					now      = 100 * telem.SecondTS
 					next     int64
 					want     []int64
-					owns     = make(map[cesium.ChannelKey][]int64)
-					writers  []*sharer
-					holder   *sharer
-					steps    []string
-					failed   = true
+					// filled holds the backfilled values by the value that they come
+					// before, and gaps the stamps and the next value at each gap.
+					filled  = make(map[int64][]int64)
+					gaps    []sharedGap
+					owns    = make(map[cesium.ChannelKey][]int64)
+					writers []*sharer
+					holder  *sharer
+					steps   []string
+					failed  = true
 				)
 				defer func() {
 					if failed {
@@ -118,6 +154,10 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				}
 				write := func(w *sharer, withShared bool) {
 					GinkgoHelper()
+					if withShared && w.pending == 0 && rng.IntN(3) == 0 {
+						gaps = append(gaps, sharedGap{start: now + 1, before: next})
+						now += 10 * telem.SecondTS
+					}
 					n := 1 + rng.IntN(3)
 					stamps, values := make([]telem.TimeStamp, n), make([]int64, n)
 					for i := range n {
@@ -160,11 +200,67 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 						holder = nil
 					}
 				}
+				// backfill writes one or two samples into a gap of the shared channel
+				// and closes. A gap that a writer still claims stays.
+				backfill := func() {
+					GinkgoHelper()
+					if len(gaps) == 0 {
+						return
+					}
+					var (
+						at      = rng.IntN(len(gaps))
+						gap     = gaps[at]
+						bounded = holder != nil || rng.IntN(2) == 0
+						own     = GenerateChannelKey()
+					)
+					chTypes[own] = telem.Int64T
+					w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+						Types: chTypes, Start: gap.start, Bounded: bounded,
+						Groups: []cesium.Group{
+							{Keys: []cesium.ChannelKey{own, shared}},
+						},
+					})
+					if err != nil {
+						Expect(err).To(SatisfyAny(
+							MatchError(claim.ErrHeld),
+							MatchError(ContainSubstring("inside its stored data")),
+						))
+						return
+					}
+					note("backfill at %d, bounded %t", gap.start, bounded)
+					n := 1 + rng.IntN(2)
+					stamps, values := make([]telem.TimeStamp, n), make([]int64, n)
+					for i := range n {
+						stamps[i] = gap.start + telem.TimeStamp(i+1)*telem.SecondTS
+						values[i] = -next
+						next++
+					}
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{w.Clocks()[0], own, shared},
+						[]telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+							telem.NewSeries(slices.Clone(values)),
+						},
+					), nil))
+					mustCommit(ctx, w)
+					Expect(w.Close(ctx)).To(Succeed(), "walk %d", walk)
+					filled[gap.before] = values
+					owns[own] = values
+					gaps = slices.Delete(gaps, at, at+1)
+					if bounded {
+						backfills[0]++
+					} else {
+						backfills[1]++
+					}
+				}
 				writers = []*sharer{open(), open(), open()}
 				for range 3 + walk/6 {
 					i := rng.IntN(len(writers))
 					w := writers[i]
-					switch at := rng.IntN(20); {
+					switch at := rng.IntN(24); {
+					case at >= 20:
+						backfill()
 					case at < 9:
 						if holder == nil {
 							note("%d takes the free channel", i)
@@ -218,7 +314,8 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 								nil,
 								telem.TimeRangeMax,
 							)).To(Succeed())
-							want = nil
+							want, gaps = nil, nil
+							clear(filled)
 						}
 						note("restart")
 						stop()
@@ -233,7 +330,9 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				}
 				check := func(db *cesium.DB, when string) {
 					GinkgoHelper()
-					Expect(slices.Equal(samples(ctx, db, shared), want)).
+					Expect(
+						slices.Equal(samples(ctx, db, shared), merged(want, filled)),
+					).
 						To(BeTrue(), "walk %d, shared %s", walk, when)
 					for key, values := range owns {
 						Expect(slices.Equal(samples(ctx, db, key), values)).
@@ -253,6 +352,8 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				failed = false
 			}
+			Expect(backfills[0]).To(BeNumerically(">", 50), "bounded")
+			Expect(backfills[1]).To(BeNumerically(">", 50), "not bounded")
 		},
 		Entry("whose closes commit", SpecTimeout(2*time.Minute), false),
 		Entry(
