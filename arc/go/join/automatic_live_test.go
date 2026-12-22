@@ -59,12 +59,12 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // liveReference is the rule of a live join.Automatic: it decides each stamp once, in
 // the order of the stamps, on the samples that have arrived. It passes a stamp once no
 // input that is fast on those samples, and that has not stopped, could change the lead
-// there by sending again. While an input has no sample, a stamp gets no output. A
-// sample
-// that arrives after the join passed its stamp counts 1 ns after the last passed stamp.
-// Before the first push of an input, a stamp also waits for a loaded sample that the
-// push
-// can still bring, but the first stamp does not.
+// there by sending again. It passes a stamp before the first sample of an input at
+// once,
+// with no output. A sample that arrives after the join passed its stamp counts 1 ns
+// after the last passed stamp. Before the first push of an input, a stamp also waits
+// for
+// a loaded sample that the push can still bring, but the first stamp does not.
 type liveReference struct {
 	inputs []leadInput
 	live   []liveInput
