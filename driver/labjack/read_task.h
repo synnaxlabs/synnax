@@ -13,6 +13,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <limits>
 #include <map>
@@ -22,6 +23,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "absl/log/log.h"
 
 #include "client/cpp/labjack/json.gen.h"
 #include "client/cpp/synnax.h"
@@ -33,6 +36,7 @@
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/errors/errors.h"
+#include "driver/labjack/device/restart.h"
 #include "driver/labjack/labjack.h"
 #include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
@@ -664,6 +668,16 @@ const common::Warning DEFAULT_CALIBRATION_WARNING{
                    "may be inaccurate. Contact LabJack support.",
 };
 
+/// @brief the warning a source reports from a restart of the device until the task
+/// stops.
+const common::Warning DEVICE_RESTARTED_WARNING{
+    .message = "Device restarted",
+    .description = "The device restarted, for example after a power loss, and lost its "
+                   "channel settings. The Driver sent the settings again and dropped "
+                   "the samples read without them. Check the power supply and the "
+                   "cable of the device. Stop the task to clear this warning.",
+};
+
 /// @brief a source that polls the device with one request per sample, on a software
 /// clock. T7 tasks with thermocouples use it, because a T7 cannot stream its CJC
 /// sensors.
@@ -674,9 +688,20 @@ class UnarySource final : public common::Source {
     const std::shared_ptr<device::Manager> devs;
     /// @brief the device, or null while the source holds none.
     std::shared_ptr<device::Device> dev;
+    /// @brief paces the requests and times the readings of the device timer.
+    x::loop::HostClock clock;
     /// @brief regulates the rate of the requests.
     x::loop::Timer timer;
-    /// @brief the registers of each request.
+    /// @brief finds a restart that LJM hides: LJM reconnects by itself, and returns no
+    /// error when no request falls in the outage.
+    device::RestartDetector restarts;
+    /// @brief whether the device has the timer. Old firmware does not.
+    bool timer_readable = true;
+    /// @brief whether the device restarted since the task started.
+    bool restarted = false;
+    /// @brief the registers of each request: those of the config, then the device
+    /// timer. LJM can split a request into packets, so the timer comes last to show a
+    /// restart before any of them.
     std::vector<const char *> registers;
     /// @brief the values of one request, in the order of registers.
     std::vector<double> values;
@@ -684,30 +709,70 @@ class UnarySource final : public common::Source {
     /// virtual.
     const size_t groups;
 
+    /// @brief records a reading of the device timer.
+    /// @param sent the steady time just before the request.
+    /// @returns true if the device restarted since the last reading.
+    bool check_restart(const double ticks, const x::loop::hs_clock::time_point sent) {
+        if (!this->restarts.update({
+                .ticks = static_cast<std::uint32_t>(ticks),
+                .sent = sent,
+                .received = this->clock.steady(),
+            }))
+            return false;
+        LOG(WARNING) << "[labjack] device " << this->cfg.serial << " restarted";
+        this->restarted = true;
+        return true;
+    }
+
+    /// @brief reads the device timer, and finds out whether the device has it.
+    /// @returns an error only when a retry can clear it.
+    x::errors::Error read_timer(const device::Device &d) {
+        double ticks = 0;
+        const auto sent = this->clock.steady();
+        const auto err = d.e_read_name(device::TIMER_REGISTER, &ticks);
+        if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) return err;
+        if (err && this->timer_readable)
+            LOG(WARNING) << "[labjack] cannot detect restarts of device "
+                         << this->cfg.serial << ": " << err;
+        this->timer_readable = !err;
+        if (this->timer_readable) this->check_restart(ticks, sent);
+        return x::errors::NIL;
+    }
+
     /// @brief acquires the device and applies the channel settings. A device that lost
-    /// power also lost its settings, so every connect applies them.
+    /// power also lost its settings, so every connect applies them. The timer is read
+    /// first, so the next read finds a restart that comes after the settings.
     x::errors::Error connect() {
         auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
+        if (const auto timer_err = this->read_timer(*d)) return timer_err;
         if (const auto apply_err = this->cfg.apply(d)) return apply_err;
         this->dev = std::move(d);
-        this->timer = x::loop::Timer(this->cfg.sample_rate);
+        this->timer = this->clock.timer(this->cfg.sample_rate.period());
         return x::errors::NIL;
     }
 
 public:
-    UnarySource(const std::shared_ptr<device::Manager> &devs, ReadTaskConfig cfg):
+    UnarySource(
+        const std::shared_ptr<device::Manager> &devs,
+        ReadTaskConfig cfg,
+        x::loop::HostClock clock = {}
+    ):
         cfg(std::move(cfg)),
         devs(devs),
-        values(this->cfg.registers.size()),
+        clock(std::move(clock)),
+        values(this->cfg.registers.size() + 1),
         groups(this->cfg.writer().time_groups.size()) {
-        this->registers.reserve(this->cfg.registers.size());
+        this->registers.reserve(this->values.size());
         for (const auto &reg: this->cfg.registers)
             this->registers.push_back(reg.c_str());
+        this->registers.push_back(device::TIMER_REGISTER);
     }
 
     /// @brief claims the device and applies the channel settings.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->restarts.reset();
+        this->restarted = false;
         return this->connect();
     }
 
@@ -721,7 +786,8 @@ public:
     }
 
     /// @brief reads samples_per_chan samples. After a temporary error, the source
-    /// releases the device, and the next read claims it again.
+    /// releases the device, and the next read claims it again. After a restart of the
+    /// device, the source drops the samples and applies the channel settings again.
     common::ReadResult
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
@@ -741,10 +807,11 @@ public:
                 t.series.clear();
         for (size_t i = 0; i < this->cfg.samples_per_chan && breaker.running(); ++i) {
             if (!this->timer.wait(breaker).second) res.warning = common::SKEW_WARNING;
+            const auto sent = this->clock.steady();
             const auto start = x::telem::Timestamp::now();
             int err_addr = 0;
             if (res.error = this->dev->e_read_names(
-                    this->registers.size(),
+                    this->registers.size() - (this->timer_readable ? 0 : 1),
                     this->registers.data(),
                     this->values.data(),
                     &err_addr
@@ -756,6 +823,15 @@ public:
                 return res;
             }
             const auto end = x::telem::Timestamp::now();
+            if (this->timer_readable &&
+                this->check_restart(this->values.back(), sent)) {
+                res.error = this->cfg.apply(this->dev);
+                if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
+                    this->dev.reset();
+                res.warning = DEVICE_RESTARTED_WARNING;
+                fr.clear();
+                return res;
+            }
             if (res.error = this->cfg.convert_thermocouples(
                     *this->dev,
                     this->values.data(),
@@ -771,6 +847,8 @@ public:
                 for (auto &t: *fr.times)
                     t.series.write(x::telem::Timestamp(end - (end - start) / 2));
         }
+        if (res.warning.empty() && this->restarted)
+            res.warning = DEVICE_RESTARTED_WARNING;
         if (res.warning.empty() && this->dev->calibration_invalid())
             res.warning = DEFAULT_CALIBRATION_WARNING;
         if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();

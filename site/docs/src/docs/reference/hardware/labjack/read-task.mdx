@@ -35,6 +35,10 @@ A task streams: the device samples the inputs on its own clock. A T7 task with
 thermocouple channels polls instead: the Driver reads one sample of each channel at a
 time, on its own clock. See [timing](/reference/hardware/tasks#timing).
 
+When a T7 restarts during a polling task, the Driver sends the channel settings to it
+again. The Driver writes no value for the samples that it read without those settings.
+This needs T7 firmware 1.0071 or later.
+
 A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
 1.0038 or later and LJM 1.2304 or later.
 
@@ -274,6 +278,22 @@ value for a skipped sample.
 <Problem.Fix>
 
 Lower the **Sample rate**, or check the USB cable or the network.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Device restarted"}>
+<Problem.Cause>
+
+The T7 of a polling task restarted, for example after a power loss, and lost its channel
+settings. The Driver sent the settings again, and the task continues to record data. The
+warning shows until the task stops.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the power supply and the cable of the device. To clear the warning, stop the task
+and start it again.
 
 </Problem.Fix>
 </Problem.Item>

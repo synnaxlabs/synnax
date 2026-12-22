@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -18,6 +19,8 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/loop/loop.h"
+#include "x/cpp/loop/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -962,6 +965,178 @@ TEST_F(SourceClaimTest, testUnarySourceClearsFrameOnTemporaryError) {
     ASSERT_OCCURRED_AS(read_once(source, fr).error, ljm::UNREACHABLE);
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source.stop());
+}
+
+/// @brief a polled task on a device that can restart while no request runs, on a fake
+/// clock.
+class DeviceRestartTest : public SourceClaimTest {
+protected:
+    const x::loop::HostClock clock = x::loop::fake_clock();
+    const std::shared_ptr<device::Mock> mock = std::make_shared<device::Mock>();
+    x::telem::Frame fr{0};
+    /// @brief when the timer of the device started.
+    x::loop::hs_clock::time_point booted = this->clock.steady();
+    /// @brief the number of settings that one apply writes.
+    size_t settings = 0;
+
+    /// @brief starts a source on a device that has been up for uptime.
+    std::unique_ptr<UnarySource> start(const x::telem::TimeSpan uptime) {
+        this->parse_config(false);
+        this->clock.sleep(uptime);
+        this->mock->read_values = {{"AIN0", 1.5}};
+        this->mock->timer_ticks = [this] {
+            const auto up = x::telem::TimeSpan(this->clock.steady() - this->booted);
+            return static_cast<std::uint32_t>(
+                up.nanoseconds() / device::TIMER_TICK.nanoseconds()
+            );
+        };
+        this->devs->dev = this->mock;
+        auto source = std::make_unique<UnarySource>(
+            this->devs,
+            std::move(*this->cfg),
+            this->clock
+        );
+        EXPECT_NIL(source->start("start_cmd", this->cancel));
+        this->settings = this->mock->write_count();
+        EXPECT_GT(this->settings, 0);
+        return source;
+    }
+
+    /// @brief restarts the device, and lets gap pass after its timer starts.
+    void restart_device(const x::telem::TimeSpan gap) {
+        this->clock.sleep(600 * x::telem::MILLISECOND);
+        this->booted = this->clock.steady();
+        this->clock.sleep(gap);
+    }
+
+    /// @brief expects a read that writes both samples of a stream period.
+    common::ReadResult expect_samples(UnarySource &source) {
+        this->fr.clear();
+        auto res = read_once(source, this->fr);
+        EXPECT_NIL(res.error);
+        EXPECT_EQ(this->fr.size(), 1);
+        if (!this->fr.empty()) EXPECT_EQ(this->fr.series->at(0).size(), 2);
+        return res;
+    }
+
+    /// @brief expects a read that finds the restart: it writes no samples and sends the
+    /// settings again. Later reads write samples, and warn until the task stops.
+    void expect_recovers(UnarySource &source) {
+        this->fr.clear();
+        const auto res = read_once(source, this->fr);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(this->fr.empty());
+        EXPECT_EQ(res.warning.message, "Device restarted");
+        EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+        for (int i = 0; i < 2; ++i)
+            EXPECT_EQ(this->expect_samples(source).warning.message, "Device restarted");
+        EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+        EXPECT_EQ(this->devs->acquire_call_count, 1);
+    }
+};
+
+/// @brief it should apply the settings again, and drop the samples read without them,
+/// when the timer of the device falls back with no read error.
+TEST_F(DeviceRestartTest, testLowerCount) {
+    const auto source = this->start(x::telem::HOUR);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should find a restart after which the timer already passed its old count.
+TEST_F(DeviceRestartTest, testCountPassedTheOldOne) {
+    const auto source = this->start(2 * x::telem::SECOND);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    const auto before = this->mock->timer_ticks();
+    this->restart_device(x::telem::MINUTE);
+    ASSERT_GT(this->mock->timer_ticks(), before);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should write the samples and apply no settings after a long gap with no
+/// restart.
+TEST_F(DeviceRestartTest, testLongGapIsNoRestart) {
+    const auto source = this->start(2 * x::telem::SECOND);
+    this->expect_samples(*source);
+    this->clock.sleep(24 * x::telem::HOUR);
+    this->expect_samples(*source);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read as before on a device with no timer, and never warn.
+TEST_F(DeviceRestartTest, testUnreadableTimer) {
+    this->mock->timer_error = x::errors::Error(
+        ljm::CRITICAL_ERROR.sub("LJME_OLD_FIRMWARE"),
+        "old firmware"
+    );
+    const auto source = this->start(x::telem::HOUR);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_samples(*source);
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should fail the start with a temporary error of the timer read, so a retry
+/// can still find the timer.
+TEST_F(DeviceRestartTest, testTemporaryTimerError) {
+    const auto source = this->start(x::telem::HOUR);
+    ASSERT_NIL(source->stop());
+    this->mock->timer_error = UNREACHABLE;
+    ASSERT_OCCURRED_AS(source->start("start_cmd", this->cancel), ljm::UNREACHABLE);
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    this->mock->timer_error = x::errors::NIL;
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should warn of a restart that it finds when it claims the device again
+/// after a read error, and apply the settings once.
+TEST_F(DeviceRestartTest, testRestartWithReadError) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->mock->read_errors = {UNREACHABLE};
+    ASSERT_OCCURRED_AS(read_once(*source, this->fr).error, ljm::UNREACHABLE);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_samples(*source);
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
+    EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should clear the warning on the next start.
+TEST_F(DeviceRestartTest, testStartClearsTheWarning) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->expect_recovers(*source);
+    ASSERT_NIL(source->stop());
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    EXPECT_TRUE(this->expect_samples(*source).warning.empty());
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should release the device and write no samples when the settings fail with
+/// a temporary error after a restart, then apply them on the next read.
+TEST_F(DeviceRestartTest, testSettingsFailAfterRestart) {
+    const auto source = this->start(x::telem::HOUR);
+    this->expect_samples(*source);
+    this->restart_device(5 * x::telem::SECOND);
+    this->mock->name_write_errors = {UNREACHABLE};
+    ASSERT_OCCURRED_AS(read_once(*source, this->fr).error, ljm::UNREACHABLE);
+    EXPECT_TRUE(this->fr.empty());
+    EXPECT_EQ(this->mock->write_count(), this->settings);
+    this->expect_samples(*source);
+    EXPECT_EQ(this->expect_samples(*source).warning.message, "Device restarted");
+    EXPECT_EQ(this->mock->write_count(), 2 * this->settings);
+    EXPECT_EQ(this->devs->acquire_call_count, 2);
+    ASSERT_NIL(source->stop());
 }
 
 /// @brief it should return no series with a temporary stream read error, so the
