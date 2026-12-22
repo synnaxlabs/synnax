@@ -216,6 +216,28 @@ class TestOutage:
         assert outage(codeql, [changes, gate], refused)
         assert not outage(codeql, [gate], no_log)
 
+    @pytest.mark.parametrize("conclusion", ["cancelled", None])
+    def test_should_be_true_when_the_analyses_of_codeql_got_no_runner(
+        self, conclusion: str | None
+    ) -> None:
+        jobs = [
+            job("Changes", "success"),
+            {**job("Analyze (go)", conclusion), "runner_id": None},
+            job("CodeQL gate", "failure", "Fail when an analysis did not finish"),
+        ]
+        codeql = run(1, workflow="codeql.yaml")
+        assert outage(codeql, jobs, no_log)
+        real = job("Analyze (rust)", "failure", "Run github/codeql-action/analyze@v4")
+        assert not outage(codeql, [*jobs, real], no_log)
+
+    @pytest.mark.parametrize("step", ["Start Review - Sedosaur", "Start Merge - Hold"])
+    def test_should_be_false_for_a_dispatch_that_must_not_repeat(
+        self, step: str
+    ) -> None:
+        relay = run(1, workflow="relay.pull-request.yaml")
+        assert not outage(relay, [job("Relay", "failure", step)], no_log)
+        assert outage(relay, [job("Relay", "failure", CHECKOUT)], refused)
+
     def test_should_be_false_for_a_run_without_jobs(self) -> None:
         assert not outage(run(1), [], no_log)
 
@@ -405,6 +427,37 @@ class TestSweep:
         assert sweep(api, REPO, [pull(7)], NOW) == ([], [])
         assert [p for p in api.paths if "/jobs?" in p] == ["runs/2/jobs?per_page=100"]
 
+    @pytest.mark.parametrize("path", ["runs/2/jobs", "jobs/2/logs"])
+    @pytest.mark.parametrize("status", [1, TEMPFAIL])
+    def test_should_wait_when_the_last_run_cannot_be_read(
+        self, path: str, status: int
+    ) -> None:
+        late = run(2, workflow="codeql.yaml", updated_at="2026-12-18T20:28:00Z")
+        api = FakeAPI(late, run(1))
+        api.jobs[2] = [job("Changes", "failure", CHECKOUT, id=2)]
+        api.errors = {path: status}
+        reran, _ = sweep(api, REPO, [pull(7)], NOW)
+        assert reran == []
+        assert api.reruns == []
+
+    def test_should_stop_at_a_github_fault_on_an_older_run(self) -> None:
+        late = run(2, workflow="codeql.yaml", updated_at="2026-12-18T20:10:00Z")
+        api = FakeAPI(late, run(1))
+        api.jobs[2] = CUT[:1]
+        api.errors = {"runs/2/jobs": TEMPFAIL}
+        assert sweep(api, REPO, [pull(7)], NOW) == ([], [])
+        assert api.reruns == []
+
+    def test_should_not_repeat_the_relay_jobs_that_passed(self) -> None:
+        api = FakeAPI(run(1, workflow="relay.pull-request.yaml"))
+        api.jobs[1] = [
+            job("Relay review request", "success"),
+            job("Relay pull request", "failure", CHECKOUT),
+            {**job("Recheck child rules", "cancelled"), "runner_id": None},
+        ]
+        assert sweep(api, REPO, [pull(7)], NOW) == ([1], [])
+        assert api.reruns == ["runs/1/rerun-failed-jobs"]
+
     def test_should_not_wait_for_a_real_failure(self) -> None:
         late = run(2, workflow="codeql.yaml", updated_at="2026-12-18T20:29:00Z")
         api = FakeAPI(late, run(1))
@@ -544,7 +597,7 @@ class TestWorkflows:
             for job in self.load(name)["jobs"].values()
             for step in job.get("steps", [])
         ]
-        assert rerun_outage.NEEDS_STEP in steps
+        assert {rerun_outage.NEEDS_STEP, *rerun_outage._NOT_AGAIN} <= set(steps)
         for pattern in rerun_outage._API_STEP.pattern.split("|"):
             assert any(re.match(pattern, step) for step in steps), pattern
 

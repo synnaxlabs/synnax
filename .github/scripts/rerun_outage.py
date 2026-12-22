@@ -23,7 +23,8 @@ true:
 - Each failed job failed because of the outage, or only because another job failed. The
   log of the step that failed decides. A job that timed out, or that got a runner and
   then was cancelled, really failed.
-- The outage is over: it failed no such run in the last QUIET. A rerun during the
+- The outage is over: it failed no such run in the last QUIET, and no request of this
+  sweep meets a fault. A rerun during the
   outage fails again and uses the one rerun. The sweep reads these runs anyway, so the
   signal costs no request, and it comes from the same steps that a rerun repeats.
 - The pull request is open, its head is still the head of the run, it is not in the
@@ -34,9 +35,10 @@ true:
 The merge queue has its own reruns: requeue_stalled.py, pull_unmergeable.py, and
 rerun_merge_group.py. Agent - Requeue runs the agent and Sedosaur jobs again.
 
-A failed request for one run does not stop the other runs: the script then exits with
-status 1 at the end. A GitHub fault that outlasts the retries of gh_api.sh only prints
-a warning, because the next sweep checks the run again. Environment: GH_TOKEN and
+A failed request for one run does not stop the other runs, unless the run ended in the
+last QUIET: the script then exits with status 1 at the end. A GitHub fault that outlasts
+the retries of gh_api.sh ends the sweep with only a warning, because the outage goes on
+and the next sweep checks the runs again. Environment: GH_TOKEN and
 GITHUB_REPOSITORY.
 """
 
@@ -106,6 +108,8 @@ _API_STEP = re.compile(
     r"Start |Relay the review$|Report the |Request a review |Rerun the rules check "
     r"|Turn auto-merge on or off$|Find the results$|List the jobs of the run$|Classify$"
 )
+# These steps start a second review or a second hold when their first dispatch landed.
+_NOT_AGAIN = ("Start Review - Sedosaur", "Start Merge - Hold")
 _GROUP_RUN = "##[group]Run "
 _CHECKOUT = f"{_GROUP_RUN}actions/checkout@"
 _GH_ERROR = "##[error]"
@@ -172,6 +176,10 @@ def _failed(job: Job) -> bool:
     )
 
 
+def _no_runner(job: Job) -> bool:
+    return job["conclusion"] in (None, "cancelled") and not job["runner_id"]
+
+
 def _failed_step(job: Job) -> str | None:
     """Returns the name of the only step of job that failed, or None."""
     names = [s["name"] for s in job["steps"] if s["conclusion"] in FAILED]
@@ -189,6 +197,7 @@ def _can_be_fault(job: Job) -> bool:
     return (
         job["conclusion"] == "failure"
         and step is not None
+        and step not in _NOT_AGAIN
         and bool(_CHECKOUT_STEP.match(step) or _API_STEP.match(step))
     )
 
@@ -233,7 +242,10 @@ def outage(run: Run, jobs: list[Job], log: Callable[[Job], str]) -> bool:
         return False
     failed = [j for j in jobs if _failed(j) and not _follows(j)]
     checks = [j for j in failed if j["name"] not in NOT_CHECKS]
-    if not checks and any(j["name"] == GATE for j in jobs):
+    if not checks and (
+        any(j["name"] == GATE for j in jobs)
+        or (any(map(_follows, jobs)) and any(map(_no_runner, jobs)))
+    ):
         return True
     if not failed or not all(map(_can_be_fault, failed)):
         return False
@@ -349,16 +361,14 @@ def _rerun(api: Api, repo: str, run: Run) -> bool:
         )
         if newest.strip() != str(run["id"]):
             return False
-    # A rerun of only the failed jobs is not known to start a job that never ran.
-    what = "rerun-failed-jobs" if run["ran"] else "rerun"
+    # A rerun of only the failed jobs is not known to start a job that never ran. A
+    # relay gets no whole rerun, since its jobs that passed would dispatch again.
+    whole = WORKFLOWS[path].cancels and not run["ran"]
+    what = "rerun" if whole else "rerun-failed-jobs"
     api(f"repos/{repo}/actions/runs/{run['id']}/{what}", "-X", "POST")
     pulls = ", #".join(map(str, run["pulls"]))
     print(f"Reran {path} run {run['id']} of #{pulls}")
     return True
-
-
-def _fault(what: str) -> None:
-    print(f"::warning::{what}: GitHub fault, the next sweep retries")
 
 
 def sweep(
@@ -366,22 +376,21 @@ def sweep(
 ) -> tuple[list[int], list[int]]:
     """Reruns each outage run of pulls once the outage is over. Returns the IDs of the
     runs it reran and the IDs of the runs for which a request failed. A GitHub fault
-    that outlasts the retries of gh_api.sh only prints a warning, and its run is in
-    neither list. The api argument calls `gh api` with its arguments and returns the
+    that outlasts the retries of gh_api.sh ends the sweep with a warning, and its run is
+    in neither list. The api argument calls `gh api` with its arguments and returns the
     output."""
     created = (now - CREATED).strftime("%Y-%m-%dT%H:%M:%SZ")
     failed: list[int] = []
+    reran: list[int] = []
+    # The jobs whose log the sweep could not read.
+    unread: list[int] = []
 
-    def attempt(run: Run, act: Callable[[Run], bool]) -> bool:
-        try:
-            return act(run)
-        except subprocess.CalledProcessError as e:
-            if e.returncode == TEMPFAIL:
-                _fault(f"run {run['id']}")
-            else:
-                print(f"run {run['id']}: {e}", file=sys.stderr)
-                failed.append(run["id"])
-            return False
+    def report(run: Run, e: subprocess.CalledProcessError) -> None:
+        # A fault shows that the outage goes on, so it ends the sweep.
+        if e.returncode == TEMPFAIL:
+            raise e
+        print(f"run {run['id']}: {e}", file=sys.stderr)
+        failed.append(run["id"])
 
     def stopped(run: Run) -> bool:
         jobs = _rows(
@@ -403,6 +412,7 @@ def sweep(
             if e.returncode == TEMPFAIL:
                 raise
             # GitHub keeps no log for a job whose runner was lost.
+            unread.append(job["id"])
             return ""
 
     try:
@@ -418,21 +428,31 @@ def sweep(
         out: list[Run] = []
         # From the last to end, so an outage that goes on stops the reads at once.
         for run in sorted(found, key=_ended, reverse=True):
-            if not attempt(run, stopped):
-                continue
-            if now - _ended(run) < QUIET:
-                print(f"The outage goes on: it failed run {run['id']} at {_ended(run)}")
-                return [], failed
-            out.append(run)
+            unread.clear()
+            try:
+                stop = stopped(run)
+                known = not unread
+            except subprocess.CalledProcessError as e:
+                report(run, e)
+                stop = known = False
+            # A run that the sweep could not read can show that the outage goes on.
+            if now - _ended(run) < QUIET and (stop or not known):
+                print(f"The outage can go on: run {run['id']} failed at {_ended(run)}")
+                return reran, failed
+            if stop:
+                out.append(run)
         ready = _ready(api, repo, out) if out else []
+        # From the oldest, so the newest event of a pull request acts last.
+        for run in sorted(ready, key=lambda r: r["id"]):
+            try:
+                if _rerun(api, repo, run):
+                    reran.append(run["id"])
+            except subprocess.CalledProcessError as e:
+                report(run, e)
     except subprocess.CalledProcessError as e:
         if e.returncode != TEMPFAIL:
             raise
-        _fault("the list of failed runs")
-        return [], failed
-    # From the oldest, so the newest event of a pull request acts last.
-    ready.sort(key=lambda r: r["id"])
-    reran = [r["id"] for r in ready if attempt(r, lambda r: _rerun(api, repo, r))]
+        print("::warning::GitHub fault, the next sweep checks the runs again")
     return reran, failed
 
 
