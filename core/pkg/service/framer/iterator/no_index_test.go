@@ -93,7 +93,6 @@ var _ = Describe("A channel with no index", func() {
 		layer := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				PointerLogEnabled: new(true),
 				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 					keys := make([]cesium.ChannelKey, n)
 					for i := range keys {

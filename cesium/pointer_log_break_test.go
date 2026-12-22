@@ -134,7 +134,6 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -244,7 +243,6 @@ var _ = Describe("Pointer log breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(logSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),

@@ -117,7 +117,6 @@ func openCompactBench(b *testing.B, gc cesium.GCConfig) *compactBench {
 		b.Context(),
 		"",
 		cesium.WithFS(c.fs),
-		cesium.WithPointerLog(),
 		cesium.WithInstrumentation(alamos.New("bench")),
 		cesium.WithGCConfig(gc),
 	); err != nil {

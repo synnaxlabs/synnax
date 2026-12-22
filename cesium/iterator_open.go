@@ -44,17 +44,16 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			chunkSize: db.chunkSize,
 			ins:       db.Instrumentation,
 			guard:     &db.guard,
+			db:        db,
+			deletes:   db.deletes.Load(),
+			bounds:    cfg.Bounds,
+			late: unary.IteratorConfig{
+				AutoChunkSize: cfg.AutoChunkSize,
+				Reduction:     cfg.Reduction,
+				Cache:         cache,
+			},
 		}
 	)
-	if db.engine != nil {
-		it.db, it.deletes = db, db.deletes.Load()
-		it.bounds = cfg.Bounds
-		it.late = unary.IteratorConfig{
-			AutoChunkSize: cfg.AutoChunkSize,
-			Reduction:     cfg.Reduction,
-			Cache:         cache,
-		}
-	}
 	if len(cfg.Timed) > 0 {
 		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
 		it.stamps = unary.NewStampCache()
@@ -77,9 +76,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
-	if db.engine != nil {
-		it.view = newLogView(db.engine, db.Instrumentation, len(cfg.Channels))
-	}
+	it.view = newLogView(db.engine, db.Instrumentation, len(cfg.Channels))
 	for _, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
@@ -89,32 +86,20 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Timed:         it.timed.Contains(key),
 			Stamps:        it.stamps,
 		}
-		if db.engine != nil {
-			// The clock of the newest segment is the first index of the key. A key
-			// with no segment, or whose newest segment only a part holds, reads
-			// nothing until Iterator.take opens it.
-			r, clock, parted := db.readsAt(key)
-			if r == nil {
-				it.untaken = it.untaken || parted
-				it.pending = append(it.pending, key)
-				continue
-			}
-			iter, iterErr := it.openLog(key, clock, ucfg)
-			if iterErr != nil {
-				return nil, iterErr
-			}
-			internal = append(internal, iter)
+		// The clock of the newest segment is the first index of the key. A key with no
+		// segment, or whose newest segment only a part holds, reads nothing until
+		// Iterator.take opens it.
+		r, clock, parted := db.readsAt(key)
+		if r == nil {
+			it.untaken = it.untaken || parted
+			it.pending = append(it.pending, key)
 			continue
 		}
-		uDB, ok := db.mu.dbs.unary[key]
-		if !ok {
-			return nil, db.noChannelError(key)
+		iter, iterErr := it.openLog(key, clock, ucfg)
+		if iterErr != nil {
+			return nil, iterErr
 		}
-		u, err := uDB.OpenIterator(ucfg)
-		if err != nil {
-			return nil, err
-		}
-		internal = append(internal, u)
+		internal = append(internal, iter)
 	}
 	if len(it.pending) > 0 {
 		if err = unary.CheckIteratorConfig(it.late); err != nil {
@@ -143,9 +128,8 @@ func validateTimed(cfg IteratorConfig) error {
 	return nil
 }
 
-// openLog opens the iterator of key on the pointer log layout, in the view of i, with
-// clock, the clock of its newest segment, and the Reads that readsAt gave key. The
-// caller holds db.mu.
+// openLog opens the iterator of key in the view of i, with clock, the clock of its
+// newest segment, and the Reads that readsAt gave key. The caller holds db.mu.
 func (i *Iterator) openLog(
 	key, clock ChannelKey,
 	cfg unary.IteratorConfig,

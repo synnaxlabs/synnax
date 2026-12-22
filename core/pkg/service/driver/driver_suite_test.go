@@ -97,10 +97,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(hookedDB.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{
 		Storage: &storage.Layer{
-			KV:                hookedKV,
-			TS:                st.TS,
-			Gorp:              hookedDB,
-			PointerLogEnabled: true,
+			KV:   hookedKV,
+			TS:   st.TS,
+			Gorp: hookedDB,
 		},
 	})
 	clocks.Bind(node.Channel)

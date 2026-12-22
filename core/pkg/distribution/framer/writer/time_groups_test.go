@@ -1059,41 +1059,6 @@ var _ = Describe("Time groups", func() {
 			))
 		})
 
-		DescribeTable("Should fail an open that declares time on the old storage "+
-			"layout", func(
-			ctx SpecContext,
-			declare func(idx, d channel.Key) writer.Config,
-			field string,
-		) {
-			old := openTestDB(ctx, fs.NewMem(), false)
-			idx, d := old.createIndexed(ctx, telem.Int64T)
-			cfg := declare(channel.Key(idx), channel.Key(d))
-			cfg.ControlSubject = testSubject
-			Expect(old.svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					field+": the Core's storage layout does not take declared time",
-				)),
-			))
-		},
-			Entry("time groups", func(idx, d channel.Key) writer.Config {
-				return writer.Config{
-					Keys:       channel.Keys{idx, d},
-					TimeGroups: []channel.Keys{{d}},
-				}
-			}, "time_groups"),
-			Entry("arrival_timed", func(_, d channel.Key) writer.Config {
-				return writer.Config{Keys: channel.Keys{d}, ArrivalTimed: new(true)}
-			}, "arrival_timed"),
-			Entry("time_of", func(idx, d channel.Key) writer.Config {
-				return writer.Config{
-					Keys:   channel.Keys{d},
-					TimeOf: idx,
-					Start:  10 * telem.SecondTS,
-				}
-			}, "time_of"),
-		)
-
 		It("Should return one clock per group, in the order of the groups", func() {
 			cfg := writer.Config{TimeGroups: []channel.Keys{{b}, {a}}}
 			indexOf := map[channel.Key]channel.Key{a: i1, b: i2}

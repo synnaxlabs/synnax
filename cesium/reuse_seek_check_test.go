@@ -68,11 +68,9 @@ var _ = Describe("Reused iterator seek", func() {
 			Expect(iter.SeekGE(ctx, 25*telem.SecondTS)).To(BeFalse())
 			Expect(closed(iter, iter.Prev(ctx, span))).To(Equal(want))
 		},
-		Entry("on a fresh iterator on the old layout", nil, false),
-		Entry("on a reused iterator on the old layout", nil, true),
 		Entry("on a fresh iterator on the pointer log",
-			[]cesium.Option{cesium.WithPointerLog()}, false),
+			nil, false),
 		Entry("on a reused iterator on the pointer log",
-			[]cesium.Option{cesium.WithPointerLog()}, true),
+			nil, true),
 	)
 })

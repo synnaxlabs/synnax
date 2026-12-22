@@ -4838,6 +4838,41 @@ var _ = Describe("Collection type aliases and maps", func() {
 		)
 	})
 
+	It("Should keep the validator of an extending struct with no own fields", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64
+				stream_rate float64
+				channels    float64[]
+			}
+
+			Cfg struct extends Base {
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+
+			Doc struct extends Base {
+				@doc value "is a config."
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").
+			ToContain(
+				"class Cfg(Base):\n"+
+					`    @model_validator(mode="after")`+"\n"+
+					"    def _check_max_samples_per_read(self) -> Self:",
+				"class Doc(Base):\n"+
+					`    """Is a config.`+"\n"+
+					`    """`+"\n\n"+
+					`    @model_validator(mode="after")`,
+			).
+			ToNotContain("    pass")
+	})
+
 	It(
 		"Should not emit model_rebuild() for a struct with no forward reference",
 		func() {
