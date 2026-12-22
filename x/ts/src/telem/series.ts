@@ -968,9 +968,7 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   binarySearch(value: numeric.Value): number {
     // A NaN sample orders after every value. A bigint sample becomes a number when the
-    // value is one, so a timestamp past 2^53 matches the number it rounds to. Babel
-    // prints `(x as T) < y` without its parentheses, and the Console build then reads
-    // `T < y` as type arguments.
+    // value is one, so a timestamp past 2^53 matches the number it rounds to.
     return array.partitionPoint(this.length, (i) => {
       let sample = this.at(i, true) as numeric.Value;
       if (typeof sample === "bigint" && typeof value === "number")
