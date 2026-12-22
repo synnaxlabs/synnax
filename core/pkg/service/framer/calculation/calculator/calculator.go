@@ -551,7 +551,7 @@ func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 		if s.Clock == 0 {
 			continue
 		}
-		if clock := c.cfg.TimeKeys.clockOf(s.Clock); clock != c.timeClock {
+		if clock := s.Clock; clock != c.timeClock {
 			c.timeClock = clock
 			c.moveTimeKey(graph)
 			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), c.timeKey)
