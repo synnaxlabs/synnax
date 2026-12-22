@@ -376,7 +376,13 @@ func (n *joinNode) load(ctx node.Context, at telem.TimeStamp) {
 		count = join.LookBack
 	}
 	for _, i := range n.loads {
-		parts, err := n.cfg.Load(ctx, i, at, n.firsts[i], count)
+		parts, err := n.cfg.Load(
+			ctx,
+			i,
+			at,
+			map[bool]telem.TimeStamp{true: telem.TimeStampMax, false: n.firsts[i]}[n.cfg.Live],
+			count,
+		)
 		for k := 0; err == nil && k < len(parts); k++ {
 			// The store gives the channel's type, and an Arc reads some, such as JSON,
 			// as strings.
