@@ -54,8 +54,6 @@ type (
 	Streamer                = streamer.Streamer
 )
 
-const StreamerResponseBufferSize = streamer.ResponseBufferSize
-
 const (
 	IteratorResponseVariantAck     = iterator.ResponseVariantAck
 	IteratorResponseVariantData    = iterator.ResponseVariantData
@@ -191,6 +189,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
+		DB:              cfg.DB,
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,

@@ -851,10 +851,7 @@ type (
 	StreamerStream   = freighter.ServerStream[StreamerRequest, StreamerResponse]
 )
 
-const (
-	streamingRequestBufferSize  = 5
-	streamingResponseBufferSize = framer.StreamerResponseBufferSize
-)
+const streamingRequestBufferSize = 5
 
 func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	sCtx, cancel := signal.WithCancel(
@@ -905,12 +902,9 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		framerStreamerAddr,
 		streamingRequestBufferSize,
 	)
-	pipe.MustConnect[StreamerResponse](
-		framerStreamerAddr,
-		recordFilterAddr,
-		streamingResponseBufferSize,
-	)
-	// The streamer link holds the buffer. The filter adds at most two responses.
+	// The streamer holds the buffer, so that it can drop the video of a slow client.
+	// The links and the filter add at most three responses.
+	pipe.MustConnect[StreamerResponse](framerStreamerAddr, recordFilterAddr, 1)
 	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
