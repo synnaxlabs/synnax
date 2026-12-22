@@ -194,6 +194,19 @@ var _ = Describe("Paths", func() {
 			Entry("a member of a member", "s1.inner"),
 		)
 
+		It("Should resolve a member of a second name for the parameter to the "+
+			"parameter", func(ctx SpecContext) {
+			hf := body.FindChild("hf")
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name:   "h",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Origin: hf,
+			}))
+			Expect(body.ResolveName(ctx, parser.Name{Head: "h", Tail: "s1"})).
+				To(BeIdenticalTo(hf))
+		})
+
 		It(
 			"Should fail a member of the parameter that is also a channel path",
 			func(ctx SpecContext) {
@@ -210,28 +223,42 @@ var _ = Describe("Paths", func() {
 	})
 
 	Context("With a variable that names a copy of a body", func() {
+		body := func(name, source string) *symbol.Symbol {
+			item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
+			if stage := item.StageDeclaration(); stage != nil {
+				return &symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindStage,
+					AST:  stage,
+				}
+			}
+			return &symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindSequence,
+				AST:  item.SequenceDeclaration(),
+			}
+		}
+		// holder returns a sequence with the variable v of fill and a parameter.
+		holder := func(ctx SpecContext) *symbol.Symbol {
+			return body("holder", "sequence holder(target stage) {\n}").AddChild(
+				&symbol.Symbol{
+					Name: "target",
+					Kind: symbol.KindInput,
+					Type: types.Stage(),
+				},
+				&symbol.Symbol{
+					Name:   "v",
+					Kind:   symbol.KindVariable,
+					Target: MustSucceed(root.Resolve(ctx, "a")).Target,
+				},
+			)
+		}
 		BeforeEach(func(ctx SpecContext) {
 			channels.StaticResolver = append(
 				channels.StaticResolver,
 				pathChannel("a.shared", 5),
 				pathChannel("a.pt_01", 6),
 			)
-			body := func(name, source string) *symbol.Symbol {
-				GinkgoHelper()
-				item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
-				if stage := item.StageDeclaration(); stage != nil {
-					return &symbol.Symbol{
-						Name: name,
-						Kind: symbol.KindStage,
-						AST:  stage,
-					}
-				}
-				return &symbol.Symbol{
-					Name: name,
-					Kind: symbol.KindSequence,
-					AST:  item.SequenceDeclaration(),
-				}
-			}
 			inner := body("inner", "sequence inner() {}")
 			inner.AddChild(body("low", "stage low() {}"))
 			open := body("open", "stage open() {}")
@@ -303,7 +330,7 @@ var _ = Describe("Paths", func() {
 		)
 
 		Describe("BodyMembers", func() {
-			It("Should return only the named stages and sequences of a body", func(
+			It("Should return the named stages and sequences of a body", func(
 				ctx SpecContext,
 			) {
 				fill := MustSucceed(root.Resolve(ctx, "a")).Target
@@ -320,6 +347,14 @@ var _ = Describe("Paths", func() {
 			) {
 				fill := MustSucceed(root.Resolve(ctx, "a")).Target
 				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
+			})
+
+			It("Should return a variable of a stage or sequence and no parameter", func(
+				ctx SpecContext,
+			) {
+				Expect(holder(ctx).BodyMembers()).To(HaveExactElements(
+					HaveField("Name", "v"),
+				))
 			})
 		})
 
@@ -343,6 +378,22 @@ var _ = Describe("Paths", func() {
 				Entry("a missing member of a member", "open.nope"),
 				Entry("a variable of the body", "count"),
 			)
+
+			DescribeTable("Should return a member of another kind",
+				func(ctx SpecContext, path, name string) {
+					Expect(holder(ctx).BodyMember(path)).To(HaveField("Name", name))
+				},
+				Entry("a variable that names a copy", "v", "v"),
+				Entry("a member of the body of a variable", "v.open.inner", "inner"),
+			)
+
+			DescribeTable("Should return nil for a path with no member",
+				func(ctx SpecContext, path string) {
+					Expect(holder(ctx).BodyMember(path)).To(BeNil())
+				},
+				Entry("a parameter", "target"),
+				Entry("a missing member of the body of a variable", "v.nope"),
+			)
 		})
 
 		Describe("StageHolder", func() {
@@ -356,6 +407,15 @@ var _ = Describe("Paths", func() {
 				Entry("a member of a stage", "open.inner"),
 				Entry("a member two levels into a stage", "open.inner.low"),
 			)
+
+			It("Should go through a variable to the first stage of its body", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				stage, to := holder(ctx).StageHolder("v.open.inner")
+				Expect(stage).To(BeIdenticalTo(fill.FindChild("open")))
+				Expect(to).To(Equal("v.open"))
+			})
 
 			It("Should return a body that is a stage with an empty path", func(
 				ctx SpecContext,

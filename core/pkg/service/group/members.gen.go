@@ -50,5 +50,6 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeTable:           {scope: resource.TypeProject},
 	resource.TypeTCPServer:       {scope: resource.TypeDevice, pinned: true},
 	resource.TypeUDPSocket:       {scope: resource.TypeDevice, pinned: true},
+	resource.TypeVideo:           {scope: resource.TypeProject},
 	resource.TypeWebsocketServer: {scope: resource.TypeDevice, pinned: true},
 }

@@ -46,6 +46,7 @@ export const MEMBER_RULES = {
   table: { scope: "project", pinned: false },
   tcp_server: { scope: "device", pinned: true },
   udp_socket: { scope: "device", pinned: true },
+  video: { scope: "project", pinned: false },
   websocket_server: { scope: "device", pinned: true },
 } as const satisfies Partial<Record<resource.Type, MemberRule>>;
 

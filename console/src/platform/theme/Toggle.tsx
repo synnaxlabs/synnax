@@ -7,30 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Dispatch } from "@reduxjs/toolkit";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
-import { useDispatch } from "react-redux";
 
-import { Theme } from "@/session/theme";
+import { useToggle } from "@/platform/theme/useToggle";
 
 export interface ToggleProps extends Omit<Button.ButtonProps, "onClick" | "children"> {}
 
 /** Icon-only button that flips the color theme opposite the effective one. */
 export const Toggle = (props: ToggleProps): ReactElement => {
-  const dark = Theming.use().key === Theming.SYNNAX_DARK.key;
-  const dispatch = useDispatch<Dispatch<Theme.Action>>();
-  const next = dark ? "light" : "dark";
+  const { next, toggle } = useToggle();
   return (
     <Button.Button
       variant="text"
       tooltip={`Switch to ${next} theme`}
-      onClick={() => dispatch(Theme.set(next))}
+      onClick={toggle}
       {...props}
     >
-      {dark ? <Icon.LightMode /> : <Icon.DarkMode />}
+      {next === "light" ? <Icon.LightMode /> : <Icon.DarkMode />}
     </Button.Button>
   );
 };

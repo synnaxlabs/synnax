@@ -133,6 +133,9 @@ Type enum {
     websocket_server = "websocket_server" {
         @doc value "identifies a WebSocket server."
     }
+    video            = "video" {
+        @doc value "identifies a video view."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers

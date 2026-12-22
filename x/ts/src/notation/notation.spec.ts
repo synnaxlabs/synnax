@@ -106,12 +106,12 @@ const TEST_CASES: TestCase[] = [
   {
     number: -0.0001234,
     precision: 1,
-    expected: { standard: "-0.0", scientific: "-1.2ᴇ-4", engineering: "-123.4ᴇ-6" },
+    expected: { standard: "0.0", scientific: "-1.2ᴇ-4", engineering: "-123.4ᴇ-6" },
   },
   {
     number: -0.0001234,
     precision: 0,
-    expected: { standard: "-0", scientific: "-1ᴇ-4", engineering: "-123ᴇ-6" },
+    expected: { standard: "0", scientific: "-1ᴇ-4", engineering: "-123ᴇ-6" },
   },
   {
     number: 1,

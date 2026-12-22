@@ -64,6 +64,7 @@ enum Type {
   TYPE_CAN_BUS = 44;
   TYPE_CALCULATION = 45;
   TYPE_WEBSOCKET_SERVER = 46;
+  TYPE_VIDEO = 47;
 }
 
 // ID is a unique identifier for a Resource. An example:

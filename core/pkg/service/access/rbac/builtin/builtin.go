@@ -53,6 +53,7 @@ func Roles() []Role {
 var allObjects = []resource.ID{
 	{Type: resource.TypeLabel},
 	{Type: resource.TypeLog},
+	{Type: resource.TypeVideo},
 	{Type: resource.TypeNode},
 	{Type: resource.TypeChannel},
 	{Type: resource.TypeGroup},
@@ -133,6 +134,7 @@ var (
 			Objects: []resource.ID{
 				{Type: resource.TypeLabel},
 				{Type: resource.TypeLog},
+				{Type: resource.TypeVideo},
 				{Type: resource.TypeNode},
 				{Type: resource.TypeChannel},
 				{Type: resource.TypeGroup},
@@ -253,6 +255,14 @@ var (
 			Role:     driverKey,
 			Name:     "Driver ICD View Access",
 			Objects:  []resource.ID{{Type: resource.TypeICD}},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("05456004-502b-4cbe-a7aa-54b2160c5ce7"),
+			Role:     driverKey,
+			Name:     "Driver Enumeration View Access",
+			Objects:  []resource.ID{{Type: resource.TypeEnumeration}},
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},
