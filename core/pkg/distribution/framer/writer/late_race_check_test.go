@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,19 +27,39 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Check: a write while another writer takes control", func() {
-	DescribeTable("Should not fail because the other writer held a channel",
-		func(ctx SpecContext, skips, writes bool) {
+var _ = Describe("Check: a write while other writers take control", func() {
+	DescribeTable("Should not fail because another writer held a channel",
+		func(ctx SpecContext, skips, writes bool, takers int) {
 			const (
-				tries  = 200
+				tries  = 100
 				frames = 150
 			)
 			var (
-				held, others, opens, went int
-				first                     string
+				opens, went, stopped int
+				mu                   sync.Mutex
+				counts               = map[string]int{}
+				first                = map[string]string{}
 			)
+			// count counts err by who got it and by its kind.
+			count := func(who string, err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				kind := "other"
+				if errors.Is(err, control.ErrHeld) {
+					kind = "held"
+				} else if errors.Is(err, validate.ErrValidation) {
+					kind = "validation"
+				} else if errors.Is(err, control.ErrUnauthorized) {
+					kind = "unauthorized"
+				}
+				who += " " + kind
+				if counts[who]++; counts[who] == 1 {
+					first[who] = err.Error()
+				}
+			}
 			for range tries {
 				db := mustOpenLogDBOnFS(ctx, fs.NewMem())
 				clock := GenerateChannelKey()
@@ -74,74 +95,89 @@ var _ = Describe("Check: a write while another writer takes control", func() {
 					}
 					return frame.NewMulti(keys, series)
 				}
-				arc := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-					ControlSubject: testSubject,
-					Keys:           keys,
-					Authorities:    []control.Authority{100},
-				}))
-				done := make(chan error, 1)
-				go func() {
-					var err error
-					for i := 0; i < frames && err == nil; i++ {
-						_, err = arc.Write(of(keys, stamps.Add(8)-8, 8))
-					}
-					done <- err
-				}()
-				var err error
-				for open := true; open; {
-					select {
-					case err = <-done:
-						open = false
-						continue
-					default:
-					}
-					otherKeys := [...]channel.Keys{keys, keys[:2], keys[2:]}[opens%3]
-					opens++
-					name := fmt.Sprintf("other %d", opens)
-					start := stamps.Add(2) - 2
-					w, oErr := db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-						ControlSubject: control.Subject{Key: name, Name: name},
-						Keys:           otherKeys,
-						Start:          telem.TimeStamp(start) * telem.SecondTS,
-						Authorities:    []control.Authority{200},
-					})
-					if oErr != nil {
-						continue
-					}
-					if writes && len(otherKeys) > 1 {
-						if _, oErr = w.Write(of(otherKeys, start, 2)); oErr != nil {
-							others++
+				arc := MustSucceed(
+					db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+						ControlSubject: testSubject,
+						Keys:           keys,
+						Authorities:    []control.Authority{100},
+					}),
+				)
+				var (
+					done atomic.Bool
+					wg   sync.WaitGroup
+				)
+				for taker := range takers {
+					wg.Go(func() {
+						for i := 0; !done.Load(); i++ {
+							otherKeys := [...]channel.Keys{
+								keys, keys[:2], keys[2:],
+							}[(i+taker)%3]
+							name := fmt.Sprintf("other %d %d", taker, i)
+							start := stamps.Add(2) - 2
+							w, err := db.svc.Open(
+								context.WithoutCancel(ctx),
+								writer.Config{
+									ControlSubject: control.Subject{
+										Key: name, Name: name,
+									},
+									Keys:  otherKeys,
+									Start: telem.TimeStamp(start) * telem.SecondTS,
+									Authorities: []control.Authority{
+										control.Authority(200 + taker),
+									},
+								},
+							)
+							if err != nil {
+								count("open", err)
+								continue
+							}
+							mu.Lock()
+							opens++
+							mu.Unlock()
+							if writes && len(otherKeys) > 1 {
+								_, err = w.Write(of(otherKeys, start, 2))
+							}
+							if err != nil {
+								count("taker", err)
+							}
+							if cErr := w.Close(); cErr != nil && err == nil {
+								count("taker close", cErr)
+							}
 						}
-					}
-					if oErr = w.Close(); oErr != nil {
-						others++
-					}
+					})
 				}
-				switch {
-				case errors.Is(err, control.ErrHeld):
-					held++
-					if first == "" {
-						first = err.Error()
-					}
+				var err error
+				for i := 0; i < frames && err == nil; i++ {
+					_, err = arc.Write(of(keys, stamps.Add(8)-8, 8))
+				}
+				done.Store(true)
+				wg.Wait()
+				if err != nil {
+					count("arc", err)
+					stopped++
 					if _, err = arc.Write(of(keys, stamps.Add(8)-8, 8)); err == nil {
 						went++
 					}
-				case err != nil:
-					others++
 				}
 				if cErr := arc.Close(); cErr != nil && err == nil {
-					others++
+					count("arc close", cErr)
 				}
 			}
-			GinkgoWriter.Printf("\nheld %d\n", held)
 			fmt.Printf(
-				"\nskips %t, writes %t: %d tries, %d opens, held %d, went on %d, "+
-					"other errors %d\n%s\n",
-				skips, writes, tries, opens, held, went, others, first,
+				"\nskips %t, writes %t, takers %d: %d tries, %d opens, "+
+					"%d stopped, %d went on, %v\n",
+				skips, writes, takers, tries, opens, stopped, went, counts,
 			)
-			Expect(held).To(BeZero(), first)
+			for who, text := range first {
+				fmt.Printf("  first %s: %s\n", who, text)
+			}
+			Expect(counts).ToNot(HaveKey(HaveSuffix("held")), "%v", first)
+			if skips {
+				Expect(stopped).To(BeZero(), "%v", first)
+			}
 		},
-		Entry("without the option, the other writes nothing", false, false),
-		Entry("without the option, the other writes", false, true),
+		Entry("without the option, one takes and writes", false, true, 1),
+		Entry("without the option, two take and write", false, true, 2),
+		Entry("without the option, three take and write nothing", false, false, 3),
 	)
 })
