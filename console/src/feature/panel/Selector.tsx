@@ -54,11 +54,12 @@ import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 const DELETE_DESCRIPTION =
-  "This deletes only the layout, not the components in it. This action cannot be undone.";
+  "This deletes only the layout, not the components in it. " +
+  "This action cannot be undone.";
 
 // A view tab, such as Settings or an explorer, opens again from its button or a command.
-// A draft of only view tabs holds nothing to lose, so it goes with no prompt, as it does
-// when its last tab closes.
+// A draft of only view tabs holds nothing to lose, so it goes with no prompt, as it
+// does when its last tab closes.
 const isDisposable = ({ owner, root }: panel.Panel): boolean =>
   owner != null && panel.tabs(root).every(({ variant }) => variant === "view");
 
