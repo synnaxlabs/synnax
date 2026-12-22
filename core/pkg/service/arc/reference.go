@@ -142,8 +142,6 @@ type NodeInput struct {
 	Param string
 	// Channel is the channel that the input holds.
 	Channel channel.Key
-	// Writes is true when the node can write to the channel.
-	Writes bool
 }
 
 // NodeInputs returns each input of a graph node in src that holds a channel, in the
@@ -167,7 +165,6 @@ func (s *Service) NodeInputs(src Source) []NodeInput {
 				Type:    called,
 				Param:   p.Name,
 				Channel: channel.Key(k),
-				Writes:  canWrite(p),
 			})
 		},
 	)

@@ -373,8 +373,7 @@ func (w Writer) heal(
 
 // Retarget moves the holders of each channel in moves, through the references that only
 // accepts, onto the channel that moves maps it to, with opts. It deletes no channel,
-// and
-// a holder that does not move stays as it is. Retarget returns an error when only
+// and a holder that does not move stays as it is. Retarget returns an error when only
 // accepts a reference that cannot move its holders.
 func (w Writer) Retarget(
 	ctx context.Context,

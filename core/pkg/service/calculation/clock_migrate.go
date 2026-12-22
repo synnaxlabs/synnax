@@ -16,8 +16,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,8 +33,7 @@ import (
 )
 
 // textReferences are the references of the holders that name a channel in text or in a
-// graph. The migration of that text moves or reports them, so ClockMigration does
-// neither.
+// graph, which TimeUses lists by place.
 var textReferences = set.New(
 	gorp.ReferenceID{Table: string(resource.TypeArc), Name: "reads"},
 	gorp.ReferenceID{Table: string(resource.TypeArc), Name: "writes"},
@@ -47,28 +50,79 @@ type HolderName func(
 	holder gorp.Target,
 ) (string, error)
 
-// ClockMigration returns the migration that removes the index that a v0.62 Core gave
-// each calculated channel, its virtual <name>_time channel, and clears the index of
-// the output. Each record that holds the removed index, through a reference that
-// movable accepts, moves onto the clock of the calculation: the index of the stored
-// channel at the end of its chain of primary inputs. A calculation with no such clock
-// moves no record. Every other record keeps the removed channel or loses it by the
-// delete rule of its reference. An index that a record refuses to lose stays for that
-// record alone, and times no output. An index that also times a channel that no
-// calculation writes stays with every record that holds it. One warning status lists,
-// by the words of name, each record that keeps, loses, or is deleted with a removed
-// channel, and each index that stays with every record that stays on it.
-// ClockMigration does not move or list the text of an Arc or a calculation, so it runs
-// after the migration that does. It reads the tables of every record that holds a
+// TimeUse is one place where a text names a time channel that a v0.62 Core gave a
+// calculated channel, or where a graph node input holds it.
+type TimeUse struct {
+	// Holder is the record of the text or the graph.
+	Holder gorp.Target
+	// Name is the name of the record, and Record that name after the kind of record.
+	Name, Record string
+	// At says where in the record the place is, such as "at line 2, column 5".
+	At string
+	// Starts names each task that starts the record with no person.
+	Starts []string
+}
+
+// TimeUses holds the places that use each time channel, by its key.
+type TimeUses map[channel.Key][]TimeUse
+
+// ClockMigrationConfig is the configuration of ClockMigration. Every field is required.
+type ClockMigrationConfig struct {
+	// Status writes what the migration tells a person.
+	Status *status.Service
+	// Name names the records in those statuses.
+	Name HolderName
+	// Uses holds each place that uses a time channel by name in text or in a graph. An
+	// earlier migration of the same transaction fills it.
+	Uses TimeUses
+	// Views are the references of the records that only show a channel to a person.
+	Views set.Set[gorp.ReferenceID]
+	// Stream is the reference by which a stream to another product lists the channels
+	// that it sends.
+	Stream gorp.ReferenceID
+	// Unlist takes a channel out of the list of the stream holder.
+	Unlist func(
+		ctx context.Context,
+		tx gorp.Tx,
+		holder gorp.Target,
+		ch channel.Key,
+	) error
+}
+
+// notUses are the references, other than those of ClockMigrationConfig, that hold a
+// time channel without using its samples. Every other reference is a use, one that is
+// added later included, so that the migration never deletes a channel in use.
+var notUses = set.New(
+	gorp.ReferenceID{Table: string(resource.TypeStatus), Name: "owner"},
+	gorp.ReferenceID{Table: string(resource.TypeCalculation), Name: "output"},
+)
+
+// resetReference is the reference of a calculation to the channel that resets it.
+var resetReference = gorp.ReferenceID{
+	Table: string(resource.TypeCalculation),
+	Name:  "operations.reset",
+}
+
+// ClockMigration returns the migration that retires the index that a v0.62 Core gave
+// each calculated channel, its virtual <name>_time channel, and clears the index of the
+// output. What becomes of the index depends on who holds it:
+//
+//   - A channel that no calculation writes takes its time from it: it stays an index
+//     with every holder, and a warning names them.
+//   - No record uses it: each view moves onto the clock of the calculation, the index of
+//     the stored channel at the end of its chain of timing reads, and the index is
+//     deleted. A view keeps the deleted channel when the calculation has no such clock.
+//   - A record uses it, and it times one calculation: it stops being an index and
+//     becomes the output of a new calculation of the times of that channel, under the
+//     same key and name. Each view moves onto the clock, when there is one.
+//   - A record uses it, and it times several calculations: it is deleted as when no
+//     record uses it, and a warning names each use. It stays an index when a record
+//     refuses the delete.
+//
+// A stream loses each index that does not stay one from its list, with a warning.
+// ClockMigration changes no text. It reads the tables of every record that holds a
 // channel, so it runs after they open, and after PrimaryMigration.
-func (s *Service) ClockMigration(
-	statuses *status.Service,
-	name HolderName,
-	movable func(gorp.ReferenceID) bool,
-) gorp.Migration {
-	moved := func(id gorp.ReferenceID) bool {
-		return !textReferences.Contains(id) && movable(id)
-	}
+func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v63_retire_calculation_indexes",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -76,68 +130,354 @@ func (s *Service) ClockMigration(
 			if err != nil || len(retired) == 0 {
 				return err
 			}
-			var (
-				report retireReport
-				moves  = make(map[channel.Key]channel.Key)
-				w      = s.channels.NewWriter(tx)
-			)
+			p := clockPass{
+				ClockMigrationConfig: cfg,
+				svc:                  s,
+				tx:                   tx,
+				statuses:             cfg.Status.NewWriter(tx),
+			}
+			// Every kept channel becomes a calculation before a clock is read, since a
+			// chain can pass through one.
+			for i := range retired {
+				if err = p.settle(ctx, &retired[i]); err != nil {
+					return err
+				}
+			}
 			for _, r := range retired {
-				_, effects, err := s.channels.PlanDelete(
-					ctx,
-					tx,
-					channel.Keys{r.index.Key()},
-				)
-				if err != nil {
+				if err = p.move(ctx, r); err != nil {
 					return err
 				}
-				if err = s.clearIndex(ctx, tx, r); err != nil {
-					return err
-				}
-				if refusals := refusalsOf(effects, r.outputs); len(refusals) > 0 {
-					kept := refusedIndex{index: r.index.Name, refusals: refusals}
-					if shared(refusals) {
-						r.clock = 0
-					}
-					kept.others = staying(r, effects, moved)
-					report.refused = append(report.refused, kept)
-					if err = s.moveOthers(ctx, tx, r, refusals, moved); err != nil {
-						return err
-					}
-					continue
-				}
-				report.add(r, effects, moved)
-				if r.clock == 0 {
-					if err = w.Delete(ctx, r.index.Key(), false); err != nil {
-						return err
-					}
-					continue
-				}
-				moves[r.index.Key()] = r.clock
 			}
-			if err = w.Replace(ctx, moves, moved); err != nil {
-				return err
-			}
-			warning, ok, err := report.status(ctx, tx, name)
+			warning, ok, err := p.report.status(ctx, tx, cfg.Name)
 			if err != nil || !ok {
 				return err
 			}
-			return statuses.NewWriter(tx).Set(ctx, &warning)
+			return p.statuses.Set(ctx, &warning)
 		},
 	)
 }
 
-// retiredIndex is the virtual index of one or more calculated channels, with the clock
-// that its holders move to, or zero for none.
+// clockPass is one execution of ClockMigration.
+type clockPass struct {
+	ClockMigrationConfig
+	svc      *Service
+	tx       gorp.Tx
+	statuses status.Writer
+	report   retireReport
+}
+
+// settle decides what becomes of r, clears the index of its outputs, and makes r a
+// calculation when that is its fate.
+func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
+	key := r.index.Key()
+	_, effects, err := p.svc.channels.PlanDelete(ctx, p.tx, channel.Keys{key})
+	if err != nil {
+		return err
+	}
+	if err = p.svc.clearIndex(ctx, p.tx, *r); err != nil {
+		return err
+	}
+	var (
+		all = slices.Concat(
+			effects.Restricts,
+			effects.Weak,
+			effects.Detaches,
+			effects.Cascades,
+		)
+		streams, others, uses []gorp.DeleteEffect
+		timing                bool
+	)
+	for _, e := range all {
+		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+		switch {
+		case r.outputs.Contains(e.Holder):
+		case id == p.Stream:
+			streams = append(streams, e)
+		default:
+			others = append(others, e)
+			if p.Views.Contains(id) || notUses.Contains(id) {
+				continue
+			}
+			uses = append(uses, e)
+			timing = timing || e.Holder.Table == string(resource.TypeChannel)
+		}
+	}
+	used := len(uses) > 0 || len(p.Uses[key]) > 0
+	refused := slices.ContainsFunc(effects.Restricts, func(e gorp.DeleteEffect) bool {
+		return slices.Contains(uses, e)
+	})
+	switch {
+	case timing || used && len(r.calcs) > 1 && refused:
+		r.fate = fateIndex
+		holders, err := p.holders(ctx, r.index, slices.Concat(streams, others))
+		if err != nil {
+			return err
+		}
+		p.report.indexes = append(
+			p.report.indexes,
+			keptIndex{name: r.index.Name, holders: holders},
+		)
+		return nil
+	case used && len(r.calcs) == 1:
+		r.fate = fateCalculation
+		if err = p.convert(ctx, *r, uses); err != nil {
+			return err
+		}
+	default:
+		r.effects = effects
+	}
+	return p.unlist(ctx, *r, streams)
+}
+
+// convert makes the index of r the output of a calculation of the times of the channel
+// that it timed, and tells a person which of uses, and which text, use it.
+func (p *clockPass) convert(
+	ctx context.Context,
+	r retiredIndex,
+	uses []gorp.DeleteEffect,
+) error {
+	timed := r.calcs[0]
+	name, err := p.text(ctx, timed.Output)
+	if err != nil {
+		return err
+	}
+	kept := r.index
+	kept.IsIndex, kept.LocalIndex = false, 0
+	if err = gorp.WrapWriter[channel.Key, *channel.Channel](p.tx).
+		Set(ctx, &kept); err != nil {
+		return err
+	}
+	c := Calculation{
+		Key:        uuid.New(),
+		Output:     kept.Key(),
+		Expression: "return time.of(" + name + ")",
+		Operations: []Operation{},
+		Reads:      []channel.Key{timed.Output},
+	}
+	if err = gorp.WrapWriter[Key, *Calculation](p.tx).Set(ctx, &c); err != nil {
+		return err
+	}
+	holders, err := p.holders(ctx, r.index, uses)
+	if err != nil {
+		return err
+	}
+	differ := ""
+	if len(timed.Reads) > 1 {
+		differ = " Its times can differ from the times in the earlier version."
+	}
+	return p.statuses.Set(ctx, &Status{
+		Name:    kept.Name,
+		Variant: status.VariantInfo,
+		Message: "Kept as a calculated channel",
+		Description: fmt.Sprintf(
+			"An earlier version wrote the times of `%s` to this channel. It is now "+
+				"the calculated channel `%s`, because these use it: %s.%s",
+			name,
+			c.Expression,
+			strings.Join(holders, ", "),
+			differ,
+		),
+		Time: telem.Now(),
+	})
+}
+
+// unlist takes the index of r out of the list of each of streams, and tells a person.
+func (p *clockPass) unlist(
+	ctx context.Context,
+	r retiredIndex,
+	streams []gorp.DeleteEffect,
+) error {
+	for _, e := range streams {
+		if err := p.Unlist(ctx, p.tx, e.Holder, r.index.Key()); err != nil {
+			return err
+		}
+		holder, err := p.Name(ctx, p.tx, e.Holder)
+		if err != nil {
+			return err
+		}
+		if err = p.statuses.Set(ctx, &Status{
+			Name:    r.index.Name,
+			Variant: status.VariantWarning,
+			Message: "Stopped sending a time channel",
+			Description: fmt.Sprintf(
+				"The upgrade took `%s` out of the channels that %s sends, because the "+
+					"channel no longer times a calculated channel. A task that sends "+
+					"no other channel does not start until you add one.",
+				r.index.Name,
+				holder,
+			),
+			Time: telem.Now(),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// move moves the views of r onto its clock, and deletes the index when its fate is
+// that.
+func (p *clockPass) move(ctx context.Context, r retiredIndex) error {
+	if r.fate == fateIndex {
+		return nil
+	}
+	clock, err := p.svc.sharedClock(ctx, p.tx, r.calcs)
+	if err != nil {
+		return err
+	}
+	w := p.svc.channels.NewWriter(p.tx)
+	moves := map[channel.Key]channel.Key{r.index.Key(): clock}
+	if r.fate == fateCalculation {
+		if clock == 0 {
+			return nil
+		}
+		return w.Retarget(ctx, moves, p.Views.Contains)
+	}
+	moved := func(id gorp.ReferenceID) bool {
+		return clock != 0 && (p.Views.Contains(id) || id == resetReference)
+	}
+	p.report.add(r, moved)
+	if err = p.reportUses(ctx, r, clock); err != nil {
+		return err
+	}
+	if clock == 0 {
+		return w.Delete(ctx, r.index.Key(), false)
+	}
+	return w.Replace(ctx, moves, moved)
+}
+
+// reportUses writes a warning for each text and node input that uses the deleted index
+// of r. clock is the clock of its calculations, or zero.
+func (p *clockPass) reportUses(
+	ctx context.Context,
+	r retiredIndex,
+	clock channel.Key,
+) error {
+	uses := p.Uses[r.index.Key()]
+	if len(uses) == 0 {
+		return nil
+	}
+	outputs := make([]string, len(r.calcs))
+	for i, c := range r.calcs {
+		name, err := p.text(ctx, c.Output)
+		if err != nil {
+			return err
+		}
+		outputs[i] = "`" + name + "`"
+	}
+	names := strings.Join(outputs, ", ")
+	instead := "To act on each new value, use " + names + "."
+	if clock != 0 {
+		name, err := p.text(ctx, clock)
+		if err != nil {
+			return err
+		}
+		instead += " To act on each sample of the input, use `" + name + "`."
+	}
+	for _, u := range uses {
+		started := ""
+		if len(u.Starts) > 0 {
+			started = " These tasks start it without a person: `" +
+				strings.Join(u.Starts, "`, `") + "`."
+		}
+		if err := p.statuses.Set(ctx, &Status{
+			Name:    u.Name,
+			Variant: status.VariantWarning,
+			Message: "Kept a deleted time channel",
+			Description: fmt.Sprintf(
+				"%s uses `%s` %s. An earlier version wrote the times of %s to that "+
+					"channel. One calculated channel cannot give the times of them "+
+					"all, so the upgrade deleted it. Until you change this place, it "+
+					"does not compile, or it gets no data.%s %s",
+				u.Record,
+				r.index.Name,
+				u.At,
+				names,
+				started,
+				instead,
+			),
+			Time: telem.Now(),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// holders returns, in order, the words for each place of a text or a graph that uses
+// index, and for each record of effects that no such place names.
+func (p *clockPass) holders(
+	ctx context.Context,
+	index channel.Channel,
+	effects []gorp.DeleteEffect,
+) ([]string, error) {
+	var out []string
+	placed := set.New[gorp.Target]()
+	for _, u := range p.Uses[index.Key()] {
+		placed.Add(u.Holder)
+		out = append(out, u.Record+" "+u.At)
+	}
+	for _, e := range effects {
+		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+		if textReferences.Contains(id) && placed.Contains(e.Holder) {
+			continue
+		}
+		words, err := p.Name(ctx, p.tx, e.Holder)
+		if err != nil {
+			return nil, err
+		}
+		out = append(
+			out,
+			fmt.Sprintf("%s (%s)", words, strings.ReplaceAll(e.Reference, "_", " ")),
+		)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// text returns the text by which Arc names the channel with key: its path, in quotes
+// when Arc reads the path only in quotes or a symbol of the language takes it.
+func (p *clockPass) text(ctx context.Context, key channel.Key) (string, error) {
+	chs, err := p.svc.channelsByKey(ctx, p.tx, channel.Keys{key})
+	if err != nil {
+		return "", err
+	}
+	paths, err := channel.Paths(ctx, p.tx, []channel.Channel{chs[key]})
+	if err != nil {
+		return "", err
+	}
+	return parser.ChannelText(channel.PathTexts(paths)[0], func(path string) bool {
+		head, _, _ := strings.Cut(path, ".")
+		return slices.ContainsFunc(stl.NewSymbols(), func(s *symbol.Symbol) bool {
+			return s.Name == head
+		})
+	}), nil
+}
+
+// indexFate is what becomes of a retired index.
+type indexFate uint8
+
+const (
+	// fateDeleted deletes the index.
+	fateDeleted indexFate = iota
+	// fateCalculation makes the index a calculated channel.
+	fateCalculation
+	// fateIndex leaves the channel an index.
+	fateIndex
+)
+
+// retiredIndex is the virtual index of one or more calculated channels.
 type retiredIndex struct {
 	index channel.Channel
-	clock channel.Key
-	// outputs are the calculated channels that index times.
+	// calcs are the calculations whose outputs index times, and outputs those outputs.
+	calcs   []Calculation
 	outputs set.Set[gorp.Target]
+	fate    indexFate
+	// effects are what the delete of an index with fateDeleted does.
+	effects gorp.DeleteEffects
 }
 
 // retiredIndexes returns, sorted by key, each virtual index that times the output of a
-// calculation, as tx holds them. Its clock is the clock that every calculation it times
-// shares, or zero when they do not share one.
+// calculation, as tx holds them.
 func (s *Service) retiredIndexes(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -178,20 +518,11 @@ func (s *Service) retiredIndexes(
 		if !ok || !idx.Virtual || !idx.IsIndex {
 			continue
 		}
-		clock, err := s.primaryClock(ctx, tx, c)
-		if err != nil {
-			return nil, err
-		}
 		r, seen := retired[idx.Key()]
 		if !seen {
-			r = retiredIndex{
-				index:   idx,
-				clock:   clock,
-				outputs: set.New[gorp.Target](),
-			}
-		} else if r.clock != clock {
-			r.clock = 0
+			r = retiredIndex{index: idx, outputs: set.New[gorp.Target]()}
 		}
+		r.calcs = append(r.calcs, c)
 		r.outputs.Add(gorp.NewTarget(string(resource.TypeChannel), out.Key()))
 		retired[idx.Key()] = r
 	}
@@ -200,18 +531,23 @@ func (s *Service) retiredIndexes(
 	}), nil
 }
 
-// primaryClock returns the index of the stored channel at the end of the chain of
-// primary inputs of c, or zero when the chain ends at no stored channel.
-func (s *Service) primaryClock(
+// sharedClock returns the index of the stored channel at the end of the chain of timing
+// reads of each of calcs, or zero when a chain ends at no stored channel, or two end at
+// channels with different indexes.
+func (s *Service) sharedClock(
 	ctx context.Context,
 	tx gorp.Tx,
-	c Calculation,
+	calcs []Calculation,
 ) (channel.Key, error) {
-	source, err := s.primarySource(ctx, tx, c)
-	if err != nil || source.Virtual {
-		return 0, err
+	var clock channel.Key
+	for i, c := range calcs {
+		source, err := s.primarySource(ctx, tx, c)
+		if err != nil || source.Virtual || i > 0 && source.Index() != clock {
+			return 0, err
+		}
+		clock = source.Index()
 	}
-	return source.Index(), nil
+	return clock, nil
 }
 
 // channelsByKey returns the channels with keys that tx holds, by key.
@@ -261,76 +597,27 @@ func (s *Service) clearIndex(ctx context.Context, tx gorp.Tx, r retiredIndex) er
 	return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, entries...)
 }
 
-// refusalsOf returns each holder that refuses the delete that effects plans, other than
-// outputs, the calculated channels whose index the migration clears. Another channel
-// that the index times refuses, since something other than a calculation can write its
-// time.
-func refusalsOf(
-	effects gorp.DeleteEffects,
-	outputs set.Set[gorp.Target],
-) []gorp.DeleteEffect {
-	var out []gorp.DeleteEffect
-	for _, e := range effects.Restricts {
-		if !outputs.Contains(e.Holder) {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// shared reports whether a channel is one of refusals: a channel that no calculation
-// writes and that the index times, so something else can write the index.
-func shared(refusals []gorp.DeleteEffect) bool {
-	return slices.ContainsFunc(refusals, func(e gorp.DeleteEffect) bool {
-		return e.Holder.Table == string(resource.TypeChannel)
-	})
-}
-
-// staying returns each effect of effects, other than a refusal, whose holder stays on
-// the index of r.
+// staying returns each of effects whose holder stays on the deleted index, other than
+// the text of an Arc or a calculation. moved reports whether the migration moves the
+// holders of a reference.
 func staying(
-	r retiredIndex,
-	effects gorp.DeleteEffects,
+	effects []gorp.DeleteEffect,
 	moved func(gorp.ReferenceID) bool,
 ) []gorp.DeleteEffect {
-	all := slices.Concat(effects.Weak, effects.Detaches, effects.Cascades)
-	return slices.DeleteFunc(all, func(e gorp.DeleteEffect) bool {
-		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
-		return textReferences.Contains(id) || r.clock != 0 && moved(id)
-	})
-}
-
-// moveOthers moves each record that holds the index of r onto its clock, through the
-// references that moved accepts, except the records in refusals.
-func (s *Service) moveOthers(
-	ctx context.Context,
-	tx gorp.Tx,
-	r retiredIndex,
-	refusals []gorp.DeleteEffect,
-	moved func(gorp.ReferenceID) bool,
-) error {
-	if r.clock == 0 {
-		return nil
-	}
-	refuse := make(set.Set[gorp.Target], len(refusals))
-	for _, e := range refusals {
-		refuse.Add(e.Holder)
-	}
-	return s.channels.NewWriter(tx).Retarget(
-		ctx,
-		map[channel.Key]channel.Key{r.index.Key(): r.clock},
-		moved,
-		gorp.RetargetKeep(refuse.Contains),
+	return slices.DeleteFunc(
+		slices.Clone(effects),
+		func(e gorp.DeleteEffect) bool {
+			id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+			return textReferences.Contains(id) || moved(id)
+		},
 	)
 }
 
-// refusedIndex is an index that stays because the records in refusals refuse its
-// delete.
-type refusedIndex struct {
-	index    string
-	refusals []gorp.DeleteEffect
-	// others are the other records that hold the index, which also stay on it.
-	others []gorp.DeleteEffect
+// keptIndex is an index that stays one.
+type keptIndex struct {
+	name string
+	// holders names each record and place that holds it.
+	holders []string
 }
 
 // heldIndex is a holder of the index named index, through the reference of effect.
@@ -347,28 +634,17 @@ type retireReport struct {
 	lost []heldIndex
 	// deleted are deleted with a removed index.
 	deleted []heldIndex
-	// refused are the indexes that stay.
-	refused []refusedIndex
+	// indexes are the indexes that stay.
+	indexes []keptIndex
 }
 
-// add records each holder in effects, the plan of the delete of r, that the migration
-// does not move through moved.
-func (rep *retireReport) add(
-	r retiredIndex,
-	effects gorp.DeleteEffects,
-	moved func(gorp.ReferenceID) bool,
-) {
-	for _, list := range []struct {
-		effects []gorp.DeleteEffect
-		into    *[]heldIndex
-	}{
-		{effects.Weak, &rep.kept},
-		{effects.Detaches, &rep.lost},
-		{effects.Cascades, &rep.deleted},
-	} {
-		of := gorp.DeleteEffects{Weak: list.effects}
-		*list.into = append(*list.into, held(staying(r, of, moved), r.index.Name)...)
-	}
+// add records each holder that the delete of the index of r leaves on it. moved reports
+// whether the migration moves the holders of a reference.
+func (rep *retireReport) add(r retiredIndex, moved func(gorp.ReferenceID) bool) {
+	name := r.index.Name
+	rep.kept = append(rep.kept, held(staying(r.effects.Weak, moved), name)...)
+	rep.lost = append(rep.lost, held(staying(r.effects.Detaches, moved), name)...)
+	rep.deleted = append(rep.deleted, held(staying(r.effects.Cascades, moved), name)...)
 }
 
 // held returns each of effects as a holder of index.
@@ -411,20 +687,13 @@ func (rep *retireReport) status(
 	); err != nil {
 		return Status{}, false, err
 	}
-	for _, r := range rep.refused {
-		if err := errors.Join(
-			sentence(
-				fmt.Sprintf("The upgrade kept `%s`, but the calculation no longer "+
-					"writes to it. These records refuse its delete: ", r.index),
-				held(r.refusals, r.index),
-			),
-			sentence(
-				fmt.Sprintf("These records also stay on `%s`: ", r.index),
-				held(r.others, r.index),
-			),
-		); err != nil {
-			return Status{}, false, err
-		}
+	for _, i := range rep.indexes {
+		parts = append(parts, fmt.Sprintf(
+			"The upgrade kept `%s`, but the calculation no longer writes to it. These "+
+				"use it: %s.",
+			i.name,
+			strings.Join(i.holders, ", "),
+		))
 	}
 	if len(parts) == 0 {
 		return Status{}, false, nil

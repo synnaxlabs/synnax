@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/symbol"
@@ -1663,6 +1664,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
+	timeUses := make(calculation.TimeUses)
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1697,14 +1699,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
-			newTimeNameMigration(l.Arc, l.Status),
+			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
 			l.Calculation.PrimaryMigration(),
-			l.Calculation.ClockMigration(
-				l.Status,
-				holderName(l.Resource, l.TaskHolders),
-				movable(cfg.Distribution.DB, policies),
-			),
+			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
+				Status: l.Status,
+				Name:   holderName(l.Resource, l.TaskHolders),
+				Uses:   timeUses,
+				Views:  channelViews,
+				Stream: gorp.ReferenceID{
+					Table: taskconfig.TableName(sift.StreamTaskType),
+					Name:  "channels",
+				},
+				Unlist: unlistStreamed(l.Sift.Stream),
+			}),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2041,17 +2049,48 @@ func holderName(
 	}
 }
 
-// movable returns whether a migration moves the holders of a reference to a channel
-// onto another channel: a heal moves them, and the reference can retarget. It reads the
-// references of the tables that are open when it is called.
-func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
-	can := set.New[gorp.ReferenceID]()
-	for _, r := range db.References(string(resource.TypeChannel)) {
-		if r.Retargets && p.Retargets(r.ID) {
-			can.Add(r.ID)
+// channelViews are the references of the records that only show a channel to a person.
+var channelViews = set.New(
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.state_channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
+	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
+	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
+	gorp.ReferenceID{Table: "video", Name: "channel"},
+)
+
+// unlistStreamed returns the function that takes a channel out of the list of the Sift
+// stream holder, whose configs streams stores.
+func unlistStreamed(
+	streams taskconfig.Store,
+) func(context.Context, gorp.Tx, gorp.Target, channel.Key) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		holder gorp.Target,
+		ch channel.Key,
+	) error {
+		key, err := uuid.Parse(holder.Key)
+		if err != nil {
+			return err
 		}
+		data, err := streams.Read(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		listed, _ := data["channels"].([]any)
+		data["channels"] = slices.DeleteFunc(listed, func(k any) bool {
+			n, ok := k.(float64)
+			return ok && channel.Key(n) == ch
+		})
+		rec, err := streams.Prepare(ctx, tx, key, "", data)
+		if err != nil {
+			return err
+		}
+		return rec.Write(ctx, tx)
 	}
-	return can.Contains
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as

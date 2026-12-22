@@ -68,8 +68,7 @@ func (s *Service) RetrieveDrift(
 }
 
 // AutoStarts returns the name of each task in snap that runs the Arc with key and
-// starts
-// when its Driver starts.
+// starts when its Driver starts.
 func (s *Service) AutoStarts(
 	ctx context.Context,
 	snap gorp.Snapshot,

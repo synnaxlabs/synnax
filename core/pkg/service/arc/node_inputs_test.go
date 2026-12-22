@@ -31,7 +31,7 @@ var _ = Describe("NodeInputs", func() {
 		}}}
 		Expect(svc.NodeInputs(src)).To(Equal([]arc.NodeInput{
 			{Node: "a", Type: "on", Param: "channel", Channel: 12},
-			{Node: "b", Type: "write", Param: "channel", Channel: 13, Writes: true},
+			{Node: "b", Type: "write", Param: "channel", Channel: 13},
 		}))
 	})
 
