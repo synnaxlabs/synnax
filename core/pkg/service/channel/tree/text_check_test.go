@@ -661,13 +661,9 @@ var _ = Describe("Check: text pass", Ordered, func() {
 					_, err := apply(tx)
 					return err
 				})).To(Succeed())
-				compiled, err := layer.Arc.CompileProgram(ctx, arcKey(a))
-				if err != nil {
-					return
-				}
-				Expect(compiled.Program.Functions).ToNot(ContainElement(
-					HaveField("Channels.Read", HaveKey(uint32(top.Key()))),
-				), "the text is now %s", arcText(ctx, a))
+				Expect(arcText(ctx, a)).To(Equal(raw))
+				Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
+					To(MatchError(ContainSubstring("undefined symbol")))
 			},
 			Entry("by a rename", func(
 				ctx SpecContext,
