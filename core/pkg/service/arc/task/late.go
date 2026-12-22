@@ -66,8 +66,7 @@ func (l *lateSamples) add(writes []framer.WriterLate) {
 }
 
 // description names each channel that lost samples since the start and how many, and
-// the
-// times of the last loss.
+// the times of the last loss.
 func (l *lateSamples) description() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
