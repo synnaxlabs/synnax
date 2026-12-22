@@ -36,8 +36,7 @@ import (
 // Every read of a table entry reads the data that the other table of history reads
 // stores. A windowed average can also give a value in the middle of a window, at the
 // end of a step, so the table checks the value of each stamp that it gives, and that
-// the
-// last stamp of each window is there.
+// the last stamp of each window is there.
 var _ = Describe(
 	"Check: each history read of joins on a slow input and of windows gives its samples",
 	func() {

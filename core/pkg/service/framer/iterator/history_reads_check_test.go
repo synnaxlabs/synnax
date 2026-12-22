@@ -33,9 +33,8 @@ import (
 
 // historyReadStride and windowReadStride take one of this many reads of each table
 // entry, since each read compiles its calculations, and all of them take minutes. They
-// share no factor with the count of reads of a set of calculations, so each set gets
-// its
-// turn, and each entry starts at reads of its own. One takes every read.
+// are below the count of reads of a set of calculations, so each set gets its turn, and
+// each entry starts at reads of its own. One takes every read.
 const (
 	historyReadStride = 229
 	windowReadStride  = 151
