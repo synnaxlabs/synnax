@@ -1102,6 +1102,23 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
+		It("Should drop old video that a full backlog held once there is room", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true, Backlog: 2})
+			number := frame.NewUnary(s.number, telem.NewSeriesV[float32](7))
+			queueFrame(s, number)
+			queue(s, key(1))
+			queueFrame(s, number)
+			s.now.Add(int64(3 * telem.Second))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			queue(s, key(3))
+			Expect(next(s).MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
 		It("Should not count a series with no samples as old video", func(
 			ctx SpecContext,
 		) {

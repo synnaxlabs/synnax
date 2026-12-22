@@ -31,8 +31,8 @@ const (
 // videoQueue is the last stage of a streamer. It holds the responses that the reader
 // has not taken, in order. When the video of a channel waits too long, it drops the
 // video of that channel up to the newest keyframe it holds, or up to the next one,
-// since
-// the frames between do not decode. The video of each channel starts at a keyframe.
+// since the frames between do not decode. The video of each channel starts at a
+// keyframe.
 type videoQueue struct {
 	confluence.AbstractLinear[Response, Response]
 	// missedRequested sets whether the reader gets missed markers.
@@ -120,7 +120,9 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			)
 			if q.counted >= q.backlog {
 				in = nil
-				// No new frame checks the limits now.
+			}
+			if len(q.queue) > 0 {
+				// The head may be late with no new frame to check it.
 				q.dropLate(q.queue[0].Frame, false)
 			}
 			if len(q.queue) > 0 {
@@ -233,28 +235,30 @@ func (q *videoQueue) dropLate(fr frame.Frame, isNew bool) {
 			continue
 		}
 		checked = append(checked, key)
-		var size telem.Size
+		var added telem.Size
 		if isNew {
-			size = sizeOf(fr, key)
+			added = sizeOf(fr, key)
 		}
-		if keep, late := q.late(key, size); late {
+		if keep, late := q.late(key, added); late {
 			q.dropBefore(key, keep)
 		}
 	}
 }
 
-// late returns whether the queued video of key is too old, or too large with size more
-// bytes. The reader then goes on from the response at keep: the newest one that holds a
+// late returns whether the queued video of key is too old, or added makes it too large.
+// The reader then goes on from the response at keep: the newest one that holds a
 // keyframe within the limits, or the end of the queue when none does.
-func (q *videoQueue) late(key channel.Key, size telem.Size) (keep int, late bool) {
+func (q *videoQueue) late(key channel.Key, added telem.Size) (keep int, late bool) {
 	keep = len(q.queue)
+	size := added
 	now := q.now()
 	for i, r := range slices.Backward(q.queue) {
 		n := sizeOf(r.Frame, key)
 		if n == 0 {
 			continue
 		}
-		if size += n; size > maxVideoSize || r.at.Span(now) > maxVideoAge {
+		size += n
+		if (added > 0 && size > maxVideoSize) || r.at.Span(now) > maxVideoAge {
 			return keep, true
 		}
 		if keep == len(q.queue) && hasKeyframe(r.Frame, key) {
