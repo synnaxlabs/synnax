@@ -173,7 +173,8 @@ void Join::resume(const size_t i, const std::int64_t now) {
     }
     for (size_t k = 0; k < a.inputs.size(); k++) {
         auto &in = a.inputs[k];
-        if (in.pushed && last < in.stops_at() && this->fast(k))
+        if (in.pushed && in.quiet_from == in.arrived && last < in.stops_at() &&
+            this->fast(k))
             in.quiet_from += now - last;
     }
 }
