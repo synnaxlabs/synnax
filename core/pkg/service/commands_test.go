@@ -31,9 +31,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -111,35 +114,57 @@ var _ = Describe("Commands", Ordered, func() {
 		return outs[0], nil
 	}
 
+	// createValve creates a valve and another channel on one index, and stores uses of
+	// the valve.
+	createValve := func(
+		ctx context.Context, uses ...use,
+	) (index, valve, other channel.Channel) {
+		GinkgoHelper()
+		index = channel.Channel{
+			Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+		}
+		valve = channel.Channel{Name: UniqueChannelName(), DataType: telem.Uint8T}
+		other = channel.Channel{Name: UniqueChannelName(), DataType: telem.Uint8T}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &index); err != nil {
+				return err
+			}
+			valve.LocalIndex, other.LocalIndex = index.LocalKey, index.LocalKey
+			if err := w.Create(ctx, &valve); err != nil {
+				return err
+			}
+			return w.Create(ctx, &other)
+		})).To(Succeed())
+		for _, u := range uses {
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return u(ctx, tx, valve)
+			})).To(Succeed())
+		}
+		return index, valve, other
+	}
+	// storedAt returns the stored times of index.
+	storedAt := func(
+		ctx context.Context, index channel.Channel,
+	) (stamps []telem.TimeStamp) {
+		GinkgoHelper()
+		key := cesium.ChannelKey(index.Key())
+		fr := MustSucceed(n.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
+		for _, series := range fr.Get(key).Series {
+			stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+		}
+		return stamps
+	}
+
 	DescribeTable("Should move only a late command of a writer that skips late samples",
 		func(ctx SpecContext, moves bool, uses ...use) {
-			index := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
-			}
-			valve := channel.Channel{Name: UniqueChannelName(), DataType: telem.Uint8T}
-			other := channel.Channel{Name: UniqueChannelName(), DataType: telem.Uint8T}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := layer.Channel.NewWriter(tx)
-				if err := w.Create(ctx, &index); err != nil {
-					return err
-				}
-				valve.LocalIndex, other.LocalIndex = index.LocalKey, index.LocalKey
-				if err := w.Create(ctx, &valve); err != nil {
-					return err
-				}
-				return w.Create(ctx, &other)
-			})).To(Succeed())
-			for _, u := range uses {
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return u(ctx, tx, valve)
-				})).To(Succeed())
-			}
+			index, valve, other := createValve(ctx, uses...)
 			last := telem.Now()
 			write := func(ch channel.Channel, at telem.TimeStamp) {
 				GinkgoHelper()
 				keys := channel.Keys{index.Key(), ch.Key()}
 				w := MustSucceed(layer.Framer.OpenWriter(ctx, framer.WriterConfig{
-					ControlSubject: control.Subject{Key: ch.Name},
+					ControlSubject: control.Subject{Key: ch.Name, Name: ch.Name},
 					Keys:           keys,
 					Start:          at,
 					SkipsLate:      new(true),
@@ -152,12 +177,7 @@ var _ = Describe("Commands", Ordered, func() {
 			own := last - 5*telem.MillisecondTS
 			write(other, last)
 			write(valve, own)
-			key := cesium.ChannelKey(index.Key())
-			fr := MustSucceed(n.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
-			var stored []telem.TimeStamp
-			for _, series := range fr.Get(key).Series {
-				stored = append(stored, series.Unmarshal[telem.TimeStamp]()...)
-			}
+			stored := storedAt(ctx, index)
 			if moves {
 				Expect(stored).To(Equal([]telem.TimeStamp{last, last + 1}))
 			} else {
@@ -282,4 +302,42 @@ var _ = Describe("Commands", Ordered, func() {
 			return err
 		}),
 	)
+
+	It("Should move a late command of an Arc, whose writer names no mode", func(
+		ctx SpecContext,
+	) {
+		index, valve, other := createValve(ctx, schematicCommand)
+		last := telem.Now()
+		script := MustSucceed(layer.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: control.Subject{Key: "script", Name: "script"},
+			Keys:           channel.Keys{index.Key(), other.Key()},
+			Start:          last,
+		}))
+		Expect(script.Write(frame.NewMulti(
+			channel.Keys{index.Key(), other.Key()},
+			[]telem.Series{telem.NewSeriesV(last), telem.NewSeriesV[uint8](1)},
+		))).To(BeTrue())
+		Expect(script.Close()).To(Succeed())
+		keys := channel.Keys{index.Key(), valve.Key()}
+		w := MustSucceed(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+			ControlSubject: control.Subject{Key: "arc", Name: "arc"},
+			Keys:           keys,
+			SkipsLate:      new(true),
+		}))
+		sCtx, cancel := signal.Isolated()
+		defer cancel()
+		in, out := confluencetestutil.Attach(w, 1)
+		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		in.Inlet() <- framer.WriterRequest{
+			Command: framer.WriterCommandWrite,
+			Frame: frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV(last - telem.MillisecondTS),
+				telem.NewSeriesV[uint8](1),
+			}),
+		}
+		in.Close()
+		Eventually(ctx, out.Outlet()).Should(BeClosed())
+		Expect(sCtx.Wait()).To(Succeed())
+		Expect(storedAt(ctx, index)).To(Equal([]telem.TimeStamp{last, last + 1}))
+	})
 })

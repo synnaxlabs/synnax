@@ -139,7 +139,7 @@ func (s *Service) NewTimedStream(
 		}
 	}
 	cfg.Commands = nil
-	moves := cfg.Mode == ModePersistStream && lo.FromPtr(cfg.SkipsLate)
+	moves := lo.FromPtr(cfg.SkipsLate) && cfg.Mode != ModeStreamOnly
 	var channels []channel.Channel
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if err = s.cfg.Channel.NewRetrieve().
