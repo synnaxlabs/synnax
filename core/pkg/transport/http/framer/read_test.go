@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -163,8 +164,10 @@ func response(
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
 			untimed svcchannel.Keys,
+			contiguous bool,
 		) (*svcframer.Iterator, error) {
 			cfg.Keys, cfg.Bounds, cfg.UntimedKeys = keys, bounds, untimed
+			cfg.Contiguous = contiguous
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
 		Name: func(_ context.Context, err error) error { return err },
@@ -434,6 +437,36 @@ var _ = Describe("Read", func() {
 				Expect(encodeSamples(ctx, res, channels[0])).
 					To(Equal(telem.NewSeriesV[float32](2, 3).Data))
 			},
+		)
+
+		DescribeTable(
+			"Should give the alignments that the encoding needs",
+			func(ctx SpecContext, enc http.Encoder, requested, want bool) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				writeSeconds(ctx, index, channels, 1, 2)
+				res := read(ctx, index, channels...)
+				res.Contiguous = requested
+				var got []bool
+				open := res.OpenIterator
+				res.OpenIterator = func(
+					ctx context.Context,
+					keys svcchannel.Keys,
+					bounds telem.TimeRange,
+					untimed svcchannel.Keys,
+					contiguous bool,
+				) (*svcframer.Iterator, error) {
+					got = append(got, contiguous)
+					return open(ctx, keys, bounds, untimed, contiguous)
+				}
+				MustSucceed(encode(ctx, enc, res))
+				Expect(got).ToNot(BeEmpty())
+				Expect(got).To(HaveEach(want))
+			},
+			Entry("in frames", frameEncoder, false, false),
+			Entry("in frames that a caller wants contiguous",
+				frameEncoder, true, true),
+			Entry("in a CSV", csvEncoder, false, true),
+			Entry("in a TDMS", framer.NewTDMSEncoder(), false, true),
 		)
 
 		It("Should encode a read with no data as a single terminator", func(

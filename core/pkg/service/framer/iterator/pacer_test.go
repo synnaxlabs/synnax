@@ -1845,15 +1845,29 @@ var _ = Describe("Pacer", Ordered, func() {
 								PointLimit:  limit,
 							}},
 						}))
+						// multipleOf returns the multiple of the whole groups that a
+						// read from its position on gives.
+						multipleOf := func() (multiple uint32) {
+							GinkgoHelper()
+							Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+							for _, s := range iter.Value().Get(ch.Key()).Series {
+								multiple = max(multiple, s.Multiple())
+							}
+							return multiple
+						}
 						Expect(iter.SeekFirst()).To(BeTrue())
-						Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+						multiple := multipleOf()
 						points := iter.Value().Get(ch.Key()).Len()
+						Expect(iter.SeekGE(secs(a[len(a)/2] + 0.3))).To(BeTrue())
+						late := multipleOf()
 						Expect(iter.Close()).To(Succeed())
-						// The groups at both ends can be in part before or after the
-						// read.
+						// The groups at both ends, and where an input starts to lead,
+						// can hold fewer samples.
 						Expect(points).To(
-							BeNumerically("~", limit, 2), "%s with %s", ch.Name, agg,
+							BeNumerically("~", limit, 4), "%s with %s", ch.Name, agg,
 						)
+						// The size of a group does not depend on where a read starts.
+						Expect(late).To(Equal(multiple), "%s with %s", ch.Name, agg)
 					}
 				}
 			},
@@ -1862,6 +1876,87 @@ var _ = Describe("Pacer", Ordered, func() {
 				every(1, 1, 600), every(1.5, 1, 600)),
 			Entry("of an input that leads", "limit_lead",
 				every(1, 0.25, 600), every(1.125, 0.25, 600)),
+		)
+
+		DescribeTable(
+			"Should give a contiguous read the samples of an exact one in fewer series",
+			func(
+				ctx SpecContext,
+				prefix string,
+				chunk int64,
+				back bool,
+				reduction telem.Reduction,
+			) {
+				const n = 200
+				inner := sum(
+					ctx,
+					prefix,
+					[][]float64{every(1, 1, n)},
+					[][]float64{every(1, 1, n)},
+				)
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_outer",
+					Expression: "return " + inner.Name + " - " + prefix + "_a",
+				}))
+				calcs := []channel.Channel{inner, outer}
+				// read returns the outputs of each calculation, and the count of their
+				// series.
+				read := func(contiguous bool) (out [2][]output, count int) {
+					GinkgoHelper()
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:       channel.KeysFromChannels(calcs),
+						Bounds:     telem.TimeRangeMax,
+						ChunkSize:  chunk,
+						Reduction:  reduction,
+						Contiguous: contiguous,
+					}))
+					seek, move := iter.SeekFirst, iter.Next
+					if back {
+						seek, move = iter.SeekLast, iter.Prev
+					}
+					Expect(seek()).To(BeTrue())
+					for move(iterator.AutoSpan) {
+						fr := iter.Value()
+						for i, ch := range calcs {
+							// outputsOf takes the stamps from the times of the frame.
+							got := outputsOf(ch, fr)
+							count += len(fr.Get(ch.Key()).Series)
+							if back {
+								out[i] = append(got, out[i]...)
+							} else {
+								out[i] = append(out[i], got...)
+							}
+						}
+					}
+					Expect(iter.Close()).To(Succeed())
+					return out, count
+				}
+				exact, series := read(false)
+				contiguous, fewer := read(true)
+				Expect(fewer).To(BeNumerically("<", series))
+				for i := range calcs {
+					Expect(contiguous[i]).To(HaveLen(len(exact[i])))
+					Expect(contiguous[i][0].number).To(Equal(exact[i][0].number))
+					for k, o := range contiguous[i] {
+						want := exact[i][k]
+						Expect(o.number).To(BeNumerically("<=", want.number))
+						if k > 0 {
+							// No two samples of the read have one alignment.
+							Expect(o.number).
+								To(BeNumerically(">", contiguous[i][k-1].number))
+						}
+						o.number = want.number
+						Expect(o).To(Equal(want))
+					}
+				}
+			},
+			Entry("in large chunks", "contiguous_large", int64(1000), false,
+				telem.Reduction{}),
+			Entry("in small chunks", "contiguous_small", int64(7), false,
+				telem.Reduction{}),
+			Entry("backwards", "contiguous_back", int64(20), true, telem.Reduction{}),
+			Entry("with a stride", "contiguous_stride", int64(1000), false,
+				telem.Reduction{Variant: telem.StrideReduction{Factor: 3}}),
 		)
 
 		DescribeTable("Should read a calculation with no time as it does with its time",

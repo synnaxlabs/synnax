@@ -14,15 +14,19 @@ import "iter"
 // Alignments holds the alignments of samples in order, in stretches.
 type Alignments []AlignmentStretch
 
-// AlignmentStretch is Count samples whose alignments start at First and rise by Step.
+// AlignmentStretch is Count samples of one domain whose alignments start at First and
+// rise by Step.
 type AlignmentStretch struct {
 	First, Step Alignment
 	Count       int
 }
 
-// Extend adds the samples of next to s and returns true when one step gives them all.
-// Otherwise it leaves s as it is.
+// Extend adds the samples of next to s and returns true when they rise from those of s
+// by one step in one domain. Otherwise it leaves s as it is.
 func (s *AlignmentStretch) Extend(next AlignmentStretch) bool {
+	if next.First <= s.First || next.First.DomainIndex() != s.First.DomainIndex() {
+		return false
+	}
 	step := s.Step
 	if s.Count == 1 {
 		step = next.First - s.First

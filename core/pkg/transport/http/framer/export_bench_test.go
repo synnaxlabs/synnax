@@ -65,11 +65,13 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
 			untimed svcchannel.Keys,
+			contiguous bool,
 		) (*svcframer.Iterator, error) {
 			return layer.Framer.OpenIterator(ctx, svcframer.IteratorConfig{
 				Keys:        keys,
 				UntimedKeys: untimed,
 				Bounds:      bounds,
+				Contiguous:  contiguous,
 			})
 		},
 		Name: func(_ context.Context, err error) error { return err },

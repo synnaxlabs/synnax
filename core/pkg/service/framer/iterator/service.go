@@ -69,6 +69,14 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction `json:"reduction"`
+	// Contiguous gives the samples of a calculation on a clock of its own alignments
+	// that rise by one, so that a series holds many of them. They pair the series of
+	// one frame with their times, and are not those of a live stream or of another
+	// read. A read with a limit ignores it.
+	//
+	// [OPTIONAL] - Defaults to false, for a series for each stretch of samples whose
+	// alignments rise by one.
+	Contiguous bool `json:"contiguous"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
@@ -230,7 +238,7 @@ func addCalculationSegments(
 		return "planner", "reducer"
 	}
 	routeOutletFrom = "exit"
-	p.SetSegment(routeOutletFrom, newExit())
+	p.SetSegment(routeOutletFrom, newExit(cfg.Contiguous))
 	p.MustConnect[paced](routeInletsTo, routeOutletFrom, 1)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
 		stride.Factor > 1 {

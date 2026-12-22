@@ -30,10 +30,14 @@ type paced struct {
 	hidden channel.Keys
 }
 
-// newExit returns the segment that gives each series of a pacer its alignments.
-func newExit() confluence.Segment[paced, Response] {
+// newExit returns the segment that gives each series of a pacer its alignments, or
+// contiguous ones for a read that takes them.
+func newExit(contiguous bool) confluence.Segment[paced, Response] {
 	e := &confluence.LinearTransform[paced, Response]{}
 	e.Transform = func(_ context.Context, in paced) (Response, bool, error) {
+		if contiguous {
+			in.alignments = split.Contiguous(in.Frame, in.alignments)
+		}
 		in.Frame = split.Apart(in.Frame, in.alignments).ExcludeKeys(in.hidden)
 		return in.Response, true, nil
 	}

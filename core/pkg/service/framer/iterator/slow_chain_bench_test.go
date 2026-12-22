@@ -120,16 +120,29 @@ func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 		key := env.createCalculation(b, name, expression).Key()
 		for _, limit := range []uint32{0, 1000} {
 			b.Run(fmt.Sprintf("level=%d/limit=%d", level, limit), func(b *testing.B) {
-				readSlow(b, env, key, limit)
+				readSlow(b, env, key, limit, false)
 			})
 		}
+		b.Run(fmt.Sprintf("level=%d/contiguous", level), func(b *testing.B) {
+			readSlow(b, env, key, 0, true)
+		})
 	}
 }
 
 // readSlow reads all of key. A limit of 0 reads each sample.
-func readSlow(b *testing.B, env *benchIterEnv, key channel.Key, limit uint32) {
+func readSlow(
+	b *testing.B,
+	env *benchIterEnv,
+	key channel.Key,
+	limit uint32,
+	contiguous bool,
+) {
 	b.Helper()
-	cfg := iterator.Config{Keys: []channel.Key{key}, Bounds: telem.TimeRangeMax}
+	cfg := iterator.Config{
+		Keys:       []channel.Key{key},
+		Bounds:     telem.TimeRangeMax,
+		Contiguous: contiguous,
+	}
 	if limit > 0 {
 		cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
 			Aggregation: telem.AggregationMinMax,

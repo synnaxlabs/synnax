@@ -422,12 +422,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 		openRequest := func(keys channel.Keys) *grpcframer.IteratorRequest {
 			GinkgoHelper()
 			return &grpcframer.IteratorRequest{
-				Command:   int32(framer.IteratorCommandSeekGE),
-				Keys:      keys.Uint32(),
-				ChunkSize: 100,
-				Span:      5,
-				Stamp:     7,
-				Bounds:    &telempb.TimeRange{Start: 1, End: 9},
+				Command:    int32(framer.IteratorCommandSeekGE),
+				Keys:       keys.Uint32(),
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     &telempb.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
 			}
 		}
 
@@ -447,12 +448,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 			var req framer.IteratorRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req).To(Equal(framer.IteratorRequest{
-				Command:   framer.IteratorCommandSeekGE,
-				Keys:      keys,
-				ChunkSize: 100,
-				Span:      5,
-				Stamp:     7,
-				Bounds:    telem.TimeRange{Start: 1, End: 9},
+				Command:    framer.IteratorCommandSeekGE,
+				Keys:       keys,
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     telem.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
 			}))
 			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantData)))
 			Expect(res.Frame).To(BeNil())

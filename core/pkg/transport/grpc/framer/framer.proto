@@ -37,6 +37,7 @@ message IteratorRequest {
   int64 stamp = 4;
   repeated uint32 keys = 5;
   int64 chunk_size = 6;
+  bool contiguous = 7;
 }
 
 message IteratorResponse {
