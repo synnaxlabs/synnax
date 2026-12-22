@@ -365,7 +365,7 @@ func BenchmarkBacklog(b *testing.B) {
 					ControlSubject: testSubject,
 				}))
 				MustSucceed(w.Write(benchFrame(written, start, count)))
-				Expect(w.Close()).To(Succeed())
+				gomega.Expect(w.Close()).To(gomega.Succeed())
 			}
 			b.ReportAllocs()
 			for b.Loop() {
