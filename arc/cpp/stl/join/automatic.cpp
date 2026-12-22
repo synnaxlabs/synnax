@@ -341,14 +341,12 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         }
         if (!median.has_value() || *median > FASTEST) continue;
         const Running r{.place = i, .median = *median, .own = last == stamp};
-        if (in.loaded && !in.pushed && this->waits(i))
+        const bool more = k < in.stamps.size();
+        const bool unpushed = in.loaded && !in.pushed;
+        if ((unpushed || (!r.own && !more)) && this->waits(i))
             a.unknown.push_back(r);
-        else if (r.own)
+        else if (r.own || (more && in.stamps[k] - last <= STOP))
             a.running.push_back(r);
-        else if (k < in.stamps.size()) {
-            if (in.stamps[k] - last <= STOP) a.running.push_back(r);
-        } else if (this->waits(i))
-            a.unknown.push_back(r);
     }
     auto least = std::numeric_limits<std::int64_t>::max() / 7;
     for (const auto &r: a.running)
@@ -388,7 +386,8 @@ bool Join::unsent(const std::int64_t stamp) {
     for (size_t i = 0; i < this->inputs.size(); i++) {
         const auto &in = this->inputs[i];
         if (!in.loaded || in.pushed || in.first == in.stamps.size() ||
-            in.stamps[in.first] >= stamp || !this->waits(i))
+            in.stamps[in.first] <= a.passed || in.stamps[in.first] >= stamp ||
+            !this->waits(i))
             continue;
         a.wake_for(i);
         found = true;
