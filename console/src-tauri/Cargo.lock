@@ -3742,6 +3742,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webkit2gtk",
+ "webkit2gtk-sys",
  "zip",
 ]
 
