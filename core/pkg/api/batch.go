@@ -31,6 +31,7 @@ const (
 	PathLinePlotDispatch        = "/lineplot/dispatch"
 	PathPanelDispatch           = "/panel/dispatch"
 	PathLogDispatch             = "/log/dispatch"
+	PathVideoDispatch           = "/video/dispatch"
 	PathTableDispatch           = "/table/dispatch"
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
@@ -88,6 +89,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLinePlotDispatch:        batch.Route(l.LinePlot.Dispatch),
 		PathPanelDispatch:           batch.Route(l.Panel.Dispatch),
 		PathLogDispatch:             batch.Route(l.Log.Dispatch),
+		PathVideoDispatch:           batch.Route(l.Video.Dispatch),
 		PathTableDispatch:           batch.Route(l.Table.Dispatch),
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
