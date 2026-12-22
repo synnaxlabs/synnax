@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -32,7 +33,11 @@ var _ = Describe("Mixed writer hold", func() {
 		stored, virtual := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: stored, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{
+				Key:      stored,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
 			virtualChannel(virtual),
 		)).To(Succeed())
 		open := func(

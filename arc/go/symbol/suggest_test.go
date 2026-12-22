@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/x/compare"
@@ -227,7 +226,7 @@ var _ = Describe("Symbol Suggestions", func() {
 		)
 	})
 
-	Describe("Channels that Arc cannot read by path", func() {
+	Describe("Channels in folders", func() {
 		hint := func(
 			bCtx SpecContext,
 			name string,
@@ -245,16 +244,14 @@ var _ = Describe("Symbol Suggestions", func() {
 			)).GetHint()
 		}
 
-		It("Should offer a folder rename when the closest channel is unreadable",
+		It("Should quote the closest channel when Arc does not read its path as it is",
 			func(bCtx SpecContext) {
 				Expect(hint(bCtx, "Stand A.pressur", []string{"Stand A.pressure"})).
-					To(Equal(
-						`folder "Stand A" cannot be read in Arc yet. rename the folder`,
-					))
+					To(Equal("did you mean: 'Stand A.pressure'?"))
 			})
 
-		DescribeTable("Should list each readable path and each folder to rename of a "+
-			"bare name that channels in folders hold, in any key order", func(
+		DescribeTable("Should list the text of each path of a bare name that "+
+			"channels in folders hold, in any key order", func(
 			bCtx SpecContext,
 			channels []string,
 			expected string,
@@ -265,7 +262,7 @@ var _ = Describe("Symbol Suggestions", func() {
 			Expect(hint(bCtx, "pressure", reversed)).To(Equal(expected))
 		},
 			Entry(
-				"readable and unreadable folders",
+				"folders with and without spaces",
 				[]string{
 					"Stand B.pressure",
 					"rig.pressure",
@@ -275,17 +272,16 @@ var _ = Describe("Symbol Suggestions", func() {
 					"plant.mypressure",
 					"pressures",
 				},
-				`did you mean: plant.pressure, rig.pressure? folder "Stand A" `+
-					`cannot be read in Arc yet. rename the folder. folder "Stand B" `+
-					`cannot be read in Arc yet. rename the folder`,
+				"did you mean: 'Stand A.pressure', 'Stand A.sub.pressure', "+
+					"'Stand B.pressure', plant.pressure, rig.pressure?",
 			),
 			Entry(
-				"only an unreadable folder",
+				"only a folder with a space",
 				[]string{"pressures", "Stand A.pressure"},
-				`folder "Stand A" cannot be read in Arc yet. rename the folder`,
+				"did you mean: 'Stand A.pressure'?",
 			),
 			Entry(
-				"only readable folders",
+				"only folders with no spaces",
 				[]string{"rig.pressure", "plant.pressure"},
 				"did you mean: plant.pressure, rig.pressure?",
 			),
@@ -321,7 +317,7 @@ var _ = Describe("Symbol Suggestions", func() {
 					`see similar names`,
 			),
 			Entry(
-				"a similar path that Arc cannot read",
+				"a similar path with a space",
 				"Stand A.pressur",
 				[]string{"Stand A.pressure"},
 				`no channel has the name "Stand A.pressur". open it in the editor to `+
@@ -346,27 +342,13 @@ var _ = Describe("Symbol Suggestions", func() {
 			)).GetHint()).To(Equal("did you mean: temperature?"))
 		})
 
-		It("Should drop an unreadable channel that is not the closest",
+		It("Should suggest a channel that needs quotes after a closer channel",
 			func(bCtx SpecContext) {
 				Expect(hint(
 					bCtx,
 					"stand.pressur",
 					[]string{"stand.pressure", "stand.pressure x"},
-				)).To(Equal("did you mean: stand.pressure?"))
-			})
-
-		It("Should read a dashed folder by the parser config of the root",
-			func(bCtx SpecContext) {
-				channels := []string{"stand-b.pressure"}
-				Expect(hint(bCtx, "stand-b.pressur", channels)).To(Equal(
-					`folder "stand-b" cannot be read in Arc yet. rename the folder`,
-				))
-				Expect(hint(
-					bCtx,
-					"stand-b.pressur",
-					channels,
-					symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
-				)).To(Equal("did you mean: stand-b.pressure?"))
+				)).To(Equal("did you mean: stand.pressure, 'stand.pressure x'?"))
 			})
 	})
 

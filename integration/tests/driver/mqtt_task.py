@@ -37,7 +37,7 @@ def create_plain_entry(
     *,
     topic: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
     qos: mqtt.QoS = "at_most_once",
     retained_ignored: bool = False,
 ) -> mqtt.PlainReadEntry:
@@ -45,10 +45,10 @@ def create_plain_entry(
     bindings. Return a plain entry that reads topic as that message.
 
     :param bindings: Each field of the message, with the channel it writes to.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with its arrival time.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with its arrival time.
     """
-    icd, message = create_json_read(client, topic, bindings, index)
+    icd, message = create_json_read(client, topic, bindings, time)
     return mqtt.PlainReadEntry(
         topic=topic,
         qos=qos,
@@ -267,7 +267,8 @@ class MQTTWriteTaskCase(MQTTBrokerCase, WriteTaskCase[mqtt.WriteTask]):
         keys: list[int] = []
         for t in task.config.targets:
             if isinstance(t, mqtt.SparkplugWriteTarget):
-                keys.append(t.channel)
+                if isinstance(t.command, mqtt.ChannelWriteCommand):
+                    keys.append(t.command.channel)
             else:
                 keys.extend(
                     b.channel

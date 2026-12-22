@@ -54,6 +54,11 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
+  "client/py/synnax/video/client.py": [
+    "unused variable 'grouped'",
+    "unused variable 'grouped'",
+    "unused variable 'grouped'"
+  ],
   "client/py/tests/test_frame_streamer.py": [
     "unused variable 'req_t'",
     "unused variable 'req_t'"

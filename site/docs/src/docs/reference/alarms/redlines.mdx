@@ -10,12 +10,14 @@ import { Video } from "@/components/media/Media";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-A redline changes the background color of a value when the value passes a threshold. Use
-redlines to show an operator which values are near or outside their limits.
+A redline shows a color when a value passes a threshold. Use redlines to show an
+operator which values are near or outside their limits.
 
 Redlines are available on [value cells](/reference/visualize/tables#value-cells) in
-tables and on value symbols in [schematics](/reference/visualize/schematics). A redline
-only changes the color of the value and notifies no one. To alert an operator, use an
+tables and on readouts in [schematics](/reference/visualize/schematics). In a table, the
+color fills the background of the cell. On a schematic, the color shows in a strip under
+the readout. The strip has a zone for each band, and it fills to the current value. A
+redline notifies no one. To alert an operator, use an
 [Arc alarm](/reference/alarms/arc).
 
 <Image
@@ -29,8 +31,7 @@ only changes the color of the value and notifies no one. To alert an operator, u
 ## Add a redline
 
 1. Turn on editing for the table or the schematic.
-2. Select the value cell or the value symbol, then press **V** to open the component
-   toolbar.
+2. Select the value cell or the readout, then press **V** to open the component toolbar.
 3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
    to **Telemetry**, **Style**, and **Label**.
 4. Under **Bands**, click **Add band**.
@@ -46,9 +47,9 @@ error color.
 ## Bands
 
 Each band has a threshold and a color. A band paints the values at or above its
-threshold (**≥**) and below the next higher threshold. Values below every threshold show
-the item at the bottom of the list: **No fill**, or **Fill** when you set a background
-on the **Style** tab.
+threshold (**≥**) and below the next higher threshold. In a table, values below every
+threshold show the item at the bottom of the list: **No fill**, or **Fill** when you set
+a background on the **Style** tab. On a schematic, they fill the strip in gray.
 
 For example, a pressure value has two bands: yellow at 500 and red at 600.
 

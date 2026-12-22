@@ -11,10 +11,11 @@
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
-  edge holds only Back, a mode switch ("Create more"), or a status summary. Under a
-  body, the footer lines up with the content edge of the body: a leading summary starts
-  on it, with its description under its message, not centered, and the last button ends
-  on it.
+  edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
+  that creates an item, a text button that imports the item instead (Import group in New
+  group, Import symbol in the editor of a new symbol). Under a body, the footer lines up
+  with the content edge of the body: a leading summary starts on it, with its
+  description under its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
@@ -62,7 +63,9 @@
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
 - A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes only whole numbers from 1 to 65535.
+  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
+  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
+  empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The

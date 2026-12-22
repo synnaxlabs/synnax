@@ -251,7 +251,7 @@ class NIAnalogWriteCurrent(_NIAnalogWriteCurrentBase):
     command_values: list[list[float]] | None = [[25, 0.008, 25], [75, 0.016, 75]]
 
 
-def _send_oob_and_assert_state_clamped(
+def _send_oob_and_assert_state_kept(
     client: sy.Synnax,
     tsk: sy.ni.AnalogWriteTask,
     *,
@@ -259,11 +259,12 @@ def _send_oob_and_assert_state_clamped(
     task_name: str,
     timeout: sy.TimeSpan = 10 * sy.TimeSpan.SECOND,
 ) -> None:
-    """Send out-of-bounds values and verify state channels reflect clamped output.
+    """Send out-of-bounds values and verify the state channels keep the old values.
 
-    NI-DAQmx silently clamps analog values to hardware limits. This helper
-    writes OOB command values, then reads the state channels and asserts
-    the actual state does NOT match the commanded OOB values.
+    NI-DAQmx refuses an analog value outside the range of its channel. The task
+    skips the command and shows a warning. This helper writes OOB command values,
+    then reads the state channels and asserts the state does NOT match the
+    commanded OOB values.
     """
     commanded = [
         ch for ch in tsk.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)
@@ -313,32 +314,32 @@ def _send_oob_and_assert_state_clamped(
                     raise AssertionError(
                         f"{task_name}: Channel '{cmd_ch.name}' state "
                         f"matches OOB command {oob_val} — expected "
-                        f"clamped value"
+                        f"the last written value"
                     )
 
 
 class _NIAnalogWriteOOBBase(NIAnalogWriteTaskCase):
     """Base for OOB analog write tests — sends out-of-bounds values and verifies
-    clamping.
+    that the state keeps the old values.
     """
 
     _oob_values: list[float]
 
     def run(self) -> None:
         assert self.tsk is not None
-        self.log("Testing: Send OOB values and verify state clamping")
+        self.log("Testing: Send OOB values and verify the state keeps old values")
         with self.tsk.run():
-            _send_oob_and_assert_state_clamped(
+            _send_oob_and_assert_state_kept(
                 self.client,
                 self.tsk,
                 oob_values=self._oob_values,
                 task_name=self.task_name,
             )
-        self.log("State channels correctly show clamped values")
+        self.log("State channels correctly keep the old values")
 
 
 class NIAnalogWriteVoltageOOB(_NIAnalogWriteOOBBase, _NIAnalogWriteVoltageBase):
-    """Send out-of-bounds voltage and verify state is clamped by hardware."""
+    """Send out-of-bounds voltage and verify the state keeps the old values."""
 
     task_name = "NI Analog Write Voltage OOB"
     command_values: list[list[float]] | None = [[25, -5, 25], [75, 5, 75]]
@@ -347,7 +348,7 @@ class NIAnalogWriteVoltageOOB(_NIAnalogWriteOOBBase, _NIAnalogWriteVoltageBase):
 
 
 class NIAnalogWriteCurrentOOB(_NIAnalogWriteOOBBase, _NIAnalogWriteCurrentBase):
-    """Send out-of-bounds current and verify state is clamped by hardware."""
+    """Send out-of-bounds current and verify the state keeps the old values."""
 
     task_name = "NI Analog Write Current OOB"
     command_values: list[list[float]] | None = [[25, 0.008, 25], [75, 0.016, 75]]

@@ -10,7 +10,6 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -18,6 +17,7 @@ import { serial } from "@/serial";
 import {
   createTestClient,
   describeNameOrder,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -46,32 +46,32 @@ describe("Serial port", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: id.create(), dataType: "timestamp", isIndex: true },
         { name: id.create(), dataType: "float64", virtual: true },
         { name: id.create(), dataType: "float64", virtual: true },
       ]);
       const s = await client.serial.ports.create({
         ...createNew(),
-        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        reads: { "entry#message": { channels: { "/lat": lat.key } } },
         writes: { "target#cmd": { channel: cmd.key } },
       });
       const retrieved = await client.serial.ports.retrieve({ key: s.key });
       expect(retrieved.reads).toEqual({
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { channels: { "/lat": lat.key } },
       });
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
 
     it("should set the reads and writes of a port", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: `serial_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `serial_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `serial_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const p = await create();
       const reads = {
-        "entry#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+        "entry#message": { channels: { "/lat_deg": lat.key } },
       };
       const writes = { "target#cmd_v": { channel: cmd.key } };
       await client.serial.ports.dispatch(p.key, [
@@ -251,7 +251,7 @@ describe("Serial port", async () => {
           s.key,
           serial.port.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.serial.ports.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -344,24 +344,14 @@ describe("Serial port", async () => {
 
   describe("group", () => {
     it("should move a port into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = serial.port.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.serial.ports.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.serial.ports.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.serial.ports,
+        key,
+        id: serial.port.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.serial.ports.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.serial.ports.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

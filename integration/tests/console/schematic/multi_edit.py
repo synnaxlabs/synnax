@@ -13,7 +13,7 @@ from playwright.sync_api import expect
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Symbol, Value, Valve
+from console.schematic import Readout, Schematic, Symbol, Valve
 from framework.utils import create_indexed_channel, create_time_index
 
 CHANNEL_NAME = "multi_edit_channel"
@@ -85,11 +85,11 @@ class MultiEdit(ConsoleCase):
         )
         valve_b.move(delta_x=200, delta_y=-80)
         value_a = schematic.create_symbol(
-            Value(label="multi_edit_value_a", channel_name=CHANNEL_NAME)
+            Readout(label="multi_edit_value_a", channel_name=CHANNEL_NAME)
         )
         value_a.move(delta_x=-200, delta_y=80)
         value_b = schematic.create_symbol(
-            Value(label="multi_edit_value_b", channel_name=CHANNEL_NAME)
+            Readout(label="multi_edit_value_b", channel_name=CHANNEL_NAME)
         )
         value_b.move(delta_x=200, delta_y=80)
         self.open_valves()

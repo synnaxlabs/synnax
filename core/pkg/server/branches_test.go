@@ -24,6 +24,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -87,12 +88,12 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 		serve := func() string {
 			GinkgoHelper()
 			srv := MustSucceed(server.Serve(server.Config{
-				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Listeners: []server.Listener{{Address: localhost}},
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Branches:  branches(),
 			}))
 			DeferCleanup(srv.Close)
-			return srv.Addresses()[0].String()
+			return xnet.HostPort(srv.Addresses()[0], 0)
 		}
 
 		It("Should serve a unary call over HTTP/1.1", func(ctx SpecContext) {

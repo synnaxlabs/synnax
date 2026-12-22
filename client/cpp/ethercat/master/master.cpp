@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/master/proto.gen.h"
+
+#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
+#include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
 
 namespace synnax::ethercat::master {
 Client::Client(
@@ -28,7 +33,7 @@ x::errors::Error Client::create(std::vector<Master> &masters) const {
     for (const auto &m: masters) {
         auto [pb, err] = m.to_proto();
         if (err) return err;
-        *req.add_masters() = pb;
+        *req.add_masters() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ethercat/master/create", req);
     if (err) return err;

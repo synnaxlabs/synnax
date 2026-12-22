@@ -131,6 +131,26 @@ describe("Mosaic", () => {
       expect(screen.getByRole("button", { name: "Close" })).toBeDefined();
     });
 
+    it("should paint the split mask in the strong drop highlight", async () => {
+      await renderThemed(
+        <Haul.Provider>
+          <Mosaic.Frame onDrop={vi.fn()}>
+            <LeafTabs nodeKey={1} tabs={["a", "b"]} />
+            <LeafTabs nodeKey={2} tabs={["c"]} />
+          </Mosaic.Frame>
+        </Haul.Provider>,
+      );
+      fireEvent.dragStart(screen.getByRole("tab", { name: "Tab a" }), DRAG);
+      const target = screen.getByTestId("leaf-2");
+      stubLeafRects(target);
+      fireDragEvent(target, "dragOver", { x: 200, y: 150 });
+      const mask = target.querySelector(`.${CSS.BE("mosaic", "mask")}`);
+      if (mask == null) throw new Error("the split mask did not render");
+      expect(computed(mask, "background-color")).toBe(
+        resolve("var(--haul-over-background)", "background-color"),
+      );
+    });
+
     it("should haul a tab dragged from one leaf onto another", () => {
       const onDrop = vi.fn();
       render(

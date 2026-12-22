@@ -61,14 +61,15 @@ temp_sensor -> calc_temp_error(50.0) -> temp_error
 sequence monitor() {
     stage heating {
         1 -> heater_cmd
-        temp_sensor > 80 => abort()
+        temp_sensor > 80 => a
         temp_sensor > 60 => cooling
     }
     stage cooling {
         0 -> heater_cmd
-        temp_sensor > 80 => abort()
+        temp_sensor > 80 => a
         temp_sensor < 50 => heating
     }
+    a := abort()
 }
 
 sequence abort() {

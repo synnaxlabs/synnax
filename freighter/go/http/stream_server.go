@@ -492,7 +492,7 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 	for {
-		if _, err = s.receiveRaw(); err != nil {
+		if _, _, err = s.conn.NextReader(); err != nil {
 			if !ws.IsCloseError(err, ws.CloseNormalClosure, ws.CloseGoingAway) &&
 				!errors.Is(err, os.ErrDeadlineExceeded) {
 				s.L.Error(

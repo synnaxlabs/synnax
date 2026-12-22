@@ -1,0 +1,52 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/resource/v0"
+
+Key = uuid {
+    @doc value "is a unique identifier for an avatar."
+}
+
+Source enum {
+    uploaded = "uploaded"
+    removed  = "removed"
+
+    @doc value "is where the picture of an avatar comes from."
+}
+
+Base struct {
+    key     Key = create {
+        @doc value "is the unique identifier for this avatar."
+        @key
+    }
+    subject resource.ID {
+        @doc value "is the record that the avatar is a picture of."
+    }
+
+    @doc value  "carries the fields shared by every avatar."
+    @go marshal
+}
+
+Avatar union on source Source extends Base {
+    uploaded {
+        image bytes {
+            @doc value "is the picture, a square JPEG."
+        }
+
+        @doc value "is a picture that a person uploaded."
+    }
+    removed {
+        @doc value "records that a person wants initials in place of a picture."
+    }
+
+    @doc value  "is the picture of a user. A subject holds at most one."
+    @go entry
+    @go marshal
+    @go migrate
+}

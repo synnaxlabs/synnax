@@ -397,7 +397,8 @@ TEST(TestArc, testCalculations) {
     const auto client = new_test_client();
     const auto base_ch = ASSERT_NIL_P(client.channels.create(
         make_unique_channel_name("calcs_base"),
-        x::telem::INT64_T
+        x::telem::INT64_T,
+        true
     ));
     const auto inner = ASSERT_NIL_P(create_calculated_channel(
         client,

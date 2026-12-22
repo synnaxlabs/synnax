@@ -7,9 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import threading
+
 import pytest
+from pydantic import JsonValue
 
 import synnax as sy
+from tests.driver import Driver, read_command, set_reply
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -179,3 +183,144 @@ class TestCANTask:
         task = _write_task(client, task_targets, bus, sy.icd.CANIdentifier(id=0x321))
         with pytest.raises(sy.ValidationError, match="is listen-only"):
             client.tasks.configure(task)
+
+
+def _create_scan_task(client: sy.Synnax, rack: sy.Rack) -> sy.Task:
+    """Creates the CAN scan task of rack, as its Driver does."""
+    return client.tasks.create(
+        sy.Task(name="CAN Scanner", type="can_scan", rack=rack.key, internal=True)
+    )
+
+
+def _scan_driver(
+    client: sy.Synnax,
+    rack: sy.Rack,
+    variant: sy.status.Variant,
+    message: str,
+    description: str = "",
+    data: dict[str, JsonValue] | None = None,
+) -> Driver:
+    """Creates the CAN scan task of rack, and answers its next command with a status."""
+    scan = _create_scan_task(client, rack)
+
+    def answer(ready: threading.Event) -> None:
+        cmd = read_command(client, ready)
+        assert cmd.task == scan.key
+        assert cmd.type == "list_interfaces"
+        set_reply(client, cmd, variant, message, description, data)
+
+    return Driver(answer)
+
+
+@pytest.mark.can
+class TestListInterfaces:
+    """Tests for the listing of the CAN interfaces that a Driver finds."""
+
+    def test_interfaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should list the interfaces that the Driver finds."""
+        driver = _scan_driver(
+            client,
+            rack,
+            sy.status.VARIANT_SUCCESS,
+            "Listed CAN interfaces",
+            data={
+                "interfaces": [
+                    {
+                        "adapter": {"backend": "socketcan", "interface": "can0"},
+                        "product": "PCAN-USB FD",
+                        "serial": "0042",
+                    },
+                    {"adapter": {"backend": "socketcan", "interface": "vcan0"}},
+                ],
+                "failures": [],
+            },
+        )
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[
+                sy.can.Interface(
+                    adapter=sy.can.bus.SocketcanAdapter(interface="can0"),
+                    product="PCAN-USB FD",
+                    serial="0042",
+                ),
+                sy.can.Interface(
+                    adapter=sy.can.bus.SocketcanAdapter(interface="vcan0")
+                ),
+            ],
+            failures=[],
+        )
+        driver.join()
+
+    def test_failures(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should give why a backend could not list its interfaces, with the interfaces
+        of the others."""
+        message = "Kvaser CANlib library is not installed."
+        driver = _scan_driver(
+            client,
+            rack,
+            sy.status.VARIANT_WARNING,
+            "Failed to list all CAN interfaces",
+            message,
+            data={
+                "interfaces": [
+                    {
+                        "adapter": {
+                            "backend": "gs_usb",
+                            "serial": "0042002F3033510D35323839",
+                            "interface": 0,
+                        }
+                    }
+                ],
+                "failures": [{"backend": "kvaser", "message": message}],
+            },
+        )
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[
+                sy.can.Interface(
+                    adapter=sy.can.bus.GsUSBAdapter(
+                        serial="0042002F3033510D35323839", interface=0
+                    )
+                )
+            ],
+            failures=[sy.can.ListFailure(backend="kvaser", message=message)],
+        )
+        driver.join()
+
+    def test_no_interfaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should list no interfaces when the Driver finds none."""
+        driver = _scan_driver(
+            client,
+            rack,
+            sy.status.VARIANT_SUCCESS,
+            "Listed CAN interfaces",
+            data={"interfaces": [], "failures": []},
+        )
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[], failures=[]
+        )
+        driver.join()
+
+    def test_refused_command(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise the reason when the Driver does not take the command."""
+        reason = "The task does not accept the 'list_interfaces' command."
+        driver = _scan_driver(
+            client,
+            rack,
+            sy.status.VARIANT_ERROR,
+            "Failed to execute command",
+            reason,
+        )
+        with pytest.raises(RuntimeError) as err:
+            client.can.list_interfaces(rack.key)
+        assert str(err.value) == f"Failed to execute command: {reason}"
+        driver.join()
+
+    def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise when no Driver answers within the timeout."""
+        _create_scan_task(client, rack)
+        with pytest.raises(TimeoutError, match="acknowledge list_interfaces command"):
+            client.can.list_interfaces(rack.key, timeout=0.1)
+
+    def test_no_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise when the rack has no CAN scan task."""
+        with pytest.raises(sy.NotFoundError, match="can_scan"):
+            client.can.list_interfaces(rack.key)

@@ -76,11 +76,7 @@ export const formSchema = channel.payloadZ
       message: "Index channel must have data type TIMESTAMP",
       path: ["dataType"],
     },
-  )
-  .refine((v) => v.isIndex || v.index !== 0 || v.virtual, {
-    message: "Data channel must have an index",
-    path: ["index"],
-  });
+  );
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -90,6 +86,8 @@ export const formPath = deep.path<z.infer<typeof formSchema>>();
  */
 const formOperationZ = calculation.windowZ.extend({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
+  /** The interval at which the operation resets, or zero for no timer. */
+  duration: TimeSpan.z,
 });
 
 type FormOperation = z.infer<typeof formOperationZ>;
@@ -296,7 +294,7 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return ops.map((op) =>
     op.type === "derivative"
       ? { ...ZERO_OPERATION, type: "derivative" }
-      : { type: op.type, reset: op.reset, duration: op.duration },
+      : { type: op.type, reset: op.reset, duration: op.duration ?? TimeSpan.ZERO },
   );
 };
 
@@ -311,7 +309,10 @@ const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
       if (op.type === "none") return [];
       if (op.type === "derivative") return [{ type: "derivative" }];
       const { type, duration, reset } = op;
-      return [reset == null ? { type, duration } : { type, duration, reset }];
+      const out: Record<string, unknown> = { type };
+      if (!TimeSpan.z.parse(duration).isZero) out.duration = duration;
+      if (reset != null) out.reset = reset;
+      return [out];
     }),
   );
 
@@ -548,24 +549,28 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export interface SetDescriptionParams {
+export interface EditParams {
   key: channel.Key;
-  /** The description of the channel. An empty one removes it. */
-  description: string;
+  /** The new description. An empty one removes it. Absent, the description stays. */
+  description?: string;
+  /** The new data type. Absent, the data type stays. Stored samples keep theirs. */
+  dataType?: string;
 }
 
-export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
-  {
-    name: RESOURCE_NAME,
-    verbs: verbs.UPDATE,
-    update: async ({ client, data }) => {
-      const { key } = data;
-      const value = descriptionZ.parse(data.description);
-      await client.channels.dispatch(
-        key,
-        channel.set({ path: ["description"], value }),
+/** Edits the properties of one channel together, so a refused edit changes none. */
+export const { useUpdate: useEdit } = Flux.createUpdate<EditParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, description, dataType } = data;
+    const edits: channel.Action[] = [];
+    if (description != null)
+      edits.push(
+        channel.set({ path: ["description"], value: descriptionZ.parse(description) }),
       );
-      return data;
-    },
+    if (dataType != null)
+      edits.push(channel.set({ path: ["data_type"], value: dataType }));
+    if (edits.length > 0) await client.channels.dispatch(key, edits);
+    return data;
   },
-);
+});

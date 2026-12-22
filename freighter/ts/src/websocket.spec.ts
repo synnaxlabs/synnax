@@ -56,6 +56,7 @@ const encodeTestError = (err: errors.Typed): errors.Payload => {
 const decodeTestError = (encoded: errors.Payload): errors.Typed | null => {
   if (encoded.type !== "integration.error") return null;
   const [code, message] = encoded.data.split(",");
+  if (code == null || message == null) return null;
   return new MyCustomError(message, parseInt(code, 10));
 };
 

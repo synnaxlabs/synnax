@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
@@ -67,7 +68,7 @@ var _ = Describe("HTTP/2", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		src := MustSucceed(auto.NewSource(ca, "localhost"))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
@@ -87,7 +88,7 @@ var _ = Describe("HTTP/2", func() {
 		}))
 		srv := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{Address: localhost, TLS: prov.TLSConfigFor(src)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -128,7 +129,7 @@ var _ = Describe("HTTP/2", func() {
 			},
 		}))
 		DeferCleanup(srv.Close)
-		base = "https://" + srv.Addresses()[0].String()
+		base = "https://" + xnet.HostPort(srv.Addresses()[0], 0)
 	})
 
 	// post sends n calls through client and expects each to arrive over TLS on the
@@ -321,7 +322,7 @@ var _ = Describe("HTTP/2", func() {
 var _ = Describe("A TLS client on an insecure Core", func() {
 	It("Should get the SETTINGS of gRPC as its first record", func() {
 		srv := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{
 				&server.GRPCBranch{},
@@ -330,7 +331,7 @@ var _ = Describe("A TLS client on an insecure Core", func() {
 		}))
 		DeferCleanup(srv.Close)
 		conn := tls.Client(
-			MustSucceed(net.Dial("tcp", srv.Addresses()[0].String())),
+			MustSucceed(net.Dial("tcp", xnet.HostPort(srv.Addresses()[0], 0))),
 			&tls.Config{InsecureSkipVerify: true},
 		)
 		DeferCleanup(conn.Close)
@@ -342,12 +343,12 @@ var _ = Describe("A TLS client on an insecure Core", func() {
 
 	It("Should close with a FIN after the answer, not a reset", func() {
 		srv := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
 		}))
 		DeferCleanup(srv.Close)
-		conn := MustSucceed(net.Dial("tcp", srv.Addresses()[0].String()))
+		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(srv.Addresses()[0], 0)))
 		DeferCleanup(conn.Close)
 		Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
 		MustSucceed(conn.Write(clientHello()))
@@ -388,17 +389,22 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		FS:      fs,
 		KeySize: testutil.SmallKeySize,
 	}))
-	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+	src := MustSucceed(auto.NewSource(ca, "localhost"))
 	srv := MustSucceed(server.Serve(server.Config{
 		Listeners: []server.Listener{
-			{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+			{Address: localhost, TLS: prov.TLSConfigFor(src)},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,
 	}))
 	DeferCleanup(srv.Close)
 	l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-	return srv.Addresses()[0].String(), certPool(MustSucceed(l.TrustAnchorsPEM()))
+	return xnet.HostPort(
+			srv.Addresses()[0],
+			0,
+		), certPool(
+			MustSucceed(l.TrustAnchorsPEM()),
+		)
 }
 
 // dialSecure opens a TLS connection that offers protocol and has 5 seconds to finish.

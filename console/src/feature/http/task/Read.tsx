@@ -324,14 +324,14 @@ const useMessageProps = (
   path: deep.Path<ICDEndpoint>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { index, bindings } = PForm.useFieldValue(path.messages[read]);
+  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, path);
   return {
     path,
     read,
     prefix,
-    // A new index field keeps the channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Poll time",
   };
 };
@@ -508,7 +508,7 @@ const Endpoints: FC<EndpointsProps> = ({
   const { push } = PForm.useFieldList(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const stored = Server.storedOf(device, endpoints);
-  const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -526,7 +526,15 @@ const Endpoints: FC<EndpointsProps> = ({
       ep.messages.length === 1
         ? ICD.Stored.channels(held, storedSource(ep), ep.messages[0].message)
         : (ICD.Stored.of(held, storedSource(ep), read)?.channels ?? {});
-    return ICD.Stored.bindingsOf(channels, fields, ICD.writtenChannels(all), dataTypes);
+    return ICD.Stored.bindingsOf(
+      channels,
+      fields,
+      ICD.writtenChannels(all),
+      storedChannels,
+      ep.messages[read] == null
+        ? 0
+        : ICD.Stored.indexOf(ep.messages[read], storedChannels),
+    );
   };
 
   const {
@@ -696,7 +704,7 @@ const Endpoints: FC<EndpointsProps> = ({
         );
         ctx.set(path, {
           ...prior,
-          index: now.find(({ pointer }) => pointer === index)?.key ?? prior.index,
+          time: now.find(({ pointer }) => pointer === index)?.key ?? prior.time,
           bindings: [...prior.bindings, ...bindingsOf(key, read, added)],
         });
         tree.expand(key);
@@ -951,7 +959,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
-  return ICD.useRedeployTooltip(endpoints.filter(readsICD).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    endpoints.filter(readsICD).map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export const Read = Task.wrapForm({

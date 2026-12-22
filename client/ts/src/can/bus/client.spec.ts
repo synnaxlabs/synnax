@@ -44,32 +44,32 @@ describe("CAN bus", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: id.create(), dataType: "timestamp", isIndex: true },
         { name: id.create(), dataType: "float64", virtual: true },
         { name: id.create(), dataType: "float64", virtual: true },
       ]);
       const s = await client.can.buses.create({
         ...createNew(),
-        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        reads: { "entry#message": { channels: { "/lat": lat.key } } },
         writes: { "target#cmd": { channel: cmd.key } },
       });
       const retrieved = await client.can.buses.retrieve({ key: s.key });
       expect(retrieved.reads).toEqual({
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { channels: { "/lat": lat.key } },
       });
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
 
     it("should set the reads and writes of a bus", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: `can_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `can_rpm_${id.create()}`, dataType: "float64", virtual: true },
         { name: `can_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const p = await create();
       const reads = {
-        "entry#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+        "entry#message": { channels: { "/lat_deg": lat.key } },
       };
       const writes = { "target#cmd_v": { channel: cmd.key } };
       await client.can.buses.dispatch(p.key, [
@@ -242,7 +242,7 @@ describe("CAN bus", async () => {
           s.key,
           can.bus.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.can.buses.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

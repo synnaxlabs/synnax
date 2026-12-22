@@ -72,7 +72,7 @@ const renderLinesTab = async (x?: channel.Channel) => {
   return { ...handle, ch, lineKey };
 };
 
-describe("lineplot download CSV with plotted lines", () => {
+describe("lineplot download with plotted lines", () => {
   it("resolves static and dynamic ranges and opens the modal with the line channels", async () => {
     const ch = await createChannel();
     const name = uniqueName("plot");
@@ -91,8 +91,8 @@ describe("lineplot download CSV with plotted lines", () => {
       preloadedState: (key) => createPreloadedState(key),
     });
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "csv"));
-    expect(await screen.findByText(`Download data for ${name} as CSV`)).toBeDefined();
+    fireEvent.click(getIconButton(result.container, "download-data"));
+    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
     await waitFor(() => expect(isPlutoDisabled(findButton("Download"))).toBe(false));
   });
 });

@@ -21,8 +21,15 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/serial/port/pb/serial_port.pb.h"
-#include "core/pkg/transport/grpc/serial/port/port.pb.h"
+namespace api::serial_port::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::serial_port {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::serial::port {
 /// @brief the transport that creates serial ports.

@@ -14,6 +14,7 @@ package config
 import (
 	"context"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -112,10 +113,10 @@ type Store interface {
 	// the delete or retarget. Set it before the store serves either.
 	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record uses through a Use reference, or
-	// through a chain of them, with the key of the record. The hook runs once for each
-	// record that the write sets, so it can run more than once in one write. An error
-	// from the hook fails the write. Set it before the store serves writes.
+	// record of one of HashedTables that a record depends on, as the OnTargetSet of
+	// gorp.TableConfig defines it, with the key of the record. The hook runs once for
+	// each record that the write sets, so it can run more than once in one write. An
+	// error from the hook fails the write. Set it before the store serves writes.
 	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 }
 
@@ -603,7 +604,7 @@ func (s *Service[T, E]) Hash(
 	h := content.NewHash()
 	s.cfg.HashEntry(e, &h)
 	if s.cfg.HashReferences != nil {
-		if err = s.cfg.HashReferences(ctx, snap, e, &h); err != nil {
+		if err := s.cfg.HashReferences(ctx, snap, e, &h); err != nil {
 			return "", err
 		}
 	}
@@ -808,9 +809,5 @@ func (r Registry) Store(t string) (Store, bool) {
 
 // Types returns the task types the registry routes, in no particular order.
 func (r Registry) Types() []string {
-	types := make([]string, 0, len(r.stores))
-	for t := range r.stores {
-		types = append(types, t)
-	}
-	return types
+	return slices.Collect(maps.Keys(r.stores))
 }

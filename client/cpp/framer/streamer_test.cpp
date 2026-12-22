@@ -10,6 +10,8 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <set>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -69,6 +71,49 @@ TEST(StreamerTests, testStreamBasic) {
     ASSERT_EQ(res_frame.size(), 1);
     ASSERT_EQ(res_frame.series->at(0).at<float>(0), v);
 
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should stream each stamp of an index once beside a calculation on its
+/// clock, and give the samples of the calculation their time.
+TEST(StreamerTests, IndexBesideCalculation) {
+    auto client = new_test_client();
+    const auto [idx, data] = create_indexed_pair(client);
+    const auto calc = ASSERT_NIL_P(create_calculated_channel(
+        client,
+        make_unique_channel_name("calc"),
+        "return " + data.name + " * 2"
+    ));
+    auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
+        synnax::framer::StreamerConfig{{idx.key, data.key, calc.key}}
+    ));
+    const auto now = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({idx.key, data.key}, now))
+    );
+    // The calculation subscribes to its input in the background. Each write brings a
+    // frame of the stored data, so no read waits forever.
+    std::set<std::int64_t> seen;
+    int calculated = 0;
+    for (int i = 0; i < 500 && calculated < 3; i++) {
+        auto frame = x::telem::Frame(2);
+        frame.emplace(idx.key, x::telem::Series(now + x::telem::SECOND * i));
+        frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        ASSERT_NIL(writer.write(frame));
+        const auto got = ASSERT_NIL_P(streamer.read());
+        ASSERT_NE(got.times, nullptr);
+        if (got.contains(calc.key)) calculated++;
+        for (const auto &[key, series]: got) {
+            if (key != idx.key) continue;
+            for (std::size_t j = 0; j < series.size(); j++)
+                EXPECT_TRUE(
+                    seen.insert(series.at<std::int64_t>(static_cast<int>(j))).second
+                );
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_EQ(calculated, 3);
     ASSERT_NIL(writer.close());
     ASSERT_NIL(streamer.close());
 }
