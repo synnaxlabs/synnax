@@ -25,6 +25,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/certificate",
         "//client/cpp/errors",
         "//client/cpp/opcua",
         "//client/cpp/opcua/server",
@@ -80,6 +81,7 @@ cc_test(
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/secret/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/json",
         "//x/cpp/testutil",

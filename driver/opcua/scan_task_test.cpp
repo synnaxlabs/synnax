@@ -11,15 +11,19 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -45,6 +49,59 @@ command(const std::string &type, const std::string &endpoint, x::json::json args
     conn_cfg.endpoint = endpoint;
     args["connection"] = testutil::connection_json(conn_cfg);
     return {.type = type, .key = type + "_cmd", .args = args};
+}
+
+/// @brief handles a request in place of the client, which sends it only when the
+/// handler calls next.
+using Handler = std::function<std::pair<freighter::Context, x::errors::Error>(
+    const freighter::Context &,
+    freighter::Next &
+)>;
+
+/// @brief gives each request to route to handler.
+class Interceptor final : public freighter::Middleware {
+    std::string route;
+    Handler handler;
+
+public:
+    Interceptor(std::string route, Handler handler):
+        route(std::move(route)), handler(std::move(handler)) {}
+
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(const freighter::Context context, freighter::Next &next) override {
+        if (!context.target.path.contains(this->route)) return next(context);
+        return this->handler(context, next);
+    }
+};
+
+/// @returns a handler that gives the first request to handler and sends the others.
+Handler first(Handler handler) {
+    return [handler = std::move(handler), done = false](
+               const freighter::Context &context,
+               freighter::Next &next
+           ) mutable {
+        if (done) return next(context);
+        done = true;
+        return handler(context, next);
+    };
+}
+
+const std::string CREATE_CERTIFICATE_ROUTE = "certificate/create";
+const std::string RETRIEVE_CERTIFICATE_ROUTE = "certificate/retrieve";
+const std::string DISPATCH_SERVER_ROUTE = "opcua/server/dispatch";
+
+/// @brief lets the Core handle the request, then loses its reply.
+std::pair<freighter::Context, x::errors::Error>
+lose_reply(const freighter::Context &context, freighter::Next &next) {
+    auto [res, err] = next(context);
+    EXPECT_NIL(err);
+    return {std::move(res), freighter::TIMEOUT};
+}
+
+/// @brief loses the request before the Core receives it.
+std::pair<freighter::Context, x::errors::Error>
+lose_request(const freighter::Context &context, freighter::Next &) {
+    return {context, freighter::TIMEOUT};
 }
 
 class TestScanTask : public ::testing::Test {
@@ -276,6 +333,76 @@ protected:
             x::breaker::default_config(task.name),
             ScanTaskConfig{}
         );
+    }
+
+    /// @returns a context whose client logs in as the rack, as the Driver does, and
+    /// gives each request to route to handler.
+    [[nodiscard]] std::shared_ptr<task::MockContext>
+    intercept(const std::string &route, Handler handler) const {
+        return std::make_shared<task::MockContext>(
+            std::make_shared<synnax::Synnax>(
+                rack_client_config(*this->client, this->rack.key),
+                std::vector<std::shared_ptr<freighter::Middleware>>{
+                    std::make_shared<Interceptor>(route, std::move(handler))
+                }
+            ),
+            ::driver::outbox::testutil::open(this->client->statuses)
+        );
+    }
+
+    /// @returns the keys of the certificates in the Core with the PEM of id.
+    [[nodiscard]] std::vector<synnax::certificate::Key>
+    saved_keys(const certificate::Identity &id) const {
+        std::vector<synnax::certificate::Key> keys;
+        const auto all = ASSERT_NIL_P(
+            this->client->certificates.retrieve(synnax::certificate::Where{})
+        );
+        for (const auto &c: all) {
+            const auto *stored = std::get_if<synnax::certificate::StoredCertificate>(
+                &c
+            );
+            if (stored != nullptr && stored->pem == id.certificate.pem())
+                keys.push_back(stored->key);
+        }
+        return keys;
+    }
+
+    /// @returns the key of the certificate that server pins, or nil for none.
+    [[nodiscard]] synnax::certificate::Key pinned_key(const srv::Server &server) const {
+        const auto stored = ASSERT_NIL_P(
+            this->client->opcua.servers.retrieve(server.key)
+        );
+        const auto *trust = std::get_if<srv::PinnedTrust>(
+            &std::get<srv::SignAndEncryptSecurity>(stored.connection.security)
+                 .server_trust
+        );
+        return trust == nullptr ? synnax::certificate::Key{} : trust->certificate;
+    }
+
+    /// @brief starts the secured server with a certificate that the Core does not hold,
+    /// since a scan pins one that it holds.
+    /// @returns the identity of the server.
+    certificate::Identity start_new_secured_server() {
+        auto id = ASSERT_NIL_P(testutil::create_server_identity());
+        this->start_secured_server(id);
+        return id;
+    }
+
+    /// @brief scans twice, and expects the first scan to fail to pin server and the
+    /// second one to pin the only certificate that the Core holds with the PEM of id.
+    void expect_second_scan_pins(
+        const std::shared_ptr<task::MockContext> &scan_ctx,
+        const srv::Server &server,
+        const certificate::Identity &id
+    ) const {
+        Scanner scanner(scan_ctx, task, conn_pool, store, reader);
+        EXPECT_EQ(scan(scanner, server).message, "Failed to save server certificate");
+        const auto saved = saved_keys(id);
+        ASSERT_EQ(saved.size(), 1);
+        const auto status = scan(scanner, server);
+        EXPECT_EQ(status.message, "Server connected") << status.description;
+        EXPECT_EQ(saved_keys(id), saved);
+        EXPECT_EQ(pinned_key(server), saved[0]);
     }
 
     /// @brief runs one scan and returns the status that it saved for server.
@@ -702,7 +829,7 @@ TEST_F(TestScanTask, testTestConnectionDriverCertificateRejected) {
 /// @brief it should pin the first certificate of a secured server that trusts the
 /// first one, and keep using its connection once the server pins that certificate.
 TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
-    start_secured_server(server_id);
+    const auto id = start_new_secured_server();
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_server(secured_connection());
     auto status = scan(scanner, server);
@@ -717,12 +844,138 @@ TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
         ASSERT_NIL_P(this->client->certificates.retrieve(trust.certificate))
     );
     EXPECT_EQ(pinned.name, server.name + " server certificate");
-    EXPECT_EQ(pinned.pem, server_id.certificate.pem());
+    EXPECT_EQ(pinned.pem, id.certificate.pem());
     EXPECT_FALSE(pinned.private_key.has_value());
 
     status = scan(scanner, server);
     EXPECT_EQ(status.message, "Server connected");
     EXPECT_EQ(conn_pool->size(), 1);
+}
+
+/// @brief it should keep the pinned certificate when the reply of the pin is lost.
+TEST_F(TestScanTask, testPinReplyLost) {
+    const auto id = start_new_secured_server();
+    expect_second_scan_pins(
+        intercept(DISPATCH_SERVER_ROUTE, first(lose_reply)),
+        create_server(secured_connection()),
+        id
+    );
+}
+
+/// @brief it should pin the certificate of an earlier pin that never reached the Core.
+TEST_F(TestScanTask, testPinRequestLost) {
+    const auto id = start_new_secured_server();
+    expect_second_scan_pins(
+        intercept(DISPATCH_SERVER_ROUTE, first(lose_request)),
+        create_server(secured_connection()),
+        id
+    );
+}
+
+/// @brief it should pin the certificate of an earlier create whose reply was lost.
+TEST_F(TestScanTask, testCreateCertificateReplyLost) {
+    const auto id = start_new_secured_server();
+    expect_second_scan_pins(
+        intercept(CREATE_CERTIFICATE_ROUTE, first(lose_reply)),
+        create_server(secured_connection()),
+        id
+    );
+}
+
+/// @brief it should pin the certificate of an earlier pin that the Core refused.
+TEST_F(TestScanTask, testPinRefused) {
+    const auto id = start_new_secured_server();
+    const auto server = create_server(secured_connection());
+    const auto refuse = [&](const freighter::Context &context, freighter::Next &next) {
+        const auto &servers = this->client->opcua.servers;
+        ASSERT_NIL_P(servers.dispatch(server.key, {srv::disable_validation({})}));
+        auto res = next(context);
+        ASSERT_NIL_P(servers.dispatch(server.key, {srv::reset_trust({})}));
+        return res;
+    };
+    expect_second_scan_pins(
+        intercept(DISPATCH_SERVER_ROUTE, first(refuse)),
+        server,
+        id
+    );
+}
+
+/// @brief it should save a new certificate when the server presents another one than
+/// the one that an earlier scan saved.
+TEST_F(TestScanTask, testServerCertificateChangesBeforePin) {
+    const auto old_id = start_new_secured_server();
+    const auto server = create_server(secured_connection());
+    Scanner scanner(
+        intercept(CREATE_CERTIFICATE_ROUTE, first(lose_reply)),
+        task,
+        conn_pool,
+        store,
+        reader
+    );
+    EXPECT_EQ(scan(scanner, server).message, "Failed to save server certificate");
+    secured_server->stop();
+    const auto new_id = start_new_secured_server();
+    ASSERT_NIL_P(client->opcua.servers.dispatch(
+        server.key,
+        {srv::set({.path = {"connection", "endpoint"}, .value = secured_endpoint})}
+    ));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.message, "Server connected") << status.description;
+    const auto saved = saved_keys(new_id);
+    ASSERT_EQ(saved.size(), 1);
+    EXPECT_EQ(pinned_key(server), saved[0]);
+    EXPECT_EQ(saved_keys(old_id).size(), 1);
+}
+
+/// @brief it should not pin a certificate that has a private key.
+TEST_F(TestScanTask, testPinSkipsCertificateWithPrivateKey) {
+    const auto id = start_new_secured_server();
+    const auto keyed = secret::testutil::create_stored_certificate(
+        *client,
+        id.certificate.pem(),
+        id.private_key
+    );
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server(secured_connection());
+    EXPECT_EQ(scan(scanner, server).message, "Server connected");
+    const auto pinned = pinned_key(server);
+    EXPECT_FALSE(pinned.is_nil());
+    EXPECT_NE(pinned, keyed.key);
+}
+
+/// @brief it should read the certificates once in a scan that pins several servers, and
+/// pin the servers that present one certificate to one record.
+TEST_F(TestScanTask, testPinSeveralServers) {
+    const auto id = start_new_secured_server();
+    int reads = 0;
+    Scanner scanner(
+        intercept(
+            RETRIEVE_CERTIFICATE_ROUTE,
+            [&reads](const freighter::Context &context, freighter::Next &next) {
+                reads++;
+                return next(context);
+            }
+        ),
+        task,
+        conn_pool,
+        store,
+        reader
+    );
+    // The first scan also reads the records of the Driver certificate.
+    ASSERT_NIL(scanner.scan({}));
+    reads = 0;
+    const auto a = create_server(secured_connection());
+    const auto b = create_server(secured_connection());
+    ASSERT_NIL(scanner.scan({}));
+    EXPECT_EQ(reads, 1);
+    const auto saved = saved_keys(id);
+    ASSERT_EQ(saved.size(), 1);
+    EXPECT_EQ(pinned_key(a), saved[0]);
+    EXPECT_EQ(pinned_key(b), saved[0]);
+
+    ASSERT_NIL(scanner.scan({}));
+    EXPECT_EQ(reads, 1);
 }
 
 /// @brief it should log in to a server with the password in its secret.
