@@ -45,9 +45,8 @@ import (
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
 // between arrivals if that is longer. Before the first push of an input, the join also
 // waits where it would pass a loaded sample that a push can still bring. A sample that
-// arrives after the join passed its stamp counts 1 ns after the last stamp that the
-// join
-// passed.
+// arrives after the join passed its stamp counts 1 ns after the last passed stamp, or
+// makes no output when the join passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
