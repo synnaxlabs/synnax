@@ -222,8 +222,25 @@ var _ = Describe("Symbol Suggestions", func() {
 				"a path whose folder has a space before it",
 				"Stand.pt_01", "Test Stand.pt_01", true,
 			),
+			Entry(
+				"a path whose folder has a dash before it",
+				"Stand.pt_01", "Test-Stand.pt_01", true,
+			),
+			Entry(
+				"a long name that ends with it inside a word",
+				"time", "Metrics.sy_node_1_metrics_time", false,
+			),
 			Entry("a path that starts with it", "tank", "tanks.valve_position", true),
 		)
+
+		It("should put a name in another letter case first", func(bCtx SpecContext) {
+			root := symbol.NewRoot(wordResolver{StaticResolver{
+				{Name: "OX_PRESS_2", Kind: symbol.KindChannel},
+				{Name: "ox_press", Kind: symbol.KindChannel},
+			}}, nil)
+			Expect(root.SuggestSimilar(bCtx, "OX_PRESS", 1)).
+				To(Equal([]string{"ox_press"}))
+		})
 
 		It("should not include exact matches", func(bCtx SpecContext) {
 			root := symbol.NewRoot(nil, nil)
