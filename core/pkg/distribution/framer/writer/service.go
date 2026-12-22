@@ -347,7 +347,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
+	// Clock times the AutoIndexPersistInterval of each writer, and the first alignment
+	// of each channel that is not stored. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
@@ -450,6 +451,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		claims:   newClaims(),
 		controls: newControls(cfg.Instrumentation),
 		freeWriteAlignments: &freeWriteAlignments{
+			clock:    cfg.Clock,
 			counters: make(map[channel.Key]*telem.AlignmentCounter),
 		},
 	}, nil
