@@ -14,7 +14,7 @@ import {
   createTestUser,
   TEST_CREDENTIALS,
 } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { binary, id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -28,6 +28,11 @@ import { User } from "@/user";
 
 const path = User.formPath;
 
+// A PNG file of one pixel.
+const PICTURE = binary.bytesZ.parse(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+);
+
 describe("User queries", () => {
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
@@ -36,6 +41,39 @@ describe("User queries", () => {
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     role = await createEmptyRole(client);
+  });
+
+  describe("avatars", () => {
+    const createUser = async () =>
+      await client.users.create({ name: "Test User", role: role.key });
+
+    it("should show a picture once it is set, and none once it is removed", async () => {
+      const { key } = await createUser();
+      const { result } = renderHook(
+        () => ({
+          image: User.useAvatarImage({ key }),
+          set: User.useSetAvatar(),
+          remove: User.useRemoveAvatar(),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.image.variant).toEqual("success"));
+      expect(result.current.image.data).toBeNull();
+      await act(async () => {
+        await result.current.set.updateAsync({ key, image: PICTURE });
+      });
+      await waitFor(() =>
+        expect(result.current.image.data).toMatch(/^data:image\/jpeg;base64,\/9j\//),
+      );
+      await act(async () => {
+        await result.current.remove.updateAsync(key);
+      });
+      await waitFor(() => expect(result.current.image.data).toBeNull());
+      const [stored] = await client.avatars.retrieve({
+        subjects: [user.resourceID(key)],
+      });
+      expect(stored.source).toEqual("removed");
+    });
   });
 
   describe("useDelete", () => {

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { access, user } from "@synnaxlabs/client";
-import { Avatar } from "@synnaxlabs/lyra/avatar";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -57,7 +56,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
       <List.Cells>
         <List.Cell>
           <Flex.Box x align="center" gap="medium">
-            <Avatar.Avatar name={item.name} size="small" />
+            <User.Avatar user={item} size="small" />
             <Text.MaybeEditable
               id={List.itemNameID(item.key)}
               value={item.name}

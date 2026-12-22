@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, user } from "@synnaxlabs/client";
-import { array, deep, errors, verbs } from "@synnaxlabs/x";
+import { type access, type avatar, user } from "@synnaxlabs/client";
+import { array, binary, deep, errors, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -58,6 +58,52 @@ export const { useUpdate: useSetRole } = Flux.createUpdate<SetRoleParams>({
     return data;
   },
 });
+
+const AVATAR_RESOURCE_NAME = "picture";
+
+export interface SetAvatarParams {
+  key: user.Key;
+  /** The bytes of a JPEG, PNG, GIF, or WebP file. */
+  image: Uint8Array<ArrayBuffer>;
+}
+
+export const { useUpdate: useSetAvatar } = Flux.createUpdate<SetAvatarParams>({
+  name: AVATAR_RESOURCE_NAME,
+  verbs: { present: "upload", past: "uploaded", participle: "uploading" },
+  update: async ({ client, data }) => {
+    await client.avatars.set(data.image, { subject: user.resourceID(data.key) });
+    return data;
+  },
+});
+
+export const { useUpdate: useRemoveAvatar } = Flux.createUpdate<user.Key>({
+  name: AVATAR_RESOURCE_NAME,
+  verbs: { present: "remove", past: "removed", participle: "removing" },
+  update: async ({ client, data }) => {
+    await client.avatars.remove({ subject: user.resourceID(data) });
+    return data;
+  },
+});
+
+const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
+  name: AVATAR_RESOURCE_NAME,
+  retrieve: async ({ client, query: { key } }) =>
+    await client.avatars.retrieve({ subjects: [user.resourceID(key)] }),
+  onChange: ({ client, query: { key } }, handler) =>
+    client.avatars.watch({ subjects: [user.resourceID(key)] }).onChange(handler),
+  getCached: ({ client, query: { key } }) =>
+    client.avatars.watch({ subjects: [user.resourceID(key)] }).getCached(),
+});
+
+/**
+ * The picture of a user as a URL for an img element, or null for a user with none. The
+ * Core stores every picture as a JPEG.
+ */
+export const useAvatarImage = avatarQueries.createResultSelector(([a]) =>
+  a?.source === "uploaded"
+    ? `data:image/jpeg;base64,${binary.encodeBase64(a.image)}`
+    : null,
+);
 
 export const formSchema = user.userZ
   .pick({ role: true })
