@@ -38,8 +38,8 @@ func writeFiles(
 	b, offs := encode(ts, text)
 	starts := append([]int{0}, rolls...)
 	ends := append(slices.Clone(rolls), len(ts))
-	for i, from := range starts {
-		root.file(key, files[i], b[offs[from]:offs[ends[i]]])
+	for i, file := range files {
+		root.file(key, file, b[offs[starts[i]]:offs[ends[i]]])
 	}
 	ptrs := make([]old, 0, len(recs))
 	for _, x := range recs {
