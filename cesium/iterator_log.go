@@ -1321,8 +1321,8 @@ type logReader struct {
 	size   uint32
 	// sought is the position and the offset of the last sample that SampleOffset found.
 	sought struct{ n, off int64 }
-	// buf is scratch space for SampleOffset, which r keeps when it goes back to the
-	// engine.
+	// buf is scratch space for SampleOffset and CountWithin, which r keeps when it goes
+	// back to the engine.
 	buf []byte
 }
 

@@ -153,8 +153,7 @@ func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) boo
 
 // NextChunks reads the next span of time as Next does, and hands the data to emit in
 // chunks, in time order, instead of keeping it as Value. WithChunkSize and
-// AutoChunkSize set the size of a chunk. It returns whether any channel moved, or
-// false
+// AutoChunkSize set the size of a chunk. It returns whether any channel moved, or false
 // and the error of emit or of an index lookup. On the pointer log, shutdown can finish
 // during emit. If shutdown prevents the first or a later chunk, NextChunks returns
 // false and ErrDBClosed directly. A successful last emit completes the read.
@@ -520,9 +519,7 @@ func (i *Iterator) readInChunks(
 			}
 			end = min(end, chunkEnd)
 		}
-		if end, err = i.cutToBytes(ctx, ends, end); err != nil {
-			return false, err
-		}
+		end = i.cutToBytes(ctx, ends, end)
 		var chunk, stamps Frame
 		for j, u := range i.internal {
 			stop := min(end, ends[j])

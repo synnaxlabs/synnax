@@ -121,6 +121,15 @@ var _ = Describe("Fit", func() {
 		})
 	}
 
+	It("Should hold a first sample too large that starts after the view", func(
+		ctx SpecContext,
+	) {
+		i := MustOpen(open(unary.IteratorConfig{}), nil)
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, 5*telem.Second)).To(BeTrue())
+		Expect(i.EndWithin(ctx, 30*second, 5*telem.Byte)).To(Equal(20*second + 1))
+	})
+
 	It("Should keep the samples of one stamp together", func(ctx SpecContext) {
 		clock = newClock(1)
 		stamps := []telem.TimeStamp{second, second, second, 2 * second}
@@ -141,14 +150,16 @@ var _ = Describe("Fit", func() {
 		Expect(i.EndWithin(ctx, 30*second, telem.Byte)).To(Equal(30 * second))
 	})
 
-	It("Should return or keep the error of a failed read", func(ctx SpecContext) {
+	It("Should keep the error of a failed read", func(ctx SpecContext) {
 		i := open(unary.IteratorConfig{})
 		Expect(i.SeekFirst(ctx)).To(BeTrue())
 		str.src.Reset()
 		str.src.FailReader = 1
-		Expect(i.EndWithin(ctx, 30*second, 25*telem.Byte)).Error().
-			To(MatchError(fstestutil.ErrFault))
+		i.EndWithin(ctx, 30*second, 25*telem.Byte)
+		Expect(i.Error()).To(MatchError(fstestutil.ErrFault))
 		str.src.Reset()
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Error()).To(Succeed())
 		str.src.FailReader = 1
 		i.FitAuto(ctx, 25*telem.Byte, false)
 		Expect(i.Error()).To(MatchError(fstestutil.ErrFault))

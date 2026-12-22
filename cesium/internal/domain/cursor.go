@@ -63,8 +63,8 @@ type currentRange interface {
 	// sample past this count, whatever its bytes hold.
 	Samples() int64
 	// Seekable returns true when the storage of the current range finds a sample of a
-	// variable type by its position, so a RangeReader of it takes
-	// SampleOffset and CountWithin.
+	// variable type by its position, so a RangeReader of it takes SampleOffset and
+	// CountWithin.
 	Seekable() bool
 	// DataType returns the data type of the samples of the current range, or the empty
 	// type when the cursor is at no range.

@@ -161,8 +161,7 @@ func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetRes
 
 // byteOffset returns the byte offset of sampleIdx within iter's current domain, which
 // rd reads. If sampleIdx is past the domain's total sample count, returns the
-// end-of-domain
-// byte offset.
+// end-of-domain byte offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
 	iter *domain.Cursor,

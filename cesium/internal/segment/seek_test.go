@@ -235,6 +235,28 @@ var _ = Describe("Seek", func() {
 				},
 			)
 
+			It(
+				"Should refuse to count over a trailer that counts no more samples than "+
+					"the block of the first sample",
+				func() {
+					stream, starts := write(repeat(1000, 400)...)
+					at := varCfg.FileOffset(5*segment.BlockSize) - 16
+					Expect(h.WriteAt(binary.LittleEndian.AppendUint32(nil, 1), at)).
+						To(Equal(4))
+					Expect(committed(stream).CountWithin(
+						unchecked,
+						h,
+						make([]byte, 16),
+						starts[70],
+						5*segment.BlockSize-1,
+					)).Error().To(SatisfyAll(
+						MatchError(place.ErrCorrupt),
+						MatchError(ContainSubstring("segment block 4 counts 1 samples "+
+							"before it")),
+					))
+				},
+			)
+
 			// trailer is a change to field off (0 first_pos, 4 first_off) of the
 			// trailer of full block b.
 			type trailer struct {

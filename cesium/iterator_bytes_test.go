@@ -13,15 +13,19 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Chunks of a variable type", func() {
@@ -239,5 +243,177 @@ var _ = Describe("Chunks of a variable type", func() {
 		},
 		Entry("without read checks"),
 		Entry("with read checks", cesium.WithReadsChecked()),
+	)
+
+	// store writes a stretch of values of key at the stamps of seconds on clock.
+	store := func(
+		ctx context.Context,
+		db *cesium.DB,
+		clock, key cesium.ChannelKey,
+		values telem.Series,
+		seconds ...telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		Expect(write(ctx, db, seconds[0]*second, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, key},
+			[]telem.Series{telem.NewSeriesSecondsTSV(seconds...), values},
+		), withIndex(clock, key, values.DataType)...)).To(Succeed())
+	}
+	texts := func(n int) telem.Series {
+		values := make([]string, n)
+		for i := range values {
+			values[i] = strings.Repeat(strconv.Itoa(i), 96)
+		}
+		return telem.NewSeries(values)
+	}
+
+	It("Should split the bytes over the channels of variable types", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+		note := GenerateChannelKey()
+		store(ctx, db, idx, text, texts(4), 1, 2, 3, 4)
+		store(ctx, db, GenerateChannelKey(), note, texts(4), 1, 2, 3, 4)
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{text, note},
+		})
+		Expect(counts(text, chunks)).To(Equal([]int{1, 1, 1, 1}))
+		Expect(counts(note, chunks)).To(Equal([]int{1, 1, 1, 1}))
+	})
+
+	// number is on idx and other, so the cap of the texts on idx holds on other too.
+	It("Should end the chunks of clocks that a channel joins together", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+		other, last := GenerateChannelKey(), GenerateChannelKey()
+		numbers := telem.NewSeriesV[int64](1, 2, 3, 4)
+		Expect(write(ctx, db, second, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, text, number},
+			[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4), texts(4), numbers},
+		), slices.Concat(
+			withIndex(idx, text, telem.StringT),
+			withIndex(idx, number, telem.Int64T)[1:],
+		)...)).To(Succeed())
+		Expect(write(ctx, db, 11*second, telem.MultiFrame(
+			[]cesium.ChannelKey{other, number, last},
+			[]telem.Series{telem.NewSeriesSecondsTSV(11, 12, 13, 14), numbers, numbers},
+		), slices.Concat(
+			withIndex(other, number, telem.Int64T),
+			withIndex(other, last, telem.Int64T)[1:],
+		)...)).To(Succeed())
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{text, number, last},
+		})
+		Expect(counts(text, chunks)[0]).To(Equal(2))
+		Expect(counts(number, chunks)[0]).To(Equal(2))
+		Expect(counts(last, chunks)[0]).To(Equal(2))
+	})
+
+	// A delete ends the first range in block 2 of the texts. The trailer of the block
+	// counts one sample too few, so the search for the last sample ends past the range.
+	It("Should refuse a sample found past the end of its range", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(ctx, fs)
+		stamps := make([]telem.TimeStamp, 3_000)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i + 1)
+		}
+		values := slices.Repeat([]string{strings.Repeat("a", 96)}, len(stamps))
+		store(ctx, db, idx, text, telem.NewSeries(values), stamps...)
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{text},
+			nil,
+			(1_501 * second).SpanRange(telem.Second),
+		)).To(Succeed())
+		last := (1_500 * second).SpanRange(telem.Second)
+		Expect(textsOf(MustSucceed(db.Read(ctx, last, text)))).To(Equal(values[:1]))
+		flip(fs, text, 2*(65_536+16)+65_536)
+		Expect(db.Read(ctx, last, text)).Error().To(MatchError(place.ErrCorrupt))
+	})
+
+	DescribeTable(
+		"Should end the chunks of a clock together after a text channel moved off it",
+		func(ctx SpecContext, prev bool) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+			other := GenerateChannelKey()
+			chs := slices.Concat(
+				withIndex(idx, text, telem.StringT),
+				withIndex(idx, number, telem.Int64T)[1:],
+			)
+			Expect(write(ctx, db, second, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, text, number},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+					texts(4),
+					telem.NewSeriesV[int64](1, 2, 3, 4),
+				},
+			), chs...)).To(Succeed())
+			store(ctx, db, other, text, texts(2), 11, 12)
+			cfg := cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{text, number},
+				Timed:    []cesium.ChannelKey{text, number},
+			}
+			got := auto(ctx, db, prev, cfg)
+			// A chunk of two samples holds the bytes of a chunk, so it cuts the same.
+			cfg.AutoChunkSize = 2
+			want := auto(ctx, db, prev, cfg)
+			for _, key := range []cesium.ChannelKey{text, number, idx, other} {
+				Expect(counts(key, got)).To(Equal(counts(key, want)))
+			}
+			Expect(counts(text, got)).To(Equal([]int{2, 2, 2}))
+		},
+		Entry("forward", false),
+		Entry("backward", true),
+	)
+
+	DescribeTable(
+		"Should read the other channels past a damaged trailer of a text",
+		func(ctx SpecContext, span telem.TimeSpan) {
+			fs := xfs.NewMem()
+			ins, logs := ObservedInstrumentation(zapcore.ErrorLevel)
+			db := mustOpenDBOnFS(ctx, fs, cesium.WithReadsChecked(),
+				cesium.WithChunkSize(25_000), cesium.WithInstrumentation(ins))
+			const count = 3_000
+			stamps := make([]telem.TimeStamp, count)
+			values := make([]string, count)
+			numbers := make([]int64, count)
+			for i := range count {
+				stamps[i] = telem.TimeStamp(i+1) * second
+				values[i], numbers[i] = strings.Repeat("a", 96), int64(i)
+			}
+			Expect(write(ctx, db, second, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, text, number},
+				[]telem.Series{
+					telem.NewSeries(stamps),
+					telem.NewSeries(values),
+					telem.NewSeries(numbers),
+				},
+			), slices.Concat(
+				withIndex(idx, text, telem.StringT),
+				withIndex(idx, number, telem.Int64T)[1:],
+			)...)).To(Succeed())
+			// The low bit of the first trailer byte of each full block.
+			for b := range int64(4) {
+				flip(fs, text, b*(65_536+16)+65_536)
+			}
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   second.Range((count + 1) * second),
+				Channels: []cesium.ChannelKey{text, number},
+			}))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			n := 0
+			for MustSucceed(iter.NextChunks(ctx, span, func(fr cesium.Frame) error {
+				n += int(fr.Get(number).Len())
+				return nil
+			})) {
+			}
+			Expect(n).To(Equal(count))
+			Expect(logs.FilterMessage("read of a channel failed").All()).To(HaveLen(1))
+			Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
+		},
+		Entry("auto span", cesium.AutoSpan),
+		Entry("fixed span", telem.TimeSpanMax),
 	)
 })

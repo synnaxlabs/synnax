@@ -12,7 +12,6 @@ package unary
 import (
 	"context"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -82,17 +81,21 @@ func (i *Iterator) FitAuto(ctx context.Context, size telem.Size, prev bool) int6
 // EndWithin returns end, or the earlier end at which the range from the end of the view
 // holds at most size bytes of samples of variable types. The earlier end is the stamp
 // of the next sample, or the end of a run of equal stamps when nothing before the run
-// fits, so the range holds at least one sample. A failed lookup returns an error of the
-// channel.
+// fits, so the range holds at least one sample. A failed lookup stops the iterator with
+// its error.
 func (i *Iterator) EndWithin(
 	ctx context.Context,
 	end telem.TimeStamp,
 	size telem.Size,
-) (telem.TimeStamp, error) {
+) telem.TimeStamp {
 	i.place(ctx, i.view.End)
+	defer i.place(ctx, i.view.End)
 	cut, err := i.endWithin(ctx, i.view.End.Range(end), size)
-	i.place(ctx, i.view.End)
-	return cut, channel.Wrap(i.Channel.Key, err)
+	if err != nil {
+		i.err = err
+		return end
+	}
+	return cut
 }
 
 func (i *Iterator) endWithin(
