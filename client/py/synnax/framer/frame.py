@@ -17,7 +17,9 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
+from itertools import chain
 from typing import TypeIs, TypeVar, overload, override
+from uuid import UUID
 
 import numpy as np
 import numpy.typing as npt
@@ -497,70 +499,105 @@ def _column(
 
 
 class _ClockTimes:
-    """The time series of one clock, sorted by alignment for each alignment multiple,
-    so that finding the time of a data series takes a binary search.
+    """The time series of one clock, sorted by alignment for each scope and alignment
+    multiple, so that finding the time of a data series takes a binary search.
     """
 
     def __init__(self, times: Sequence[Series]) -> None:
         self.times = times
-        self._steps: dict[int, tuple[list[Series], list[int]]] = {}
+        self._sorted: dict[tuple[UUID | None, int], _SortedTimes] = {}
         for t in sorted(times, key=lambda t: int(t.alignment)):
             if len(t) > 0:
-                held, starts = self._steps.setdefault(t.alignment_multiple, ([], []))
-                held.append(t)
-                starts.append(int(t.alignment))
+                key = (t._scope, t.alignment_multiple)
+                self._sorted.setdefault(key, _SortedTimes()).append(t)
 
     def slice(self, series: Series) -> Series | None:
         """Returns the stamps at the alignments of series, in its order, or None if the
-        time series of the clock do not hold every one. The stamps can come from
-        adjacent time series.
+        time series in its scope do not hold every one. The stamps can come from
+        several time series.
+
+        :raises ValueError: If two time series hold different stamps for a sample.
         """
-        held, starts = self._steps.get(series.alignment_multiple, ([], []))
-        end = bisect_right(starts, int(series.alignment))
-        # Time series that start at the same alignment keep the order they were appended
-        # in, and the first one that holds the series wins.
-        while end > 0:
-            first = bisect_left(starts, starts[end - 1])
-            for i in range(first, end):
-                pieces = _pieces(held, starts, i, series)
-                if pieces is None:
-                    continue
-                if len(pieces) == 1:
-                    return pieces[0]
-                return Series(
-                    np.concatenate([p.to_numpy() for p in pieces]),
-                    data_type=pieces[0].data_type,
-                    alignment=series.alignment,
-                    alignment_multiple=series.alignment_multiple,
-                    clock=pieces[0].clock,
+        step = series.alignment_multiple
+        times = self._sorted.get((series._scope, step))
+        if times is None:
+            return None
+        at, count = int(series.alignment), len(series)
+        same = times.starting_at(at, count)
+        if same is not None:
+            return same
+        pieces = times.overlapping(at, count, step)
+        whole = next((t for _, t in pieces if len(t) == count), None)
+        if len(pieces) < 2:
+            return whole
+        stamps = np.empty(count, dtype=np.int64)
+        held = np.zeros(count, dtype=np.bool_)
+        for start, t in pieces:
+            piece = np.asarray(t.to_numpy(), np.int64)
+            end = start + len(piece)
+            if np.any(held[start:end] & (stamps[start:end] != piece)):
+                raise ValueError(
+                    "The frame holds two times for one sample, because it joins reads "
+                    "that overlap. Take the time of each read from its own frame."
                 )
-            end = first
+            stamps[start:end] = piece
+            held[start:end] = True
+        if whole is not None:
+            return whole
+        if not held.all():
+            return None
+        return Series(
+            stamps,
+            data_type=pieces[0][1].data_type,
+            alignment=series.alignment,
+            alignment_multiple=step,
+            clock=series.clock,
+        )
+
+
+class _SortedTimes:
+    """Time series that share an alignment multiple, in ascending order of alignment."""
+
+    def __init__(self) -> None:
+        self._times: list[Series] = []
+        self._starts: list[int] = []
+        # _ends holds, for each time series, the highest end of it and the ones before
+        # it, where a search back can stop.
+        self._ends: list[int] = []
+
+    def append(self, t: Series) -> None:
+        start = int(t.alignment)
+        end = start + len(t) * t.alignment_multiple
+        self._times.append(t)
+        self._starts.append(start)
+        self._ends.append(max(end, self._ends[-1]) if len(self._ends) > 0 else end)
+
+    def starting_at(self, at: int, count: int) -> Series | None:
+        """Returns the first time series that starts at an alignment and holds count
+        stamps.
+        """
+        i = bisect_left(self._starts, at)
+        while i < len(self._starts) and self._starts[i] == at:
+            if len(self._times[i]) == count:
+                return self._times[i][:]
+            i += 1
         return None
 
-
-def _pieces(
-    held: list[Series], starts: list[int], i: int, series: Series
-) -> list[Series] | None:
-    step = series.alignment_multiple
-    at = int(series.alignment)
-    left = len(series)
-    pieces: list[Series] = []
-    while True:
-        start = at - starts[i]
-        if start < 0 or start % step != 0:
-            return None
-        offset = start // step
-        taken = min(left, len(held[i]) - offset)
-        if taken < 0:
-            return None
-        pieces.append(held[i][offset : offset + taken])
-        at += taken * step
-        left -= taken
-        if left == 0:
-            return pieces
-        i = bisect_left(starts, at)
-        if i == len(held):
-            return None
+    def overlapping(self, at: int, count: int, step: int) -> list[tuple[int, Series]]:
+        """Returns the stamps that each time series holds of the count samples from an
+        alignment on, with the position of the first one.
+        """
+        pieces: list[tuple[int, Series]] = []
+        i = bisect_right(self._starts, at + max(count - 1, 0) * step)
+        while i > 0 and self._ends[i - 1] >= at:
+            i -= 1
+            offset, rest = divmod(at - self._starts[i], step)
+            if rest != 0:
+                continue
+            piece = self._times[i][max(offset, 0) : max(offset + count, 0)]
+            if len(piece) > 0 or (count == 0 and offset <= len(self._times[i])):
+                pieces.append((max(-offset, 0), piece))
+        return pieces
 
 
 def _sample_times(
@@ -572,7 +609,8 @@ def _sample_times(
     # Series built by hand default to alignment 0, so their position names a sample.
     if len(set(clocks)) == 1:
         times = lookups[clocks[0]].times
-        if np.array_equal(_alignments(series), _alignments(times)):
+        scoped = any(s._scope is not None for s in chain(series, times))
+        if not scoped and np.array_equal(_alignments(series), _alignments(times)):
             return _stamps(times)
     stamps: list[Series] = []
     for s, c in zip(series, clocks, strict=True):
