@@ -448,14 +448,14 @@ private:
                 rt->read_channels.end()
             );
             loaded.push_back(
-                {std::move(rt),
-                 std::move(reads),
-                 c.channel,
-                 clock == 0 ? c.primary : 0,
-                 clock,
-                 std::move(wake),
-                 std::move(name),
-                 std::move(joined)}
+                {.runtime = std::move(rt),
+                 .reads = std::move(reads),
+                 .channel = c.channel,
+                 .primary = clock == 0 ? c.primary : 0,
+                 .clock = clock,
+                 .wake = std::move(wake),
+                 .name = std::move(name),
+                 .joined = std::move(joined)}
             );
         }
         this->modules = std::move(loaded);
