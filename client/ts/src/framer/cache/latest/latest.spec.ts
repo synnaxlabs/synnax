@@ -1002,6 +1002,50 @@ describe("Latest", () => {
       }
     });
 
+    const [first, second] = [9n << 32n, 10n << 32n];
+    const writes = (domain: bigint, count: number): bigint[] =>
+      Array.from({ length: count }, (_, i) => domain + BigInt(i));
+    it.each([
+      ["that starts again", 100, writes(first, 5), writes(first, 1)],
+      ["that passes its old samples", 100, writes(first, 5), writes(first, 8)],
+      [
+        "beside another one",
+        100,
+        [...writes(first, 3), ...writes(second, 3)],
+        [...writes(first, 2), ...writes(second, 2)],
+      ],
+      ["that drops part of the old samples", 4, writes(first, 4), writes(first, 3)],
+    ])(
+      "should keep the time of each sample over a Core restart: a writer %s",
+      async (_, count, before, after) => {
+        const core = createCore(true);
+        const { open, close } = createLatest(core);
+        const key = core.virtual!.key;
+        const latest = open(count, undefined, key);
+        const times = () => Array.from(latest.value().time ?? []);
+        const all = [...before, ...after].map((_, i) => stampAt(i).valueOf());
+        try {
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          before.forEach((a, i) => writeAt(core, a, i));
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(0, before.length).slice(-count));
+          core.restart();
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          after.forEach((a, i) => writeAt(core, a, before.length + i));
+          // A reconnect keeps the newest series of a channel that the Core does not
+          // store.
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(-after.length - 1).slice(-count));
+          expect(latest.timeAt(after[0])).toEqual(stampAt(before.length));
+        } finally {
+          latest.close();
+          await close();
+        }
+      },
+    );
+
     it("should keep the time of a snapshot the same object", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);
