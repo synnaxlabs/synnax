@@ -48,6 +48,12 @@ describe("Release", () => {
     expect(html).not.toContain(`${CORE_TAG}0.62.0`);
   });
 
+  it("should name each package link", async () => {
+    const html = await render({ version: "0.61.0" });
+    for (const name of ["GitHub", "Python", "TypeScript"])
+      expect(html).toContain(`aria-label="${name}"`);
+  });
+
   it("should keep the date that the notes pass", async () => {
     const html = await render({ version: "0.58.0", date: "Sep 1, 2026" });
     expect(html).toContain("Sep 1, 2026");
