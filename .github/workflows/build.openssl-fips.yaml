@@ -7,9 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Builds the OpenSSL FIPS module and its setup tool for each system, and checks that the
-# tool accepts the module. A release takes both from the first Driver release that has
-# them, so every release ships the same files.
+# Builds the OpenSSL FIPS module for each system, and checks that the openssl tool
+# accepts it. A release takes the module from the first Driver release that has it, so
+# every release ships the same files.
 name: Build - OpenSSL FIPS
 
 on:
@@ -101,7 +101,7 @@ jobs:
             os-name: windows
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    # nmake runs one job at a time. Apple can take 40 minutes for each of the two files.
+    # nmake runs one job at a time, and Apple can take 40 minutes.
     timeout-minutes: 100
     defaults:
       run:
@@ -133,13 +133,11 @@ jobs:
           persist-credentials: false
 
       - name: Build the module and the tool
-        run: .github/scripts/build_openssl_fips.sh fips
+        run: .github/scripts/build_openssl_fips.sh fips tool
 
       - name: Check the glibc floor (Linux)
         if: matrix.os-name == 'linux'
-        run: |
-          python3 .github/scripts/check_glibc_floor.py fips/fips.so
-          python3 .github/scripts/check_glibc_floor.py fips/openssl
+        run: python3 .github/scripts/check_glibc_floor.py fips/fips.so
 
       - name: Import Apple Developer Certificate
         if: inputs.release_tag != '' && matrix.os-name == 'macos'
@@ -157,9 +155,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          .github/scripts/sign_macos_binary.sh fips/fips.dylib
-          .github/scripts/sign_macos_binary.sh fips/openssl
+        run: .github/scripts/sign_macos_binary.sh fips/fips.dylib
 
       - name: Set up trusted-signing-cli
         id: signer
@@ -174,13 +170,9 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           SIGNER: ${{ steps.signer.outputs.path }}
-        run: |
-          foreach ($file in "fips/fips.dll", "fips/openssl.exe") {
-            & $env:SIGNER -e https://wcus.codesigning.azure.net `
-              -a CodeSigningAccountName -c CodeSigningCertificateProfile `
-              -d "OpenSSL FIPS Provider" $file
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+        run: >-
+          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
+          -c CodeSigningCertificateProfile -d "OpenSSL FIPS Provider" fips/fips.dll
 
       # A signature changes the file, and the setup records the checksum of the result.
       - name: Check that the tool accepts the module
@@ -188,7 +180,7 @@ jobs:
           OS_NAME: ${{ matrix.os-name }}
           VERSION: ${{ needs.find.outputs.version }}
         run: |
-          .github/scripts/check_openssl_fips.sh fips "$VERSION"
+          .github/scripts/check_openssl_fips.sh fips "$VERSION" tool/openssl*
           ls -l fips
           tar -czf "openssl-fips-v$VERSION-$OS_NAME.tar.gz" -C fips .
 
@@ -224,13 +216,34 @@ jobs:
           merge-multiple: true
           path: files
 
+      - name: Checkout repository
+        if: needs.find.outputs.tag != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        if: needs.find.outputs.tag != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Build the verification tool
+        if: needs.find.outputs.tag != ''
+        working-directory: core
+        run: go build -o "$RUNNER_TEMP/verify" ./cmd/release/verify
+
+      # This release signs the files again, so a file that changed on GitHub must not
+      # reach it.
       - name: Download the released module
         if: needs.find.outputs.tag != ''
         env:
           TAG: ${{ needs.find.outputs.tag }}
           VERSION: ${{ needs.find.outputs.version }}
         run: |
-          gh release download "$TAG" --dir files --pattern "openssl-fips-v$VERSION-*.tar.gz"
+          gh release download "$TAG" --dir files --pattern "openssl-fips-v$VERSION-*"
+          "$RUNNER_TEMP/verify" -version "${TAG#driver/v}" files/*.tar.gz
 
       - name: Upload the module to the release
         run: gh release upload --clobber "$RELEASE_TAG" files/*.tar.gz

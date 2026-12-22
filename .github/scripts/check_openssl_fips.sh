@@ -9,25 +9,31 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Sets up the output of build_openssl_fips.sh as each computer must, and fails when
-# OpenSSL refuses the module or loads another version.
+# Sets up the module in <dir> with the openssl tool as each computer must, and fails when
+# the tool refuses the module or loads another version of it. The tool can be newer than
+# the module.
 #
-# Usage: check_openssl_fips.sh <dir> <version>
+# Usage: check_openssl_fips.sh <dir> <version> <tool>
 set -euo pipefail
 
-DIR=${1:?usage: check_openssl_fips.sh <dir> <version>}
-VERSION=${2:?usage: check_openssl_fips.sh <dir> <version>}
+USAGE="usage: check_openssl_fips.sh <dir> <version> <tool>"
+DIR=${1:?$USAGE}
+VERSION=${2:?$USAGE}
+TOOL=${3:?$USAGE}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 # Relative paths work for Windows programs in Git Bash.
 cp "$DIR"/* "$WORK"
+case $TOOL in *.exe) EXE=.exe ;; *) EXE= ;; esac
+cp "$TOOL" "$WORK/openssl$EXE"
+chmod +x "$WORK/openssl$EXE"
 cd "$WORK"
 MODULE=$(echo fips.*)
 
 # The tool must not read the settings of a system OpenSSL.
 cat > empty.cnf < /dev/null
 export OPENSSL_CONF=empty.cnf
-./openssl version -v | grep -F "OpenSSL $VERSION "
+./openssl version
 ./openssl fipsinstall -pedantic -module "./$MODULE" -out fipsmodule.cnf
 ./openssl fipsinstall -verify -module "./$MODULE" -in fipsmodule.cnf
 

@@ -38,16 +38,22 @@ WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
 FIPS = ".github/scripts/build_openssl_fips.sh"
 FIPS_VERSION = re.compile(r"^OPENSSL_FIPS_VERSION=(\S+)$", re.MULTILINE)
 # OSV matches the whole OpenSSL source, and the module never moves to a fixed version,
-# so these would stay open. The advisory of each says that the module is not affected,
-# and each value says why the openssl tool is not.
+# so these would stay open. Only the module ships from this source, and the advisory of
+# each says that it is not affected. Each value says why.
 FIPS_UNAFFECTED = {
-    "CVE-2026-107493": "The tool passes no stack to PEM_X509_INFO_read_bio.",
-    "CVE-2026-120666": "Only speed uses AES-SIV, with data of its own.",
-    "CVE-2026-124709": "The tool has no QUIC server.",
-    "CVE-2026-35190": "s_server does not set the Suite B certificate flag.",
-    "CVE-2026-88822": "s_client sets the QUIC peer address itself.",
-    "CVE-2026-88823": "Only speed uses AES-GCM-SIV, with data of its own.",
-    "CVE-2026-95692": "Only speed uses AES-GCM-SIV, with a 12-byte IV.",
+    "CVE-2026-107493": "The module reads no PEM.",
+    "CVE-2026-107494": "The module has no QUIC.",
+    "CVE-2026-107496": "The module refuses a curve with a group order of 1.",
+    "CVE-2026-120666": "The module has no AES-SIV.",
+    "CVE-2026-121482": "The module checks no certificates.",
+    "CVE-2026-124709": "The module has no QUIC.",
+    "CVE-2026-35190": "The module has no TLS handshake.",
+    "CVE-2026-84785": "The module has no QUIC.",
+    "CVE-2026-84786": "The module has no DANE.",
+    "CVE-2026-88822": "The module has no QUIC.",
+    "CVE-2026-88823": "The module has no AES-GCM-SIV.",
+    "CVE-2026-95691": "The module has no QUIC.",
+    "CVE-2026-95692": "The module has no AES-GCM-SIV.",
 }
 BAZEL_DEP = re.compile(
     r'bazel_dep\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"'
