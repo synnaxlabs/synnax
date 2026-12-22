@@ -351,8 +351,13 @@ that is slower than its commands:
   takes a later command of the channel.
 
 HTTP write tasks keep their own 10 s window, because they send in the background. The
-window starts at the first failure, after up to 10 s behind a slow request. A bus target
-with a period sends its newest values at each period.
+window starts at the first failure, after up to 10 s behind a slow request.
+
+A bus target with a period sends its newest values at each period, also after an outage.
+While its connection is closed, it takes no command, so the limit applies. One exception
+is accepted: when the connection closes after the target took a command but before the
+next period, the target first sends the command after the outage, however late. To go
+back to the value before it would send an older command.
 
 The limit ends where the Driver hands a command to the operating system. When a link
 goes silent with no error, such as with a pulled cable, the system keeps what the Driver

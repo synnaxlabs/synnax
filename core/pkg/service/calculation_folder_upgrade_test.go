@@ -110,7 +110,8 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 		Expect(c.Expression).To(Equal(upgraded))
 		Expect(c.Primary).To(BeNil())
 
-		keys := channel.Keys{chs[0].Key()}
+		keys := make(channel.Keys, 0, len(chs)-2)
+		keys = append(keys, chs[0].Key())
 		for _, ch := range chs[3:] {
 			keys = append(keys, ch.Key())
 		}

@@ -82,9 +82,8 @@ func (s *Service) Inputs(
 	return inputs.Unique(), nil
 }
 
-// calculationReads returns the channels that c reads and the channels that reset its
-// operations. The analysis keeps the stored reads of c. When its expression fails
-// analysis, it returns the channels the analysis resolved.
+// calculationReads returns the channels that c reads, as analyze resolves them, and the
+// channels that reset its operations.
 func calculationReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
@@ -98,7 +97,8 @@ func calculationReads(
 }
 
 // analyze returns what an analysis of the expression of c resolved. The analysis keeps
-// the stored reads of c. An expression that fails analysis is no error.
+// the stored reads of c, which can be empty after an upgrade. An expression that fails
+// analysis is no error.
 func analyze(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,

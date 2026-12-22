@@ -300,6 +300,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				node.Framer,
 				data,
 				telem.TimeStamp(at)*telem.SecondTS+500*telem.MillisecondTS,
+				telem.TimeStampMax,
 				int64(n),
 			))
 			var (

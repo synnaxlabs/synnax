@@ -143,6 +143,10 @@ func (c *useCore) openWriter(
 func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
 	GinkgoHelper()
 	for _, d := range fr.Get(ch.Key()).Series {
+		// A read with a stride can keep no sample of a series.
+		if d.Len() == 0 {
+			continue
+		}
 		clock := ch.Index()
 		if clock == 0 {
 			clock = channel.Key(d.Clock)
@@ -653,9 +657,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
 			Name: "average", Expression: "return offset",
 			Operations: []calculation.Operation{{
-				Variant: calculation.AvgOperation{Window: calculation.Window{
+				Variant: calculation.AvgOperation{
 					Duration: new(telem.Minute),
-				}},
+				},
 			}},
 		}))
 		output := c.calculation(ctx, "use_out", "pressure + average")
@@ -904,5 +908,66 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		Entry("20,000 samples per frame, both inputs in one frame",
 			20_000, telem.Millisecond*2, true),
 		Entry("one sample per frame", 1, telem.Millisecond*10, true),
+	)
+
+	// The Core stores a frame before it streams it, so a calculation that takes a frame
+	// of this size finds more stored samples than one read of an input returns.
+	DescribeTable("Should give the first output of a frame of 70,000 samples", func(
+		ctx SpecContext,
+		calculated bool,
+	) {
+		const frameSize = 70_000
+		c := openUseCore(ctx)
+		var (
+			pressure = c.stored(ctx, "pressure", telem.Float64T)
+			flow     = c.stored(ctx, "flow", telem.Float64T)
+			w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+			input    = "flow"
+		)
+		if calculated {
+			input = "same"
+			c.calculation(ctx, input, "flow * 1")
+		}
+		output := c.calculation(ctx, "use_out", "pressure + "+input+" * 1000000")
+		// write sends count samples from sample from on. The samples of flow lie half
+		// a step after those of pressure.
+		write := func(from, count int) {
+			GinkgoHelper()
+			var (
+				stamps = make([]telem.TimeStamp, count)
+				late   = make([]telem.TimeStamp, count)
+				values = make([]float64, count)
+			)
+			for i := range count {
+				stamps[i] = useOrigin.Add(
+					2 * telem.Millisecond * telem.TimeSpan(from+i),
+				)
+				late[i] = stamps[i].Add(telem.Millisecond)
+				values[i] = float64(from + i)
+			}
+			Expect(w.Write(frame.NewMulti(
+				slices.Concat(pressure, flow),
+				[]telem.Series{
+					telem.NewSeries(stamps), telem.NewSeries(values),
+					telem.NewSeries(late), telem.NewSeries(values),
+				},
+			))).To(BeTrue())
+		}
+		write(0, 1)
+		s := c.stream(ctx, output)
+		write(1, frameSize)
+		var got []useOutput
+		for len(got) == 0 || got[len(got)-1].stamp < 2*frameSize/1000. {
+			got = outputsOf(s.next("%d outputs", len(got)), output, got)
+		}
+		s.close()
+		Expect(w.Close()).To(Succeed())
+		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
+		// No input has a pace yet, so the first sample of flow makes an output too.
+		Expect(got).To(HaveLen(frameSize + 1))
+		Expect(got).To(Equal(c.history(ctx, output, 0.002, 2*frameSize/1000.)))
+	},
+		Entry("of stored inputs", false),
+		Entry("of a stored and a calculated input", true),
 	)
 })

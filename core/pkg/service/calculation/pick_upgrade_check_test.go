@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -84,10 +85,10 @@ func openPickUpgrade(
 }
 
 // create creates a calculation of expression with no primary input, whose output has
-// the name name and no index.
+// the name out and no index.
 func (u pickUpgrade) create(
 	ctx context.Context,
-	name, expression string,
+	expression string,
 ) (out channel.Channel, c calculation.Calculation) {
 	GinkgoHelper()
 	c.Expression = expression
@@ -95,7 +96,7 @@ func (u pickUpgrade) create(
 		outs, err := u.svc.NewWriter(tx).CreateOutput(
 			ctx,
 			&c,
-			channel.Channel{Name: name},
+			channel.Channel{Name: "out"},
 		)
 		if err != nil {
 			return err
@@ -139,12 +140,17 @@ func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 // run upgrades the store.
 func (u pickUpgrade) run(ctx context.Context) error {
 	return gorp.Migrate(ctx, gorp.MigrateConfig{
-		DB:        u.db,
-		Namespace: "pick_check",
-		Migrations: []gorp.Migration{u.svc.ClockMigration(
-			u.statuses,
-			func(id gorp.ReferenceID) bool { return id == pickHolderReference },
-		)},
+		DB:         u.db,
+		Namespace:  "pick_check",
+		Migrations: []gorp.Migration{u.migration()},
+	})
+}
+
+// migration returns the upgrade, for which each record of holders is a view.
+func (u pickUpgrade) migration() gorp.Migration {
+	return u.svc.ClockMigration(calculation.ClockMigrationConfig{
+		Status: u.statuses,
+		Views:  set.New(pickHolderReference),
 	})
 }
 

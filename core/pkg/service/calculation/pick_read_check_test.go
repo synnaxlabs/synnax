@@ -218,7 +218,7 @@ var _ = Describe("Pick read failure checks", func() {
 			stored(ctx, "fast", 100*telem.Millisecond)
 			var c calculation.Calculation
 			Expect(withFailedReads(func() error {
-				_, c = upgrade.create(ctx, "out", "return slow + fast")
+				_, c = upgrade.create(ctx, "return slow + fast")
 				return nil
 			})).To(Succeed())
 			Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
@@ -230,7 +230,7 @@ var _ = Describe("Pick read failure checks", func() {
 			"succeeds", func(ctx SpecContext) {
 			stored(ctx, "slow", telem.Second)
 			fast := stored(ctx, "fast", 100*telem.Millisecond)
-			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			out, _ := upgrade.create(ctx, "return slow + fast")
 			holder := upgrade.hold(ctx, out)
 			Expect(upgrade.run(ctx)).To(Succeed())
 			Expect(upgrade.held(ctx, holder)).To(Equal(fast.Index()))
@@ -241,7 +241,7 @@ var _ = Describe("Pick read failure checks", func() {
 			"to the handler", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)
 			stored(ctx, "fast", 100*telem.Millisecond)
-			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			out, _ := upgrade.create(ctx, "return slow + fast")
 			holder := upgrade.hold(ctx, out)
 			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
 				To(Succeed())
@@ -255,7 +255,7 @@ var _ = Describe("Pick read failure checks", func() {
 			"does not hold", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)
 			fast := stored(ctx, "fast", 100*telem.Millisecond)
-			out, _ := upgrade.create(ctx, "out", "return fast + slow")
+			out, _ := upgrade.create(ctx, "return fast + slow")
 			holder := upgrade.hold(ctx, out)
 			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{
 				cesium.ChannelKey(fast.Key()),
@@ -270,7 +270,7 @@ var _ = Describe("Pick read failure checks", func() {
 			"error of a live upgrade", func(ctx SpecContext, cause error) {
 			slow := stored(ctx, "slow", telem.Second)
 			stored(ctx, "fast", 100*telem.Millisecond)
-			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			out, _ := upgrade.create(ctx, "return slow + fast")
 			holder := upgrade.hold(ctx, out)
 			inner := errors.Wrap(cause, "storage read timed out")
 			Expect(withReadError(inner, func() error { return upgrade.run(ctx) })).
@@ -297,7 +297,7 @@ var _ = Describe("Pick read failure checks", func() {
 			"as a warning", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", telem.Second)
 			stored(ctx, "fast", 100*telem.Millisecond)
-			out, _ := upgrade.create(ctx, "out", "return slow + fast")
+			out, _ := upgrade.create(ctx, "return slow + fast")
 			holder := upgrade.hold(ctx, out)
 			Expect(withFailedReads(func() error { return upgrade.run(ctx) })).
 				To(Succeed())

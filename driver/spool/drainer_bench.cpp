@@ -60,8 +60,8 @@ void drain(benchmark::State &state) {
     auto t = x::telem::Timestamp::now() - x::telem::HOUR * 24;
     std::uint64_t bytes = 0;
     for (auto _: state) {
-        state.PauseTiming();
         {
+            const benchmark::ScopedPauseTiming pause(state);
             auto [writer, w_err] = shared->open_writer(header);
             if (w_err) {
                 state.SkipWithError(w_err.message());
@@ -87,7 +87,6 @@ void drain(benchmark::State &state) {
             }
             static_cast<void>(writer->close());
         }
-        state.ResumeTiming();
         while (!shared->segments().empty())
             std::this_thread::sleep_for(std::chrono::microseconds(100));
     }

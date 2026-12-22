@@ -126,19 +126,19 @@ type Config struct {
 	Until func() telem.TimeStamp
 	// Load returns the stored samples of an input that its pushes may not bring, in
 	// parts of one stretch each. A join calls it once for each input other than its
-	// primary that has a clock, with a before of 1, or join.LookBack with no primary.
-	// For a live join, at is the first stamp of the primary, or of any input with no
-	// primary, and Load returns the newest before samples at or before it and each
-	// later one. For a history read, at is From, and Load returns the newest before
-	// samples before it. It runs on the scheduler's goroutine, so the join's pass waits
-	// for it.
+	// primary that has a clock. It returns the newest count samples at or before at and
+	// each later one, of the samples before the stamp before. The count is 1, or
+	// join.LookBack with no primary. For a live join, at is the first stamp of the
+	// primary, or of any input with no primary, and before is the first pushed stamp of
+	// the input, or telem.TimeStampMax when it has none. For a history read, both are
+	// From. It runs on the scheduler's goroutine, so the join's pass waits for it.
 	//
 	// [OPTIONAL]
 	Load func(
 		ctx context.Context,
 		input int,
-		at telem.TimeStamp,
-		before int64,
+		at, before telem.TimeStamp,
+		count int64,
 	) ([]Part, error)
 	// Missing receives the inputs that left a primary stamp with no output because they
 	// had no sample at or before it, after each pass of a join that found one. It runs
@@ -196,7 +196,15 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		inputs:  make([]int, count),
 		types:   make([]telem.DataType, count),
 		arrival: make([]bool, count),
+		firsts:  make([]telem.TimeStamp, count),
 		primary: primary,
+	}
+	before := h.cfg.From
+	if h.cfg.Live {
+		before = telem.TimeStampMax
+	}
+	for i := range n.firsts {
+		n.firsts[i] = before
 	}
 	inputs := make([]join.Input, count)
 	for i := range count {
@@ -262,6 +270,9 @@ type joinNode struct {
 	primary int
 	// loads holds the inputs that the node has not loaded yet.
 	loads []int
+	// firsts holds the stamp that a load of each input stops before: in a live join,
+	// that of its first push.
+	firsts []telem.TimeStamp
 	// clock is the clock of the outputs: that of the primary's last push, or the
 	// Clock of cfg with no primary.
 	clock uint32
@@ -337,14 +348,20 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 			ctx.ReportError(err)
 			continue
 		}
-		if time.Len() == 0 || n.arrival[i] ||
-			n.primary != join.Automatic && i != n.primary {
+		if time.Len() == 0 || n.arrival[i] {
+			continue
+		}
+		at := time.ValueAt[telem.TimeStamp](0)
+		if n.firsts[i] == telem.TimeStampMax {
+			n.firsts[i] = at
+		}
+		if n.primary != join.Automatic && i != n.primary {
 			continue
 		}
 		if i == n.primary {
 			n.clock = data.Clock
 		}
-		if at := time.ValueAt[telem.TimeStamp](0); !ok || at < first {
+		if !ok || at < first {
 			first, ok = at, true
 		}
 	}
@@ -354,12 +371,12 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 // load gives the join the stored samples of each input in loads for the stamp at, and
 // empties loads.
 func (n *joinNode) load(ctx node.Context, at telem.TimeStamp) {
-	before := int64(1)
+	count := int64(1)
 	if n.primary == join.Automatic {
-		before = join.LookBack
+		count = join.LookBack
 	}
 	for _, i := range n.loads {
-		parts, err := n.cfg.Load(ctx, i, at, before)
+		parts, err := n.cfg.Load(ctx, i, at, n.firsts[i], count)
 		for k := 0; err == nil && k < len(parts); k++ {
 			// The store gives the channel's type, and an Arc reads some, such as JSON,
 			// as strings.

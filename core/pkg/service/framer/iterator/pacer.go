@@ -604,12 +604,10 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 			return nil
 		}
 		res := paced{
-			Response: Response{
-				Variant: ResponseVariantData,
-				Command: req.Command,
-				Frame:   fr,
-			},
-			hidden: p.hidden,
+			Variant: ResponseVariantData,
+			Command: req.Command,
+			Frame:   fr,
+			hidden:  p.hidden,
 		}
 		res.alignments, res.visits = p.timeKeys.Alignments(fr)
 		return signal.SendUnderContext(ctx, p.Out.Inlet(), res)
@@ -1191,14 +1189,14 @@ func (p *pacer) lookBack(
 	return back, nil
 }
 
-// load is the Load of a calculator whose first stamp is at.
+// load is the Load of a calculator, which takes the last sample before a history read.
 func (p *pacer) load(
 	ctx context.Context,
 	ch channel.Channel,
-	at telem.TimeStamp,
-	before int64,
+	_, before telem.TimeStamp,
+	count int64,
 ) ([]stljoin.Part, error) {
-	return calculation.SamplesBefore(ctx, p.framer, ch, at, before)
+	return calculation.SamplesBefore(ctx, p.framer, ch, before, count)
 }
 
 // step reads the next chunk of the clock that has settled the least time, runs the

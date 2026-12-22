@@ -1085,12 +1085,13 @@ x::telem::Frame b_history() {
     return frame;
 }
 
-/// @brief computes frames of A, one sample a millisecond from 18 s, until one gives
-/// JOINED_STAMPS or 5 s pass, and returns its first sample, as compute_until_joined
-/// does.
-std::vector<std::int64_t> compute_until_stamped(Calculator &calculator) {
+/// @brief computes frames of A, one sample a millisecond from start seconds, until one
+/// gives JOINED_STAMPS or 5 s pass, and returns its first sample, as
+/// compute_until_joined does.
+std::vector<std::int64_t>
+compute_until_stamped(Calculator &calculator, const double start = 18) {
     for (int i = 0; i < 5000; i++) {
-        const auto s = 18 + i * 0.001;
+        const auto s = start + i * 0.001;
         auto frame = a_frame({s}, {s}, i);
         calculator.compute(frame);
         for (const auto &[key, series]: frame)
@@ -1471,41 +1472,44 @@ TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
 
 /// @brief it should read a channel once for its samples and its stamps, so a sample
 /// that the store takes in the meantime does not pair a value with the stamp of
-/// another.
+/// another. The Core shares the case.
 TEST(CalculatorJoinTest, ReadsAChannelOnceForItsSamplesAndItsStamps) {
+    std::ifstream file("x/testdata/hold/loaded_stamps.json");
+    ASSERT_TRUE(file.is_open());
+    const auto c = x::json::json::parse(file)["one_read"];
+    const auto stored = [&c](const int read) {
+        const auto &r = c["reads"][read];
+        return b_stored(
+            r["values"].get<std::vector<double>>(),
+            r["stamps"].get<std::vector<double>>()
+        );
+    };
     for (const auto times: {false, true}) {
         SCOPED_TRACE(times);
-        auto heard = std::make_shared<Heard>();
-        auto reads = std::make_shared<std::atomic<int>>(0);
+        std::atomic<int> reads = 0;
         auto calculator = load_joined(
             {both_calculation(times)},
-            heard,
-            [reads](
-                const ::arc::runtime::state::ChannelDigest &,
+            std::make_shared<Heard>(),
+            [&](const ::arc::runtime::state::ChannelDigest &,
                 x::telem::Timestamp,
                 x::telem::Timestamp,
-                size_t
-            ) {
-                x::telem::Frame frame(1);
-                std::vector<double> values{7};
-                if (reads->fetch_add(1) > 0) values.push_back(8);
-                add_stored(frame, x::telem::Series(values), 10, 0);
-                return std::pair{std::move(frame), x::errors::NIL};
+                size_t) {
+                return std::pair{stored(reads++ == 0 ? 0 : 1), x::errors::NIL};
             }
         );
         if (times) {
             EXPECT_EQ(
-                compute_until_stamped(calculator),
-                std::vector<std::int64_t>{secs(10)}
+                compute_until_stamped(calculator, 30),
+                std::vector<std::int64_t>{secs(c["out"].get<double>())}
             );
         } else {
             std::uint64_t align = 0;
             EXPECT_EQ(
-                compute_until_joined(calculator, 18, align),
+                compute_until_joined(calculator, 30, align),
                 std::vector<double>{7}
             );
         }
-        EXPECT_EQ(reads->load(), 1);
+        EXPECT_EQ(reads, 1);
     }
 }
 

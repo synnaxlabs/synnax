@@ -382,6 +382,7 @@ export const Node = ({
           name={readout.state.type === "enumeration" ? entryName : null}
           names={readout.state.type === "enumeration" ? names : undefined}
           units={readout.units}
+          range={readout.state.type === "number" ? readout.state.bounds : undefined}
           precision={readout.precision}
           notation={readout.notation}
           layout={layout}

@@ -3592,7 +3592,7 @@ var _ = Describe("Read failure", func() {
 			// back past the first chunk.
 			calc := calculate(ctx, "byrd_average", "byrd", calculation.Operation{
 				Variant: calculation.AvgOperation{
-					Window: calculation.Window{Duration: new(4 * telem.Second)},
+					Duration: new(4 * telem.Second),
 				},
 			})
 			// latest reads back once with storage that fails after n reads. It returns

@@ -33,13 +33,13 @@ var _ = DescribeTable("Accumulates",
 	Entry("a maximum with no window", calculation.MaxOperation{}, true),
 	Entry("an average with no window", calculation.AvgOperation{}, true),
 	Entry("an average with a window of zero", calculation.AvgOperation{
-		Window: calculation.Window{Duration: new(telem.TimeSpan(0))},
+		Duration: new(telem.TimeSpan(0)),
 	}, true),
 	Entry("an average with only a reset", calculation.AvgOperation{
-		Window: calculation.Window{Reset: new(channel.Key(1))},
+		Reset: new(channel.Key(1)),
 	}, true),
 	Entry("an average with a window", calculation.AvgOperation{
-		Window: calculation.Window{Duration: new(telem.Second)},
+		Duration: new(telem.Second),
 	}, false),
 	Entry("a derivative", calculation.DerivativeOperation{}, false),
 )

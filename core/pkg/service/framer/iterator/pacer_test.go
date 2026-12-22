@@ -1073,7 +1073,7 @@ var _ = Describe("Pacer", Ordered, func() {
 						"late_error",
 						"f32(100 / i64(late_error_in))",
 						calculation.Operation{Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: new(4 * telem.Second)},
+							Duration: new(4 * telem.Second),
 						}},
 					)
 					dense := beside(ctx, "late_error")
@@ -1104,7 +1104,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					// goes further back than the others.
 					average := calculate(ctx, "walk_average", "walk_fast",
 						calculation.Operation{Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: new(4 * telem.Second)},
+							Duration: new(4 * telem.Second),
 						}})
 					alone := func(key channel.Key) []float32 {
 						GinkgoHelper()
@@ -1211,9 +1211,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					Name:       name,
 					Expression: "return " + name + "_fast + " + name + "_slow",
 					Operations: []calculation.Operation{{
-						Variant: calculation.AvgOperation{Window: calculation.Window{
+						Variant: calculation.AvgOperation{
 							Duration: new(4 * telem.Second),
-						}},
+						},
 					}},
 				}))
 				// add checks each average of fr against its window, and returns its
@@ -1952,8 +1952,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					}))
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-					var values []float32
-					for _, s := range iter.Value().Get(calc.Key()).Series {
+					series := iter.Value().Get(calc.Key()).Series
+					values := make([]float32, 0, len(series))
+					for _, s := range series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
 					Expect(iter.Close()).To(Succeed())
@@ -2363,7 +2364,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, prefix+"_in", span(1, 20), seconds)
 				avg := []calculation.Operation{{
 					Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: new(4 * telem.Second)},
+						Duration: new(4 * telem.Second),
 					},
 				}}
 				doubled := calctestutil.Calculation{
@@ -2841,7 +2842,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				lead, second := createBoth(ctx, prefix, own, false, other)
 				full := readAll(ctx, 0, telem.Reduction{}, lead)
 				numbers := numbersOf(full, lead.Key())
-				var stamps []telem.TimeStamp
+				stamps := make([]telem.TimeStamp, 0, n)
 				for _, s := range full.TimeOf(lead.Key()).Series {
 					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
@@ -2890,7 +2891,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 
 		It(
-			"Should keep the smallest and the largest value where the numbers fall at the "+
+			"Should keep the smallest and the largest value where a clock repeats a stamp "+
 				"end of a read",
 			func(ctx SpecContext) {
 				at := make([]float64, 12)
@@ -2936,8 +2937,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					return out
 				}
 				// The inner calculation gives an output for each repeat of the stamp.
-				// The outer one reads each beside the last repeat, whose number counts
-				// for the first of them.
+				// The outer one reads each beside the last repeat.
 				full := readAll(ctx, 0, telem.Reduction{}, outer)
 				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
 				Expect(
@@ -2945,7 +2945,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				).To(Equal([]float32{-9.25, -906.25, 893.75, -10}))
 				last := numbers[len(numbers)-1]
 				Expect(numbers[len(numbers)-4:]).
-					To(Equal([]telem.Alignment{last, last - 2, last - 1, last}))
+					To(Equal([]telem.Alignment{last - 3, last - 2, last - 1, last}))
 				for _, chunk := range []int64{0, 3} {
 					fr := readAll(
 						ctx,

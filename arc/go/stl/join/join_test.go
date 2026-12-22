@@ -355,9 +355,9 @@ var _ = Describe("Join", func() {
 		It("Should load each input with a clock at the first stamp of any of them",
 			func(ctx SpecContext) {
 				type load struct {
-					input  int
-					at     telem.TimeStamp
-					before int64
+					input      int
+					at, before telem.TimeStamp
+					count      int64
 				}
 				var loads []load
 				cfg := live()
@@ -365,10 +365,10 @@ var _ = Describe("Join", func() {
 				cfg.Load = func(
 					_ context.Context,
 					i int,
-					at telem.TimeStamp,
-					before int64,
+					at, before telem.TimeStamp,
+					count int64,
 				) ([]join.Part, error) {
-					loads = append(loads, load{input: i, at: at, before: before})
+					loads = append(loads, load{i, at, before, count})
 					if i == 0 {
 						return nil, nil
 					}
@@ -384,8 +384,8 @@ var _ = Describe("Join", func() {
 				p.push(0, on(8, 10), stamps(0, 4))
 				Expect(next(ctx, n).errs).To(BeEmpty())
 				Expect(loads).To(Equal([]load{
-					{input: 0, at: secs(4), before: arcjoin.LookBack},
-					{input: 1, at: secs(4), before: arcjoin.LookBack},
+					{0, secs(4), secs(4), arcjoin.LookBack},
+					{1, secs(4), telem.TimeStampMax, arcjoin.LookBack},
 				}))
 				Expect(p.data(0)).To(MatchSeriesDataV(10.0))
 				Expect(p.data(1)).To(MatchSeriesDataV(2.0))
@@ -739,10 +739,10 @@ var _ = Describe("Join", func() {
 				cfg.Load = func(
 					_ context.Context,
 					i int,
-					at telem.TimeStamp,
-					before int64,
+					at, _ telem.TimeStamp,
+					count int64,
 				) ([]join.Part, error) {
-					Expect(before).To(BeEquivalentTo(1))
+					Expect(count).To(BeEquivalentTo(1))
 					loads = append(loads, i)
 					data, time, err := load(i, at)
 					if err != nil || time.Len() == 0 {
@@ -789,11 +789,12 @@ var _ = Describe("Join", func() {
 					cfg.Load = func(
 						_ context.Context,
 						i int,
-						at telem.TimeStamp,
-						before int64,
+						at, before telem.TimeStamp,
+						count int64,
 					) ([]join.Part, error) {
 						Expect(at).To(Equal(secs(17)))
-						Expect(before).To(BeEquivalentTo(1))
+						Expect(before).To(Equal(secs(17)))
+						Expect(count).To(BeEquivalentTo(1))
 						loads = append(loads, i)
 						return []join.Part{
 							{Data: values(15), Time: stamps(0, 15)},

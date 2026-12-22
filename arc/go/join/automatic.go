@@ -32,19 +32,23 @@ import (
 // stamp gets an output when the lead has a sample at it, or when there is no lead.
 //
 // The output has a clock of its own. Its alignment counts the sample of the lead, or
-// with no lead the newest sample on each clock. Its domain index is a hash of the clock
-// and the domain index of each counted sample, and its sample index a start from that
-// hash plus each of their sample indexes. So the output stays in one domain while the
-// inputs do, and steps by 1 when one counted sample does. The output is in
-// telem.LeadingDomain when a counted sample is.
+// with no lead the newest sample on each clock. Of the samples that inputs hold on one
+// clock at one stamp, it counts the lowest alignment. Its domain index is a hash of the
+// clock and the domain index of each counted sample, and, when more than one counts, of
+// the clock that each input is on. Its sample index is a start from that hash plus each
+// of their sample indexes. So an alignment names one stamp, and the output stays in one
+// domain while the inputs do, and steps by 1 when one counted sample does. The output
+// is in telem.LeadingDomain when a counted sample is.
 //
 // An arrival-timed input makes no output, never leads, and has no part in the
 // alignment.
 //
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
-// between arrivals if that is longer. A sample that arrives after the join passed its
-// stamp counts 1 ns after the last stamp that the join passed.
+// between arrivals if that is longer. Before the first push of an input, the join also
+// waits where it would pass a loaded sample that a push can still bring. A sample that
+// arrives after the join passed its stamp counts 1 ns after the last passed stamp, or
+// makes no output when the join passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -95,6 +99,8 @@ type auto struct {
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
 	counted []sample
+	// clocks is a buffer for the clock that each input is on.
+	clocks []uint32
 	// domains holds each domain that the outputs of a whole join have had.
 	domains set.Set[uint32]
 }
@@ -187,13 +193,13 @@ func (a *auto) arrive(i int) {
 	in.arrived, in.pushed = max(in.arrived, now), true
 }
 
-// stopsAt returns the first time at which in has stopped if no samples of it arrive.
-func (in *timed) stopsAt() telem.TimeStamp {
+// stopsAt returns the first time at which t has stopped if no samples of it arrive.
+func (t *timed) stopsAt() telem.TimeStamp {
 	limit := Stop
-	if usual, ok := in.arrivals.low(); ok {
+	if usual, ok := t.arrivals.low(); ok {
 		limit = max(limit, frames*usual)
 	}
-	return in.arrived + telem.TimeStamp(limit) + 1
+	return t.arrived + telem.TimeStamp(limit) + 1
 }
 
 // nextAutomatic is Next for a join with no primary.
@@ -386,7 +392,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 		clock:     first.clocks[first.first],
 		alignment: first.alignments[first.first],
 	})
-	alignment := numberOf(a.counted)
+	alignment := numberOf(a.counted, nil)
 	// The samples past the last sample index of the domain are for the next call.
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
@@ -418,7 +424,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 	a := j.auto
 	if j.onOneClock(stamp) {
-		return running{place: -1}, true
+		return running{place: -1}, !j.unsent(stamp)
 	}
 	a.running, a.unknown = a.running[:0], a.unknown[:0]
 	for i, in := range j.inputs {
@@ -435,6 +441,8 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 		}
 		r := running{place: i, median: m, own: last == stamp}
 		switch {
+		case in.loaded && !in.pushed && j.waits(i):
+			a.unknown = append(a.unknown, r)
 		case r.own:
 			a.running = append(a.running, r)
 		case k < len(in.stamps):
@@ -445,8 +453,7 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 			if telem.TimeSpan(a.until-last) < Stop {
 				a.unknown = append(a.unknown, r)
 			}
-		case !slices.ContainsFunc(j.inputs, (*input).over) &&
-			a.now() < a.inputs[i].stopsAt():
+		case j.waits(i):
 			a.unknown = append(a.unknown, r)
 		}
 	}
@@ -461,11 +468,41 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 			continue
 		}
 		known = false
-		if at := a.inputs[u.place].stopsAt(); j.live && (a.wake == 0 || at < a.wake) {
-			a.wake = at
+		if j.live {
+			a.wakeFor(u.place)
 		}
 	}
-	return lead, known
+	return lead, known && (lead.place >= 0 || !j.unsent(stamp))
+}
+
+// waits reports whether a live join waits for samples of input i: the input has not
+// stopped, and no input keeps more pushed samples than a live join may.
+func (j *Join) waits(i int) bool {
+	return j.live && j.auto.now() < j.auto.inputs[i].stopsAt() &&
+		!slices.ContainsFunc(j.inputs, func(in *input) bool {
+			return in.pushed && in.over()
+		})
+}
+
+// unsent reports whether an input has a loaded sample between the last passed stamp and
+// stamp that its first push can still bring. With no lead, that sample makes an output.
+func (j *Join) unsent(stamp telem.TimeStamp) bool {
+	found := false
+	for i, in := range j.inputs {
+		if in.loaded && !in.pushed && j.auto.passed != math.MinInt64 &&
+			in.first < len(in.stamps) && in.stamps[in.first] < stamp && j.waits(i) {
+			j.auto.wakeFor(i)
+			found = true
+		}
+	}
+	return found
+}
+
+// wakeFor sets wake to when input i has stopped, unless it is earlier.
+func (a *auto) wakeFor(i int) {
+	if at := a.inputs[i].stopsAt(); a.wake == 0 || at < a.wake {
+		a.wake = at
+	}
 }
 
 // onOneClock reports whether there are several inputs that are not arrival-timed, and
@@ -520,27 +557,35 @@ func first(rs []running, least telem.TimeSpan) running {
 // leads, or of one with no lead for -1.
 func (j *Join) number(place int) telem.Alignment {
 	a := j.auto
-	a.newest, a.counted = a.newest[:0], a.counted[:0]
-	if place >= 0 {
-		a.counted = append(a.counted, a.inputs[place].held)
-		return numberOf(a.counted)
-	}
+	a.newest, a.counted, a.clocks = a.newest[:0], a.counted[:0], a.clocks[:0]
 	for i, in := range j.inputs {
 		if in.arrivalTimed {
 			continue
 		}
-		at, found := a.newestOn(a.inputs[i].held.clock)
-		switch {
-		case !found:
+		held := a.inputs[i].held
+		a.clocks = append(a.clocks, held.clock)
+		if place >= 0 && held.clock != a.inputs[place].held.clock {
+			continue
+		}
+		at, found := a.newestOn(held.clock)
+		if !found {
 			a.newest = slices.Insert(a.newest, at, i)
-		case in.heldStamp > j.inputs[a.newest[at]].heldStamp:
+			continue
+		}
+		// Samples that repeat a stamp are 1 ns apart in a calculation that one of them
+		// leads, so its output of the first is beside the last of an input.
+		other := a.newest[at]
+		if cmp.Or(
+			cmp.Compare(in.heldStamp, j.inputs[other].heldStamp),
+			cmp.Compare(a.inputs[other].held.alignment, held.alignment),
+		) > 0 {
 			a.newest[at] = i
 		}
 	}
 	for _, i := range a.newest {
 		a.counted = append(a.counted, a.inputs[i].held)
 	}
-	return numberOf(a.counted)
+	return numberOf(a.counted, a.clocks)
 }
 
 // newestOn returns the position in newest of the input on clock, and true when newest
@@ -552,9 +597,11 @@ func (a *auto) newestOn(clock uint32) (int, bool) {
 }
 
 // numberOf returns the alignment of an output that counted makes, in the order of
-// their clocks. Its domain is a hash of their clocks and domains, so it changes when
-// one of them does, and its sample index steps with each of theirs.
-func numberOf(counted []sample) telem.Alignment {
+// their clocks. clocks holds the clock of each input. The domain is a hash of the
+// clocks and domains of counted, so it changes when one of them does, and its sample
+// index steps with each of theirs. With more than one counted, the domain also changes
+// when an input moves to another clock, as the sum of their sample indexes can fall.
+func numberOf(counted []sample, clocks []uint32) telem.Alignment {
 	var (
 		hash    uint64 = 14695981039346656037
 		samples uint64
@@ -567,6 +614,11 @@ func numberOf(counted []sample) telem.Alignment {
 		add(s.alignment.DomainIndex())
 		samples += uint64(s.alignment.SampleIndex())
 		leading |= s.alignment & leadingBit
+	}
+	if len(counted) > 1 {
+		for _, clock := range clocks {
+			add(clock)
+		}
 	}
 	domain := mix(hash)
 	samples += domain & (1<<28 - 1)

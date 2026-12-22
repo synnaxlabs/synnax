@@ -111,7 +111,7 @@ func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
 	defer env.close(b)
 	index, data := env.createChannels(b, "shared", 1)
 	env.writeSlow(b, index, data, 86400, telem.Second, 0)
-	var keys channel.Keys
+	keys := make(channel.Keys, 0, 8)
 	for i := range 8 {
 		name := fmt.Sprintf("shared_calc_%d", i)
 		expression := fmt.Sprintf("return %s * %d", data[0].Name, i+2)
@@ -211,6 +211,7 @@ func readPiece(
 }
 
 func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
+	b.Helper()
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 	pIndex, p := env.createChannels(b, "slow_p", 1)

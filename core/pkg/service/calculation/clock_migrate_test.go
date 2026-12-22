@@ -75,15 +75,12 @@ var _ = Describe("ClockMigration", func() {
 			))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}
-		out, _ := upgrade.create(ctx, "out", "return a + b")
+		out, _ := upgrade.create(ctx, "return a + b")
 		holder := upgrade.hold(ctx, out)
 		before := upgrade.held(ctx, holder)
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		migration := svc.ClockMigration(
-			statuses,
-			func(id gorp.ReferenceID) bool { return id == pickHolderReference },
-		)
+		migration := upgrade.migration()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return migration.Run(ended, tx, alamos.Instrumentation{})
 		})).To(MatchError(context.Canceled))
