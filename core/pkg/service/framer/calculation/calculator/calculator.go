@@ -181,16 +181,17 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
 	// Load returns the stored samples of a channel of Module.JoinInputs that the read
-	// or stream may not bring, with their stamps. The join calls it once for each input
-	// other than the primary that has an index. When live, at is the first stamp of the
-	// primary, and Load returns the newest sample at or before it and each later one.
-	// For a history read, at is From, and Load returns the newest sample before it.
+	// or stream may not bring, with their stamps: the newest sample at or before at and
+	// each later one, of the samples before the stamp before. The join calls it once
+	// for each input other than the primary that has an index. When live, at is the
+	// first stamp of the primary, and before is the first streamed stamp of ch, or
+	// telem.TimeStampMax when it has none. For a history read, both are From.
 	//
 	// [OPTIONAL]
 	Load func(
 		ctx context.Context,
 		ch channel.Channel,
-		at telem.TimeStamp,
+		at, before telem.TimeStamp,
 	) (data, time telem.Series, err error)
 	// From is the first stamp of a history read that gets an output.
 	//
@@ -323,9 +324,9 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		jc.Load = func(
 			ctx context.Context,
 			i int,
-			at telem.TimeStamp,
+			at, before telem.TimeStamp,
 		) (telem.Series, telem.Series, error) {
-			return cfg.Load(ctx, inputs[i], at)
+			return cfg.Load(ctx, inputs[i], at, before)
 		}
 	}
 	return stljoin.NewHost(jc)
