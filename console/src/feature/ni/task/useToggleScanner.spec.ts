@@ -212,6 +212,24 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(false);
   });
 
+  it("should follow the saved setting of a scanner that was never deployed", async () => {
+    const r = await createRunningRack(client, "ni");
+    const scanTask = await createScanner(r);
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    const { answered } = await answerNextCommand(client, scanTask, {
+      type: "start",
+      variant: "disabled",
+      message: "Scanner disabled",
+    });
+    await toggle();
+    await answered;
+    await expectNotification({
+      variant: "success",
+      message: "Disabled NI device scanning",
+    });
+    expect(await isDisabled(scanTask.key)).toBe(true);
+  });
+
   it("should follow the saved setting while the Driver is away", async () => {
     const r = await client.racks.create({
       name: uniqueName("ni_rack"),
