@@ -1834,6 +1834,25 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should fire once on the stamps of a clock that come again after a later "+
+					"stretch",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					writeIndexNoise(31, 1, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeIndexNoise(31, 2, st(4, 0))
+					expectFire(ctx, src, 2)
+					channelState.ClearReads()
+					writeIndexNoise(31, 1, st(3, 0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeIndexNoise(31, 3, st(3, 1))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
 				"Should fire on each series of two stretches once",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)

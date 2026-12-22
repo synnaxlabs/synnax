@@ -263,6 +263,37 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
 		})
 
+		DescribeTable("Should give each stamp of an index once to a calculation of it "+
+			"beside a join that holds stamps across a gap",
+			func(ctx SpecContext, prefix string, joinFirst bool) {
+				fast, index := create(ctx, prefix+"_fast", span(1, 4), seconds)
+				write(ctx, index, fast, span(11, 14), seconds)
+				create(ctx, prefix+"_slow", []float64{0.5, 10.5}, tens)
+				joined := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_joined",
+					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					Primary:    new(fast.Key()),
+				}))
+				ticks := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_ticks",
+					Expression: "return f32(" + prefix + "_fast_time) / 1000000000.0",
+				}))
+				keys := []channel.Key{joined.Key(), ticks.Key()}
+				if !joinFirst {
+					slices.Reverse(keys)
+				}
+				out := read(ctx, iterator.Config{Keys: keys}, 2*telem.Second)
+				Expect(values(out[ticks.Key()])).To(Equal(
+					[]float32{1, 2, 3, 4, 11, 12, 13, 14},
+				))
+				Expect(values(out[joined.Key()])).To(Equal(
+					[]float32{6, 7, 8, 9, 116, 117, 118, 119},
+				))
+			},
+			Entry("that comes first", "copies_first", true),
+			Entry("that comes last", "copies_last", false),
+		)
+
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
 		) {
