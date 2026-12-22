@@ -1,0 +1,83 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-schematic-places {
+    position: relative;
+    flex: none;
+    border: var(--pluto-border);
+    border-radius: 1rem;
+    background: var(--pluto-gray-l0);
+    overflow: hidden;
+    touch-action: none;
+}
+
+.console-schematic-places__body {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* The drawing keeps its canvas size in the layout, and the scale shows it smaller. */
+.console-schematic-places__drawing {
+    flex: none;
+}
+
+.console-schematic-places__item {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--pluto-gray-l6);
+    border-radius: 0.5rem;
+    background: var(--pluto-gray-l2);
+    color: var(--pluto-gray-l10);
+    font-family: var(--pluto-font-family);
+    font-size: 11px;
+    cursor: grab;
+
+    &:hover {
+        border-color: var(--pluto-gray-l8);
+    }
+
+    &[aria-pressed="true"] {
+        border-color: var(--pluto-primary-z);
+        color: var(--pluto-gray-l11);
+    }
+
+    &.console--held {
+        opacity: 0.8;
+        cursor: grabbing;
+    }
+}
+
+.console-schematic-places__hints {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+
+    & circle {
+        fill: var(--pluto-primary-z);
+        opacity: 0.8;
+    }
+
+    & rect {
+        fill: var(--pluto-primary-z-20);
+        stroke: var(--pluto-primary-z);
+    }
+}
+
+.console-schematic-places__hint {
+    max-width: 46rem;
+}

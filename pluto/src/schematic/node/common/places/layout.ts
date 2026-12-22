@@ -110,7 +110,7 @@ const DIRECTIONS: direction.Direction[] = ["y", "x"];
 /**
  * spots returns every place that an item can take around the body. A side with no other
  * item offers its start, its center, and its end. A side with one other item offers a
- * stack and a row, and a side with more keeps its direction.
+ * stack and side by side, and a side with more keeps its direction.
  */
 export const spots = <I extends Placeable>(
   sides: Sides<I>,

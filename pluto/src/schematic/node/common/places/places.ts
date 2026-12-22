@@ -107,7 +107,7 @@ export interface Arranged<I extends Placeable> {
 /** Side is one side of the screen as it draws. */
 export interface Side<I extends Placeable = Placeable> {
   side: location.Location;
-  /** direction is y for a stack and x for a row. */
+  /** direction is y for a stack and x for items side by side. */
   direction: direction.Direction;
   align: schematic.SideAlign;
   /** items are in the order that they draw. */
@@ -239,7 +239,7 @@ export const write = (
     const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
       const kind = schematic.itemKindZ.safeParse(item.itemKey);
       if (item.fixed === true || !kind.success) return [];
-      return [{ item: kind.data, side, nudge: unturnNudge(nudge, frame) }];
+      return [{ item: kind.data, side, nudge: turnNudge(nudge, invert(frame)) }];
     });
     // An item with no drawing goes after the item that it followed.
     const old = items.filter((i) => i.side === side);
