@@ -70,8 +70,53 @@ func readMuxed() muxedFixture {
 	return f
 }
 
+// timeFixture is ../testdata/read/time.json, which the reader test of the Driver also
+// reads.
+type timeFixture struct {
+	Message icd.Message `json:"message"`
+	Cases   []timeCase  `json:"cases"`
+}
+
+// timeCase is one read of the message of the fixture.
+type timeCase struct {
+	Name     string         `json:"name"`
+	Time     *icd.FieldKey  `json:"time"`
+	Bindings []timeBinding  `json:"bindings"`
+	Payloads []timedPayload `json:"payloads"`
+}
+
+type timeBinding struct {
+	Field    icd.FieldKey   `json:"field"`
+	Channel  channel.Key    `json:"channel"`
+	Index    channel.Key    `json:"index"`
+	Virtual  bool           `json:"virtual"`
+	DataType telem.DataType `json:"data_type"`
+}
+
+type timedPayload struct {
+	JSON   string       `json:"json"`
+	Groups []timedGroup `json:"groups"`
+}
+
+type timedGroup struct {
+	Channels channel.Keys `json:"channels"`
+	// Time is nil for the time of arrival.
+	Time *telem.TimeStamp `json:"time"`
+}
+
+func readTimed() timeFixture {
+	GinkgoHelper()
+	var f timeFixture
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile("../testdata/read/time.json")), &f,
+	)).To(Succeed())
+	Expect(f.Cases).ToNot(BeEmpty())
+	return f
+}
+
 var _ = Describe("Source", func() {
 	muxed := readMuxed()
+	timeRule := readTimed()
 	const (
 		clock   channel.Key = 1
 		tempCh  channel.Key = 2
@@ -399,8 +444,8 @@ var _ = Describe("Source", func() {
 			Entry("a time field on a stored channel with no index channel",
 				[]icd.ReadBinding{bind(atField, bareStampCh)}, 5*telem.SecondTS,
 			),
-			Entry("a time field on an index channel, with arrival on the others",
-				[]icd.ReadBinding{bind(atField, clock)}, telem.TimeStamp(0),
+			Entry("a time field on an index channel",
+				[]icd.ReadBinding{bind(atField, clock)}, 5*telem.SecondTS,
 			),
 		)
 
@@ -796,6 +841,76 @@ var _ = Describe("Source", func() {
 			}
 		},
 		lo.Map(muxed.Cases, func(c muxedCase, _ int) TableEntry {
+			return Entry(c.Name, c)
+		}),
+	)
+
+	DescribeTable("Should time the groups of a message as the Driver does",
+		func(ctx SpecContext, c timeCase) {
+			held := map[channel.Key]icdv0.Channel{}
+			rm := icd.ReadMessage{Message: timeRule.Message.Key, Time: c.Time}
+			for _, b := range c.Bindings {
+				held[b.Channel] = icdv0.Channel{
+					Name:     "data",
+					DataType: b.DataType,
+					IndexKey: b.Index,
+					Virtual:  b.Virtual,
+				}
+				if b.Index != 0 {
+					held[b.Index] = icdv0.Channel{
+						Name:     "index",
+						DataType: telem.TimestampT,
+						Index:    true,
+						IndexKey: b.Index,
+					}
+				}
+				rm.Bindings = append(
+					rm.Bindings, icd.ReadBinding{Field: b.Field, Channel: b.Channel},
+				)
+			}
+			resolver := read.NewResolver(icdSvc, func(
+				context.Context,
+				gorp.Snapshot,
+				[]channel.Key,
+			) (map[channel.Key]icdv0.Channel, error) {
+				return held, nil
+			})
+			ic := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Plant",
+				Messages: []icd.Message{timeRule.Message},
+			}
+			rd := readAt(0, ic.Key, rm)
+			checker := MustSucceed(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+			))
+			Expect(checker.Read(rd, nil)).To(Succeed())
+			src := MustSucceed(checker.Bind(rd))
+			for _, p := range c.Payloads {
+				samples, ok, err := src.Decode([]byte(p.JSON))
+				Expect(ok).To(BeTrue())
+				// The first payload has a valid time, so it writes every group.
+				if len(p.Groups) < len(c.Payloads[0].Groups) {
+					Expect(err).To(MatchError(HavePrefix("field at: ")), p.JSON)
+				} else {
+					Expect(err).ToNot(HaveOccurred(), p.JSON)
+				}
+				written := []timedGroup{}
+				for _, sample := range samples {
+					g := src.Groups()[sample.Group]
+					if g.Virtual {
+						continue
+					}
+					out := timedGroup{Channels: g.Channels}
+					if g.Stamped {
+						out.Time = &sample.Stamp
+					}
+					written = append(written, out)
+				}
+				Expect(written).To(Equal(p.Groups), p.JSON)
+			}
+		},
+		lo.Map(timeRule.Cases, func(c timeCase, _ int) TableEntry {
 			return Entry(c.Name, c)
 		}),
 	)

@@ -315,6 +315,77 @@ var _ = Describe("Stream", Ordered, func() {
 			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
 			Expect(stream.CloseSend()).To(Succeed())
 		})
+
+		It("Should fail a stream whose message goes past the limit in a later frame",
+			func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+					Errors:                 errorCodec(),
+					StreamWriteDeadline:    testutil.WriteDeadline,
+					StreamMessageSizeLimit: 64,
+				}))
+				received := receiveOnce(router)
+				conn := dialRaw(
+					ctx,
+					serveRouter(router),
+					&ws.Dialer{WriteBufferSize: 32},
+				)
+				w := MustSucceed(conn.NextWriter(ws.BinaryMessage))
+				MustSucceed(w.Write([]byte(`{"type":"data","payload":{"message":"` +
+					strings.Repeat("a", 128) + `"}}`)))
+				Expect(w.Close()).To(Succeed())
+				Eventually(
+					received,
+				).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+			})
+	})
+
+	Describe("Message that does not decode", func() {
+		It("Should return the decode error to the handler and the peer", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			received := receiveOnce(router)
+			conn := dialRaw(ctx, serveRouter(router), &ws.Dialer{})
+			Expect(conn.WriteMessage(
+				ws.BinaryMessage,
+				[]byte(`{"type":"data","payload":{"id":"one"}}`),
+			)).To(Succeed())
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
+			Expect(err).To(MatchError(ContainSubstring("id")))
+			_, closeMsg := MustSucceed2(conn.ReadMessage())
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(closeMsg, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+			Expect(errorCodec().Decode(msg.Err)).
+				ToNot(MatchError(freighter.ErrStreamClosed))
+		})
+
+		It("Should not take an empty message for the end of the stream", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			received := receiveOnce(router)
+			conn := dialRaw(ctx, serveRouter(router), &ws.Dialer{})
+			Expect(conn.WriteMessage(ws.BinaryMessage, nil)).To(Succeed())
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).To(MatchError(ContainSubstring("incomplete stream message")))
+			Expect(err).ToNot(MatchError(io.EOF))
+			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
+			_, closeMsg := MustSucceed2(conn.ReadMessage())
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(closeMsg, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+			Expect(errorCodec().Decode(msg.Err)).ToNot(MatchError(io.EOF))
+		})
 	})
 
 	Describe("WithAdditionalCodec", func() {
@@ -893,3 +964,37 @@ var _ = Describe("Stream", func() {
 		)
 	})
 })
+
+// receiveOnce binds a JSON stream server at "/" on router that receives one message,
+// and returns a channel with the error of that receive.
+func receiveOnce(router *fhttp.Router) <-chan error {
+	GinkgoHelper()
+	server := router.NewStreamServer[testutil.Request, testutil.Response]("/")
+	received := make(chan error, 1)
+	server.BindHandler(func(
+		_ context.Context,
+		stream freighter.ServerStream[testutil.Request, testutil.Response],
+	) error {
+		_, err := stream.Receive()
+		received <- err
+		return err
+	})
+	return received
+}
+
+// dialRaw opens a JSON WebSocket stream at addr with dialer and reads its open message.
+func dialRaw(ctx context.Context, addr address.Address, dialer *ws.Dialer) *ws.Conn {
+	GinkgoHelper()
+	headers := http.Header{}
+	headers.Set("Content-Type", json.Codec.ContentType())
+	conn, res, err := dialer.DialContext(ctx, "ws://"+addr.String()+"/", headers)
+	if res != nil {
+		_, copyErr := io.Copy(io.Discard, res.Body)
+		err = errors.Combine(err, errors.Combine(copyErr, res.Body.Close()))
+	}
+	Expect(err).ToNot(HaveOccurred())
+	DeferCleanup(conn.Close)
+	_, open := MustSucceed2(conn.ReadMessage())
+	Expect(string(open)).To(ContainSubstring(`"open"`))
+	return conn
+}

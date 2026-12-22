@@ -42,7 +42,7 @@ x::errors::Error Client::create(std::vector<Chassis> &chassis) const {
     for (const auto &dev: chassis) {
         auto [pb, err] = dev.to_proto();
         if (err) return err;
-        *req.add_chassis() = pb;
+        *req.add_chassis() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ni/chassis/create", req);
     if (err) return err;

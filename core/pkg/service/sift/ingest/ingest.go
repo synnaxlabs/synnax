@@ -519,6 +519,31 @@ type timedRead struct {
 	through telem.TimeStamp
 }
 
+// openTimed opens a read of the samples of ch in tr.
+func (e *Engine) openTimed(
+	ctx context.Context,
+	ch channel.Channel,
+	tr telem.TimeRange,
+) (*timedRead, error) {
+	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
+		Bounds:    tr,
+		ChunkSize: e.cfg.ChunkSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := &timedRead{it: it, through: tr.Start}
+	if it.SeekFirst() {
+		return r, nil
+	}
+	if err = it.Error(); err != nil {
+		return nil, errors.Combine(err, it.Close())
+	}
+	r.through = tr.End
+	return r, nil
+}
+
 // readTimed calls fn with the stored samples of channels, which have no index, in tr,
 // one chunk at a time. Each frame holds every sample of channels before through that no
 // earlier frame held, with the stamps of its clock. A frame can also hold samples that
@@ -537,22 +562,11 @@ func (e *Engine) readTimed(
 		}
 	}()
 	for _, ch := range channels {
-		it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:      channel.Keys{ch.Key()},
-			Bounds:    tr,
-			ChunkSize: e.cfg.ChunkSize,
-		})
+		r, err := e.openTimed(ctx, ch, tr)
 		if err != nil {
 			return err
 		}
-		r := &timedRead{it: it, through: tr.Start}
 		reads = append(reads, r)
-		if !it.SeekFirst() {
-			if err := it.Error(); err != nil {
-				return err
-			}
-			r.through = tr.End
-		}
 	}
 	var (
 		data = set.New(channel.KeysFromChannels(channels)...)

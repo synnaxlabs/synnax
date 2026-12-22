@@ -109,6 +109,7 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     );
     CorePipe pipe(test_client_config().port);
     auto cfg = test_client_config();
+    cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
     const auto client = std::make_shared<synnax::Synnax>(cfg);
     const auto spool = open_temp_spool();

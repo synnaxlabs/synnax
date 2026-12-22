@@ -63,7 +63,9 @@
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
 - A port field is as wide as its top value, 65535, and the input padding
-  (`Address.PortInput`). It takes only whole numbers from 1 to 65535.
+  (`Address.PortInput`). It takes whole numbers from 1 to 65535. A port where 0 means
+  any port (`any`), such as the local port of a UDP socket, also takes 0 and shows it
+  empty.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The

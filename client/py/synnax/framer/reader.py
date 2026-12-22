@@ -107,11 +107,12 @@ class Reader:
         The Core writes the CSV. The header names a ``time`` column, then each channel.
         An index channel has no column of its own: its timestamps are in the ``time``
         column. Each row holds one timestamp, and a cell is empty where its channel has
-        no sample at that timestamp. A channel with no index makes the read fail. A
-        channel name or a string, JSON, or bytes cell that a spreadsheet would run as a
-        formula, such as ``=x`` or ``-flow``, has a ``'`` in front of it that the caller
-        must remove. A cell that starts with ``'`` gets one more ``'`` when formula text
-        follows its ``'`` characters.
+        no sample at that timestamp. A channel with no index, such as a calculated
+        channel, takes the timestamps of its clock, and the read fails when the caller
+        may not read that clock. A channel name or a string, JSON, or bytes cell that a
+        spreadsheet would run as a formula, such as ``=x`` or ``-flow``, has a ``'`` in
+        front of it that the caller must remove. A cell that starts with ``'`` gets one
+        more ``'`` when formula text follows its ``'`` characters.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The CSV has one header, then the rows of every range in time order.
@@ -136,7 +137,9 @@ class Reader:
         timestamp per row, then the float channels, which hold NaN where they have no
         sample. An index channel has no channel of its own: its timestamps are in the
         ``time`` channel. Every other channel gets a group of its own with its
-        timestamps. A channel with no index makes the read fail.
+        timestamps. A channel with no index, such as a calculated channel, takes the
+        timestamps of its clock, and the read fails when the caller may not read that
+        clock.
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The file holds the samples of every range in time order.

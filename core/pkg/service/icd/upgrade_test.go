@@ -100,7 +100,7 @@ func sampleText(dt telem.DataType, data []byte) string {
 		return strconv.Itoa(int(data[0]))
 	case telem.Float32T, telem.Int32T, telem.Int16T, telem.Int8T, telem.Uint32T,
 		telem.Uint16T, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT, telem.BooleanT:
+		telem.JSONT, telem.BooleanT, telem.VideoT:
 		fallthrough
 	default:
 		Fail("no sample text for data type " + string(dt))
