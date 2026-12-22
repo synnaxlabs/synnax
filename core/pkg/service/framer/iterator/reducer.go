@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -127,6 +128,54 @@ type waitingSeries struct {
 	// tail summarizes the last group of the series when the series holds only part of
 	// it.
 	tail *telem.Group
+	// own is true for a series on the clock of a calculation.
+	own bool
+	// shift is the place of the first sample of the stretch in a group that starts at
+	// a multiple of the group size, for a series on the clock of a calculation.
+	shift uint32
+	// end is the alignment past the last sample that the series stands for.
+	end telem.Alignment
+}
+
+// waitOf returns the wait of s, a raw series that reduces in groups of size samples,
+// without its reduced series. It also reports whether s holds the next samples of the
+// stretch that prev ends with. prev is nil when no series waits.
+func waitOf(
+	key channel.Key,
+	s telem.Series,
+	size uint32,
+	prev *waitingSeries,
+) (w waitingSeries, continues bool) {
+	w.end = s.AlignmentBounds().Upper
+	w.own = compiler.IsOwnClock(key) || compiler.IsOwnClock(channel.Key(s.Clock))
+	continues = prev != nil &&
+		s.Alignment.DomainIndex() == prev.end.DomainIndex() && s.Alignment >= prev.end
+	switch {
+	case !w.own:
+	case continues:
+		w.shift = prev.shift
+	default:
+		// The groups of a stretch start at its first sample.
+		w.shift = s.Alignment.SampleIndex() % size
+	}
+	return w, continues
+}
+
+// last returns the series of w when no series continues it. The clock of a calculation
+// can leave a stretch in the middle of a group and come back to it later, so there the
+// points take no alignment past the last sample.
+func (w waitingSeries) last() telem.Series {
+	s := w.series
+	if !w.own {
+		return s
+	}
+	samples := uint32(w.end - s.Alignment)
+	if s.Len() > int64(samples) {
+		// The two points of a group of one sample are equal.
+		s.Data = s.Data[:int64(samples)*int64(s.DataType.Density())]
+	}
+	s.AlignmentMultiple = min(s.Multiple(), samples/uint32(s.Len()))
+	return s
 }
 
 func newReducer(agg telem.Aggregation, groupSizes map[channel.Key]uint32) *reducer {
@@ -194,7 +243,7 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 		if size < 2 || !telem.Reducible(s.DataType) {
 			// The samples before a change of the data type leave before s.
 			if prev, ok := r.waiting[key]; ok {
-				out = out.Append(key, prev.series)
+				out = out.Append(key, prev.last())
 				delete(r.waiting, key)
 			}
 			out = out.Append(key, s)
@@ -204,9 +253,15 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 		if s.Len() == 0 {
 			continue
 		}
+		var prev *waitingSeries
+		if held, ok := r.waiting[key]; ok {
+			prev = &held
+		}
+		w, continues := waitOf(key, s, size, prev)
+		s.Alignment -= telem.Alignment(w.shift)
 		next, head, tail := s.ReduceCut(r.aggregation, size)
-		prev, ok := r.waiting[key]
-		if ok && prev.tail != nil && head != nil &&
+		next.Alignment += telem.Alignment(w.shift)
+		if prev != nil && (continues || !w.own) && prev.tail != nil && head != nil &&
 			prev.tail.Start() == head.Start() &&
 			prev.series.DataType == next.DataType {
 			var merged telem.Group
@@ -215,14 +270,20 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 				if tail != nil {
 					tail = &merged
 				}
-				r.waiting[key] = waitingSeries{series: prev.series, tail: tail}
+				w.series, w.tail = prev.series, tail
+				r.waiting[key] = w
 				continue
 			}
 		}
-		if ok {
+		switch {
+		case prev == nil:
+		case continues:
 			out = out.Append(key, prev.series)
+		default:
+			out = out.Append(key, prev.last())
 		}
-		r.waiting[key] = waitingSeries{series: next, tail: tail}
+		w.series, w.tail = next, tail
+		r.waiting[key] = w
 	}
 	return out, nil
 }
@@ -231,7 +292,7 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 func (r *reducer) flush() framer.Frame {
 	out := frame.Alloc(len(r.waiting))
 	for key, w := range r.waiting {
-		out = out.Append(key, w.series)
+		out = out.Append(key, w.last())
 	}
 	clear(r.waiting)
 	return out
