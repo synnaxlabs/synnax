@@ -141,17 +141,21 @@ const pushSegment = (
   if (segment.every(Number.isFinite)) vertices.push(...segment);
 };
 
+// The Core numbers the stretches of samples that it does not store from here on.
+const UNSTORED_STRETCH = 2n ** 31n;
+
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
  * time, then of each segment of each tail, leaving out any segment with a non-finite
  * end. Ops that touch always join. Ops of one clock and one known stretch also join
- * across a gap, and past the ops of other stretches in it. Ops that overlap hold the
- * same span twice, so a joining segment would run back in time.
+ * across a gap. When the Core stores the stretch, they join past the ops of other
+ * stretches too. Ops that overlap hold the same span twice, so a joining segment would
+ * run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
   const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
-  // The last op of each stretch, until a segment leaves it.
+  // The last op of each stored stretch, until a segment leaves it.
   const open = new Map<bigint, DrawOperation>();
   sorted.forEach((b, i) => {
     let a: DrawOperation | undefined = sorted[i - 1];
@@ -161,7 +165,7 @@ export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array 
       pushSegment(vertices, s, a, Math.max(a.count - 1, 0), b, 0);
       if (a.stretch != null) open.delete(a.stretch);
     }
-    if (b.stretch != null) open.set(b.stretch, b);
+    if (b.stretch != null && b.stretch < UNSTORED_STRETCH) open.set(b.stretch, b);
   });
   for (const op of ops)
     if (op.tail === true)

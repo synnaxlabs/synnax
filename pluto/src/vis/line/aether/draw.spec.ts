@@ -534,6 +534,17 @@ describe("bridgeVertices", () => {
         expect(vertices(ops)).toEqual([10, 2, 30, 1]);
       });
 
+      it("should not join samples that the Core does not store past a stored one", () => {
+        const unstored = 2n ** 31n;
+        const ops = [
+          of(0, 10, 1n),
+          of(5, 6, unstored),
+          of(10, 20, 1n),
+          of(15, 16, unstored),
+        ];
+        expect(vertices(ops)).toEqual([10, 2, 10, 1]);
+      });
+
       it("should not join ops of one stretch past an op that one of them touches", () => {
         const ops = [of(0, 10, 1n), of(10, 20, 2n), of(30, 40, 1n)];
         expect(vertices(ops)).toEqual([10, 2, 10, 1]);
