@@ -201,6 +201,49 @@ var _ = Describe("The moved samples of a writer", func() {
 		stop()
 	})
 
+	It("Should name the channels of each clock in one reply", func(ctx SpecContext) {
+		first, second := createPair(ctx, "moved_first"), createPair(ctx, "moved_second")
+		keys := append(first, second...)
+		var (
+			do   func(writer.Request) writer.Response
+			stop func()
+		)
+		ahead(ctx, keys, func() { do, stop = start(ctx, config("behind", 50, keys)) })
+		do(writeOf(frameOf(8, keys)))
+		moved := writer.MovedSamples{Count: 1, Largest: 2*telem.Second + 1}
+		inFirst, inSecond := moved, moved
+		inFirst.Key, inSecond.Key = first[1], second[1]
+		Expect(do(commit).Moved).To(ConsistOf(inFirst, inSecond))
+		stop()
+	})
+
+	It("Should be in the reply of a writer whose samples the Core stamps on arrival",
+		func(ctx SpecContext) {
+			keys := createPair(ctx, "moved_arrival")
+			holder := MustSucceed(
+				host.Framer.OpenWriter(ctx, config("ahead", 100, keys)),
+			)
+			cfg := config("behind", 50, keys[1:])
+			cfg.Start, cfg.ArrivalTimed = telem.Now(), new(true)
+			do, stop := start(ctx, cfg)
+			later := telem.Now().Add(telem.Hour)
+			Expect(MustSucceed(holder.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV(later),
+				telem.NewSeriesV[int64](1),
+			})))).To(BeTrue())
+			MustCommit(holder)
+			Expect(holder.Close()).To(Succeed())
+			do(writeOf(frame.NewUnary(keys[1], telem.NewSeriesV[int64](2))))
+			res := do(commit)
+			Expect(res.Moved).To(HaveLen(1))
+			Expect(res.Moved[0].Key).To(Equal(keys[1]))
+			Expect(res.Moved[0].Count).To(Equal(uint64(1)))
+			Expect(
+				res.Moved[0].Largest,
+			).To(BeNumerically("~", telem.Hour, telem.Minute))
+			stop()
+		})
+
 	It("Should be in the reply of a writer that also writes a free channel", func(
 		ctx SpecContext,
 	) {

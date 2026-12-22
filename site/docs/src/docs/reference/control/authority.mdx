@@ -181,8 +181,10 @@ if not result.authorized:
 
 Two hosts can write one command channel, and the clock of one can be ahead. When your
 script takes the channel over and its timestamps are behind the last stored sample, the
-Core stores each command right after that sample, until your timestamps pass it. `moved`
-lists the channels with moved samples:
+Core stores each command right after that sample, until your timestamps pass it. If your
+script also writes a channel on the same index that the last writer did not write, the
+Core moves nothing and can refuse the commands. `moved` lists the channels with moved
+samples:
 
 ```python
 for m in writer.commit_result().moved:
@@ -234,8 +236,10 @@ if (!result.authorized) console.log("The Core refused data since the last commit
 
 Two hosts can write one command channel, and the clock of one can be ahead. When your
 script takes the channel over and its timestamps are behind the last stored sample, the
-Core stores each command right after that sample, until your timestamps pass it. `moved`
-lists the channels with moved samples:
+Core stores each command right after that sample, until your timestamps pass it. If your
+script also writes a channel on the same index that the last writer did not write, the
+Core moves nothing and can refuse the commands. `moved` lists the channels with moved
+samples:
 
 ```typescript
 for (const { key, count, largest } of (await writer.commitResult()).moved)

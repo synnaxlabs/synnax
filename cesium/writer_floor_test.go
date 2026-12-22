@@ -85,6 +85,20 @@ var _ = Describe(
 			GinkgoHelper()
 			return openAt(ctx, 1*s, keys...)
 		}
+		// openBounded opens a bounded writer of keys, which hold the clock, from 1 s.
+		openBounded := func(
+			ctx context.Context,
+			keys ...cesium.ChannelKey,
+		) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Types:    chTypes,
+				Clock:    clock,
+				Start:    1 * s,
+				Bounded:  true,
+			}))
+		}
 		// openPicked opens an inheriting writer of keys on a clock that storage picks.
 		openPicked := func(
 			ctx context.Context,
@@ -318,6 +332,39 @@ var _ = Describe(
 		)
 
 		It(
+			"Should refuse the samples after a close when it also writes a channel that "+
+				"the last writer did not",
+			func(ctx SpecContext) {
+				ahead, behind := open(ctx, clock, data), open(ctx, clock, data, beside)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				expectRefused(ctx, behind, frame(clock, at(8*s), data, beside))
+				Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
+			},
+		)
+
+		It("Should refuse the samples of a bounded writer after the last writer closed",
+			func(ctx SpecContext) {
+				ahead := openAt(ctx, 0, clock, data)
+				replay := openBounded(ctx, clock, data)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				expectRefused(ctx, replay, frame(clock, at(8*s), data))
+				Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
+			})
+
+		It("Should refuse the samples after a bounded writer closed", func(
+			ctx SpecContext,
+		) {
+			replay := openBounded(ctx, clock, data)
+			behind := openAt(ctx, 0, clock, data)
+			put(ctx, replay, clock, at(7*s, 10*s), data)
+			Expect(replay.Close(ctx)).To(Succeed())
+			expectRefused(ctx, behind, frame(clock, at(8*s), data))
+			Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
+		})
+
+		It(
 			"Should store a sample in a gap at its own stamp when it also writes a "+
 				"channel that the last writer did not",
 			func(ctx SpecContext) {
@@ -455,6 +502,34 @@ var _ = Describe(
 					Expect(db.Takeover(ctx, a, b, data)).To(Succeed())
 					expectRefused(ctx, b, frame(b.Clocks()[0], at(8*s), data, beside))
 					Expect(a.Close(ctx)).To(Succeed())
+				},
+			)
+
+			It(
+				"Should move the samples of the channels that it takes from two clocks of "+
+					"one writer",
+				func(ctx SpecContext) {
+					a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types: chTypes,
+						Groups: []cesium.Group{
+							{Keys: []cesium.ChannelKey{data}},
+							{Keys: []cesium.ChannelKey{beside}},
+						},
+						Start: 1 * s,
+					}))
+					b := openPicked(ctx, data, beside)
+					first, second := a.Clocks()[0], a.Clocks()[1]
+					mustWrite(ctx, a, frame(first, at(9*s), data).
+						Extend(frame(second, at(10*s), beside)))
+					mustCommit(ctx, a)
+					Expect(db.Takeover(ctx, a, b, data, beside)).To(Succeed())
+					put(ctx, b, b.Clocks()[0], at(8*s), data, beside)
+					Expect(movedOf(b)).To(HaveLen(2))
+					Expect(stampsOf(ctx, b.Clocks()[0])).To(Equal(at(10*s + 1)))
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{9000, 8000}))
+					Expect(valuesOf(ctx, beside)).To(Equal([]int64{10000, 8000}))
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(b.Close(ctx)).To(Succeed())
 				},
 			)
 

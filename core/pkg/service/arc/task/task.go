@@ -262,8 +262,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	var statusWG sync.WaitGroup
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
 	if drt.blocked != nil {
-		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
-		statusWG.Go(func() { t.writeMoved(statusCtx, t.moved) })
+		statusWG.Go(func() { t.writeWarnings(statusCtx, drt.blocked, t.moved) })
 	}
 	// Closers run in reverse order. The status writers stop first, since the writer
 	// releases control as it stops, and a stop or delete must write no status. The
@@ -813,6 +812,9 @@ func (t *impl) exit(run int, e program.Exit) {
 		)
 		variant = status.VariantError
 	}
+	if moved := t.moved.warning().Description; moved != "" {
+		description += " " + moved
+	}
 	t.setStatus(ctx, variant, false, message, description)
 }
 
@@ -977,15 +979,30 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
-// writeBlocked shows a warning while writes are blocked, at each change of the blocked
-// channels, until ctx ends. It writes a failed warning again after StatusWindow.
-func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
-	var retry <-chan stdtime.Time
+// writeWarnings shows a warning while writes are blocked, at each change of the blocked
+// channels, and else a warning of new moved samples for movedWindow, until ctx ends. It
+// writes a failed warning again after StatusWindow.
+func (t *impl) writeWarnings(ctx context.Context, b *blocked, m *moved) {
+	var (
+		retry <-chan stdtime.Time
+		// hide fires when the warning of the moved samples has shown for its time, and
+		// is nil while it does not show.
+		hide <-chan stdtime.Time
+		// unseen is true while m holds moved samples that no warning showed.
+		unseen bool
+	)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-b.changed:
+		case <-m.changed:
+			unseen = true
+			if hide != nil {
+				continue
+			}
+		case <-hide:
+			hide = nil
 		case <-retry:
 		}
 		// A run that failed writes no status, so a change that waited for this loop
@@ -994,13 +1011,22 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 			return
 		}
 		retry = nil
+		w := b.warning()
+		showMoved := w.Message == "" && (unseen || hide != nil)
+		if showMoved {
+			w = m.warning()
+		} else if hide != nil {
+			// The blocked writes hide the moved samples, which show again after them.
+			unseen, hide = true, nil
+		}
 		// A stop waits for the write in progress instead of canceling it.
-		if err := t.status.SetBackground(
-			context.WithoutCancel(ctx),
-			b.warning(),
-		); err != nil {
-			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
+		if err := t.status.SetBackground(context.WithoutCancel(ctx), w); err != nil {
+			t.factoryCfg.L.Error("failed to set a background warning", zap.Error(err))
 			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
+			continue
+		}
+		if showMoved && unseen {
+			unseen, hide = false, stdtime.After(movedWindow)
 		}
 	}
 }

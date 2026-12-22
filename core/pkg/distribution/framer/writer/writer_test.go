@@ -1496,8 +1496,7 @@ var _ = Describe("Writer", func() {
 					stamps := SeriesAt(fr, 0).Unmarshal[telem.TimeStamp]()
 					Expect(len(stamps)).To(BeNumerically(">=", 5))
 					// The holder did not write beside, so the Core refuses the samples
-					// of
-					// the taker that lie before those of the holder, and moves none.
+					// of the taker that lie before those of the holder, and moves none.
 					beside := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 						Name:       "shared_beside",
 						DataType:   telem.Int64T,

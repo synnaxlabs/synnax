@@ -29,8 +29,8 @@ type MovedSamples struct {
 }
 
 // add counts n more samples, the largest move of which is largest.
-func (m *MovedSamples) add(n int64, largest telem.TimeSpan) {
-	m.Count += uint64(n)
+func (m *MovedSamples) add(n uint64, largest telem.TimeSpan) {
+	m.Count += n
 	m.Largest = max(m.Largest, largest)
 }
 
@@ -75,18 +75,9 @@ func (lk *logKey) storeMoved() bool {
 	if lk.moving.Count == 0 {
 		return false
 	}
-	lk.moved.add(int64(lk.moving.Count), lk.moving.Largest)
+	lk.moved.add(lk.moving.Count, lk.moving.Largest)
 	lk.moving = MovedSamples{}
 	return true
-}
-
-// keysOf returns the key of each of lks.
-func keysOf(lks []*logKey) []ChannelKey {
-	keys := make([]ChannelKey, len(lks))
-	for i, lk := range lks {
-		keys[i] = lk.ch.Key
-	}
-	return keys
 }
 
 // setFloor gives w a floor at the end of the last commit of the session that gave it
@@ -139,7 +130,7 @@ func (w *logWriter) raise(fr Frame) Frame {
 		return fr
 	}
 	w.sent = w.in.last
-	if w.floor == 0 || w.stamps != nil {
+	if w.floor == 0 {
 		return fr
 	}
 	at := max(w.floor, w.last+1)

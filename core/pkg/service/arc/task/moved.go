@@ -11,16 +11,17 @@ package task
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	stdtime "time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // moved counts the samples of a runtime that the Core stored later than their stamps.
@@ -67,6 +68,10 @@ func (m *moved) add(more []framer.MovedSamples) {
 	}
 }
 
+// movedWindow is the time that a warning of moved samples shows. Its counts change at
+// most once in it.
+const movedWindow = 5 * stdtime.Second
+
 // warning returns the warning for the moved samples, or an empty one with none.
 func (m *moved) warning() driver.Warning {
 	m.mu.Lock()
@@ -80,12 +85,16 @@ func (m *moved) warning() driver.Warning {
 		if s.Count == 1 {
 			noun = "sample"
 		}
+		largest := s.Largest
+		if largest >= telem.Millisecond {
+			largest = largest.Truncate(telem.Millisecond)
+		}
 		counts[i] = fmt.Sprintf(
 			"%d %s of %s up to %s",
 			s.Count,
 			noun,
 			m.names[s.Key],
-			s.Largest,
+			largest,
 		)
 	}
 	return driver.Warning{
@@ -93,22 +102,5 @@ func (m *moved) warning() driver.Warning {
 		Description: "Stored " + strings.Join(counts, ", ") + " later than their " +
 			"stamps, most often because the clock of the last writer is ahead of " +
 			"the clock of this host. Synchronize both clocks with NTP.",
-	}
-}
-
-// writeMoved shows a warning at each change of m, until ctx ends.
-func (t *impl) writeMoved(ctx context.Context, m *moved) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-m.changed:
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		// A stop waits for the write in progress instead of canceling it.
-		w := m.warning()
-		t.warn(context.WithoutCancel(ctx), w.Message, w.Description)
 	}
 }

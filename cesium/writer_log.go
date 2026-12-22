@@ -829,7 +829,7 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 		}
 		w.track(lk, alignment, uint32(n), first, last, 0)
 		if k != w.clock {
-			lk.moving.add(w.in.moved, w.in.largest)
+			lk.moving.add(uint64(w.in.moved), w.in.largest)
 		}
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
@@ -1713,6 +1713,15 @@ func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) 
 		}
 	}
 	return moved, false
+}
+
+// keysOf returns the key of each of lks.
+func keysOf(lks []*logKey) []ChannelKey {
+	keys := make([]ChannelKey, len(lks))
+	for i, lk := range lks {
+		keys[i] = lk.ch.Key
+	}
+	return keys
 }
 
 // handTo moves moved, keys that w claims, with their open segments, to to, after the

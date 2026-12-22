@@ -413,6 +413,24 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)[0]
 			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
 		})
+
+		It("Should send the moved samples of a commit reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandCommit,
+				Moved:   []framer.MovedSamples{{Key: 3, Count: 2, Largest: 5}},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandCommit),
+				},
+			)[0]
+			Expect(res.Moved).To(HaveLen(1))
+			Expect(res.Moved[0].Key).To(Equal(uint32(3)))
+			Expect(res.Moved[0].Count).To(Equal(uint64(2)))
+			Expect(res.Moved[0].Largest).To(Equal(int64(5)))
+		})
 	})
 
 	Describe("Iterator", func() {
