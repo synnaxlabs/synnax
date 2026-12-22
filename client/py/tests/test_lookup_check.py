@@ -7,69 +7,71 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
+
 import pytest
 
 import synnax as sy
 
-# Each form of a key as text that the Core reads as the key, and whether a frame labels
-# the channel by its key. Only the key's own decimal form does; other text labels as
-# given.
-KEY_TEXTS = [("{}", True), ("00{}", False)]
+# Text that spells the key of a channel. The Core reads text as a path only, so none of
+# it finds the channel.
+KEY_TEXTS = ["{}", "00{}"]
+
+
+def not_found(ref: str) -> str:
+    """Returns a pattern for the error of a lookup of ref that finds no channel."""
+    return re.escape(f"{ref} does not exist")
 
 
 @pytest.mark.framer
+@pytest.mark.parametrize("text", KEY_TEXTS)
 class TestLookupCheck:
-    """Checks how reads and streamers key the frames of channels named by key text."""
+    """Checks that the text of a key finds no channel."""
 
-    @pytest.mark.parametrize(("text", "by_key"), KEY_TEXTS)
-    def test_read_key_text_label(
+    def test_read_key_text(
         self,
         client: sy.Synnax,
         indexed_pair: tuple[sy.Channel, sy.Channel],
         text: str,
-        by_key: bool,
     ) -> None:
-        """Should label the frame of a read of a key as text by the key for the key's
-        own decimal form, and by the text otherwise."""
+        """Should refuse a read of the text of a key, alone and beside a channel it
+        finds, and read the channel by its key.
+        """
         idx, data = indexed_pair
         start = sy.Timestamp(sy.TimeSpan.SECOND)
         client.write(start, {idx.key: [start], data.key: [1.0]})
         ref = text.format(data.key)
-        frame = client.read(sy.TimeRange.MAX, [ref])
-        if by_key:
-            assert frame.channels == [data.key, idx.key]
-            assert frame[data.key].to_numpy().tolist() == [1.0]
-        else:
-            assert frame.channels == [ref, idx.name]
-            assert frame[ref].to_numpy().tolist() == [1.0]
+        for refs in ((ref,), (idx.key, ref)):
+            with pytest.raises(sy.NotFoundError, match=not_found(ref)):
+                client.read(sy.TimeRange.MAX, refs)
+        frame = client.read(sy.TimeRange.MAX, [data.key])
+        assert frame[data.key].to_numpy().tolist() == [1.0]
 
-    @pytest.mark.parametrize(("text", "by_key"), KEY_TEXTS)
     def test_read_one_key_text(
         self,
         client: sy.Synnax,
         indexed_pair: tuple[sy.Channel, sy.Channel],
         text: str,
-        by_key: bool,
     ) -> None:
-        """Should read and read the latest of one channel named by its key as text."""
+        """Should refuse a read and a read of the latest sample of one channel named by
+        the text of its key.
+        """
         idx, data = indexed_pair
         start = sy.Timestamp(sy.TimeSpan.SECOND)
         client.write(start, {idx.key: [start], data.key: [1.0]})
         ref = text.format(data.key)
-        assert client.read(sy.TimeRange.MAX, ref).to_numpy().tolist() == [1.0]
-        assert client.read_latest(ref).to_numpy().tolist() == [1.0]
+        with pytest.raises(sy.NotFoundError, match=not_found(ref)):
+            client.read(sy.TimeRange.MAX, ref)
+        with pytest.raises(sy.NotFoundError, match=not_found(ref)):
+            client.read_latest(ref)
+        assert client.read_latest(data.key).to_numpy().tolist() == [1.0]
 
-    @pytest.mark.parametrize(("text", "by_key"), KEY_TEXTS)
-    def test_stream_key_text_label(
-        self, client: sy.Synnax, virtual_channel: sy.Channel, text: str, by_key: bool
+    def test_stream_key_text(
+        self, client: sy.Synnax, virtual_channel: sy.Channel, text: str
     ) -> None:
-        """Should label the frames of a streamer opened by a key as text by the key for
-        the key's own decimal form, and by the text otherwise."""
-        key = virtual_channel.key
-        ref = text.format(key)
-        with client.open_streamer([ref]) as s:
-            with client.open_writer(sy.Timestamp.now(), key) as w:
-                w.write({key: [1.0]})
-            frame = s.read(timeout=5)
-        assert frame is not None
-        assert frame.channels == [key if by_key else ref]
+        """Should refuse a streamer and a writer on the text of a key."""
+        ref = text.format(virtual_channel.key)
+        with pytest.raises(sy.NotFoundError, match=not_found(ref)):
+            client.open_streamer([ref])
+        with pytest.raises(sy.NotFoundError, match=not_found(ref)):
+            client.open_writer(sy.Timestamp.now(), [ref])

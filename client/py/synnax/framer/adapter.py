@@ -253,7 +253,7 @@ def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
 def check_labels_of_write(
     retriever: Retriever, data: channel.Params | CrudeFrame[K]
 ) -> None:
-    """Checks the labels of digits of one write of data, which no writer has read yet.
+    """Checks the labels that a one-shot write of data can read as keys.
 
     :raises ValidationError: If a label is the name of a top-level channel with another
         key, since the data could go to the wrong channel.

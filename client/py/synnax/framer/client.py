@@ -410,8 +410,8 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :raises ValidationError: If time is given for a write of more than one channel,
-        or if "time" is the time of no channel in the write, or if a label of digits is
-        the name of a top-level channel with another key.
+        or if "time" is the time of no channel in the write, or if a label reads as
+        a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
