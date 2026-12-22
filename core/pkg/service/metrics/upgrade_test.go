@@ -120,7 +120,7 @@ var _ = Describe("Metrics of v0.62", func() {
 		}
 		// The index holds one stamp for each sample, old and new.
 		index := read(ctx, idx.Key())
-		var stamps []telem.TimeStamp
+		stamps := make([]telem.TimeStamp, 0, index.Len())
 		for _, s := range index.Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
