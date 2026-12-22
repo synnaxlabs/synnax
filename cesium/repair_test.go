@@ -74,7 +74,6 @@ var _ = Describe("Repair", func() {
 	opts := func() []cesium.Option {
 		return append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			lateOption(func() cesium.Option {

@@ -42,7 +42,7 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 			c.samples,
 		)
 		b.Run(name, func(b *testing.B) {
-			db := openBenchDB(b, true, cesium.WithPointerLog())
+			db := openBenchDB(b, true)
 			benchmarkCommit(b, db, c.indexes, c.channels, c.samples, false)
 		})
 	}
@@ -57,7 +57,7 @@ func BenchmarkCommitGroupsPointerLog(b *testing.B) {
 			b.Run(fmt.Sprintf("indexes=%d/grouped=%t", indexes, grouped), func(
 				b *testing.B,
 			) {
-				db := openBenchDB(b, true, cesium.WithPointerLog())
+				db := openBenchDB(b, true)
 				benchmarkCommit(b, db, indexes, 32*indexes, 125, grouped)
 			})
 		}
@@ -102,7 +102,7 @@ func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
 
 func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool) {
 	b.Helper()
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys, chs := createIndexedChannels(1, channels)
 	clock := openBenchClock(b, db, keys[:1])
 	start := sealClock(b, clock, keys[0], sealed)
@@ -234,7 +234,7 @@ func BenchmarkOpenPointerLog(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		db, err := cesium.Open(b.Context(), dir, cesium.WithPointerLog())
+		db, err := cesium.Open(b.Context(), dir)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -254,7 +254,6 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 		b.Context(),
 		"",
 		cesium.WithFS(fsys),
-		cesium.WithPointerLog(),
 	)
 	if err != nil {
 		b.Fatal(err)
@@ -404,7 +403,7 @@ func benchmarkCommit(
 // channel and its clock. Run it with -cpu 8 for 8 readers.
 func BenchmarkSeekPointerLog(b *testing.B) {
 	const n = 100_000
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	stamps := make([]telem.TimeStamp, n)
@@ -452,7 +451,7 @@ func BenchmarkSeekPointerLogUnderWrite(b *testing.B) {
 		n       = 100_000
 		readers = 8
 	)
-	db := openBenchDB(b, true, cesium.WithPointerLog())
+	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	chs := withIndex(keys[0], keys[1], telem.Float32T)
 	stamps := make([]telem.TimeStamp, n)
@@ -558,7 +557,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 		n     = 1 << 23
 		chunk = 1 << 16
 	)
-	db := openBenchDB(b, false, cesium.WithPointerLog())
+	db := openBenchDB(b, false)
 	keys := []cesium.ChannelKey{1, 2}
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
@@ -611,7 +610,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 		n     = 1 << 21
 		chunk = 1 << 16
 	)
-	db := openBenchDB(b, false, cesium.WithPointerLog())
+	db := openBenchDB(b, false)
 	keys := []cesium.ChannelKey{1, 2}
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,

@@ -257,7 +257,6 @@ var _ = Describe("Session", func() {
 				ctx,
 				"db",
 				cesium.WithFS(tsFS),
-				cesium.WithPointerLog(),
 			))}
 			StartRun(db.Run)
 			Expect(db.CreateChannel(
@@ -274,11 +273,10 @@ var _ = Describe("Session", func() {
 				},
 			)).To(Succeed())
 			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db.DB,
-				Writes:            confluence.NewStream[relay.Response](100),
-				RelayStopped:      make(chan struct{}),
-				Clock:             clock,
-				PointerLogEnabled: new(true),
+				TS:           db.DB,
+				Writes:       confluence.NewStream[relay.Response](100),
+				RelayStopped: make(chan struct{}),
+				Clock:        clock,
 			}))
 			svc.SetChannelResolver(db)
 		})
@@ -292,7 +290,6 @@ var _ = Describe("Session", func() {
 				ctx,
 				"db",
 				cesium.WithFS(image),
-				cesium.WithPointerLog(),
 				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)

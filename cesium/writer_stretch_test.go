@@ -44,7 +44,6 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		db = MustOpenContext(cesium.Open(ctx, "", append(
 			[]cesium.Option{
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			},
 			opts...,

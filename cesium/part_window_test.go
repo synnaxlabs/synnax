@@ -77,7 +77,6 @@ func (d *partedDB) open(ctx context.Context) {
 		ctx,
 		"",
 		cesium.WithFS(d.fs), heldIdentity(d.fs),
-		cesium.WithPointerLog(),
 		cesium.WithClock(d.clock),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithFileSizeCap(d.fileSize),

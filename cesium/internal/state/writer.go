@@ -19,7 +19,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
@@ -29,8 +28,13 @@ import (
 )
 
 var (
+	// ErrWriteConflict is returned when a write overlaps existing data.
+	ErrWriteConflict = errors.Wrap(
+		validate.ErrValidation,
+		"write overlaps with existing data in database",
+	)
 	// errConflict is the error of a writer open or a commit that reaches stored data.
-	errConflict = errors.Wrap(domain.ErrWriteConflict, "write conflict")
+	errConflict = errors.Wrap(ErrWriteConflict, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
 	ErrExhausted = errors.New("alignment numbers are exhausted")
