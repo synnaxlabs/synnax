@@ -93,16 +93,9 @@ std::pair<synnax::channel::Channel, synnax::channel::Channel> create_indexed_pai
     const std::string &prefix,
     const x::telem::DataType &data_type = x::telem::INT64_T
 ) {
-    auto idx = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name(prefix + "_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto ch = ASSERT_NIL_P(
-        client.channels.create(make_unique_channel_name(prefix), data_type, idx.key)
-    );
-    return {idx, ch};
+    auto idx = create_index_channel(client, prefix + "_idx");
+    auto ch = create_indexed_channel(client, prefix, data_type, idx.key);
+    return {std::move(idx), std::move(ch)};
 }
 
 /// @brief returns a channel state over digests, with each channel an output.

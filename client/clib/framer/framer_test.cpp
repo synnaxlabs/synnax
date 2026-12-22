@@ -101,17 +101,9 @@ void expect_string_write_rejected(
     const std::string &message
 ) {
     auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data = ASSERT_NIL_P(cpp_client.channels.create(
         make_unique_channel_name("str_data"),
-        x::telem::STRING_T,
-        index.key,
-        false
+        x::telem::STRING_T
     ));
 
     SynnaxError err;
@@ -234,13 +226,8 @@ void expect_fixed_round_trip(
     const std::vector<T> &values
 ) {
     auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(
-        cpp_client.channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
-    );
     auto data = ASSERT_NIL_P(
-        cpp_client.channels
-            .create(make_unique_channel_name(dt.name()), dt, index.key, false)
+        cpp_client.channels.create(make_unique_channel_name(dt.name()), dt)
     );
     auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
         synnax::framer::StreamerConfig{std::vector{data.key}}
@@ -735,17 +722,9 @@ TEST(ClibWriter, testRejectsDataBufferWithTrailingBytes) {
 /// @brief it should write string samples that read back unchanged.
 TEST(ClibWriter, testWritesStringsRoundTrip) {
     auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data = ASSERT_NIL_P(cpp_client.channels.create(
         make_unique_channel_name("str_data"),
-        x::telem::STRING_T,
-        index.key,
-        false
+        x::telem::STRING_T
     ));
     auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
         synnax::framer::StreamerConfig{std::vector{data.key}}
@@ -817,21 +796,13 @@ TEST(ClibWriter, testRejectsTrailingBytesAfterDeclaredSamples) {
 /// channel reads back its own samples.
 TEST(ClibWriter, testWritesMultiChannelFixedWidthRoundTrip) {
     auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(
-        cpp_client.channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
-    );
     auto data1 = ASSERT_NIL_P(cpp_client.channels.create(
         make_unique_channel_name("data1"),
-        x::telem::FLOAT32_T,
-        index.key,
-        false
+        x::telem::FLOAT32_T
     ));
     auto data2 = ASSERT_NIL_P(cpp_client.channels.create(
         make_unique_channel_name("data2"),
-        x::telem::FLOAT32_T,
-        index.key,
-        false
+        x::telem::FLOAT32_T
     ));
     auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
         synnax::framer::StreamerConfig{std::vector{data1.key, data2.key}}
@@ -903,24 +874,12 @@ TEST(ClibWriter, testWritesUint8RoundTrip) {
 /// own samples.
 TEST(ClibWriter, testWritesMultiChannelStringsRoundTrip) {
     auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data1 = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str1"),
-        x::telem::STRING_T,
-        index.key,
-        false
-    ));
-    auto data2 = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str2"),
-        x::telem::STRING_T,
-        index.key,
-        false
-    ));
+    auto data1 = ASSERT_NIL_P(
+        cpp_client.channels.create(make_unique_channel_name("str1"), x::telem::STRING_T)
+    );
+    auto data2 = ASSERT_NIL_P(
+        cpp_client.channels.create(make_unique_channel_name("str2"), x::telem::STRING_T)
+    );
     auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
         synnax::framer::StreamerConfig{std::vector{data1.key, data2.key}}
     ));
@@ -1240,28 +1199,23 @@ TEST(ClibWriter, testSetTimeGroupsAgainReplacesThem) {
     synnax_client_close(client);
 }
 
-/// @returns a data channel on an index, and its source on the same index, which holds
-/// three samples a second apart from start.
+/// @returns a data channel, and its source, which holds three samples a second apart
+/// from start.
 std::pair<synnax::channel::Channel, synnax::channel::Channel>
 create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
-    auto [time, source] = create_indexed_pair(client);
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("data"),
-        x::telem::FLOAT32_T,
-        time.key,
-        false
-    ));
+    const auto source = create_stored_channel(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(
-        client.telem.open_writer(absolute_writer_config({time.key, source.key}, start))
+        client.telem.open_writer(timed_writer_config({source.key}, start))
     );
-    x::telem::Frame fr(2);
-    fr.emplace(
-        time.key,
+    x::telem::Frame fr(1);
+    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace_time(
+        0,
         x::telem::Series(
             std::vector{start, start + x::telem::SECOND, start + x::telem::SECOND * 2}
         )
     );
-    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
     EXPECT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
     EXPECT_NIL(writer.close());

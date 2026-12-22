@@ -60,9 +60,8 @@ const (
 // SamplesFrom returns the newest stored sample of ch at or before at and each later
 // one, with their stamps: what a live join whose first stamp is at can need from the
 // store. It can also return samples from before those. The samples have the data type
-// of
-// ch, and it returns only those after the last segment that does not convert to it. It
-// reads back from the newest sample, and stops after 65,536 samples or 64 MiB. A
+// of ch, and it returns only those after the last segment that does not convert to it.
+// It reads back from the newest sample, and stops after 65,536 samples or 64 MiB. A
 // virtual channel stores none.
 func SamplesFrom(
 	ctx context.Context,
