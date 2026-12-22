@@ -63,8 +63,10 @@ describe("Status.useCreateModal", () => {
     fireEvent.change(field, { target: { value: name } });
     fireEvent.click(findButton("Create"));
     await waitFor(() => expect(screen.queryByText("Variant")).toBeNull());
-    const [created] = await client.statuses.retrieve({ searchTerm: name });
-    expect(created).toMatchObject({ name, message });
+    await waitFor(async () => {
+      const [created] = await client.statuses.retrieve({ searchTerm: name });
+      expect(created).toMatchObject({ name, message });
+    });
   });
 
   it("should prefill from and update the existing status when statusKey is provided", async () => {
