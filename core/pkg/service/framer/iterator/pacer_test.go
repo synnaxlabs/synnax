@@ -2854,7 +2854,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 
 		It(
-			"Should keep the smallest and the largest value of a repeated number at the "+
+			"Should keep the smallest and the largest value where the numbers fall at the "+
 				"end of a read",
 			func(ctx SpecContext) {
 				at := make([]float64, 12)
@@ -2894,7 +2894,8 @@ var _ = Describe("Pacer", Ordered, func() {
 					return out
 				}
 				// The inner calculation gives an output for each repeat of the stamp.
-				// The outer one reads each beside the last repeat, whose number counts.
+				// The outer one reads each beside the last repeat, whose number counts
+				// for the first of them.
 				full := readAll(ctx, 0, telem.Reduction{}, outer)
 				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
 				Expect(
@@ -2902,7 +2903,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				).To(Equal([]float32{-9.25, -906.25, 893.75, -10}))
 				last := numbers[len(numbers)-1]
 				Expect(numbers[len(numbers)-4:]).
-					To(Equal([]telem.Alignment{last, last, last, last}))
+					To(Equal([]telem.Alignment{last, last - 2, last - 1, last}))
 				for _, chunk := range []int64{0, 3} {
 					fr := readAll(
 						ctx,
