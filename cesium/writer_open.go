@@ -54,14 +54,15 @@ type Group struct {
 	//
 	// [OPTIONAL]
 	TimeOf channel.Key
-	// SyncClock makes the stamps of Index durable, for a group whose Keys leave Index
-	// out. The writer calls it once when the stamps of its commits against the stored
-	// stamps of Index are not durable, with no lock of the database held: in Sync, and
-	// in Close on a background context. Close does not wait: when the stamps are still
-	// not durable, it takes back the commits that no sync made durable, and its error
-	// keeps the error of SyncClock. The writer does not call SyncClock for stamps that
-	// the clock took back, so a caller that synced every writer of the clock may hold
-	// the lock that SyncClock takes.
+	// SyncClock makes the stamps that time the group durable, for a group with TimeOf
+	// or one whose Keys leave Index out. The writer calls it when the stamps of its
+	// commits are not durable, with no lock of the database held: in Sync, in a Write
+	// that follows the source to another clock, and in Close on a background context.
+	// Close does not wait: when those stamps are still not durable, it takes back the
+	// commits that no sync made durable, and its error keeps the error of SyncClock.
+	// The writer does not call SyncClock for stamps that the clock took back, so a
+	// caller that synced every writer of the clock may hold the lock that SyncClock
+	// takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -102,10 +103,9 @@ var errTimeOfHandoff = errors.Wrap(
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
-	// Groups sets the groups of the writer on the pointer log layout, each with a clock
-	// of its own. A channel is in at most one group. Start, Bounded, Inheriting,
-	// Unstored, Streamed, and Holder apply to every group. Leave Clock and Channels
-	// unset when you supply groups.
+	// Groups sets the groups of the writer, each with a clock of its own. A channel is
+	// in at most one group. Start, Bounded, Inheriting, Unstored, Streamed, and Holder
+	// apply to every group. Leave Clock and Channels unset when you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -115,9 +115,9 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock. On
-	// the pointer log layout, it also writes the clock from its first write that holds
-	// a series of the clock, and each later write must hold one.
+	// channels without their clock writes against the stored stamps of the clock. It
+	// also writes the clock from its first write that holds a series of the clock, and
+	// each later write must hold one.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
@@ -143,10 +143,10 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
 	// Inheriting opens the writer to take channels from another writer through
-	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
-	// channel that another writer that is not Bounded claims. Its writes of that
-	// channel fail until a Handoff moves the channel to it, or until that writer
-	// closes. Without Inheriting, the open fails on such a channel.
+	// DB.Handoff. The writer then takes no claim on a channel that another writer that
+	// is not Bounded claims. Its writes of that channel fail until a Handoff moves the
+	// channel to it, or until that writer closes. Without Inheriting, the open fails on
+	// such a channel.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Inheriting bool
@@ -172,7 +172,8 @@ type WriterConfig struct {
 	// Types sets the data type of each key that the writer writes, its clock and
 	// the index of each group included. A key missing from Types is a validation
 	// error that names the key, and keys that the writer does not write are ignored.
-	// A key that holds segments of another type refuses the open.
+	// A key may hold segments of another type: the writer starts a new segment in the
+	// type that Types gives, and older segments keep their stored type.
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType

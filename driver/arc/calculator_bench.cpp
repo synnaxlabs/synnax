@@ -145,19 +145,18 @@ Joined create_joined() {
         if (err) throw std::runtime_error(err.message());
     };
     const auto indexed = [&](const std::string &name) {
-        auto [index, index_err] = client->channels.create(
-            make_unique_channel_name(name + "_time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        );
-        must(index_err);
-        auto [data, data_err] = client->channels.create(
-            make_unique_channel_name(name),
-            x::telem::INT64_T,
-            index.key
-        );
-        must(data_err);
+        synnax::channel::Channel index{
+            .name = make_unique_channel_name(name + "_time"),
+            .data_type = x::telem::TIMESTAMP_T,
+            .is_index = true,
+        };
+        must(client->channels.create(index));
+        synnax::channel::Channel data{
+            .name = make_unique_channel_name(name),
+            .data_type = x::telem::INT64_T,
+            .index = index.key,
+        };
+        must(client->channels.create(data));
         return std::pair{data, index};
     };
     const auto [a, a_time] = indexed("bench_a");

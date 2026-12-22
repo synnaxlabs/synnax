@@ -412,24 +412,33 @@ class WriteFrameAdapter:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
         no index channel takes the clock that is the index of no channel. When the open
-        declared groups, clocks holds the clock of each group, in their order, and an
-        index channel in no group is its own clock.
+        declared groups, clocks holds the clock of each group, in their order. A channel
+        in no group whose index channel also times a group takes the clock of that
+        group.
         """
-        if self.time_groups is not None:
-            by_group = {key: key for key, ch in self._channels.items() if ch.is_index}
-            for group, clock in zip(self.time_groups, clocks, strict=False):
-                by_group.update(dict.fromkeys(group, clock))
-            self._clocks = {
-                key: clock
-                for key, clock in by_group.items()
-                if key in self._channels and not self._channels[key].virtual
-            }
-            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
             if not ch.virtual
         }
+        if self.time_groups is not None:
+            group_clocks = {
+                key: clock
+                for group, clock in zip(self.time_groups, clocks, strict=False)
+                for key in group
+                if key in indexes
+            }
+            # The Core copies the time of a group under each index channel of the group,
+            # and refuses a write that holds one of them too.
+            by_index = {indexes[key]: clock for key, clock in group_clocks.items()}
+            by_channel = {
+                key: key
+                if self._channels[key].is_index
+                else group_clocks.get(key, by_index.get(index, index))
+                for key, index in indexes.items()
+            }
+            self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
+            return
         named = set(indexes.values())
         unnamed = next((c for c in clocks if c not in named), 0)
         by_channel = {key: index or unnamed for key, index in indexes.items()}
@@ -789,12 +798,21 @@ class WriteFrameAdapter:
         )
 
     def _series(self, key: channel.Key | str, data: CrudeSeries) -> Series:
-        # Any value is a JSON sample, so its samples alone cannot tell that a column of
-        # lists or of mixed values belongs to a JSON channel.
-        if not self._is_json(key) or isinstance(data, (Series, MultiSeries, bytes)):
+        data_type = self._data_type(key)
+        # One bytes value is one sample of these types. Elsewhere it is a buffer.
+        if isinstance(data, bytes) and data_type in (DataType.BYTES, DataType.VIDEO):
+            data = [data]
+        # Any value is a JSON sample, and a video sample is bytes, so the samples alone
+        # cannot tell that they belong to a JSON or a video channel.
+        if data_type not in (DataType.JSON, DataType.VIDEO) or isinstance(
+            data, (Series, MultiSeries, bytes)
+        ):
             return Series(data)
-        return Series(data, data_type=DataType.JSON)
+        return Series(data, data_type=data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:
+        return self._data_type(key) == DataType.JSON
+
+    def _data_type(self, key: channel.Key | str) -> DataType | None:
         ch = self._channels.get(key) if isinstance(key, channel.Key) else None
-        return ch is not None and ch.data_type == DataType.JSON
+        return None if ch is None else ch.data_type

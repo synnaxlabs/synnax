@@ -17,6 +17,7 @@ import synnax as sy
 from framework.test_case import TestCase
 from tests.driver.task import StatusWatch, delete_channels, status_text
 from tests.hitl.ethercat import START_TIMEOUT, STGS, create_read_task, prepare_bus
+from tests.hitl.host_load import HostLoad
 
 
 class _Read(TestCase):
@@ -52,13 +53,16 @@ class _Read(TestCase):
 
     def read(self) -> tuple[list[sy.task.Status], int, str]:
         """Returns the statuses of the task while it runs, the number of samples that
-        it misses, and a report of the gaps between samples."""
+        it misses, and a report of the gaps between samples and of the load of the
+        host."""
         assert self.tsk is not None
         with StatusWatch(self.client, [self.tsk.key]) as watch:
             with self.tsk.run(timeout=START_TIMEOUT):
+                load = HostLoad()
                 start = sy.Timestamp.now()
                 watch.collect(self.DURATION)
                 end = sy.Timestamp.now()
+                busy = load.report()
         first = self.client.channels.retrieve(self.tsk.config.channels[0].channel)
         index = self.client.channels.retrieve(first.index)
         times = index.read(sy.TimeRange(start, end)).to_numpy()
@@ -68,7 +72,7 @@ class _Read(TestCase):
         expected = round(int(times[-1] - times[0]) / period) + 1
         missing = expected - len(times)
         gaps = Gaps(times, period)
-        report = f"Read {len(times)} of {expected} samples. {gaps}"
+        report = f"Read {len(times)} of {expected} samples. {gaps} {busy}"
         self.log(report)
         self.metrics["missing_samples"] = missing
         self.metrics["longest_gap_ms"] = int(gaps.diffs.max()) / 1e6

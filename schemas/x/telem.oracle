@@ -159,7 +159,7 @@ DataType string {
     @doc value   """
         is a string identifier specifying the format of telemetry samples. Supports
         fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
-        variable-density types (String, JSON, Bytes) for flexible data storage.
+        variable-density types (String, JSON, Bytes, Video) for flexible data storage.
     """
     @py hand
     @ts hand
@@ -185,11 +185,27 @@ DataTypeCode enum {
     bytes     = 14
     json      = 15
     boolean   = 16
+    video     = 17
 
     @doc value """
         is the one-byte code of a data type in the frame codec and in Cesium segments. A
         code never changes once a stable release ships it. Code 255 is reserved for a
         wider code.
+    """
+    @pb omit
+}
+
+VideoCodec enum {
+    h264 = 1 {
+        @doc value "is H.264, also named AVC."
+    }
+    h265 = 2 {
+        @doc value "is H.265, also named HEVC."
+    }
+
+    @doc value """
+        is the one-byte code of the video codec in the header of a video sample. A code
+        never changes once a stable release ships it.
     """
     @pb omit
 }
@@ -242,6 +258,9 @@ DataTypeName enum {
     }
     bytes     = "bytes" {
         @doc value "is a byte array of any length."
+    }
+    video     = "video" {
+        @doc value "is one encoded video frame of any length."
     }
 
     @doc value "names a data type."

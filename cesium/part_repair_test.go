@@ -74,8 +74,13 @@ var _ = Describe("Repair of a damaged tail over parts", func() {
 				), chs...)).To(Succeed())
 			}
 			db.switchHead()
-			crash := xfs.NewMem()
-			Expect(xfs.CopyDir(db.fs, crash, "")).To(Succeed())
+			// The database can remove a file that the copy listed, so a copy that fails
+			// starts again.
+			var crash xfs.FS
+			Eventually(func() error {
+				crash = xfs.NewMem()
+				return xfs.CopyDir(db.fs, crash, "")
+			}).Should(Succeed())
 			// The open segment of the clock is shorter than a block, so a crash that
 			// loses its file loses all of its samples.
 			dir := channelKeyToPath(clock1)

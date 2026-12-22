@@ -168,6 +168,7 @@ func (c *Camera) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Read) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
 	w.String(rv.Path)
 	w.Uint32(uint32(rv.Channel))
 	return nil
@@ -176,6 +177,9 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if rv.Path, err = r.String(); err != nil {
 		return err
 	}

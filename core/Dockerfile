@@ -60,7 +60,7 @@ COPY --from=builder /workspace/core/synnax /synnax
 
 # Stage 3: Minimal runtime image with glibc for driver support. The base is Ubuntu 26.04
 # with curl for health checks, so the build installs no packages from an Ubuntu mirror.
-FROM buildpack-deps:26.04-curl@sha256:34c4efba19abf9bdf07ba9c90430a7efeb7b9e1e3c62a8c69a2a40bf8a0ebc70
+FROM buildpack-deps:26.04-curl@sha256:67639ca52d052e9bae8cd9688295d33c11e9ce42c80d1058383da6efa3a70a3b
 
 # Pass build args to final stage
 ARG VERSION=

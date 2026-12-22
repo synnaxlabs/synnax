@@ -379,7 +379,7 @@ func (s Series) DataString() string {
 		return truncateAndFormatSlice(s.Unmarshal[bool]())
 	case TimestampT:
 		return formatTimeStampDeltas(s.Unmarshal[TimeStamp]())
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return fmt.Sprintf("%v", s.Data)

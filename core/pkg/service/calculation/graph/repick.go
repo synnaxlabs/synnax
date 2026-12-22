@@ -93,7 +93,7 @@ func (g *Graph) announceRepick(
 	})
 }
 
-// hasClock returns true when ch, a read of c, has a clock that
+// hasClock returns true when ch, a read of c, is stored or has a clock that
 // calculation.Service.Clocks returns. A failed read of ch's inputs logs a warning and
 // returns true, so no status names ch.
 func (g *Graph) hasClock(
@@ -102,6 +102,9 @@ func (g *Graph) hasClock(
 	c calculation.Calculation,
 	ch channel.Channel,
 ) bool {
+	if !ch.Virtual {
+		return true
+	}
 	clocks, err := g.calculations.Clocks(ctx, tx, channel.Keys{ch.Key()})
 	if err != nil {
 		g.L.Warn(

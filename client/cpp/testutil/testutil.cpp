@@ -91,19 +91,46 @@ synnax::channel::Channel create_virtual_channel(
     );
 }
 
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client) {
-    auto idx = ASSERT_NIL_P(
-        client.channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+synnax::channel::Channel create_stored_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type
+) {
+    return ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("stored"), data_type)
     );
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("data"),
-        x::telem::FLOAT32_T,
-        idx.key,
-        false
-    ));
-    return {idx, data};
+}
+
+synnax::channel::Channel
+create_index_channel(const synnax::Synnax &client, const std::string &name) {
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name(name),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    EXPECT_NIL(client.channels.create(ch));
+    return ch;
+}
+
+synnax::channel::Channel create_indexed_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const x::telem::DataType &data_type,
+    const synnax::channel::Key index
+) {
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name(name),
+        .data_type = data_type,
+        .index = index,
+    };
+    EXPECT_NIL(client.channels.create(ch));
+    return ch;
+}
+
+std::pair<synnax::channel::Channel, synnax::channel::Channel>
+create_indexed_pair(const synnax::Synnax &client) {
+    auto idx = create_index_channel(client);
+    auto data = create_indexed_channel(client, "data", x::telem::FLOAT32_T, idx.key);
+    return {std::move(idx), std::move(data)};
 }
 
 synnax::framer::WriterConfig absolute_writer_config(
@@ -117,6 +144,16 @@ synnax::framer::WriterConfig absolute_writer_config(
         .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
         .subject = x::control::Subject{subject},
     };
+}
+
+synnax::framer::WriterConfig timed_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    const x::telem::Timestamp start,
+    const std::string &subject
+) {
+    auto cfg = absolute_writer_config(keys, start, subject);
+    cfg.time_groups = {keys};
+    return cfg;
 }
 
 namespace {

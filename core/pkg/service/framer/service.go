@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -47,11 +48,13 @@ type (
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
 	StreamWriter            = writer.StreamWriter
+	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
+	HistoryChange           = framer.HistoryChange
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -184,6 +187,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
+		DB:              cfg.DB,
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,
@@ -218,6 +222,15 @@ func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
 	return s.writer.NewStream(ctx, cfg)
+}
+
+// NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
+// the clock that storage picked for each stored channel in cfg.Keys with no index
+// channel.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context, cfg WriterConfig,
+) (StreamWriter, PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg
@@ -257,6 +270,15 @@ func (s *Service) DeleteTimeRange(
 	tr telem.TimeRange,
 ) error {
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+}
+
+// OnHistoryChange registers handler to receive every HistoryChange to channels stored
+// on this Core. A writer or a delete waits for the handler, so the handler must be
+// fast. The returned function unregisters the handler.
+func (s *Service) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	return s.cfg.Framer.OnHistoryChange(handler)
 }
 
 // Run runs the calculations that streamers request until ctx ends. A calculation

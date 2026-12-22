@@ -3205,6 +3205,131 @@ Scan struct {
 			[]string{"Msg: old.Msg", "Data: old.Data"},
 			nil,
 		),
+		Entry("migrates a struct whose type parameter default changed",
+			"channel",
+			`Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`,
+			true,
+			[]string{"func autoMigrateChannel", "Key: old.Key"},
+			[]string{"Value:"},
+		),
+		Entry("migrates an alias whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
+			[]string{"Value:", "X(old)"},
+		),
+		Entry("migrates a distinct type whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
+			[]string{"Value:", "X(old)"},
+		),
 	)
 
 	It("Should keep a member with another live output in a frozen migration", func() {

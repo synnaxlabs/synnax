@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -85,10 +84,8 @@ func (s *scanner) browseSparkplug(
 		args browseSparkplugArgs
 		res  = browseSparkplugResult{Nodes: []browsedNode{}, Tags: []browsedTag{}}
 	)
-	if err := cmd.Args.Unmarshal(&args); err != nil {
-		return browseSparkplugResult{}, errors.Wrapf(
-			validate.ErrValidation, "invalid arguments: %s", err.Error(),
-		)
+	if err := unmarshalArgs(cmd, &args); err != nil {
+		return browseSparkplugResult{}, err
 	}
 	b, cfg, err := s.browseConfig(ctx, args.Broker)
 	if err != nil {

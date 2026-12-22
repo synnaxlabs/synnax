@@ -546,7 +546,7 @@ const buttonNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("button"),
   /** size is the rendered size preset of the button. */
   size: componentSizeZ.default("medium"),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -638,7 +638,7 @@ const inputNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ext
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(150),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -742,7 +742,7 @@ const selectNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ex
   inlineSize: zod.uint16.min(1).default(100),
   /** disabled indicates whether the select rejects interaction. */
   disabled: z.boolean().default(false),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -806,7 +806,7 @@ const setpointNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(100),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -1014,7 +1014,7 @@ const symbolNodeConfigZSchema = labeledConfigZ
     disabled: z.boolean().default(false),
     /** motionDisabled is true when the node draws no motion. */
     motionDisabled: z.boolean().default(false),
-    /** onClickDelay is the debounce delay applied to clicks. */
+    /** onClickDelay is how long a press lasts before its click runs. */
     onClickDelay: telem.numericTimeSpanZ
       .check(z.gte(0), z.lte(2147483647000000))
       .default(0),

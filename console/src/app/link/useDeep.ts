@@ -24,6 +24,7 @@ import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
+import { RTSP } from "@/feature/rtsp";
 import { Schematic } from "@/feature/schematic";
 import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
@@ -54,6 +55,7 @@ const useLinks = (): void => {
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
+      rtsp_camera: RTSP.Camera.useLink(),
       schematic: Schematic.useLink(),
       serial_port: Serial.Port.useLink(),
       table: Table.useLink(),

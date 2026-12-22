@@ -42,9 +42,10 @@ Driver that restarts while the Core is down still starts with no tasks.
    are on disk, so they survive the restart an update needs. Task configs, channels,
    devices, and Arc programs are not, because a stored copy could run a task the Core
    has since changed.
-3. **Nothing is lost silently**: Data, statuses, and ranges reach the Core with their
-   original times, or the task's status reports their loss, with a count where the
-   Driver knows it.
+3. **Nothing is lost silently**: Data, Arc statuses, and ranges reach the Core with
+   their original times, or the task's status reports their loss, with a count where the
+   Driver knows it. Of the statuses of a task itself, only the latest reaches the Core
+   after an outage (§3.10).
 4. **Only a transient Core error is an outage**: The Driver waits out an error that §3.8
    classifies as transient, such as an unreachable Core or a missing license, and an
    interrupted one for a call that is safe to send twice. Every other Core error reaches
@@ -355,8 +356,11 @@ ones.
 After its first run, the rack breaker waits out a transient or interrupted Core error
 (§3.8) with no limit, since a reopened task manager stream only reads. Before it, an
 interrupted enrollment is not sent again, since a rack create is not safe to send twice.
-On reconnect the task manager deploys again only tasks whose config changed
-(`driver/task/manager.cpp:714-724`).
+A reconnect changes no running task: it keeps its deployed config, and a saved edit
+waits for the next start or deploy. The task manager builds only three kinds of task: a
+task with no live instance, such as one created during the outage or one whose configure
+failed; a task that failed on its own; and a stopped task whose config changed, which
+stays stopped.
 
 When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the
@@ -437,14 +441,85 @@ HITL tests cut the network to a remote Driver:
 The rig runs Windows only as the Core, so Windows Driver outages run only in the Windows
 job of `test.integration.yaml`, not in HITL.
 
+### 3.10 Metadata reconciles after an outage
+
+The Driver sends two kinds of metadata to the Core:
+
+- **Events**: Arc status sets, range creates, and range ends. Each one happened at a
+  time, so the outbox keeps it on disk and sends it with that time (§3.4).
+- **State**: Task, device, and rack statuses, device identity, the EtherCAT bus order,
+  and OPC UA certificate records and pins. It says what is true now, so it has no queue.
+  After the Core returns, each path sends the current state again. A path whose write
+  depends on Core records reads them again first.
+
+Most state already works this way. A scan reads its devices from the Core before it
+writes, so it stops at that read during an outage, and the next scan computes each write
+again. The rack status goes out each second. When a rack goes silent, the Core marks its
+devices "Driver not running", its running tasks "Task stopped responding", and its
+starting tasks "Failed to start task". The state that the Driver sends after the outage
+replaces these marks.
+
+`task::DeviceStatusCache`, which holds the TCP, WebSocket, serial port, and CAN bus
+statuses, also keeps up to 8 replaced statuses of each device in memory. It sends them
+before the latest one. This does not change.
+
+**Task statuses never wait on the Core.** Today `task::StatusCache::set` writes on the
+thread of its caller, so a task waits for the reply, up to the unary timeout of 60 s.
+Instead, `set` keeps the status and returns, and a thread of the cache writes it at
+once. `set` takes no lock that is held during a write. While the Core is reachable, a
+newer status does not replace a waiting answer to a command. After an outage, only the
+latest status of each task goes out, stamped at the send and with no command key.
+
+- **Drop**: `drop` waits for the write of the task in progress. For a task that moved to
+  another rack, it then tries once to send each waiting status that had no attempt yet,
+  and discards the rest. For a deleted task, or when the manager cannot tell a move from
+  a delete, it discards them all, since a write would bring back the status of a deleted
+  task. A status whose write failed is not tried again, so it cannot replace a status
+  from the new rack. After `drop` returns, the cache writes nothing for the task until
+  `claim`. `drop` can hold a thread of the task manager for the time of a write, as
+  today, but never the thread of a task.
+- **Stop**: A write that the stop cancels stays waiting. Once the tasks stopped, the
+  cache tries once to send the waiting command answers and the latest status of each
+  task that the Core has not taken. It uses the client that a stop does not cancel at
+  once, as `send_cut` does today. The first error that is not `REJECTED` (§3.8) ends the
+  round, so an unreachable Core does not cost one wait per task. The closing deadline of
+  the Driver bounds the whole round: 3 s after the stop began, or 1 s after the tasks
+  stopped, whichever is later. There is no retry, so `outage.drain_timeout` does not
+  apply, and a value of 0 still sends the last statuses.
+
+**An OPC UA certificate is stored once.** To pin a server, the scanner creates a stored
+certificate in the Core, then sets the pin. The Core refuses to delete a certificate
+that a server names, so a pin that the Core took before its reply was lost stays valid.
+But after a lost create reply or a failed pin, the next scan creates another
+certificate. The scanner tries to delete the certificate of a failed pin, but the Core
+always refuses, since the Driver role cannot delete a stored certificate.
+
+Instead, before a create, the scanner reads the stored certificates that have no private
+key and pins the one with the same PEM, if there is one. The filter of the retrieve
+takes no PEM, so the scanner compares them itself, and it reads them only for a server
+that has no pin. A stored certificate has no rack, so the read covers the whole Core. It
+leaves out certificates with a private key, because the Core does not let a rack pin
+one. The scanner keeps nothing in memory, so this also works after a Driver restart, and
+a server that presents a new certificate gets a new record. The delete goes away.
+
+A certificate that nothing uses can still remain, when no pin follows its create: the
+Core rejects the pin because a user changed the server, a user deletes the server, or
+the server presents another certificate first. A later pin of the same certificate uses
+it again. Two Drivers that pin the same certificate at the same time can each create
+one. A user can delete an unused certificate.
+
+The idempotency key that the Core takes on a certificate create does not cover this. The
+C++ client sends no key on that route. With one, its replay would cover only a short
+loss: it stops after 3 retries, less than 1 s of backoff. To send the key again in a
+later scan, the Driver would have to keep it, and a restart would lose it.
+
 ## 4 What this RFC does not cover
 
 - **Running tasks after a restart during an outage**: See principle 2.
 - **Resuming an Arc at its stage after a restart**: Arc state stays in memory
   (`arc/cpp/runtime/scheduler/scheduler.h:241-255`).
-- **Device and task metadata writes** (SY-4281): Task statuses already resend through
-  `task::StatusCache`.
-- **Alerts during an outage**: Statuses reach alert routing after the Core returns.
+- **Alerts during an outage**: Statuses reach alert routing after the Core returns. A
+  task status that a newer one replaced during the outage never does (§7).
 
 ## 5 Prior art
 
@@ -482,6 +557,25 @@ of these phases take their blockers from this table too.
 | 12    | Keep tasks running when the Core is on a new minor         | `driver/rack`, `driver/task`, `driver/bypass/pipeline`, `driver/outbox`                                                      | 4, 5, 7, 9         |
 | 13    | Document Driver behavior during a Core outage              | `site/docs`                                                                                                                  | 12                 |
 | 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
+| 15    | Reuse a stored certificate for an OPC UA pin               | `driver/opcua`                                                                                                               | -                  |
+| 16    | Write task statuses to the Core in the background          | `driver/task`, `driver/rack`                                                                                                 | -                  |
+| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `driver/rack`                                                                                    | 14, 16             |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.
+
+## 7 Resolved decisions
+
+Both are from 2026-12-22 and cover the state of §3.10.
+
+1. **No queue for state**: After the Core returns, each path sends the current state
+   again. Rejected: a queue that replays all metadata writes. A queued write is based on
+   the Core before the outage, so a replay can undo a user's edit or bring back a
+   deleted device. Also rejected: a queue for task status changes only, for the reasons
+   in decision 2.
+2. **Only the latest task status after an outage**: It is stamped at the send. Rejected:
+   a note on it, such as "Had an error during the Core outage", which can come later if
+   users ask for it. Also rejected: each change with its original time. That needs the
+   queue that decision 1 rejects. The Core keeps only the latest status of a task, so it
+   adds no record, only late live notices and alerts. The accepted cost: an error that
+   starts and clears during an outage shows nowhere in the Core and raises no alert.

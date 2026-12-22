@@ -174,9 +174,11 @@ class Client:
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
         :param time_groups: The channels that share their times. Each item is one group,
-        and each stored data channel is in exactly one group. A write holds all or none
-        of the channels of a group. Without it, the channels that have one index channel
-        share their times.
+        and each stored data channel with no index channel is in exactly one group. A
+        write holds all or none of the channels of a group. A channel with an index
+        channel that is in no group takes the times of its index channel. Without it,
+        the channels that have one index channel share their times. The channels with no
+        index channel then also share one time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
@@ -622,8 +624,9 @@ class Client:
         :param channels: The channels to stream from. This can be a single channel name,
         a list of channel names, a single channel key, or a list of channel keys.
         :param downsample_factor: The downsample factor to use for the streamer.
-        :param throttle_rate: The throttle rate in Hz to limit the rate of frames sent
-        to the client. Defaults to 0 (no throttling).
+        :param throttle_rate: The highest rate, in Hz, at which the Core sends data to
+        the client. Each send holds at most one frame of written samples and one frame
+        of calculated samples. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.

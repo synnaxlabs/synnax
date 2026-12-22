@@ -69,7 +69,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		)
 	})).To(Succeed())
 	apiSvc = MustSucceed(apicamera.NewService(apicamera.ServiceConfig{
-		Camera: svc.RTSPCamera,
+		Camera: svc.RTSP.Cameras,
 		Status: svc.Status,
 	}))
 	binder := apitestutil.NewBinder(node.DB, svc)

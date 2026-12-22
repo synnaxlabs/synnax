@@ -693,7 +693,7 @@ var _ = Describe("References", Ordered, func() {
 				c.Rack = layer.Rack.EmbeddedKey
 				c.Name = "Test Stand Camera"
 				c.Address.Host = "camera.example.com"
-				c.Reads = []camera.Read{{Path: "/live", Channel: state}}
+				c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: state}}
 				err := gorp.NewCreate[camera.Key, *camera.Camera]().
 					Entry(&c).
 					Exec(ctx, tx)

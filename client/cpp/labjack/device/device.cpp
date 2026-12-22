@@ -33,7 +33,7 @@ x::errors::Error Client::create(std::vector<Device> &devices) const {
     for (const auto &dev: devices) {
         auto [pb, err] = dev.to_proto();
         if (err) return err;
-        *req.add_devices() = pb;
+        *req.add_devices() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/labjack/device/create", req);
     if (err) return err;

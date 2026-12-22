@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -99,9 +100,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	hookedKV = DeferClose(hookkv.New())
 	faultyFS = WrapFaultyFS(xfs.NewMem())
-	tsDB := DeferCloseContext(
-		MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
-	)
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	clockKeys := func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
+	tsDB := DeferCloseContext(MustSucceed(cesium.Open(
+		ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+	)))
 	StartRun(tsDB.Run)
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
@@ -112,6 +120,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Gorp: hookedDB,
 		},
 	})
+	clocks.Bind(node.Channel)
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -362,6 +371,19 @@ func createIndexed(
 	return index, data
 }
 
+// createBare creates a stored float64 channel with no index channel.
+func createBare(ctx context.Context) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{
+		Name:     "bare_" + uuid.New().String()[:8],
+		DataType: telem.Float64T,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
 // newTask stores and returns a task of typ holding cfg. It leaves out each zero struct
 // field, so the factory's decode gives that field its default as it does an absent one.
 // To send an explicit zero, pass cfg as a map. newTask skips task.Writer, which writes
@@ -562,6 +584,29 @@ func stored(ctx context.Context, key channel.Key) telem.Series {
 	}
 	Expect(it.Error()).To(Succeed())
 	return s
+}
+
+// storedTimes returns the time of every sample persisted in key.
+func storedTimes(ctx context.Context, key channel.Key) []telem.TimeStamp {
+	GinkgoHelper()
+	it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{key},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	for ok := it.SeekFirst() && it.Next(iterator.AutoSpan); ok; {
+		fr := it.Value()
+		for i, k := range fr.RawKeys() {
+			if k == key && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOk(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+		ok = it.Next(iterator.AutoSpan)
+	}
+	Expect(it.Error()).To(Succeed())
+	return times
 }
 
 // decode returns the JSON value of rec.

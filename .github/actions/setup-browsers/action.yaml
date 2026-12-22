@@ -64,13 +64,13 @@ runs:
       env:
         PACKAGE: ${{ inputs.package }}
       run: |
-        args=()
+        retry=() args=()
         if [ "$RUNNER_OS" = Linux ]; then
           .github/scripts/apt_lock_timeout.sh
           .github/scripts/apt_drop_microsoft.sh
-          args=(--with-deps)
+          retry=(.github/scripts/apt_lock_retry.sh) args=(--with-deps)
         fi
-        pnpm "install-browsers:$PACKAGE" "${args[@]}"
+        "${retry[@]}" pnpm "install-browsers:$PACKAGE" "${args[@]}"
 
     # Only main saves. A save on any other branch helps only reruns of that branch, and
     # each copy holds 540 MB.
@@ -80,7 +80,7 @@ runs:
         'refs/heads/main'
       shell: bash
       run: |
-        sudo apt-get autoclean -y
+        .github/scripts/apt_lock_retry.sh sudo apt-get autoclean -y
         rm -rf ~/.cache/apt-archives
         mkdir -p ~/.cache/apt-archives
         find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
