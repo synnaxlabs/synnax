@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -224,7 +225,7 @@ func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 
 func (r *reducer) process(ctx context.Context, res paced) error {
 	if res.Variant == ResponseVariantData {
-		fr, err := r.reduce(res.Frame, res.alignments)
+		fr, err := r.reduce(res)
 		if err != nil {
 			return err
 		}
@@ -247,22 +248,20 @@ func (r *reducer) process(ctx context.Context, res paced) error {
 	return signal.SendUnderContext(ctx, r.Out.Inlet(), res.Response)
 }
 
-// reduce reduces the series of fr, whose alignments are as in paced, and returns the
-// series that no longer wait.
-func (r *reducer) reduce(
-	fr framer.Frame,
-	alignments []telem.Alignments,
-) (framer.Frame, error) {
+// reduce reduces the series of res and returns the series that no longer wait.
+func (r *reducer) reduce(res paced) (framer.Frame, error) {
 	var (
-		sizes = *r.groupSizes.Load()
-		out   = frame.Alloc(fr.Count())
-		times []telem.Series
+		fr         = res.Frame
+		alignments = res.alignments
+		sizes      = *r.groupSizes.Load()
+		out        = frame.Alloc(fr.Count())
+		times      []telem.Series
 	)
 	if alignments != nil {
 		times = fr.Times()
 	}
 	for i, key := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) {
+		if fr.ShouldExcludeRaw(i) || slices.Contains(res.hidden, key) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
@@ -279,7 +278,14 @@ func (r *reducer) reduce(
 			if alignments == nil || alignments[i] == nil {
 				out = out.Append(key, s)
 			} else {
-				out = split.AppendPieces(out, key, s, times[i], alignments[i])
+				for _, piece := range split.AppendPieces(
+					nil,
+					s,
+					times[i],
+					alignments[i],
+				) {
+					out = out.Append(key, piece)
+				}
 			}
 			continue
 		}

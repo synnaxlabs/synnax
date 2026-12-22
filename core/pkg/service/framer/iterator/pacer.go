@@ -203,6 +203,9 @@ type pacer struct {
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
+	// hidden holds the own clocks of the untimed calculations. Their samples stay in
+	// the frames until the alignments of the outputs are set.
+	hidden channel.Keys
 	// storedClocks holds the clocks of the calculations that the stored read sends, so
 	// the pacer does not send their samples again.
 	storedClocks channel.Keys
@@ -307,6 +310,9 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 			err = errors.Combine(err, p.close(ctx))
 		}
 	}()
+	for key := range cfg.untimed {
+		p.hidden = append(p.hidden, compiler.OwnClock(key))
+	}
 	chunk := int64(maxClockChunk)
 	if cfg.chunkSize > 0 {
 		chunk = min(chunk, cfg.chunkSize)
@@ -601,6 +607,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 				Frame:   fr,
 			},
 			alignments: p.timeKeys.Alignments(fr),
+			hidden:     p.hidden,
 		})
 	}
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
@@ -1031,7 +1038,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 	if p.apart {
 		fr = p.withStamps(fr)
 	} else {
-		fr = fr.KeepTimed(p.keep, p.untimed, nil).ExcludeKeys(p.storedClocks)
+		fr = fr.KeepTimed(p.keep, p.untimed, p.hidden).ExcludeKeys(p.storedClocks)
 	}
 	if fr.Count() == 0 {
 		return nil

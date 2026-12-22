@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/errors"
@@ -344,11 +345,12 @@ func (p *pacer) withStamps(fr framer.Frame) framer.Frame {
 			continue
 		}
 		s, t := fr.RawSeriesAt(i), times[i]
-		if t.DataType == "" || t.Len() != s.Len() || p.untimed.Contains(key) {
+		clock := channel.Key(s.Clock)
+		if t.DataType == "" || t.Len() != s.Len() ||
+			p.untimed.Contains(key) && !compiler.IsOwnClock(clock) {
 			out = out.Append(key, s)
 			continue
 		}
-		clock := channel.Key(s.Clock)
 		stored := p.storedStamps.Get(clock).Series
 		stamped := cutAround(t, t, stored)
 		for j, part := range cutAround(s, t, stored) {

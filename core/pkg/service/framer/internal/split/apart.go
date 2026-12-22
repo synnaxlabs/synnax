@@ -25,10 +25,15 @@ func Apart(fr framer.Frame, alignments []telem.Alignments) framer.Frame {
 		return fr
 	}
 	var (
-		times = fr.Times()
-		count int
+		times  = fr.Times()
+		count  int
+		keys   []channel.Key
+		series []telem.Series
 	)
 	for i, s := range fr.RawSeries() {
+		if fr.ShouldExcludeRaw(i) {
+			continue
+		}
 		if alignments[i] == nil {
 			count++
 			continue
@@ -37,27 +42,29 @@ func Apart(fr framer.Frame, alignments []telem.Alignments) framer.Frame {
 			count++
 		}
 	}
-	out := frame.Alloc(count)
+	keys, series = make([]channel.Key, 0, count), make([]telem.Series, 0, count)
 	for i, s := range fr.RawSeries() {
 		switch {
 		case fr.ShouldExcludeRaw(i):
 		case alignments[i] == nil:
-			out = out.Append(fr.RawKeyAt(i), s)
+			keys, series = append(keys, fr.RawKeyAt(i)), append(series, s)
 		default:
-			out = AppendPieces(out, fr.RawKeyAt(i), s, times[i], alignments[i])
+			series = AppendPieces(series, s, times[i], alignments[i])
+			for len(keys) < len(series) {
+				keys = append(keys, fr.RawKeyAt(i))
+			}
 		}
 	}
-	return out
+	return frame.NewMulti(keys, series)
 }
 
 // AppendPieces appends the samples of s, whose stamps are t and whose alignments are
-// those of a, to fr under key, as a series for each piece.
+// those of a, to out, as a series for each piece.
 func AppendPieces(
-	fr framer.Frame,
-	key channel.Key,
+	out []telem.Series,
 	s, t telem.Series,
 	a telem.Alignments,
-) framer.Frame {
+) []telem.Series {
 	var (
 		stamps   = unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
 		density  = int(s.DataType.Density())
@@ -83,7 +90,7 @@ func AppendPieces(
 		if at += piece.Count; len(data) > 0 {
 			part.TimeRange.End = stamps[at-1] + 1
 		}
-		fr = fr.Append(key, part)
+		out = append(out, part)
 	}
-	return fr
+	return out
 }

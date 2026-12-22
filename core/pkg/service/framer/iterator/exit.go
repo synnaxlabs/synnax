@@ -12,6 +12,7 @@ package iterator
 import (
 	"context"
 
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
@@ -24,13 +25,16 @@ type paced struct {
 	// alignments holds the alignments of each raw series of the frame, or nil for a
 	// series that has its own. It is nil when every series does.
 	alignments []telem.Alignments
+	// hidden holds the clocks of the series that the read takes with no time. The last
+	// segment that needs the times of samples leaves them out.
+	hidden channel.Keys
 }
 
 // newExit returns the segment that gives each series of a pacer its alignments.
 func newExit() confluence.Segment[paced, Response] {
 	e := &confluence.LinearTransform[paced, Response]{}
 	e.Transform = func(_ context.Context, in paced) (Response, bool, error) {
-		in.Frame = split.Apart(in.Frame, in.alignments)
+		in.Frame = split.Apart(in.Frame, in.alignments).ExcludeKeys(in.hidden)
 		return in.Response, true, nil
 	}
 	return e
