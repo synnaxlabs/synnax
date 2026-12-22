@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"os"
 	"path"
 	"sync"
 	"time"
@@ -19,15 +18,17 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var _ = Describe("Check: a stored channel whose channel file fails its check", func() {
-	It("Should read as a channel with invalid metadata, not as one that does not "+
-		"exist", func(ctx SpecContext) {
+var _ = Describe("Check: a leftover channel file that fails its check", func() {
+	It("Should keep the data of the key next to its segments, and report no "+
+		"error", func(ctx SpecContext) {
 		fs := MustSucceed(fault.New(fault.Config{}))
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
@@ -53,15 +54,14 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 		clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
 		db := open(clock)
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Float64T},
-		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Float64T},
+			),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -80,27 +80,22 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 		Expect(db.Close(ctx)).To(Succeed())
 
 		name := path.Join(channelKeyToPath(data), "channel")
-		f := MustSucceed(fs.Open(name, os.O_RDWR))
-		info := MustSucceed(f.Stat())
-		b := make([]byte, 1)
-		MustSucceed(f.ReadAt(b, info.Size()-1))
-		b[0] ^= 1
-		MustSucceed(f.WriteAt(b, info.Size()-1))
-		Expect(f.Sync()).To(Succeed())
-		Expect(f.Close()).To(Succeed())
+		Expect(xfs.WriteFile(fs, name, []byte("not a channel"))).To(Succeed())
 
 		db = open(timetestutil.NewClock(time.Unix(2_000_000, 0)))
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		mu.Lock()
-		Expect(reported).To(
-			ContainElement(MatchError(cesium.ErrMetaInvalid)),
-			"the error of the skipped directory",
-		)
+		Expect(reported).To(BeEmpty())
 		mu.Unlock()
-		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
-		Expect(db.RetrieveChannel(ctx, data)).Error().To(SatisfyAll(
-			Not(MatchError(cesium.ErrChannelNotFound)),
-			MatchError(cesium.ErrMetaInvalid),
+		Expect(MustSucceed(db.Keys())).To(ConsistOf(
+			HaveField("Key", idx),
+			HaveField("Key", data),
 		))
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+		values := make([]float64, 0, 3)
+		for _, s := range fr.Get(data).Series {
+			values = append(values, s.Unmarshal[float64]()...)
+		}
+		Expect(values).To(Equal([]float64{1, 2, 3}))
 	})
 })

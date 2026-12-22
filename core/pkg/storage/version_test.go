@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,7 +61,6 @@ func writeNewerLayout(ctx context.Context, dir string) {
 		PointerLogEnabled: new(true),
 	}))
 	stop := StartRun(l.Run)
-	Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
 	write(ctx, l, 10, indexCh.Key)
 	stop()
 	Expect(l.Close(ctx)).To(Succeed())
@@ -192,7 +192,8 @@ var _ = Describe("Recorded version", func() {
 			Version:           "0.64.0",
 			PointerLogEnabled: new(true),
 		}))
-		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key)).Len()).
+			To(BeEquivalentTo(3))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(recordedVersion(dir)).To(Equal("0.64.0"))
@@ -267,7 +268,7 @@ var _ = Describe("Recorded version", func() {
 		func(ctx SpecContext, version string, linked, mountPoint bool) {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			store := filepath.Join(dir, "kv")
 			if linked {
@@ -311,7 +312,7 @@ var _ = Describe("Recorded version", func() {
 		func(ctx SpecContext, version string, left func(name string) bool) {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			// An open flushes the log of the last one to a table.
 			openAt(ctx, dir, "0.60.0")

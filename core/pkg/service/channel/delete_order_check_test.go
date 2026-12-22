@@ -115,14 +115,14 @@ var _ = Describe("Delete order", func() {
 			Expect(chSvc.NewRetrieve().
 				Where(channel.MatchKeys(ch.Key())).
 				Exists(ctx, node.DB)).To(BeTrue())
-			Expect(
-				o.w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesSecondsTSV(1, 2))),
-			).
-				To(BeTrue())
+			written := telem.NewSeriesSecondsTSV(1, 2)
+			Expect(o.w.Write(frame.NewUnary(ch.Key(), written))).To(BeTrue())
 			_, authorized := MustSucceed2(o.w.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(o.w.Close()).To(Succeed())
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			key := cesium.ChannelKey(ch.Key())
+			fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
+			Expect(fr.Get(key).Data()).To(Equal(written.Data))
 		},
 	)
 })

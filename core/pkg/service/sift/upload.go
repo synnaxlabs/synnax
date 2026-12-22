@@ -241,6 +241,16 @@ func (up *upload) attach(e *ingest.Engine) {
 	}
 }
 
+// dropped returns the errors of the channels that the engine of up left out.
+func (up *upload) dropped() []error {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if up.engine == nil {
+		return nil
+	}
+	return up.engine.Dropped()
+}
+
 // openUploader opens the uploader of rk. Its run starts the uploads. The caller must
 // close it.
 func openUploader(cfg FactoryConfig, rk rack.Key) *uploader {
@@ -423,7 +433,7 @@ func (u *uploader) runUpload(ctx context.Context, up *upload, s UploadStatus) {
 	err := u.sendRecovered(ctx, up, &s)
 	ctx, cancel := up.bound(ctx)
 	defer cancel()
-	u.finish(ctx, &s, err)
+	u.finish(ctx, up, &s, err)
 }
 
 // sendRecovered connects to the environment of s, sends its data, and makes the run of
@@ -480,7 +490,12 @@ func (u *uploader) sendRecovered(
 
 // finish writes the final status of the upload. A stopped upload keeps its pending
 // status so that it resumes.
-func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
+func (u *uploader) finish(
+	ctx context.Context,
+	up *upload,
+	s *UploadStatus,
+	err error,
+) {
 	switch {
 	case ctx.Err() != nil:
 		return
@@ -492,6 +507,11 @@ func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
 		s.Description = uploadProgress(s.Details)
+		if dropped := up.dropped(); len(dropped) > 0 {
+			s.Variant = status.VariantWarning
+			s.Message = "Uploaded to Sift without some channels"
+			s.Description += " " + leftOut(dropped)
+		}
 	}
 	u.write(ctx, s)
 }
@@ -528,6 +548,7 @@ func (u *uploader) open(
 		Conn:               conn,
 		Asset:              d.Asset,
 		Keys:               d.Channels,
+		TimeRange:          d.TimeRange,
 		CheckpointInterval: u.cfg.CheckpointInterval,
 		Retry:              u.cfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {

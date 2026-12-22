@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -97,7 +98,15 @@ var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
 		backfill := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
-			Start:    19 * telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
+			Start: 19 * telem.SecondTS,
 		}))
 		MustSucceed2(backfill.Write(ctx, fr(19, 20, 21), nil))
 		MustSucceed2(backfill.Commit(ctx, nil))

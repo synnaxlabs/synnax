@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,6 +31,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
@@ -50,13 +52,10 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 	})
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
@@ -68,6 +67,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Channels: keys,
 			Clock:    idx,
 			Start:    seconds[0] * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(seconds...),
@@ -138,15 +138,6 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		func(ctx SpecContext) {
 			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem())))
 			DeferCleanup(func(ctx SpecContext) { Expect(old.Close(ctx)).To(Succeed()) })
-			Expect(old.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
 			inverted := telem.TimeRange{
 				Start: 12 * telem.SecondTS,
 				End:   11 * telem.SecondTS,

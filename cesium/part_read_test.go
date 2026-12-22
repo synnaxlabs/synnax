@@ -25,6 +25,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -43,6 +44,8 @@ var _ = Describe("Part reads", func() {
 	// sealed is the time range of the samples of the sealed segment that the part
 	// holds.
 	sealed := telem.TimeRange{Start: telem.SecondTS, End: 2 * telem.SecondTS}
+	// index is the channel of key 1, which each spec writes.
+	index := testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
 		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
@@ -61,15 +64,10 @@ var _ = Describe("Part reads", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(1),
 			telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
-		))).To(Succeed())
+		), index)).To(Succeed())
 		switchTwice(clock, taken)
 		Expect(mem.Exists(partFile)).To(BeTrue())
 	})
@@ -179,14 +177,14 @@ var _ = Describe("Part reads", func() {
 
 	DescribeTable("Should keep a timed sibling when a clock part fails",
 		func(ctx SpecContext, span telem.TimeSpan, reduction telem.Reduction) {
-			createWithIndex(ctx, db, 2, 3, telem.Int64T)
+			chs := withIndex(2, 3, telem.Int64T)
 			Expect(write(ctx, db, sealed.Start, telem.MultiFrame(
 				[]cesium.ChannelKey{2, 3},
 				[]telem.Series{
 					telem.NewSeriesV(sealed.Start),
 					telem.NewSeriesV(int64(7)),
 				},
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			failPart(ctx)
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels:  []cesium.ChannelKey{1, 3},
@@ -215,11 +213,11 @@ var _ = Describe("Part reads", func() {
 	It("Should reject a reverse seek before a failed part can give a prefix", func(
 		ctx SpecContext,
 	) {
+		failPart(ctx)
 		last := 3 * telem.SecondTS
 		Expect(write(ctx, db, last, telem.UnaryFrame(
 			cesium.ChannelKey(1), telem.NewSeriesV(last),
-		))).To(Succeed())
-		failPart(ctx)
+		), index)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds: telem.TimeRangeMax, Channels: []cesium.ChannelKey{1},
 		}))
@@ -302,7 +300,7 @@ var _ = Describe("Clock parts", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 			})
 			awaitSwitchArmed(clock)
-			createWithIndex(ctx, db, 1, 2, telem.Int64T)
+			chs := withIndex(1, 2, telem.Int64T)
 			switchTo := func(head string) {
 				GinkgoHelper()
 				clock.Advance(25 * time.Hour)
@@ -326,6 +324,7 @@ var _ = Describe("Clock parts", func() {
 						telem.MultiFrame(
 							[]cesium.ChannelKey{1, 2}, []telem.Series{stamps, data},
 						),
+						chs...,
 					),
 				).To(Succeed())
 				switchTo(head)
@@ -416,11 +415,11 @@ var _ = Describe("Part tags at shutdown", func() {
 			stop := GoRun(runCtx, db.Run)
 			DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 			awaitSwitchArmed(clock)
-			createWithIndex(ctx, db, 1, 2, telem.Int64T)
+			chs := withIndex(1, 2, telem.Int64T)
 			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(1),
 				telem.NewSeriesV(telem.SecondTS),
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			release := gate.arm(".head")
 			clock.Advance(25 * time.Hour)
 			Eventually(gate.waiting).Should(BeClosed())
@@ -456,15 +455,11 @@ var _ = Describe("Part reopen", func() {
 			return db, StartRun(db.Run)
 		}
 		db, stop := open()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		chs := []testutil.Channel{{Key: 1, IsIndex: true, DataType: telem.TimestampT}}
 		Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(1),
 			telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		switchTwice(clock, taken)
 		Expect(mem.Exists("0000000000000001.part")).To(BeTrue())
 		Eventually(cleared).Should(Receive(beMarked(cesium.ErrCheckpointFailed)))
@@ -480,7 +475,7 @@ var _ = Describe("Part reopen", func() {
 		Expect(write(ctx, db, 2*telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(1),
 			telem.NewSeries([]telem.TimeStamp{2 * telem.SecondTS}),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		Eventually(func() chan error {
 			clock.Advance(25 * time.Hour)
 			return cleared
@@ -510,12 +505,12 @@ var _ = Describe("Part keep", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 			})
-			createWithIndex(ctx, db, 1, 2, telem.Int64T)
+			chs := withIndex(1, 2, telem.Int64T)
 			stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 			Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{1, 2},
 				[]telem.Series{telem.NewSeries(stamps), telem.NewSeriesV[int64](1, 2)},
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			// Part 1 holds the records of both keys.
 			switchTwice(clock, taken)
 			const part = "0000000000000001.part"
@@ -556,15 +551,15 @@ var _ = Describe("Part keep", func() {
 			Eventually(func() (bool, error) {
 				return gate.Exists("0000000000000004.head")
 			}).Should(BeTrue())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			chs = append(chs, testutil.Channel{
 				Key:      3,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
-			})).To(Succeed())
+			})
 			Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(3),
 				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
 			Eventually(func() (bool, error) {
 				return gate.Exists("0000000000000005.head")
@@ -608,12 +603,12 @@ var _ = Describe("Part keep", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
-		createWithIndex(ctx, db, 1, 2, telem.Int64T)
+		chs := withIndex(1, 2, telem.Int64T)
 		stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{1, 2},
 			[]telem.Series{telem.NewSeries(stamps), telem.NewSeriesV[int64](1, 2)},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		// Part 1 holds the records of both keys.
 		switchTwice(clock, taken)
 		const part = "0000000000000001.part"
@@ -638,15 +633,15 @@ var _ = Describe("Part keep", func() {
 		}).Should(BeTrue())
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
 		Expect(mem.Exists(part)).To(BeTrue())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		chs = append(chs, testutil.Channel{
 			Key:      3,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
-		})).To(Succeed())
+		})
 		Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(3),
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
 		Eventually(func() (bool, error) {
 			return mem.Exists("0000000000000005.head")
@@ -677,12 +672,11 @@ var _ = Describe("Part keep", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
-		createWithIndex(ctx, db, 1, 2, telem.Int64T)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
-			cesium.Channel{Key: 5, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
+		chs := append(
+			withIndex(1, 2, telem.Int64T),
+			testutil.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
+			testutil.Channel{Key: 5, Index: 1, DataType: telem.Int64T},
+		)
 		stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{1, 2, 4, 5},
@@ -692,7 +686,7 @@ var _ = Describe("Part keep", func() {
 				telem.NewSeriesV[int64](3, 4),
 				telem.NewSeriesV[int64](5, 6),
 			},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		// Part 1 holds the records of the clock and of the three data keys.
 		switchTwice(clock, taken)
 		const part = "0000000000000001.part"
@@ -721,15 +715,15 @@ var _ = Describe("Part keep", func() {
 			return mem.Exists("0000000000000004.head")
 		}).Should(BeTrue())
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		chs = append(chs, testutil.Channel{
 			Key:      3,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
-		})).To(Succeed())
+		})
 		Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(3),
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
 		Eventually(func() (bool, error) {
 			return mem.Exists("0000000000000005.head")
@@ -811,7 +805,7 @@ var _ = Describe("Deletes over parts", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
-		createWithIndex(ctx, db, 1, 2, telem.Int64T)
+		chs := withIndex(1, 2, telem.Int64T)
 		values := make([]int64, 30)
 		// Write in reverse time order so each writer needs a new segment.
 		for w := 2; w >= 0; w-- {
@@ -825,7 +819,7 @@ var _ = Describe("Deletes over parts", func() {
 			Expect(write(ctx, db, stamps[0], telem.MultiFrame(
 				[]cesium.ChannelKey{1, 2},
 				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(vals)},
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 		}
 		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
 		switchTwice(clock, taken)
@@ -907,16 +901,15 @@ var _ = Describe("Channel deletes over parts", func() {
 				}
 			}
 			db, stop := open()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: 2, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
+			chs := []testutil.Channel{
+				{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				{Key: 2, IsIndex: true, DataType: telem.TimestampT},
+			}
 			stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
 			Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{1, 2},
 				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(stamps)},
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			// Part 1 holds the records of both keys.
 			switchTwice(clock, taken)
 			const part = "0000000000000001.part"
@@ -950,7 +943,7 @@ var _ = Describe("Channel deletes over parts", func() {
 			Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(1),
 				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
 			Eventually(committed("0000000000000005.head")).Should(BeTrue())
 			Eventually(func() (bool, error) { return mem.Exists(part) }).
@@ -967,8 +960,9 @@ var _ = Describe("Channel deletes over parts", func() {
 				MatchSeriesDataV(stamps...),
 				MatchSeriesDataV(3*telem.SecondTS),
 			))
-			Expect(db.RetrieveChannel(ctx, 2)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(
+				HaveField("Key", cesium.ChannelKey(2)),
+			))
 			Expect(mem.Exists(part)).To(BeFalse())
 			Expect(failures()).To(Succeed())
 		},
@@ -1001,7 +995,8 @@ var _ = Describe("Frozen part keep", func() {
 		Expect(write(ctx, db, stamps[0], telem.UnaryFrame(
 			key,
 			telem.NewSeries(stamps),
-		))).To(Succeed())
+		), testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT})).
+			To(Succeed())
 	}
 	switchTo := func(head string) {
 		GinkgoHelper()
@@ -1033,11 +1028,6 @@ var _ = Describe("Frozen part keep", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 		for _, key := range []cesium.ChannelKey{1, 2} {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			writeAt(ctx, key, stamps...)
 		}
 		switchTwice(clock, taken)
@@ -1149,23 +1139,18 @@ var _ = Describe("Clock discovery after a failed part read", func() {
 	DescribeTable("Should read the old clock at the call after a failed part read",
 		func(ctx SpecContext, cut, retry bool) {
 			db := openPartedDB(ctx, true)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data1, Index: clock2, DataType: telem.Int64T},
-			)).To(Succeed())
 			r := rand.New(rand.NewPCG(3, 7724))
 			writeSlot := func(i int, clock cesium.ChannelKey) cesium.Frame {
 				GinkgoHelper()
 				fr := slotFrame(r, i, 20, clock, data1)
-				Expect(write(ctx, db.DB, slot(i), fr)).To(Succeed())
+				Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock, data1)...)).
+					To(Succeed())
 				db.switchHead()
 				return fr
 			}
 			old := writeSlot(0, clock2)
 			writeSlot(1, clock2)
-			db.moveToClock1(ctx, data1)
+			db.reopen(ctx)
 			for i := 2; i < 6; i++ {
 				writeSlot(i, clock1)
 			}
@@ -1232,18 +1217,13 @@ var _ = Describe("Two windows on the same clock", func() {
 	DescribeTable("Should skip only the data key with the failed window",
 		func(ctx SpecContext, keys []cesium.ChannelKey) {
 			db := openPartedDB(ctx, true)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data1, Index: clock1, DataType: telem.Int64T},
-				cesium.Channel{Key: data2, Index: clock1, DataType: telem.Int64T},
-			)).To(Succeed())
+			chs := slotChannels(clock1, data1, data2)
 			r := rand.New(rand.NewPCG(3, 7724))
 			first := slotFrame(r, 0, 20, clock1, data1)
-			Expect(write(ctx, db.DB, slot(0), first)).To(Succeed())
+			Expect(write(ctx, db.DB, slot(0), first, chs...)).To(Succeed())
 			db.switchHead()
 			second := telem.UnaryFrame(data2, first.Get(data1).Series[0])
-			Expect(write(ctx, db.DB, slot(0), second)).To(Succeed())
+			Expect(write(ctx, db.DB, slot(0), second, chs...)).To(Succeed())
 			db.switchHead()
 			db.switchHead()
 			db.reopen(ctx)
@@ -1290,6 +1270,12 @@ var _ = Describe("Claims over parts", func() {
 		taken *heads
 		db    *cesium.DB
 		errs  chan error
+		// chs are the channels of keys 1 to 4.
+		chs = append(
+			withIndex(1, 2, telem.Int64T),
+			testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+			testutil.Channel{Key: 4, IsIndex: true, DataType: telem.TimestampT},
+		)
 	)
 	// openAt opens a writer of keys from start on clock 1.
 	openAt := func(
@@ -1299,6 +1285,7 @@ var _ = Describe("Claims over parts", func() {
 	) (*cesium.Writer, error) {
 		return db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    testutil.Types(chs...),
 			Clock:    1,
 			Start:    start,
 		})
@@ -1337,28 +1324,19 @@ var _ = Describe("Claims over parts", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
-		createWithIndex(ctx, db, 1, 2, telem.Int64T)
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
 		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{1, 2},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 				telem.NewSeriesV[int64](10, 20, 30),
 			},
-		))).To(Succeed())
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 4, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
+		), chs...)).To(Succeed())
 		Expect(write(ctx, db, 100*telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(4),
 			telem.NewSeriesSecondsTSV(100),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		switchTwice(clock, taken)
 		// The state gives the keys their part ranges on a step after the head, so wait
 		// until the start of a writer needs part 1. The failed open leaves nothing in
@@ -1414,7 +1392,7 @@ var _ = Describe("Claims over parts", func() {
 			Expect(write(ctx, db, 200*telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(4),
 				telem.NewSeriesSecondsTSV(200),
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
 			Eventually(func() (bool, error) {
 				return mem.Exists("0000000000000005.head")
@@ -1501,6 +1479,7 @@ var _ = Describe("Claims over parts", func() {
 			w := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
 			to = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:   []cesium.ChannelKey{1},
+				Types:      testutil.Types(chs...),
 				Clock:      1,
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
@@ -1547,30 +1526,38 @@ var _ = Describe("Claims over parts", func() {
 				restore()
 				Expect(db.Delete([]cesium.ChannelKey{2, 3})).To(Succeed())
 				Eventually(removed(2)).Should(BeTrue())
+				moved := testutil.Channel{Key: 2, Index: 4, DataType: telem.Int64T}
+				// The writer refuses key 2 until the delete removes it.
 				Eventually(func() error {
-					return db.CreateChannel(
-						ctx,
-						cesium.Channel{Key: 2, Index: 4, DataType: telem.Int64T},
-					)
+					return write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
+						[]cesium.ChannelKey{4, 2},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(200),
+							telem.NewSeriesV[int64](40),
+						},
+					), chs[3], moved)
 				}).Should(Succeed())
-				Expect(write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
-					[]cesium.ChannelKey{4, 2},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(200),
-						telem.NewSeriesV[int64](40),
-					},
-				))).To(Succeed())
 				Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
 				Eventually(removed(1)).Should(BeTrue())
 				Expect(removed(2)()).To(BeFalse())
 			},
 		)
 
-		It("Should remove a data channel without reading a part", func() {
-			Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-			Eventually(removed(2)).Should(BeTrue())
-			Expect(errs).ToNot(Receive())
-		})
+		It(
+			"Should keep the files of a data channel while it cannot read from a part "+
+				"whether the channel is a clock, and remove them on the next delete",
+			func() {
+				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
+				Eventually(errs).Should(Receive(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					beMarked(cesium.ErrRemoveFailed),
+				)))
+				Expect(removed(2)()).To(BeFalse())
+				restore()
+				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
+				Eventually(removed(2)).Should(BeTrue())
+			},
+		)
 
 		It(
 			"Should keep the files of a clock while it cannot read its users from a part, "+
@@ -1625,13 +1612,17 @@ var _ = Describe("Claims in a stretch over parts", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 		awaitSwitchArmed(clock)
-		createWithIndex(ctx, db, 1, 2, telem.UUIDT)
+		chs := append(
+			withIndex(1, 2, telem.UUIDT),
+			testutil.Channel{Key: 3, IsIndex: true, DataType: telem.TimestampT},
+		)
 		keys := []cesium.ChannelKey{1, 2}
 		// session writes the keys at stamps in one writer, which goes on with the
 		// stretch of the session before it.
 		session := func(stamps ...telem.TimeStamp) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(chs...),
 				Channels: keys,
 				Clock:    1,
 				Start:    stamps[0],
@@ -1646,17 +1637,13 @@ var _ = Describe("Claims in a stretch over parts", func() {
 		session(10*telem.SecondTS, 20*telem.SecondTS)
 		session(34*telem.SecondTS, 44*telem.SecondTS)
 		// A log switches only when it holds an entry, so a write to key 3 fills each.
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 3, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		heads := []string{"0000000000000002.head", "0000000000000003.head"}
 		for i, head := range heads {
 			stamp := telem.TimeStamp(100+i) * telem.SecondTS
 			Expect(write(ctx, db, stamp, telem.UnaryFrame(
 				cesium.ChannelKey(3),
 				telem.NewSeries([]telem.TimeStamp{stamp}),
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
 			Eventually(func() (bool, error) { return mem.Exists(head) }).
 				Should(BeTrue())
@@ -1664,6 +1651,7 @@ var _ = Describe("Claims in a stretch over parts", func() {
 		openAt := func(start telem.TimeStamp) error {
 			GinkgoHelper()
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(chs...),
 				Channels: []cesium.ChannelKey{2},
 				Clock:    1,
 				Start:    start,

@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +35,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			stop           func()
 			idx, data, str cesium.ChannelKey
 			keys           []cesium.ChannelKey
+			types          map[cesium.ChannelKey]telem.DataType
 		)
 		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 		BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
@@ -55,12 +57,11 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			str = GenerateChannelKey()
 			keys = []cesium.ChannelKey{idx, data, str}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-			)).To(Succeed())
+			types = testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+			)
 		})
 		// text is the string of the sample at second n, whose length changes with n.
 		text := func(n int64) string {
@@ -120,6 +121,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 					Channels: keys,
 					Clock:    idx,
 					Start:    5 * telem.SecondTS,
+					Types:    types,
 				}))
 				MustSucceed2(w.Write(ctx, frame(5, 6), nil))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -128,6 +130,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 					Channels: keys,
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types:    types,
 				}))
 				if synced {
 					MustSucceed2(w.Write(ctx, frame(10), nil))

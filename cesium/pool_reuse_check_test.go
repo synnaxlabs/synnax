@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,7 +30,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	var (
 		db    *cesium.DB
 		idx   cesium.ChannelKey
-		data  []cesium.Channel
+		data  []testutil.Channel
 		empty cesium.ChannelKey
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
@@ -46,24 +47,24 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx = GenerateChannelKey()
-		data = make([]cesium.Channel, 0, 4)
+		data = make([]testutil.Channel, 0, 4)
 		for _, dt := range []telem.DataType{
 			telem.Int64T, telem.StringT, telem.Int64T, telem.StringT,
 		} {
-			data = append(data, cesium.Channel{
+			data = append(data, testutil.Channel{
 				Key: GenerateChannelKey(), Index: idx, DataType: dt,
 			})
 		}
 		emptyIdx := GenerateChannelKey()
 		empty = GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, append(
-			[]cesium.Channel{
+		types := testutil.Types(append(
+			[]testutil.Channel{
 				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				{Key: emptyIdx, IsIndex: true, DataType: telem.TimestampT},
 				{Key: empty, Index: emptyIdx, DataType: telem.Int64T},
 			},
 			data...,
-		)...)).To(Succeed())
+		)...)
 		keys := make([]cesium.ChannelKey, 0, 1+len(data))
 		keys = append(keys, idx)
 		for _, ch := range data {
@@ -75,6 +76,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 				Channels: keys,
 				Clock:    idx,
 				Start:    telem.TimeStamp(from) * telem.SecondTS,
+				Types:    types,
 			}))
 			stamps := make([]telem.TimeStamp, 0, 50)
 			for n := from; n < from+50; n++ {
