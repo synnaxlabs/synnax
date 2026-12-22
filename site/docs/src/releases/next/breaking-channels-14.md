@@ -3,12 +3,12 @@ section: breaking
 topic: Channels
 ---
 
-- A calculated channel no longer has a time channel of its own. Its samples have the
-  times of its primary input. A read of the calculated channel `temp_f` now returns only
-  `temp_f`, and `frame["temp_f_time"]` stops working. Get the times with
+- A calculated channel no longer has a time channel of its own. The samples of its
+  inputs set the times of its samples. A read of the calculated channel `temp_f` now
+  returns only `temp_f`, and `frame["temp_f_time"]` stops working. Get the times with
   `frame.time("temp_f")` in Python and TypeScript. In Python, `to_df()` still indexes
   its table by time. The upgrade deletes `temp_f_time` when nothing uses it. Plots,
-  logs, tables, and readouts of it move to the time channel of the primary input, when
+  logs, tables, and readouts of it move to the time channel of the fastest input, when
   that input has one. When an Arc automation, a calculated channel, a schematic control,
   or a task uses `temp_f_time`, the upgrade keeps it as a calculated channel with the
   expression `return time.of(temp_f)`, and a status names each use. Earlier versions
@@ -17,5 +17,6 @@ topic: Channels
   inputs, the times, and how many there are, can differ from 0.62. A person needs access
   to the calculated channel and its inputs to read the times. A Sift stream stops
   sending the time channel, with a warning. When two calculated channels share one time
-  channel, the upgrade deletes it, or keeps it with no new times when a task needs it,
-  and a warning names each use.
+  channel, the upgrade deletes it, or keeps it with no new times when a task needs it.
+  When a channel that no calculation writes takes its times from `temp_f_time`, the
+  upgrade also keeps it with no new times. A warning names each use.

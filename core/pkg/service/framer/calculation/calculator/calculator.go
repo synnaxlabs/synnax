@@ -384,23 +384,60 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		jc.Given = cfg.TimeKeys.given
 	}
 	if cfg.Load != nil {
-		inputs, times := cfg.Module.JoinInputs, cfg.Module.JoinTimes
-		jc.Load = func(
-			ctx context.Context,
-			i int,
-			at, before telem.TimeStamp,
-			count int64,
-		) ([]stljoin.Part, error) {
-			parts, err := cfg.Load(ctx, inputs[i], at, before, count)
-			if times.Contains(i) {
-				for p := range parts {
-					parts[p].Data = parts[p].Time
-				}
-			}
-			return parts, err
-		}
+		jc.Load = loadOnce(cfg)
 	}
 	return stljoin.NewHost(jc)
+}
+
+// loadOnce returns the load of the join of cfg.Module, which reads each channel once.
+// An
+// expression can read a channel both as a value and in time.of, as two inputs. With a
+// read for each, a sample that is stored between the two would put its time beside an
+// older value.
+func loadOnce(cfg Config) func(
+	context.Context,
+	int,
+	telem.TimeStamp,
+	telem.TimeStamp,
+	int64,
+) ([]stljoin.Part, error) {
+	inputs, times := cfg.Module.JoinInputs, cfg.Module.JoinTimes
+	// read holds what the first input of a channel read, until the second one takes it.
+	read := make(map[channel.Key][]stljoin.Part)
+	return func(
+		ctx context.Context,
+		i int,
+		at, before telem.TimeStamp,
+		count int64,
+	) ([]stljoin.Part, error) {
+		key := inputs[i].Key()
+		parts, ok := read[key]
+		delete(read, key)
+		if !ok {
+			var err error
+			if parts, err = cfg.Load(ctx, inputs[i], at, before, count); err != nil {
+				parts = nil
+			}
+			// The join loads the inputs in order, and never its primary.
+			if key != cfg.Module.Primary && slices.ContainsFunc(
+				inputs[i+1:],
+				func(ch channel.Channel) bool { return ch.Key() == key },
+			) {
+				read[key] = parts
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !times.Contains(i) {
+			return parts, nil
+		}
+		stamps := make([]stljoin.Part, len(parts))
+		for k, p := range parts {
+			stamps[k] = stljoin.Part{Data: p.Time, Time: p.Time}
+		}
+		return stamps, nil
+	}
 }
 
 // newCalculator returns a calculator that runs sched and keeps the first error of a

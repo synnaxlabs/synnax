@@ -545,6 +545,14 @@ var _ = Describe("Calculator", Ordered, func() {
 					} `json:"stored"`
 					Out telem.TimeStamp `json:"out"`
 				} `json:"cases"`
+				// OneRead holds what each read of the store gives, the first one first.
+				OneRead struct {
+					Reads []struct {
+						Values []float32         `json:"values"`
+						Stamps []telem.TimeStamp `json:"stamps"`
+					} `json:"reads"`
+					Out telem.TimeStamp `json:"out"`
+				} `json:"one_read"`
 			}
 			Expect(json.Unmarshal(
 				MustSucceed(os.ReadFile(loadedStampsPath)),
@@ -584,6 +592,46 @@ var _ = Describe("Calculator", Ordered, func() {
 					Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{18}))
 				})
 			}
+
+			It("Should read a channel once for its values and its stamps", func(
+				ctx SpecContext,
+			) {
+				var (
+					shared = doc.OneRead
+					reads  int
+				)
+				c, calc := openStamps(
+					ctx,
+					"if %[2]s < 7.5 {\n\treturn time.of(%[2]s)\n}\n"+
+						"return time.of(%[1]s)",
+					calculator.Config{Load: func(
+						_ context.Context,
+						ch channel.Channel,
+						_, _ telem.TimeStamp,
+						_ int64,
+					) ([]stljoin.Part, error) {
+						if ch.Name != bases[1].Name {
+							return nil, nil
+						}
+						stored := shared.Reads[min(reads, len(shared.Reads)-1)]
+						reads++
+						return []stljoin.Part{{
+							Data: telem.NewSeries(stored.Values),
+							Time: telem.NewSeriesSecondsTSV(
+								slices.Clone(stored.Stamps)...,
+							),
+						}}, nil
+					}},
+				)
+				of, _ := MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(30, []telem.TimeStamp{30}, nil)),
+					frame.Frame{},
+				))
+				Expect(values(of, calc)).To(Equal([]telem.TimeStamp{shared.Out}))
+				Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{30}))
+				Expect(reads).To(Equal(1))
+			})
 
 			It("Should load the stored stamps up to the first streamed one", func(
 				ctx SpecContext,
