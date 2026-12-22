@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
@@ -120,6 +119,9 @@ type TimeKeys struct {
 		// own counts the calculators that use each clock of a calculation itself: more
 		// than one while a changed calculation replaces the running one.
 		own map[uint32]int
+		// numbers holds the alignments of the outputs of each calculation on a clock
+		// of its own that a history read runs.
+		numbers map[uint32]*numbers
 	}
 }
 
@@ -196,7 +198,8 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. Output puts the clock back.
+	// closes. Output puts the clock back. In a history read, Restore of the TimeKeys
+	// then puts the alignments back.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys
@@ -367,6 +370,12 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		Until:   cfg.Until,
 		Missing: js.addMissing,
 	}
+	if cfg.TimeKeys != nil && cfg.Until != nil {
+		jc.Give = func(alignments []telem.Alignment) telem.Alignment {
+			return cfg.TimeKeys.give(jc.Clock, alignments)
+		}
+		jc.Given = cfg.TimeKeys.given
+	}
 	if cfg.Load != nil {
 		inputs := cfg.Module.JoinInputs
 		jc.Load = func(
@@ -404,26 +413,11 @@ func newCalculator(
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
 		func(_ context.Context, _ string, err error) {
 			if c.err == nil {
-				c.err = c.nameInput(err)
+				c.err = err
 			}
 		},
 	))
 	return c
-}
-
-// nameInput returns err, or for a join.BacklogError, the same error with the channel of
-// the input in place of its index.
-func (c *Calculator) nameInput(err error) error {
-	b, ok := errors.AsType[join.BacklogError](err)
-	if !ok {
-		return err
-	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"channel %s would hold more than %d samples that the calculation has not used",
-		c.cfg.Module.JoinInputs[b.Input].Name,
-		b.Limit,
-	)
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator

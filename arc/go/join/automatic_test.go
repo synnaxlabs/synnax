@@ -92,6 +92,27 @@ func numbered(clock uint32, start telem.Alignment, stamps []telem.TimeStamp) lea
 	return in
 }
 
+// pushWhole pushes the samples of in from from to to as input i of j, in a push for
+// each clock.
+func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
+	GinkgoHelper()
+	for from < to {
+		end := from + 1
+		for end < to && in.clocks[end] == in.clocks[from] {
+			end++
+		}
+		vs := make([]float64, end-from)
+		for k := range vs {
+			vs[k] = float64(from + k)
+		}
+		t := telem.NewSeries(in.stamps[from:end])
+		t.Clock = in.clocks[from]
+		Expect(j.PushNumbered(i, telem.NewSeries(vs), t, in.numbers[from:end])).
+			To(Succeed())
+		from = end
+	}
+}
+
 // push pushes the samples of in from from to to as input i of j, in a push for each
 // stretch of alignments on one clock.
 func (in leadInput) push(j *join.Join, i, from, to int) {
@@ -134,6 +155,9 @@ func leadOutputs(out join.Output) []leadOutput {
 				Samples: make([]int, len(vs)),
 				Number:  run.Time.Alignment + telem.Alignment(k),
 			}
+			if len(run.Numbers) > 0 {
+				o.Number = run.Numbers[k]
+			}
 			for i := range vs {
 				o.Samples[i] = int(vs[i][k])
 			}
@@ -145,19 +169,39 @@ func leadOutputs(out join.Output) []leadOutput {
 
 // readLead reads the outputs of inputs from from to to in chunks of at most size, as a
 // history read does: it gives 17 samples of each input before from, and those up to
-// join.Stop past to.
+// join.Stop past to. It checks that a whole join gives the same outputs in one run.
 func readLead(
 	inputs []leadInput,
 	from, to telem.TimeStamp,
 	size int,
 ) []leadOutput {
 	GinkgoHelper()
+	want := leadOutputs(readRuns(inputs, from, to, size, false))
+	whole := readRuns(inputs, from, to, size, true)
+	Expect(len(whole.Runs)).To(BeNumerically("<=", 1))
+	expectOutputs(leadOutputs(whole), want)
+	return want
+}
+
+// readRuns is readLead for a join that is Whole or not.
+func readRuns(
+	inputs []leadInput,
+	from, to telem.TimeStamp,
+	size int,
+	whole bool,
+) join.Output {
+	GinkgoHelper()
 	j := MustSucceed(join.New(join.Config{
 		Inputs:  floatInputs(len(inputs)),
 		Primary: join.Automatic,
 		From:    from,
 		To:      to,
+		Whole:   whole,
 	}))
+	push := leadInput.push
+	if whole {
+		push = leadInput.pushWhole
+	}
 	next, end := make([]int, len(inputs)), make([]int, len(inputs))
 	for i, in := range inputs {
 		ts := in.stamps
@@ -190,11 +234,11 @@ func readLead(
 		}
 		if input < 0 {
 			j.Next(telem.TimeStampMax, &out)
-			return leadOutputs(out)
+			return out
 		}
 		j.Next(until, &out)
 		to := min(end[input], next[input]+size)
-		inputs[input].push(j, input, next[input], to)
+		push(inputs[input], j, input, next[input], to)
 		next[input] = to
 	}
 }

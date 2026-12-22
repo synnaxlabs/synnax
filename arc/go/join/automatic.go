@@ -185,17 +185,6 @@ func (in *timed) stopsAt() telem.TimeStamp {
 	return in.arrived + telem.TimeStamp(limit) + 1
 }
 
-// backlog returns how many samples of in the last call to Next could not reach. With no
-// primary, the samples at or before its stamp that wait for a lead do not count.
-func (j *Join) backlog(in *input) int {
-	pending := in.stamps[in.first:]
-	if j.auto == nil {
-		return len(pending)
-	}
-	n, _ := slices.BinarySearch(pending, j.auto.until+1)
-	return len(pending) - n
-}
-
 // nextAutomatic is Next for a join with no primary.
 func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 	a := j.auto
@@ -386,10 +375,12 @@ func (j *Join) emitTogether(n int, out *Output) {
 	// The samples past the last sample index of the domain are for the next call.
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
-	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
-		j.startRun(out, alignment, stamps[0])
+	run := j.runAt(out, alignment, stamps[0])
+	if j.whole {
+		for k := range n {
+			run.Numbers = append(run.Numbers, alignment+telem.Alignment(k))
+		}
 	}
-	run := &out.Runs[len(out.Runs)-1]
 	run.Time.Data = append(
 		run.Time.Data,
 		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,

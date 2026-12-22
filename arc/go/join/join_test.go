@@ -578,60 +578,33 @@ var _ = Describe("Join", func() {
 			input[i] = float64(i) / 1000
 		}
 
-		It("Should never reach the cap when the read paces as Next asks", func() {
+		It("Should give each primary stamp an output", func() {
 			got, _ := samples(readPaced(newJoin(2, 0, 0), 4096, primary, input))
 			Expect(got).To(HaveLen(11))
 			Expect(got[10]).To(Equal(sample{10, 10, []float64{10, 10}}))
 		})
-
-		It(
-			"Should refuse the input once the read pushes it past the primary's last stamp",
-			func() {
-				j := newJoin(2, 0, 0)
-				Expect(
-					j.Push(0, values(primary...), stamps(0, primary...)),
-				).To(Succeed())
-				var (
-					out join.Output
-					err error
-				)
-				for start := 0; err == nil && start < len(input); start += 4096 {
-					chunk := input[start:min(start+4096, len(input))]
-					err = j.Push(1, values(chunk...), stamps(0, chunk...))
-					newest := min(10, chunk[len(chunk)-1])
-					j.Next(telem.TimeStamp(newest*float64(telem.Second)), &out)
-				}
-				Expect(err).To(MatchError(ContainSubstring(
-					"input 1 would hold more than 65536 samples that the join has not passed",
-				)))
-				got, _ := samples(out)
-				Expect(got).To(HaveLen(11))
-			},
-		)
 	})
 
-	It("Should refuse a history push past the cap, and keep the input as it was",
+	It(
+		"Should hold every sample of an input that a history read has not passed",
 		func() {
 			j := newJoin(2, 0, 0)
-			n := 1 << 16
+			n := 1<<16 + 1
 			vs, ss := make([]float64, n), make([]float64, n)
 			for i := range ss {
 				vs[i], ss[i] = float64(i), float64(i)/1000
 			}
 			Expect(j.Push(1, values(vs...), stamps(0, ss...))).To(Succeed())
-			Expect(j.Push(1, values(1), stamps(0, 66))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"input 1 would hold more than 65536 samples that the join has not "+
-						"passed",
-				)),
-			))
-			Expect(j.Push(0, values(1), stamps(0, 65.535))).To(Succeed())
+			Expect(j.Push(0, values(1, 2), stamps(0, 0, 65.536))).To(Succeed())
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{65.535, 0, []float64{1, 65535}}}))
-		})
+			Expect(got).To(Equal([]sample{
+				{0, 0, []float64{1, 0}},
+				{65.536, 1, []float64{2, 65536}},
+			}))
+		},
+	)
 
 	It("Should hold more than 65,536 unpassed primary samples in history",
 		func() {

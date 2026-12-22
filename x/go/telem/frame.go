@@ -53,7 +53,9 @@ type Frame[K types.SizedNumeric] struct {
 // UnsafeReinterpretKeysAs does no static type checking and is unsafe. Caveat emptor.
 func (f Frame[K]) UnsafeReinterpretKeysAs[O types.SizedNumeric]() Frame[O] {
 	return Frame[O]{
-		keys:   unsafe.ReinterpretSlice[K, O](f.keys),
+		// The keys keep their spare capacity, as the series do, so that an append does
+		// not copy all of them.
+		keys:   unsafe.ReinterpretSlice[K, O](f.keys[:cap(f.keys)])[:len(f.keys)],
 		series: f.series,
 		mask:   f.mask,
 	}

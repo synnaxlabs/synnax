@@ -94,6 +94,19 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the Clock itself.
 	ClockOf func(uint32) uint32
+	// Give returns the alignment under which the outputs of a pass go on, one after the
+	// other, for the alignments that they have. A history read uses it so that the
+	// outputs of a join with no primary are one series, whatever steps their alignments
+	// take. The slice is valid only during the call.
+	//
+	// [OPTIONAL] - Defaults to nil, for a series for each stretch of alignments that
+	// touch. Not for a Live join.
+	Give func([]telem.Alignment) telem.Alignment
+	// Given returns the alignments that Give took for the samples of t, whose Clock
+	// ClockOf returned, or nil when t has none of Give.
+	//
+	// [REQUIRED] with Give.
+	Given func(t telem.Series) []telem.Alignment
 	// From is the first stamp that gets an output. The samples before it only fill the
 	// held samples.
 	//
@@ -147,6 +160,9 @@ func NewHost(cfg Config) (*Host, error) {
 	v := validate.New()
 	if !cfg.Live {
 		v.NotNil("until", cfg.Until)
+	}
+	if cfg.Give != nil {
+		v.NotNil("given", cfg.Given)
 	}
 	if err := v.Error(); err != nil {
 		return nil, err
@@ -221,6 +237,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		To:      h.cfg.To,
 		Now:     func() telem.TimeStamp { return n.now },
 		Live:    h.cfg.Live,
+		Whole:   h.cfg.Give != nil && primary == join.Automatic,
 	})
 	if err != nil {
 		return nil, err
@@ -311,7 +328,11 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 				time.Clock = n.cfg.ClockOf(data.Clock)
 			}
 		}
-		if err := n.join.Push(i, data, time); err != nil {
+		var numbers []telem.Alignment
+		if n.cfg.Give != nil && n.primary == join.Automatic {
+			numbers = n.cfg.Given(time)
+		}
+		if err := n.join.PushNumbered(i, data, time, numbers); err != nil {
 			ctx.ReportError(err)
 			continue
 		}
@@ -357,6 +378,9 @@ func (n *joinNode) load(ctx node.Context, at telem.TimeStamp) {
 // alignment of run and the clock of n.
 func (n *joinNode) emit(ctx node.Context, run *join.Run) {
 	run.Time.Clock = n.clock
+	if len(run.Numbers) > 0 {
+		run.Time.Alignment = n.cfg.Give(run.Numbers)
+	}
 	for i, values := range run.Values {
 		values.Alignment = run.Time.Alignment
 		values.TimeRange = run.Time.TimeRange

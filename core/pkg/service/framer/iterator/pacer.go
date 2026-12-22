@@ -198,6 +198,8 @@ type pacer struct {
 	leads   []int
 	modules []pacedModule
 	calcs   []*calculator.Calculator
+	// timeKeys is the one that the calculators of the open pass share.
+	timeKeys *calculator.TimeKeys
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
@@ -1077,12 +1079,12 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			c.ended = true
 		}
 	}
-	var timeKeys calculator.TimeKeys
+	p.timeKeys = new(calculator.TimeKeys)
 	for i := range p.modules {
 		m := &p.modules[i]
 		calc, err := calculator.Open(ctx, calculator.Config{
 			Module:   m.Module,
-			TimeKeys: &timeKeys,
+			TimeKeys: p.timeKeys,
 			From:     m.from,
 			To:       after(end, m.past),
 			Until:    p.untilOf(m),
@@ -1282,7 +1284,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	}
 	// A clock that a calculation reads past the end can also time another one.
 	given, _ = split.At(given, p.pass.end)
-	return given, nil
+	return p.timeKeys.Restore(given), nil
 }
 
 func (p *pacer) closeCalculators(ctx context.Context) error {

@@ -1727,6 +1727,26 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
+		It("Should read a chain whose last calculation waits for more samples of an "+
+			"input than one chunk holds", func(ctx SpecContext) {
+			// At 100 kHz the join holds a second and a half of samples.
+			const (
+				n    = 200_000
+				step = 1e-5
+			)
+			inner := sum(
+				ctx,
+				"fast_chain",
+				[][]float64{every(1, step, n)},
+				[][]float64{every(1, step, n)},
+			)
+			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "fast_chain_outer",
+				Expression: "return " + inner.Name + " - fast_chain_b",
+			}))
+			Expect(outputs(ctx, outer, telem.TimeRangeMax, 0)).To(HaveLen(n))
+		})
+
 		It("Should read a chain of slow calculations at a cost in proportion to its "+
 			"samples", func(ctx SpecContext) {
 			// chain returns the bytes that a full read of a calculation of a
