@@ -4,7 +4,7 @@
   "url": "https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.gz",
   "patch_strip": 1,
   "overlay": {
-    "BUILD.bazel": "sha256-sJXJ88M4VHRxCzMJpbjvBJYS9xgj2ncjja4g8o2jAaM="
+    "BUILD.bazel": "sha256-dBhL5z/uq81uzzKt7UzbE9Fgu8C8onTf1U1U6jvDMEU="
   },
   "patches": {
     "drop-config-win32-msvc-error.patch": "sha256-whClt++RG+cAxRSKf4LtNzLsXMCX9ECbISbih7c4DfA="

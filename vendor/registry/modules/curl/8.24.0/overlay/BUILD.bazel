@@ -345,6 +345,7 @@ cc_library(
         "@platforms//os:windows": ["-DCURL_OS=\"windows\""],
         "//conditions:default": ["-DCURL_OS=\"unknown\""],
     }),
+    implementation_deps = [":curl_private_includes"],
     includes = [
         "include",
     ],
@@ -431,7 +432,6 @@ cc_library(
         ":use_http2": ["@nghttp2"],
         "//conditions:default": [],
     }),
-    implementation_deps = [":curl_private_includes"],
 )
 
 cc_library(

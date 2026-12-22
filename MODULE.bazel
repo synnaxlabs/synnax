@@ -133,6 +133,15 @@ cc_library(
 ]
 
 single_version_override(
+    module_name = "c-ares",
+    patch_strip = 1,
+    # Older c-ares modules copy ares_build.h into bazel-bin, and the include path finds
+    # that copy first. A build without a sandbox then fails on an undeclared inclusion
+    # in each output base that built one. Copy the header again, so the copy is declared.
+    patches = ["//patches:c-ares-generate-ares-build-h.patch"],
+)
+
+single_version_override(
     module_name = "grpc",
     patch_strip = 1,
     patches = [
