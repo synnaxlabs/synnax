@@ -165,18 +165,21 @@ const renderDiagram = async (
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
   const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
-  render(
+  const harness = (overrides: Pick<HarnessProps, "editable"> = {}): ReactElement => (
     <Harness
       onSelectionChange={onSelectionChange}
       onViewportChange={onViewportChange}
       {...props}
+      {...overrides}
     >
       {children}
-    </Harness>,
-    { registry: diagram.REGISTRY, render: true },
+    </Harness>
   );
+  const result = render(harness(), { registry: diagram.REGISTRY, render: true });
   await waitFor(() => expect(node("b")).not.toBeNull());
-  return { onSelectionChange, onViewportChange };
+  const rerender = (overrides: Pick<HarnessProps, "editable">): void =>
+    result.rerender(harness(overrides));
+  return { onSelectionChange, onViewportChange, rerender };
 };
 
 const node = (key: string): HTMLElement =>
@@ -764,11 +767,23 @@ describe("Diagram", () => {
       expect(isInView("b")).toBe(true);
     });
 
-    it("should keep the view in edit mode", async () => {
-      const { onViewportChange } = await renderDiagram();
+    it("should keep the view in edit mode until editing ends", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
       await waitForFit(onViewportChange);
       onViewportChange.mockClear();
       await shrinkAndSettle();
+      expect(onViewportChange).not.toHaveBeenCalled();
+      rerender({ editable: false });
+      expect(onViewportChange).toHaveBeenCalled();
+      expect(isInView("a")).toBe(true);
+      expect(isInView("b")).toBe(true);
+    });
+
+    it("should keep the view when editing ends at the size of the fit", async () => {
+      const { onViewportChange, rerender } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      rerender({ editable: false });
       expect(onViewportChange).not.toHaveBeenCalled();
     });
   });

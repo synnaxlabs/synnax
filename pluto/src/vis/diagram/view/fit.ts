@@ -26,17 +26,22 @@ export interface FitOptions extends diagram.FitViewOptions {
 }
 
 /**
- * @returns a function that tells whether the diagram still shows the view that the last
- * fit of all its contents made, so nobody has panned or zoomed since.
+ * @returns a function that tells whether the diagram changed size since the last fit of
+ * all its contents and still shows the view of that fit, so nobody has panned or zoomed.
  */
-export const useIsFitted = (): (() => boolean) => {
+export const useIsFitStale = (): (() => boolean) => {
   const fittedRef = useFittedContext();
-  const { getViewport } = useReactFlow();
+  const { viewportStore } = useReactFlowStoreApi();
   return () => {
     if (fittedRef?.current == null) return false;
-    const { x, y, zoom } = getViewport();
     const { current } = fittedRef;
-    return x === current.x && y === current.y && zoom === current.zoom;
+    const {
+      width,
+      height,
+      transform: [x, y, zoom],
+    } = viewportStore.getState();
+    if (x !== current.x || y !== current.y || zoom !== current.zoom) return false;
+    return width !== current.width || height !== current.height;
   };
 };
 
@@ -75,7 +80,8 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
       Math.min(options?.maxZoom ?? maxZoom, maxZoom),
       options?.padding ?? "4.5%",
     );
-    if (fittedRef != null && options?.selected !== true) fittedRef.current = viewport;
+    if (fittedRef != null && options?.selected !== true)
+      fittedRef.current = { ...viewport, width, height };
     void setViewport(viewport, options);
     return true;
   };

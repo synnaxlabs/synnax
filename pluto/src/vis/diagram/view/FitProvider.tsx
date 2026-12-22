@@ -16,8 +16,14 @@ import {
   useRef,
 } from "react";
 
+/** The view that a fit made, and the size of the diagram that it fits. */
+export interface Fitted extends Viewport {
+  width: number;
+  height: number;
+}
+
 const [FittedContext, useFittedContext] =
-  context.create<RefObject<Viewport | null> | null>({
+  context.create<RefObject<Fitted | null> | null>({
     defaultValue: null,
     displayName: "Diagram.View.Fitted",
   });
@@ -26,6 +32,6 @@ export { useFittedContext };
 
 /** Shares the view that the last whole fit made between the hooks of one diagram. */
 export const FitProvider = ({ children }: PropsWithChildren): ReactElement => {
-  const fittedRef = useRef<Viewport | null>(null);
+  const fittedRef = useRef<Fitted | null>(null);
   return <FittedContext value={fittedRef}>{children}</FittedContext>;
 };

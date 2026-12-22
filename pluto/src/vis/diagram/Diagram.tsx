@@ -459,12 +459,21 @@ export const create = ({
     useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
-    const isFitted = View.useIsFitted();
+    const isFitStale = View.useIsFitStale();
+    // Edit mode keeps the view, so opening a toolbar does not move the symbols.
+    const fitIfStale = (): void => {
+      if (!editable && isFitStale()) fitView(fitViewOptions);
+    };
     const debouncedFitView = useDebouncedCallback(
-      (args: diagram.FitViewOptions) => fitView(args),
+      () => {
+        if (fitViewOnResize) fitView(fitViewOptions);
+        else fitIfStale();
+      },
       FIT_VIEW_DEBOUNCE,
-      [fitView],
+      [fitView, fitViewOnResize, fitViewOptions, fitIfStale],
     );
+    // The pane can change size in edit mode, as when a toolbar opens and stays open.
+    useEffect(fitIfStale, [editable]);
 
     // React Flow fits its view against the container it mounts into, so mounting
     // against an unsized one (a tab whose content is not currently hosted in the DOM)
@@ -472,9 +481,7 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      // An editor keeps the zoom, so opening a toolbar does not move the symbols.
-      if (fitViewOnResize || (!editable && isFitted()))
-        debouncedFitView(fitViewOptions);
+      debouncedFitView();
       setState((prev) => ({ ...prev, region }));
     });
 
