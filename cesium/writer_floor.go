@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -103,9 +104,10 @@ func (w *logWriter) setFloor(gained []ChannelKey) {
 // zero unless it wrote every data key of w.
 func (w *logWriter) gainedEnd(gained []ChannelKey) telem.TimeStamp {
 	var from state.Gain
+	keys := set.New(gained...)
 	for _, lk := range w.keys {
 		k := lk.ch.Key
-		if !slices.Contains(gained, k) {
+		if !keys.Contains(k) {
 			// A takeover across two clocks leaves w the clock that it had.
 			if k == w.clock {
 				continue

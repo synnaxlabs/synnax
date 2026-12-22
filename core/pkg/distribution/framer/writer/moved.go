@@ -32,16 +32,18 @@ type MovedSamples struct {
 
 // addMoved adds each count of more to the count of its channel in moved.
 func addMoved(moved, more []MovedSamples) []MovedSamples {
-next:
+	at := make(map[channel.Key]int, len(moved)+len(more))
+	for i, m := range moved {
+		at[m.Key] = i
+	}
 	for _, m := range more {
-		for i := range moved {
-			if moved[i].Key == m.Key {
-				moved[i].Count += m.Count
-				moved[i].Largest = max(moved[i].Largest, m.Largest)
-				continue next
-			}
+		i, ok := at[m.Key]
+		if !ok {
+			at[m.Key], moved = len(moved), append(moved, m)
+			continue
 		}
-		moved = append(moved, m)
+		moved[i].Count += m.Count
+		moved[i].Largest = max(moved[i].Largest, m.Largest)
 	}
 	return moved
 }

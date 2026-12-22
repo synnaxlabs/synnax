@@ -190,6 +190,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// listed holds each key of cfg.Keys. types also holds the keys that w only carries
+	// after a move of a whole clock.
+	listed set.Set[uint32]
 	// last holds the last pointer of the segment of each key that w sealed last. A
 	// commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
@@ -279,6 +282,7 @@ func (s *State) requestOpen(
 		cfg:       cfg,
 		done:      make(chan error, 1),
 		types:     make(map[uint32]uint8, len(cfg.Keys)),
+		listed:    make(set.Set[uint32], len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
 	}
 	if !checkOnly {
@@ -288,6 +292,7 @@ func (s *State) requestOpen(
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
+		w.listed.Add(k.Key)
 	}
 	for {
 		r := &openRequest{w: w, checkOnly: checkOnly}
@@ -2061,6 +2066,7 @@ func passClaim(w, to *Writer, key uint32) {
 			Key:      key,
 			DataType: to.types[key],
 		})
+		to.listed.Add(key)
 	}
 	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
 	to.claims[key] = c
@@ -2095,10 +2101,7 @@ func (w *Writer) Gained(key uint32) Gain { return w.gained[key] }
 // lists returns true when the config of w holds key. A writer also claims a key that it
 // does not list after a move of a whole clock.
 func (w *Writer) lists(key uint32) bool {
-	return slices.ContainsFunc(
-		w.cfg.Keys,
-		func(k WriterKey) bool { return k.Key == key },
-	)
+	return w.listed.Contains(key)
 }
 
 // HandTo moves the claim of w on each of keys, and the open segment that w holds for
@@ -2435,6 +2438,7 @@ func (s *State) takeClock(
 	ch.claims = append(ch.claims, c)
 	w.types[w.cfg.Clock] = dataType
 	w.cfg.Keys = append(w.cfg.Keys, WriterKey{Key: w.cfg.Clock, DataType: dataType})
+	w.listed.Add(w.cfg.Clock)
 	s.takeOverKey(w, w.cfg.Clock, dataType, first)
 	s.storeKeysIfChanged()
 	return nil, nil

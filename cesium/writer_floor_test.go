@@ -365,6 +365,35 @@ var _ = Describe(
 			Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
 		})
 
+		DescribeTable(
+			"Should move samples past the last live writer when a replay closed after it",
+			func(ctx SpecContext, replayed []telem.TimeStamp) {
+				ahead, behind := openAt(
+					ctx,
+					0,
+					clock,
+					data,
+				), openAt(
+					ctx,
+					0,
+					clock,
+					data,
+				)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				replay := openBounded(ctx, clock, data)
+				put(ctx, replay, clock, replayed, data)
+				Expect(replay.Close(ctx)).To(Succeed())
+				put(ctx, behind, clock, at(8*s), data)
+				want := append(at(7*s, 10*s, 10*s+1), replayed...)
+				slices.Sort(want)
+				Expect(stampsOf(ctx, clock)).To(Equal(want))
+				Expect(behind.Close(ctx)).To(Succeed())
+			},
+			Entry("before the samples of that writer", at(2*s, 3*s)),
+			Entry("after the samples of that writer", at(20*s, 30*s)),
+		)
+
 		It(
 			"Should store a sample in a gap at its own stamp when it also writes a "+
 				"channel that the last writer did not",

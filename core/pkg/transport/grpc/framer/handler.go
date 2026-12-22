@@ -149,13 +149,13 @@ func (frameWriterResponseTranslator) Forward(
 	_ context.Context,
 	msg framer.WriterResponse,
 ) (*WriterResponse, error) {
-	var moved []*MovedSamples
-	for _, m := range msg.Moved {
-		moved = append(moved, &MovedSamples{
+	moved := make([]*MovedSamples, len(msg.Moved))
+	for i, m := range msg.Moved {
+		moved[i] = &MovedSamples{
 			Key:     uint32(m.Key),
 			Count:   m.Count,
 			Largest: int64(m.Largest),
-		})
+		}
 	}
 	return &WriterResponse{
 		Command:      int32(msg.Command),

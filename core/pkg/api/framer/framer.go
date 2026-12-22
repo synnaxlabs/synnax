@@ -1232,9 +1232,9 @@ func (s *Service) translateWriterResponse(
 	subject resource.ID,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
-	var moved []MovedSamples
-	for _, m := range res.Moved {
-		moved = append(moved, MovedSamples(m))
+	moved := make([]MovedSamples, len(res.Moved))
+	for i, m := range res.Moved {
+		moved[i] = MovedSamples(m)
 	}
 	return WriterResponse{
 		Command:    res.Command,
