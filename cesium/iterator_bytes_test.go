@@ -333,6 +333,26 @@ var _ = Describe("Chunks of a variable type", func() {
 		Expect(db.Read(ctx, last, text)).Error().To(MatchError(place.ErrCorrupt))
 	})
 
+	It("Should fail and return no other sample when a trailer counts wrong, with no "+
+		"read checks", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(ctx, fs)
+		stamps := make([]telem.TimeStamp, 3_000)
+		values := make([]string, len(stamps))
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i + 1)
+			values[i] = fmt.Sprintf("%096d", i)
+		}
+		store(ctx, db, idx, text, telem.NewSeries(values), stamps...)
+		// Each block holds 655.36 samples, so sample 2,200 starts in block 3.
+		at := (2_201 * second).SpanRange(telem.Second)
+		Expect(textsOf(MustSucceed(db.Read(ctx, at, text)))).
+			To(Equal(values[2_200:2_201]))
+		// The first byte of the trailer of block 1 is the low byte of first_pos.
+		flip(fs, text, (65_536+16)+65_536)
+		Expect(db.Read(ctx, at, text)).Error().To(MatchError(place.ErrCorrupt))
+	})
+
 	DescribeTable(
 		"Should end the chunks of a clock together after a text channel moved off it",
 		func(ctx SpecContext, prev bool) {

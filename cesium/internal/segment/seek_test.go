@@ -52,6 +52,18 @@ var _ = Describe("Seek", func() {
 				}
 			}
 
+			// change sets field off (0 first_pos, 4 first_off) of the trailer of full
+			// block b to v, and makes the checksum of the trailer pass.
+			change := func(b, off int64, v uint32) {
+				GinkgoHelper()
+				at := varCfg.FileOffset((b+1)*segment.BlockSize) - 16
+				t := make([]byte, 12)
+				MustSucceed(h.ReadAt(t, at))
+				binary.LittleEndian.PutUint32(t[off:], v)
+				t = binary.LittleEndian.AppendUint32(t, placeAt(varCfg, at).Sum(t))
+				Expect(h.WriteAt(t, at)).To(Equal(16))
+			}
+
 			// sampled returns the positions to seek: each position that starts in block
 			// 0, block 1, or the tail block, the first and last start of each other
 			// block, and every 7th position. The full sweep returns every position.
@@ -213,11 +225,7 @@ var _ = Describe("Seek", func() {
 				"Should refuse a trailer that counts more samples than the segment",
 				func() {
 					stream, _ := write(repeat(1000, 200)...)
-					at := varCfg.FileOffset(2 * segment.BlockSize)
-					Expect(
-						h.WriteAt(binary.LittleEndian.AppendUint32(nil, 9999), at-16),
-					).
-						To(Equal(4))
+					change(1, 0, 9999)
 					Expect(
 						committed(stream).SeekFrom(
 							unchecked,
@@ -240,9 +248,7 @@ var _ = Describe("Seek", func() {
 					"the block of the first sample",
 				func() {
 					stream, starts := write(repeat(1000, 400)...)
-					at := varCfg.FileOffset(5*segment.BlockSize) - 16
-					Expect(h.WriteAt(binary.LittleEndian.AppendUint32(nil, 1), at)).
-						To(Equal(4))
+					change(4, 0, 1)
 					Expect(committed(stream).CountWithin(
 						unchecked,
 						h,
@@ -284,10 +290,7 @@ var _ = Describe("Seek", func() {
 				func(changes []trailer, msg string) {
 					stream, starts := write(repeat(segment.BlockSize/2-4, 200)...)
 					for _, c := range changes {
-						at := varCfg.FileOffset((c.b+1)*segment.BlockSize) - 16 + c.off
-						Expect(
-							h.WriteAt(binary.LittleEndian.AppendUint32(nil, c.v), at),
-						).To(Equal(4))
+						change(c.b, c.off, c.v)
 					}
 					Expect(
 						committed(stream).SeekFrom(
@@ -337,25 +340,26 @@ var _ = Describe("Seek", func() {
 
 			// The walk from sample 0 ends at sample 2, the first start of block 1, so
 			// the seek reads the trailer of block 1 first.
-			It("Should read a trailer that fails its check once again", func() {
-				stream, starts := write(repeat(segment.BlockSize/2-4, 20)...)
-				at := varCfg.FileOffset(2*segment.BlockSize) - 16
-				bad := &flipReader{ReaderAt: h, at: at, left: 1}
-				Expect(committed(stream).SeekFrom(
-					segment.NewReader(nil),
-					bad,
-					make([]byte, 16),
-					0,
-					15,
-				)).To(Equal(starts[15]))
-			})
+			DescribeTable("Should read a trailer that fails its check once again",
+				func(rd *segment.Reader) {
+					stream, starts := write(repeat(segment.BlockSize/2-4, 20)...)
+					at := varCfg.FileOffset(2*segment.BlockSize) - 16
+					bad := &flipReader{ReaderAt: h, at: at, left: 1}
+					Expect(
+						committed(stream).SeekFrom(rd, bad, make([]byte, 16), 0, 15),
+					).
+						To(Equal(starts[15]))
+				},
+				Entry("with checked blocks", segment.NewReader(nil)),
+				Entry("with no checks of blocks", unchecked),
+			)
 
-			It("Should refuse a trailer that fails its check on two reads", func() {
+			refuseTwice := func(rd *segment.Reader) {
 				stream, _ := write(repeat(segment.BlockSize/2-4, 20)...)
 				at := varCfg.FileOffset(2*segment.BlockSize) - 16
 				bad := &flipReader{ReaderAt: h, at: at, left: -1}
 				Expect(committed(stream).SeekFrom(
-					segment.NewReader(nil),
+					rd,
 					bad,
 					make([]byte, 16),
 					0,
@@ -368,7 +372,12 @@ var _ = Describe("Seek", func() {
 					)),
 				))
 				Expect(bad.reads).To(Equal(2))
-			})
+			}
+			DescribeTable("Should refuse a trailer that fails its check on two reads",
+				refuseTwice,
+				Entry("with checked blocks", segment.NewReader(nil)),
+				Entry("with no checks of blocks", unchecked),
+			)
 
 			It("Should refuse a sample length in a block that fails its check", func() {
 				stream, _ := write(5, 5, 5)

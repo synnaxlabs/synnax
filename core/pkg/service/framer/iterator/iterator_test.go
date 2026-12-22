@@ -3236,6 +3236,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					want []float32
 				)
 				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
 					index := &channel.Channel{
 						Name:     "chunk_text_time",
 						DataType: telem.TimestampT,
