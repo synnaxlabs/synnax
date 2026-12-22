@@ -957,8 +957,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 			kept = p.keep.Contains(m.Channel.Key())
 		)
 		if m.from > p.pass.from {
-			// The cut comes first: a held clock can also hold the stamps of the
-			// primary.
+			// Cut first: a held clock can also hold the stamps of the primary.
 			_, in = split(fr, m.from)
 			if len(m.held) > 0 {
 				in = in.ExcludeKeys(m.held.Slice()).Extend(fr.KeepKeys(m.held))
@@ -997,8 +996,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 // channel has one. A calculation takes one series of each input per cycle, so its join
 // must not pass the stamps of a second series before that series arrives. A calculation
 // writes its time under the clock of its primary, so fr can hold the same stamps of a
-// clock twice. A copy starts no earlier than the series it copies, so it moves no
-// split.
+// clock twice. A copy starts no earlier than the original, so it moves no split.
 func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	next = telem.TimeStampMax
 	// ends holds the last stamp of the first series of each channel.

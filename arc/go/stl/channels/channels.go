@@ -221,8 +221,7 @@ type source struct {
 	markClock uint32
 	// stretches holds the highest end alignment that the source took or dropped in each
 	// stretch of a bound clock. A calculation can write the stamps of an earlier
-	// stretch
-	// under its clock again, and the mark holds only the current stretch.
+	// stretch under its clock again, and the mark holds only the current stretch.
 	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
