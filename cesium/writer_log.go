@@ -45,6 +45,8 @@ type logWriter struct {
 	clock ChannelKey
 	keys  []*logKey
 	byKey map[ChannelKey]*logKey
+	// closed is true once a Close of the Writer closed w.
+	closed bool
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
 	// streamed is true when Write returns the stamps of the samples that the writer
