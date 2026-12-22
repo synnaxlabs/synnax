@@ -311,6 +311,26 @@ public:
     }
 };
 
+/// @brief opens writers that drop each frame, so a benchmark measures only the code in
+/// front of the Core.
+class NullWriterFactory final : public pipeline::WriterFactory {
+    class Writer final : public pipeline::Writer {
+    public:
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::NIL;
+        }
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(), x::errors::NIL};
+    }
+};
+
 class WriterFactory final : public pipeline::WriterFactory {
     std::mutex mu;
     std::shared_ptr<WriterStream> last_stream;
