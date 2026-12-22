@@ -231,6 +231,8 @@ func (c *column) value(a telem.Alignment) *ingestv1.IngestWithConfigDataChannelV
 		return stringValue(string(c.variable[i]))
 	case telem.BytesT:
 		return bytesValue(c.variable[i])
+	case telem.VideoT:
+		fallthrough
 	default:
 		panic("unknown data type " + string(s.DataType))
 	}

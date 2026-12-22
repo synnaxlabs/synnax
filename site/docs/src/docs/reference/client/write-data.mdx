@@ -258,9 +258,9 @@ await writer.write(
 ```
 
 An array holds many samples, one for each item. An object that you write to a `json`
-channel is one sample, and so is a `Uint8Array` that you write to a `bytes` channel. To
-write one `json` sample that is an array, wrap it in a list. A `json` value that `at` or
-`latest` returns can be an array, so write it back as `[value]`.
+channel is one sample, and so is a `Uint8Array` that you write to a `bytes` or `video`
+channel. To write one `json` sample that is an array, wrap it in a list. A `json` value
+that `at` or `latest` returns can be an array, so write it back as `[value]`.
 
 In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
 Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the

@@ -350,7 +350,7 @@ func signed(dt telem.DataType) bool {
 		return true
 	case telem.Uint8T, telem.Uint16T, telem.Uint32T, telem.Uint64T, telem.Float32T,
 		telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT:
+		telem.JSONT, telem.VideoT:
 		fallthrough
 	default:
 		return false
@@ -363,7 +363,7 @@ func integral(dt telem.DataType) bool {
 		telem.Uint16T, telem.Uint32T, telem.Uint64T, telem.TimestampT:
 		return true
 	case telem.Float32T, telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT,
-		telem.BytesT, telem.JSONT:
+		telem.BytesT, telem.JSONT, telem.VideoT:
 		fallthrough
 	default:
 		return false
