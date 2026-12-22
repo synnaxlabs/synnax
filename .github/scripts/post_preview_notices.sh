@@ -12,7 +12,8 @@
 # Reads the notices of removed previews from the preview host INSTANCE, writes each one
 # into its pull request's preview comment, then deletes the notices it handled from the
 # host. A comment updated after the removal is from a newer deploy, so it stays. A
-# notice that fails to post stays on the host for the next run.
+# notice that fails to post stays on the host for the next run. When the host is too busy
+# to answer in time, this warns and passes, because the next run posts the same notices.
 
 set -euo pipefail
 
@@ -22,11 +23,26 @@ marker="<!-- Sticky Pull Request Commentpreview -->"
 issues="repos/$GITHUB_REPOSITORY/issues"
 dir=$(dirname "${BASH_SOURCE[0]}")
 
+# Runs the preview command $1 on the host and sets output to what it prints.
+run_on_host() {
+    local code=0
+    output=$(COMMAND="/usr/local/bin/preview $1" "$dir/run_preview_command.sh") \
+        || code=$?
+    if ((code == 0)); then return; fi
+    echo "$output"
+    # The host never finished the command, so it is behind a queue of deploys.
+    if grep -qE '^Status: (Pending|InProgress|Delayed)$' <<< "$output"; then
+        echo "::warning::The preview host is busy, so the next run posts the notices."
+        exit 0
+    fi
+    exit "$code"
+}
+
 # SSM prints standard output, a tab, then standard error, so only the first field of
 # each line can be a notice.
 # A notice the run misses stays for the next run, so it waits less than a deploy.
 export WAIT_SECONDS=300
-output=$(COMMAND="/usr/local/bin/preview notices" "$dir/run_preview_command.sh")
+run_on_host notices
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 notices=$(cut -f1 <<< "$output" | grep -E "^[0-9]+ $time (evicted [0-9]+|expired)$" \
     || true)
@@ -53,5 +69,5 @@ while read -r pr at reason by <&3; do
 done 3<<< "$notices"
 
 if ((${#handled[@]})); then
-    COMMAND="/usr/local/bin/preview ack ${handled[*]}" "$dir/run_preview_command.sh"
+    run_on_host "ack ${handled[*]}"
 fi
