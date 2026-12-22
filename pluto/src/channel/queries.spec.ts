@@ -1141,6 +1141,41 @@ describe("queries", () => {
       expect(requestsTo(send, "/channel/dispatch")).toHaveLength(0);
     });
 
+    describe("an expression that the Core refuses", () => {
+      const refuse = async (key: channel.Key | null) => {
+        const { result } = await renderHookSuspended(
+          () => Channel.useCalculatedForm({ query: key == null ? null : { key } }),
+          { wrapper },
+        );
+        // The field that shows the expression.
+        act(() => {
+          result.current.form.addFocusHandler(cpath.expression, () => {});
+        });
+        const missing = id.create();
+        act(() => {
+          if (key == null) result.current.form.set(cpath.name, id.create());
+          result.current.form.set(cpath.expression, `return ${missing} * 3`);
+        });
+        await act(async () => expect(await result.current.saveAsync()).toBe(false));
+        const { status } = result.current.form.get(cpath.expression);
+        expect(status.variant).toEqual("error");
+        expect(status.message).toMatch(new RegExp(`^Undefined symbol: ${missing}`));
+        expect(result.current.variant).toEqual("success");
+      };
+
+      it("should show the compile error of a create at its field", async () => {
+        await refuse(null);
+      });
+
+      it("should show the compile error of an edit at its field", async () => {
+        const calc = await client.calculations.create({
+          name: id.create(),
+          expression: "return 2",
+        });
+        await refuse(calc.output);
+      });
+    });
+
     it("should report a refused create as a failed create", async () => {
       const reader = await createTestClientWithPolicy(client, {
         name: id.create(),
