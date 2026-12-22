@@ -790,7 +790,7 @@ describe("AnalogWrite stored channels", () => {
       ),
     );
     await clickFailedDeploy(container);
-    await screen.findByText(new RegExp(`a channel named '${taken}' already exists`));
+    await screen.findByText(new RegExp(`a channel named ${taken} already exists`));
     unmount();
   };
 

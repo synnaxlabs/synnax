@@ -1785,7 +1785,7 @@ describe("AnalogRead stored channels", () => {
       channels: ports.map((port) => createChannel("ai_voltage", port, { device })),
     });
     await clickFailedDeploy(container);
-    await screen.findByText(new RegExp(`a channel named '${taken}' already exists`));
+    await screen.findByText(new RegExp(`a channel named ${taken} already exists`));
     unmount();
   };
 
