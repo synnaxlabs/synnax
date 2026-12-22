@@ -451,6 +451,48 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("with the slow input as the primary", "chunks_slow_primary", true),
 		)
 
+		DescribeTable("Should give every value of a join on a primary with gaps",
+			func(ctx SpecContext, prefix string, nested bool) {
+				var primary []float64
+				fast, index := create(ctx, prefix+"_fast", span(1, 4), seconds)
+				primary = append(primary, span(1, 4)...)
+				for _, start := range []float64{11, 21, 31} {
+					write(ctx, index, fast, span(start, start+3), seconds)
+					primary = append(primary, span(start, start+3)...)
+				}
+				create(ctx, prefix+"_slow", []float64{0.5, 10.5, 20.5, 30.5}, tens)
+				double := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_double",
+					Expression: "return " + prefix + "_fast * 2",
+				}))
+				calc := calctestutil.Calculation{
+					Name:       prefix,
+					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					Primary:    new(fast.Key()),
+				}
+				scale := float32(1)
+				if nested {
+					calc.Expression = "return " + prefix + "_double + " + prefix + "_slow"
+					calc.Primary, scale = new(double.Key()), 2
+				}
+				joined := MustSucceed(creator.Create(ctx, calc))
+				got := read(ctx, iterator.Config{
+					Keys: []channel.Key{double.Key(), joined.Key()},
+				}, telem.TimeSpanMax)
+				doubled := make([]float32, len(primary))
+				want := make([]float32, len(primary))
+				for i, s := range primary {
+					held := 10*float64(int(s)/10) + 0.5
+					doubled[i] = float32(2 * s)
+					want[i] = scale*float32(s) + float32(10*held)
+				}
+				Expect(values(got[double.Key()])).To(Equal(doubled))
+				Expect(values(got[joined.Key()])).To(Equal(want))
+			},
+			Entry("beside another calculation of the primary", "gaps_beside", false),
+			Entry("that is a calculation", "gaps_nested", true),
+		)
+
 		It("Should give the latest value at the primary's last stamp", func(
 			ctx SpecContext,
 		) {
