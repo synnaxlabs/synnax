@@ -172,7 +172,8 @@ type WriterConfig struct {
 	// Types sets the data type of each key that the writer writes, its clock and
 	// the index of each group included. A key missing from Types is a validation
 	// error that names the key, and keys that the writer does not write are ignored.
-	// A key that holds segments of another type refuses the open.
+	// A key may hold segments of another type: the writer starts a new segment in the
+	// type that Types gives, and older segments keep their stored type.
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType
