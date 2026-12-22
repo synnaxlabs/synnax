@@ -25,11 +25,10 @@ export const isScanDisabled = (
 ): boolean => {
   if (r != null && Rack.isReady(r)) {
     if (stat?.details.running === true) return false;
-    // The Core gives a task that was never deployed a disabled status with no hash. A
-    // warning that a start was lost can cover the disabled status of the Driver.
-    const deployed = stat != null && stat.details.configHash !== "";
-    if (deployed && (stat.variant === "disabled" || stat.variant === "warning"))
-      return true;
+    // A warning that a start was lost can cover the disabled status of the Driver.
+    if (stat?.variant === "warning") return true;
+    // The Core gives a task that was never deployed a disabled status with no hash.
+    if (stat?.variant === "disabled" && stat.details.configHash !== "") return true;
   }
   return scanDisabledZ.safeParse(config).data?.disabled === true;
 };
