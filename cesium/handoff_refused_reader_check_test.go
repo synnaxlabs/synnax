@@ -59,7 +59,7 @@ var _ = Describe(
 				ctx SpecContext,
 				opens string,
 			) {
-				db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+				db = mustOpenDBOnFS(ctx, xfs.NewMem())
 				types := testutil.Types(
 					testutil.Channel{
 						Key:      clock,

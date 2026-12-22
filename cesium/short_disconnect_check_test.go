@@ -139,15 +139,9 @@ var _ = Describe("Check: the samples of a short disconnect", func() {
 		expectStored(ctx, want)
 	}
 	layouts := []TableEntry{
-		Entry("on the old layout, with room in the file of the clock"),
-		Entry("on the old layout, with a full file of the clock",
-			cesium.WithFileSizeCap(24*telem.Byte),
-		),
-		Entry("on the pointer log, with room in the file of the clock",
-			cesium.WithPointerLog(),
-		),
+		Entry("on the pointer log, with room in the file of the clock"),
 		Entry("on the pointer log, with a full file of the clock",
-			cesium.WithPointerLog(), cesium.WithFileSizeCap(24*telem.Byte),
+			cesium.WithFileSizeCap(24*telem.Byte),
 		),
 	}
 

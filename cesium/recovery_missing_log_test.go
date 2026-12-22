@@ -56,7 +56,6 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		}
 		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...)

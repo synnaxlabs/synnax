@@ -40,7 +40,6 @@ var _ = Describe("Check: the telemetry directory of a database after the Core ma
 		Expect(os.RemoveAll(ts)).To(Succeed())
 		Expect(os.Rename(ts+".first", ts)).To(Succeed())
 
-		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(markedBy(cesium.ErrIdentity))
 	})
 })

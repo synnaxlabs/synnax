@@ -1272,6 +1272,10 @@ func (e *engine) orphansOf(
 	return copies, nil
 }
 
+// deletedDirInfix marks a channel directory that a delete of an older Core renamed and
+// that waits for removal.
+const deletedDirInfix = "-DELETE-"
+
 // truncatedTmpSuffix is the suffix of the copy of the bytes that an old truncate cuts,
 // which it renames once whole. The data file still holds those bytes.
 const truncatedTmpSuffix = ".truncated.tmp"

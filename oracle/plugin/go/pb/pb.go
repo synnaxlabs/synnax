@@ -755,7 +755,7 @@ func (p *Plugin) processStructForTranslation(
 	}
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
-		fieldData := p.processFieldForTranslation(field, data, s)
+		fieldData := p.processFieldForTranslation(field, data)
 		switch {
 		case fieldData.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fieldData)
@@ -772,7 +772,6 @@ func (p *Plugin) processStructForTranslation(
 func (p *Plugin) processFieldForTranslation(
 	field resolution.Field,
 	data *templateData,
-	parentStruct resolution.Type,
 ) fieldTranslatorData {
 	goName := naming.GetFieldName(field)
 	pbName := protocGoName(field.Name)
@@ -785,7 +784,6 @@ func (p *Plugin) processFieldForTranslation(
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
 		field,
 		data,
-		parentStruct,
 	)
 
 	fd := fieldTranslatorData{
@@ -1105,6 +1103,20 @@ func (p *Plugin) buildMapElementConversion(
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
 	switch resolved.Form.(type) {
+	case resolution.EnumForm:
+		goValType, ok := p.qualifiedDistinctGoName(resolved, data)
+		if !ok {
+			return nil
+		}
+		pbName := p.enumPBName(resolved, data)
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+			PBMapType:         fmt.Sprintf("map[%s]%s", keyType, pbName),
+			ForwardValueExpr:  pbName + "ToPB(v)",
+			BackwardValueExpr: pbName + "FromPB(v)",
+			ForwardHasError:   true,
+			BackwardHasError:  true,
+		}
 	case resolution.UnionForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolveUnionTranslatorName(resolved, data)
@@ -1275,7 +1287,7 @@ func (p *Plugin) processGenericStructForTranslation(
 	}
 
 	for _, field := range resolution.UnifiedFields(s, data.table) {
-		fieldData, isTypeParam := p.processGenericFieldForTranslation(field, data, s)
+		fieldData, isTypeParam := p.processGenericFieldForTranslation(field, data)
 		switch {
 		case isTypeParam:
 			translator.TypeParamFields = append(translator.TypeParamFields, fieldData)
@@ -1294,7 +1306,6 @@ func (p *Plugin) processGenericStructForTranslation(
 func (p *Plugin) processGenericFieldForTranslation(
 	field resolution.Field,
 	data *templateData,
-	parentStruct resolution.Type,
 ) (fieldTranslatorData, bool) {
 	goName := naming.GetFieldName(field)
 	pbName := protocGoName(field.Name)
@@ -1306,7 +1317,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 		if typeRef.TypeParam.HasDefault() {
 			resolved := field
 			resolved.Type = *typeRef.TypeParam.Default
-			return p.processFieldForTranslation(resolved, data, parentStruct), false
+			return p.processFieldForTranslation(resolved, data), false
 		}
 		return typeParamField(goName, pbName, typeRef.TypeParam.Name, isOptional)
 	}
@@ -1314,7 +1325,6 @@ func (p *Plugin) processGenericFieldForTranslation(
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
 		field,
 		data,
-		parentStruct,
 	)
 	isOptionalStruct := isOptional &&
 		isMessageType(typeRef, data.table)
@@ -1536,7 +1546,6 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 func (p *Plugin) generateFieldConversion(
 	field resolution.Field,
 	data *templateData,
-	parentStruct resolution.Type,
 ) (forward, backward, backwardCast string, hasError, hasBackwardError bool) {
 	typeRef := dealiasPrimitive(field.Type, data.table)
 	goFieldName := "r." + naming.GetFieldName(field)
@@ -1555,24 +1564,6 @@ func (p *Plugin) generateFieldConversion(
 	if arrays.IsArray(typeRef, data.table) {
 		f, b, e, be := p.generateArrayConversion(field, data, goFieldName, pbFieldName)
 		return f, b, "", e, be
-	}
-
-	if hasKeyDomain(field) && resolution.IsPrimitive(typeRef.Name) &&
-		isNumericPrimitive(typeRef.Name) {
-		protoType := primitiveToProtoType(typeRef.Name)
-		keyPkgAlias := data.parentAlias
-		goOutput := output.GetPath(parentStruct, "go")
-		if goOutput != "" && goOutput != data.ParentGoPath {
-			keyPkgAlias = naming.DerivePackageName(goOutput)
-			data.AddInternal(keyPkgAlias, resolveGoImportPath(goOutput, data.repoRoot))
-		}
-		forward = fmt.Sprintf("%s(%s)", protoType, goFieldName)
-		if narrowPrimitive(typeRef.Name) {
-			return forward, narrowBackward(keyPkgAlias+".Key", pbFieldName, data),
-				"", false, true
-		}
-		return forward, fmt.Sprintf("%s.Key(%s)", keyPkgAlias, pbFieldName),
-			"", false, false
 	}
 
 	if resolution.IsPrimitive(typeRef.Name) {
@@ -1905,7 +1896,7 @@ func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 		PBTypeShort: inst.Name,
 	}
 	for _, field := range inst.Fields {
-		fd := p.processFieldForTranslation(field, data, inst.Generic)
+		fd := p.processFieldForTranslation(field, data)
 		switch {
 		case fd.IsOptional:
 			translator.OptionalFields = append(translator.OptionalFields, fd)
@@ -2616,10 +2607,6 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	if !ok {
 		return "", "", false
 	}
-	elemResolved, ok := elemType.Resolve(data.table)
-	if !ok {
-		return "", "", false
-	}
 	innerElem, ok := arrays.ElementType(elemType, data.table)
 	if !ok {
 		return "", "", false
@@ -2635,7 +2622,11 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	translatorPrefix, _ := p.resolvePBTranslatorInfo(innerElemResolved, data)
 	pluralName := p.structSliceName(innerElemResolved, data)
 
-	outerGoType := nestedOuterGoType(typeRef, elemResolved, data)
+	outerGoType := lo.Must(typemap.GoTypeRefName(
+		typeRef,
+		data.table,
+		func(t resolution.Type) (string, error) { return p.goTypeName(t, data), nil },
+	))
 
 	forward = fmt.Sprintf(`func() ([]*%s, error) {
 		result := make([]*%s, len(%s))
@@ -2662,23 +2653,6 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	}()`, outerGoType, outerGoType, pbField, pbField, translatorPrefix, pluralName)
 
 	return forward, backward, true
-}
-
-// nestedOuterGoType returns the Go type of a nested array field. A distinct named type
-// (e.g., Strata) uses its qualified Go name so the IIFE's make() and return types match
-// the field exactly. Otherwise it is []<elem-go-type>, which is assignable to an
-// unnamed outer slice field.
-func nestedOuterGoType(
-	typeRef resolution.TypeRef,
-	elemResolved resolution.Type,
-	data *templateData,
-) string {
-	if outerResolved, ok := typeRef.Resolve(data.table); ok {
-		if resolution.IsDistinct(typeRef, data.table) {
-			return data.parentAlias + "." + outerResolved.Name
-		}
-	}
-	return "[]" + data.parentAlias + "." + elemResolved.Name
 }
 
 func (p *Plugin) generateEnumTranslator(
@@ -2858,21 +2832,6 @@ func (p *Plugin) resolvePBTranslatorInfo(
 	}
 
 	return translatorPrefix, translatorStructName
-}
-
-func hasKeyDomain(field resolution.Field) bool {
-	_, hasKey := field.Domains["key"]
-	return hasKey
-}
-
-func isNumericPrimitive(primitive string) bool {
-	switch primitive {
-	case "uint8", "uint16", "uint32", "uint64",
-		"int8", "int16", "int32", "int64":
-		return true
-	default:
-		return false
-	}
 }
 
 func primitiveToProtoType(primitive string) string {

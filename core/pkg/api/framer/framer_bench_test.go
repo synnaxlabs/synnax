@@ -110,7 +110,6 @@ func createCalculatedChannels(
 		Calculation: layer.Calculation,
 	}
 	calcs := xtestutil.MustSucceed(creator.CreateMany(ctx, calculations))
-	calcs = append(calcs, xtestutil.MustSucceed(creator.Indexes(ctx, calcs))...)
 	return channel.KeysFromChannels(slices.Concat(bases, calcs))
 }
 

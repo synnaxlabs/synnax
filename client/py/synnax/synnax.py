@@ -71,6 +71,7 @@ from synnax import (
     tcp as tcp_,
     udp as udp_,
     user,
+    video,
     view,
     websocket as websocket_,
 )
@@ -629,6 +630,10 @@ class Synnax(framer.Client):
     @_Lazy
     def logs(self) -> log.Client:
         return log.Client(self._transport.unary)
+
+    @_Lazy
+    def videos(self) -> video.Client:
+        return video.Client(self._transport.unary)
 
     @_Lazy
     def schematics(self) -> schematic.Client:

@@ -78,7 +78,6 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					ctx,
 					"",
 					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
 					heldIdentity(fs),
 					cesium.WithClock(fake),
 					cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),

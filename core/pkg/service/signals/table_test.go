@@ -58,6 +58,7 @@ import (
 	tcpserverversions "github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions"
 	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
+	videoversions "github.com/synnaxlabs/synnax/pkg/service/video/versions"
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	websocketserverversions "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions"
 	"github.com/synnaxlabs/x/confluence"
@@ -312,6 +313,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[userversions.Key, userversions.User](),
 				"sy_user_set",
 				"sy_user_delete",
+			),
+			Entry(
+				"video.Video",
+				defaultChannelNames[videoversions.Key, videoversions.Video](),
+				"sy_video_set",
+				"sy_video_delete",
 			),
 			Entry(
 				"view.View",

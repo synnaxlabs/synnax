@@ -446,12 +446,12 @@ export class Latest {
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
-  // Keeps the stamps of writes only for a live channel with no clock.
+  // Keeps the stamps of writes only for a live channel with no clock. A calculated
+  // channel names no clock, so its series tell whether it has one.
   private setFound(p: channel.Payload): void {
     if (this.found) return;
     this.found = true;
-    if (!p.virtual || store.calculated(p) || p.isIndex || p.index !== 0)
-      this.stamps = null;
+    if (!p.virtual || p.isIndex || p.index !== 0) this.stamps = null;
   }
 
   // Returns the closed series and the leading buffer, oldest first.
@@ -639,7 +639,7 @@ export class Latest {
     for (const s of series) {
       const fresh = this.fresh(s);
       if (fresh == null) continue;
-      if (live) this.stamps?.record(fresh);
+      if (live && fresh.clock === 0) this.stamps?.record(fresh);
       this.unserved += fresh.length;
       this.appended += fresh.length;
       this.append(fresh);

@@ -48,7 +48,6 @@ var _ = Describe("Progressions on the pointer log", func() {
 		GinkgoHelper()
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			heldIdentity(fs),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 			cesium.WithErrorHandler(func(err error) {

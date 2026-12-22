@@ -132,18 +132,42 @@ var _ = Describe("Old API breaker d", func() {
 		)
 	}
 
-	Describe("Index of a calculated channel", func() {
-		It("Should delete the index when the channel API deletes the channel", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := createOne(ctx, calculated(input))
-			Expect(ch.Index).ToNot(BeZero())
+	Describe("Clock of a calculated channel", func() {
+		// createTimed creates an index, a channel on it, and a calculated channel that
+		// reads that channel.
+		createTimed := func(ctx SpecContext) (index, input, ch apichannel.Channel) {
+			GinkgoHelper()
+			index = create(ctx, apichannel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			})
+			input = create(ctx, apichannel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Index:    index.Key,
+			})
+			ch = createOne(ctx, calculated(channel.Channel{Name: input.Name}))
+			return index, input, ch
+		}
+
+		It("Should make no index for the channel", func(ctx SpecContext) {
+			_, _, ch := createTimed(ctx)
+			Expect(ch.Index).To(BeZero())
+			Expect(MustSucceed(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(ch.Name+"_time")).
+				Exists(ctx, db))).To(BeFalse())
+		})
+
+		It("Should keep the input and its index when the channel API deletes the "+
+			"channel", func(ctx SpecContext) {
+			index, input, ch := createTimed(ctx)
 			Expect(deleteChannels(AuthedCtx(ctx, u), apichannel.DeleteRequest{
 				Keys: channel.Keys{ch.Key},
 			})).Error().To(Succeed())
 			Expect(exists(ctx, ch.Key)).To(BeFalse())
-			Expect(exists(ctx, ch.Index)).To(BeFalse())
+			Expect(exists(ctx, input.Key)).To(BeTrue())
+			Expect(exists(ctx, index.Key)).To(BeTrue())
 		})
 
 		It("Should let a folder go once its calculated channels are deleted", func(
@@ -163,18 +187,16 @@ var _ = Describe("Old API breaker d", func() {
 			})).To(Succeed())
 		})
 
-		It("Should move the index with the channel into a folder", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := createOne(ctx, calculated(input))
+		It("Should move only the channel into a folder", func(ctx SpecContext) {
+			index, input, ch := createTimed(ctx)
 			g := createChannelGroup(ctx, "Breaker d "+uuid.New().String())
 			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 				Key:     ch.Key,
 				Actions: []channel.Action{set("group", g.Key.String())},
 			})).Error().To(Succeed())
 			Expect(retrieveChannel(ctx, ch.Key).Group).To(Equal(&g.Key))
-			Expect(retrieveChannel(ctx, ch.Index).Group).To(Equal(&g.Key))
+			Expect(retrieveChannel(ctx, input.Key).Group).ToNot(Equal(&g.Key))
+			Expect(retrieveChannel(ctx, index.Key).Group).ToNot(Equal(&g.Key))
 		})
 	})
 

@@ -39,7 +39,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			return strings.Repeat(prefix, n%7) + strconv.Itoa(n)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db = mustOpenDBOnFS(ctx, xfs.NewMem())
 			idx, num = GenerateChannelKey(), GenerateChannelKey()
 			str = GenerateChannelKey()
 			keys = []cesium.ChannelKey{idx, num, str}

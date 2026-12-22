@@ -539,6 +539,20 @@ describe("folder impact dialog", () => {
       );
     });
 
+    it("should refuse a member whose name the parent holds before it lists a program to edit", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      await createChannel(parent, ch.name);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(folder)).toEqual([ch.key]);
+    });
+
     it("should list the records that show a moved channel in place of a deleted one", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
@@ -568,6 +582,21 @@ describe("folder impact dialog", () => {
       await renameRow(folder.name, name);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should refuse a taken name before it lists a program to edit", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const taken = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await renameRow(folder.name, taken.name);
+      await screen.findByText(
+        `A group named ${taken.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await nameOf(folder)).toBe(folder.name);
     });
 
     it("should edit a program that names a channel of the folder on Rename", async () => {
@@ -781,6 +810,54 @@ describe("folder impact dialog", () => {
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual([
         folder.key,
       ]);
+    });
+
+    it("should refuse a move onto a taken name before it lists a program to edit", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      await createChannel(to, ch.name);
+      const program = await createProgram(pathOf(top.name, from.name, ch.name));
+      await renderChannelTree(top);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(from)).toEqual([ch.key]);
+    });
+
+    it("should list only the edited program for a calculated channel, beside a channel of its name and _time", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const { output } = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: "return 1.0",
+        group: from.key,
+      });
+      const calc = await client.channels.retrieve(output);
+      const time = await createChannel(to, `${calc.name}_time`);
+      const program = await createProgram(pathOf(top.name, from.name, calc.name));
+      await renderChannelTree(top);
+      await openRow(from.name, calc.name);
+      dragOnto(getTreeRow(calc.name), getTreeRow(to.name));
+      const dialog = await findDialog(
+        `Move channel ${calc.name} to ${pathOf(top.name, to.name)}`,
+      );
+      await within(dialog).findByText(/^Moves the channel\./);
+      const edited = await findGroupOf("Text edited to the new path");
+      await within(edited).findByText(program.name);
+      expect(within(dialog).getAllByRole("region")).toEqual([edited]);
+      fireEvent.click(await findLastEnabledButton("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, to.name, calc.name)),
+        ),
+      );
+      expect((await channelKeysIn(to)).sort()).toEqual([calc.key, time.key].sort());
     });
 
     it("should note a rename by another viewer while the move dialog asks", async () => {
