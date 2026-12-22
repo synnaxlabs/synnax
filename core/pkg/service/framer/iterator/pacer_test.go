@@ -1073,7 +1073,7 @@ var _ = Describe("Pacer", Ordered, func() {
 						"late_error",
 						"f32(100 / i64(late_error_in))",
 						calculation.Operation{Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: new(4 * telem.Second)},
+							Duration: new(4 * telem.Second),
 						}},
 					)
 					dense := beside(ctx, "late_error")
@@ -1104,7 +1104,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					// goes further back than the others.
 					average := calculate(ctx, "walk_average", "walk_fast",
 						calculation.Operation{Variant: calculation.AvgOperation{
-							Window: calculation.Window{Duration: new(4 * telem.Second)},
+							Duration: new(4 * telem.Second),
 						}})
 					alone := func(key channel.Key) []float32 {
 						GinkgoHelper()
@@ -1211,9 +1211,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					Name:       name,
 					Expression: "return " + name + "_fast + " + name + "_slow",
 					Operations: []calculation.Operation{{
-						Variant: calculation.AvgOperation{Window: calculation.Window{
+						Variant: calculation.AvgOperation{
 							Duration: new(4 * telem.Second),
-						}},
+						},
 					}},
 				}))
 				// add checks each average of fr against its window, and returns its
@@ -2364,7 +2364,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, prefix+"_in", span(1, 20), seconds)
 				avg := []calculation.Operation{{
 					Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: new(4 * telem.Second)},
+						Duration: new(4 * telem.Second),
 					},
 				}}
 				doubled := calctestutil.Calculation{

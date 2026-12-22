@@ -653,9 +653,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
 			Name: "average", Expression: "return offset",
 			Operations: []calculation.Operation{{
-				Variant: calculation.AvgOperation{Window: calculation.Window{
+				Variant: calculation.AvgOperation{
 					Duration: new(telem.Minute),
-				}},
+				},
 			}},
 		}))
 		output := c.calculation(ctx, "use_out", "pressure + average")
