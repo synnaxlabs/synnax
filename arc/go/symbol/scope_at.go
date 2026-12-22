@@ -17,8 +17,7 @@ import (
 // ScopeAt returns the deepest scope under root whose source holds the position at line,
 // counted from 1, and col, counted in characters from 0, or root when none does. It
 // skips the members of an imported module, whose source is the module's text. In a
-// stage
-// or sequence that a variable declares, it returns a scope of the body, never the
+// stage or sequence that a variable declares, it returns a scope of the body, never the
 // variable.
 func ScopeAt(root *Symbol, line, col int) *Symbol {
 	if root == nil {
