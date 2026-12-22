@@ -474,6 +474,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"client-id":              "synnax",
 				"client-secret":          "secret",
 				"user-creation-disabled": true,
+				"pictures-disabled":      true,
 			}})
 			cfg := MustSucceed(
 				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
@@ -488,6 +489,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					ClientID:             "synnax",
 					ClientSecret:         "secret",
 					UserCreationDisabled: true,
+					PicturesDisabled:     true,
 				},
 			)))
 		})

@@ -166,7 +166,9 @@ class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
         if pinned is None:
             self.fail("The Driver did not pin the server certificate")
         expected = ssl.PEM_cert_to_DER_cert(read_server_certificate())
-        assert pinned == expected, "The Driver pinned another server certificate"
+        assert ssl.PEM_cert_to_DER_cert(pinned.pem) == expected, (
+            "The Driver pinned another server certificate"
+        )
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
