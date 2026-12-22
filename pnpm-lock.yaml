@@ -1687,9 +1687,30 @@ importers:
       '@synnaxlabs/vite-plugin':
         specifier: 'catalog:'
         version: link:../../configs/vite
+      '@synnaxlabs/x':
+        specifier: 'catalog:'
+        version: link:../../x/ts
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
+      hast-util-from-html:
+        specifier: 'catalog:'
+        version: 2.1.0
+      hast-util-to-mdast:
+        specifier: 'catalog:'
+        version: 10.1.4
+      mdast-util-gfm:
+        specifier: 'catalog:'
+        version: 3.1.0(supports-color@8.1.1)
+      mdast-util-to-markdown:
+        specifier: 'catalog:'
+        version: 2.2.6
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
       shiki:
         specifier: 'catalog:'
         version: 4.7.0
@@ -1697,6 +1718,9 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(prettier-plugin-astro@1.1.2(prettier@3.10.3))(prettier@3.10.3)(typescript@6.0.3)
+      '@astrojs/markdown-satteri':
+        specifier: 'catalog:'
+        version: 0.5.0
       '@synnaxlabs/eslint-config':
         specifier: 'catalog:'
         version: link:../../configs/eslint
@@ -1706,12 +1730,21 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../../configs/ts
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/hast':
+        specifier: 'catalog:'
+        version: 3.0.5
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1721,12 +1754,9 @@ importers:
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0
-      react:
+      satteri:
         specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
-        specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
+        version: 0.11.7
       stylelint:
         specifier: 'catalog:'
         version: 18.2.0
@@ -1772,15 +1802,6 @@ importers:
       hast-util-from-html:
         specifier: 'catalog:'
         version: 2.1.0
-      hast-util-to-mdast:
-        specifier: 'catalog:'
-        version: 10.1.4
-      mdast-util-gfm:
-        specifier: 'catalog:'
-        version: 3.1.0(supports-color@8.1.1)
-      mdast-util-to-markdown:
-        specifier: 'catalog:'
-        version: 2.2.6
       react:
         specifier: 'catalog:'
         version: 19.3.1

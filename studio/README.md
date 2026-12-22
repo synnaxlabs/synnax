@@ -73,10 +73,10 @@ to capture against a running core (9090 unless `--port` says otherwise).
 `videos.ts` is the production manifest: one entry per docs video, keyed by the id the
 docs site's Video component uses. The CDN serves `docs/<id>/<version>-light.mp4` and
 `docs/<id>/<version>-dark.mp4`, where `<version>` hashes the pair. Upload writes each
-version and size to `site/docs/src/components/media/videos.json`, where the Video
-component finds them. A new version never replaces a file that a docs site serves, so
-you can upload a video before the docs that use it ship. Commit `videos.json` with the
-docs change. Only an entry here can get a version, so every new docs video needs one.
+version and size to `site/common/src/media/videos.json`, where the Video component finds
+them. A new version never replaces a file that a docs site serves, so you can upload a
+video before the docs that use it ship. Commit `videos.json` with the docs change. Only
+an entry here can get a version, so every new docs video needs one.
 
 ```bash
 # use `pnpm run` for flagged invocations: the bare `pnpm <script>` shorthand
@@ -118,8 +118,8 @@ two themes disagree. Upload serves each still at
 and writes each still's size to `site/common/src/image/sizes.json`, which the sites read
 instead of fetching the image. Commit `sizes.json` with the docs change. A page or
 release hero is an entry made with `hero(id, script)` in `videos.ts`. It writes its
-regions to `site/docs/src/components/hero/stills/<id>.json`, where the docs `Hero`
-component finds the still by its id.
+regions to `site/common/src/hero/stills/<id>.json`, where the docs `Hero` component
+finds the still by its id.
 
 ## One-off production
 

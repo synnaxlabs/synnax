@@ -17,7 +17,7 @@ const hero = (id: string, script: string): manifest.Entry => ({
   id,
   script,
   dsf: 3,
-  stills: { regions: `../site/docs/src/components/hero/stills/${id}.json` },
+  stills: { regions: `../site/common/src/hero/stills/${id}.json` },
 });
 
 /**

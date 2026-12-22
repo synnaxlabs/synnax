@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { CDN } from "@synnaxlabs/site-common/media/cdn";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CDN } from "@/components/media/cdn";
 import { createFetcher } from "@/util/checks/fetch";
 
 const LINK = "https://example.com/page";

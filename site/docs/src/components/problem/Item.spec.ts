@@ -10,13 +10,13 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
+import { elements, hasClass, text } from "@synnaxlabs/site-common/testutil/hast";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Item from "@/components/problem/Item.astro";
-import { elements, hasClass, text } from "@/testutil/hast";
 
 interface Rendered {
   /** Every element with the class. */

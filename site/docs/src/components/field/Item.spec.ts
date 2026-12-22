@@ -10,13 +10,13 @@
 // @vitest-environment node
 
 import { tokens } from "@synnaxlabs/arc";
+import { elements, hasClass, text } from "@synnaxlabs/site-common/testutil/hast";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Item from "@/components/field/Item.astro";
-import { elements, hasClass, text } from "@/testutil/hast";
 
 interface Rendered {
   /** The first element with the class. Throws when there is none. */

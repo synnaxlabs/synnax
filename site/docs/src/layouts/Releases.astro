@@ -13,10 +13,10 @@ import { getCollection, render } from "astro:content";
 import { semver } from "@synnaxlabs/x";
 import { Divider } from "@synnaxlabs/lyra/divider";
 
-import OutlineBar from "@/components/nav/OutlineBar.astro";
+import OutlineBar from "@synnaxlabs/site-common/outline/OutlineBar.astro";
 import Root from "@/layouts/Root.astro";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import IndexHero from "@/components/hero/Index.astro";
+import IndexHero from "@synnaxlabs/site-common/hero/Index.astro";
 import ReleasesArtwork from "@/components/hero/ReleasesArtwork.astro";
 import { Releases as ReleasesComponents } from "@/components/releases";
 import { NOTES_PAGE, shippedOn } from "@/util/releaseNotes";

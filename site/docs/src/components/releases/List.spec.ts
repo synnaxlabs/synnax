@@ -9,13 +9,13 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import type { Element, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import { Releases as Components } from "@/components/releases";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 
 interface Entry {
   slug: string;

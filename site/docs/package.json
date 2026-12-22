@@ -32,9 +32,6 @@
     "@synnaxlabs/x": "catalog:",
     "astro": "catalog:",
     "hast-util-from-html": "catalog:",
-    "hast-util-to-mdast": "catalog:",
-    "mdast-util-gfm": "catalog:",
-    "mdast-util-to-markdown": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"

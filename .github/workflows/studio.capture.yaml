@@ -165,7 +165,7 @@ jobs:
           name: studio-videos
           path: |
             studio/out/videos/
-            site/docs/src/components/media/videos.json
+            site/common/src/media/videos.json
           retention-days: 14
           if-no-files-found: warn
 
