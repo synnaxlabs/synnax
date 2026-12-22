@@ -43,7 +43,7 @@ var _ = Describe("Local probe", func() {
 				out, _ := h.Flush()
 				for _, s := range out.Get(102).Series {
 					for j := range int(s.Len()) {
-						got = append(got, telem.ValueAt[float64](s, j))
+						got = append(got, s.ValueAt[float64](j))
 					}
 				}
 			}
