@@ -524,15 +524,6 @@ describe("Symbol form", () => {
       expect(input.checked).toBe(false);
     });
 
-    it("should keep the side of the readout when it shows or hides", async () => {
-      const { findByLabelText, value } = await render({
-        spec: { type: "builtin", name: "valve" },
-        readout: { orientation: "left" },
-      });
-      fireEvent.click(await findByLabelText("Show readout"));
-      expect(value(path.readout)).toEqual({ hidden: true, orientation: "left" });
-    });
-
     it.each([
       ["a light", LIGHT],
       ["a switch", { type: "builtin", name: "switch" }],

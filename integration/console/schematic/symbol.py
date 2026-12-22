@@ -304,14 +304,16 @@ class Symbol(ABC):
 
     @property
     def extent(self) -> FloatRect:
-        """Get the symbol's bounding box with its labels and badges above and below
+        """Get the symbol's bounding box with its labels above and below
         it, the box that the Console distributes vertically.
 
         :raises RuntimeError: If the symbol's bounding box cannot be retrieved
         """
         box = self.position
         top, bottom = box_top(box), box_bottom(box)
-        for item in self.locator.locator(".pluto-grid__item").all():
+        for item in self.locator.locator(
+            ".pluto-grid__item, .pluto-grid__item > *"
+        ).all():
             item_box = item.bounding_box()
             if item_box is None:
                 continue

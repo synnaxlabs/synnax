@@ -89,13 +89,17 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 		if err != nil {
 			return NodeConfig{}, err
 		}
+		control, err := MigrateControlStateConfig(ctx, variant.Control)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: ButtonNodeConfig{
 			LabeledConfig:  labeledConfig,
 			Size:           variant.Size,
 			OnClickDelay:   variant.OnClickDelay,
 			CommandChannel: variant.CommandChannel,
 			Mode:           variant.Mode,
-			Control:        variant.Control,
+			Control:        control,
 		}}, nil
 	case v13.CircleNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
@@ -133,6 +137,10 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 		if err != nil {
 			return NodeConfig{}, err
 		}
+		control, err := MigrateControlStateConfig(ctx, variant.Control)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: InputNodeConfig{
 			LabeledConfig:   labeledConfig,
 			StalenessConfig: stalenessConfig,
@@ -143,7 +151,7 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			Disabled:        variant.Disabled,
 			InlineSize:      variant.InlineSize,
 			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
+			Control:         control,
 		}}, nil
 	case v13.LineNodeConfig:
 		return NodeConfig{Variant: LineNodeConfig{
@@ -183,6 +191,10 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 		if err != nil {
 			return NodeConfig{}, err
 		}
+		control, err := MigrateControlStateConfig(ctx, variant.Control)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: SelectNodeConfig{
 			LabeledConfig:   labeledConfig,
 			StalenessConfig: stalenessConfig,
@@ -192,7 +204,7 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			InlineSize:      variant.InlineSize,
 			Disabled:        variant.Disabled,
 			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
+			Control:         control,
 		}}, nil
 	case v13.ScaleNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
@@ -217,6 +229,10 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 		if err != nil {
 			return NodeConfig{}, err
 		}
+		control, err := MigrateControlStateConfig(ctx, variant.Control)
+		if err != nil {
+			return NodeConfig{}, err
+		}
 		return NodeConfig{Variant: SetpointNodeConfig{
 			LabeledConfig:   labeledConfig,
 			StalenessConfig: stalenessConfig,
@@ -228,7 +244,7 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			Disabled:        variant.Disabled,
 			InlineSize:      variant.InlineSize,
 			OnClickDelay:    variant.OnClickDelay,
-			Control:         variant.Control,
+			Control:         control,
 		}}, nil
 	case v13.TextBoxNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
@@ -351,6 +367,15 @@ func autoMigrateLabeledConfig(ctx context.Context, old v13.LabeledConfig) (Label
 	}, nil
 }
 
+func autoMigrateControlStateConfig(_ context.Context, old v13.ControlStateConfig) (ControlStateConfig, error) {
+	return ControlStateConfig{
+		Authority:       old.Authority,
+		Hidden:          old.Hidden,
+		ChipHidden:      old.ChipHidden,
+		IndicatorHidden: old.IndicatorHidden,
+	}, nil
+}
+
 func autoMigrateStalenessConfig(_ context.Context, old v13.StalenessConfig) (StalenessConfig, error) {
 	return StalenessConfig{
 		StalenessTimeout: old.StalenessTimeout,
@@ -385,7 +410,6 @@ func autoMigrateSegmentedEdgeConfig(_ context.Context, old v13.SegmentedEdgeConf
 func autoMigrateLabelConfig(_ context.Context, old v13.LabelConfig) (LabelConfig, error) {
 	return LabelConfig{
 		Level:         old.Level,
-		Orientation:   old.Orientation,
 		Direction:     old.Direction,
 		MaxInlineSize: old.MaxInlineSize,
 		Align:         old.Align,

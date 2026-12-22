@@ -587,7 +587,8 @@ describe("Symbol label inside its drawing", () => {
     const config = schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { text: "PT 101", orientation: "center" },
+      label: { text: "PT 101" },
+      places: { items: [{ item: "label", side: "center" }] },
     });
     const Labeled = ({ id }: NodeProps) => (
       <Node.REGISTRY.symbol.Node
@@ -632,10 +633,11 @@ describe("Symbol label inside its drawing", () => {
     expect(l.height).toBeLessThan(d.height);
   });
 
-  it("should show no label inside a built-in that cannot hold it", async () => {
+  it("should show a label above a built-in that cannot hold it", async () => {
     const container = await renderLabeled("gate_valve");
     await vi.waitUntil(() => container.querySelector(".pluto-symbol__drawing"));
-    expect(container.querySelector(".pluto-symbol__label")).toBeNull();
+    const label = container.querySelector(".pluto-symbol__label");
+    expect(label?.closest(".lyra--location-top")).not.toBeNull();
   });
 });
 

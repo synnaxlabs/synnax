@@ -164,15 +164,18 @@ describe("Readout staleness", () => {
   it.each<[string, Config]>([
     ["a number", { channel: 1 }],
     ["a name", { channel: 1, enumeration: uuid.create() }],
-  ])("should show the stale indicator below the box for %s", async (_, config) => {
-    const { findByRole } = render(
-      <Wrapper>
-        <Node config={config} />
-      </Wrapper>,
-    );
-    const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
-  });
+  ])(
+    "should show the stale indicator on the corner of the box for %s",
+    async (_, config) => {
+      const { findByRole } = render(
+        <Wrapper>
+          <Node config={config} />
+        </Wrapper>,
+      );
+      const indicator = await findByRole("img", { name: "Stale" });
+      expect(
+        indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      ).not.toBeNull();
+    },
+  );
 });

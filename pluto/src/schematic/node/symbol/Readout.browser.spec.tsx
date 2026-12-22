@@ -24,6 +24,7 @@ import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
 import { Node } from "@/schematic/node";
+import { Places } from "@/schematic/node/common/places";
 import { createChannelTelem } from "@/schematic/node/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -166,6 +167,11 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
 };
 
 type Setup = Awaited<ReturnType<typeof setup>>;
+
+type PlacesInput = z.input<typeof schematic.placesZ>;
+
+const placed = (side: location.Outer): schematic.Places =>
+  schematic.placesZ.parse({ items: [{ item: "readout", side }] });
 
 // dragTo drags the readout of a selected symbol over a side of its body.
 const dragTo = async (s: Setup, to: location.Location): Promise<void> => {
@@ -568,18 +574,69 @@ describe("Readout", () => {
       await expectInside(s);
     });
 
-    it("should keep a stored side, and its number in its box, as the valve turns", async () => {
-      const readout = { orientation: "right" } as const;
+    it("should turn a stored side, and its number in its box, with the valve", async () => {
       const turn = (orientation: location.Outer) =>
-        unmatched("solenoid_valve", { readout, orientation });
+        unmatched("solenoid_valve", { places: placed("right"), orientation });
       const s = await setup(turn("left"), { [READING]: NO_STATE });
       await expectInside(s);
       // A half turn moves the body in a node that keeps its size.
-      for (const orientation of ["right", "top", "bottom"] as const) {
+      for (const [orientation, side] of [
+        ["right", "left"],
+        ["top", "top"],
+        ["bottom", "bottom"],
+      ] as const) {
         await s.update(turn(orientation));
+        await vi.waitFor(() => expect(s.side()).toBe(side));
         await expectInside(s);
-        expect(s.side()).toBe("right");
       }
+    });
+
+    it.each<[string, PlacesInput, PlacesInput]>([
+      [
+        "order",
+        {
+          items: [
+            { item: "readout", side: "bottom" },
+            { item: "label", side: "bottom" },
+          ],
+        },
+        {
+          items: [
+            { item: "label", side: "bottom" },
+            { item: "readout", side: "bottom" },
+          ],
+        },
+      ],
+      [
+        "direction",
+        { items: [{ item: "label", side: "bottom" }] },
+        {
+          items: [{ item: "label", side: "bottom" }],
+          sides: [{ side: "bottom", direction: "x" }],
+        },
+      ],
+      [
+        "alignment",
+        { sides: [{ side: "bottom", direction: "y" }] },
+        { sides: [{ side: "bottom", direction: "y", align: "end" }] },
+      ],
+      [
+        "nudge",
+        { items: [{ item: "readout", side: "bottom" }] },
+        { items: [{ item: "readout", side: "bottom", nudge: { x: 30, y: 12 } }] },
+      ],
+    ])("should keep its number in its box on a change of %s", async (_, from, to) => {
+      const at = (places: PlacesInput) =>
+        unmatched("valve", {
+          label: schematic.labelConfigZ.parse({ text: "Main oxidizer valve" }),
+          places: schematic.placesZ.parse(places),
+        });
+      const s = await setup(at(from), { [READING]: NO_STATE });
+      await expectInside(s);
+      const before = s.slot();
+      await s.update(at(to));
+      await vi.waitFor(() => expect(box.equals(s.slot(), before)).toBe(false));
+      await expectInside(s);
     });
 
     it.each(
@@ -594,9 +651,15 @@ describe("Readout", () => {
             orientation,
             label: {
               text: "Main oxidizer valve",
-              orientation: side,
               direction: location.direction(side) === "x" ? "y" : "x",
             },
+            places: Places.move(
+              schematic.placesZ.parse({}),
+              { orientation, mirrored: false },
+              "label",
+              side,
+              "top",
+            ),
           }),
           selected: true,
         });
@@ -613,24 +676,25 @@ describe("Readout", () => {
       },
     );
 
-    it("should store the side that a person drags it to, and keep the rest", async () => {
-      const readout = { orientation: "left", hidden: false } as const;
-      const s = await setup({ ...valve("valve", { readout }), selected: true });
-      await dragTo(s, "right");
+    it("should store the side that a person drags it to in the frame of the valve", async () => {
+      const s = await setup({
+        ...valve("valve", { orientation: "top" }),
+        selected: true,
+      });
+      await dragTo(s, "left");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { hidden: false, orientation: "right" },
+        places: placed("top"),
       });
     });
 
-    it("should turn with the valve again after a drag back to its start side", async () => {
-      const readout = { orientation: "left" } as const;
+    it("should store nothing after a drag back to its start side", async () => {
       const s = await setup({
-        ...valve("valve", { readout, orientation: "top" }),
+        ...valve("valve", { places: placed("right") }),
         selected: true,
       });
-      await dragTo(s, "right");
+      await dragTo(s, "bottom");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { orientation: undefined },
+        places: { items: [], sides: [] },
       });
     });
 
