@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -796,6 +797,119 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			flushChanges(ctx)
 			expectNext(1000*telem.SecondTS, 2, 32)
+		})
+	})
+
+	Describe("No primary", func() {
+		// receive returns the data of the next n values of calc in the stream.
+		receive := func(
+			out confluence.Outlet[streamer.Response],
+			calc channel.Channel,
+			n int,
+		) []byte {
+			GinkgoHelper()
+			var got []byte
+			for n > 0 {
+				var res framer.StreamerResponse
+				Eventually(out.Outlet(), 10*time.Second).Should(Receive(&res))
+				for _, s := range res.Frame.Get(calc.Key()).Series {
+					got = append(got, s.Data...)
+					n -= int(s.Len())
+				}
+			}
+			return got
+		}
+
+		It("Should give the output of a slow input after a fast one stopped, with no "+
+			"further sample", func(ctx SpecContext) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			slowKeys, slow := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+			}))
+			flushChanges(ctx)
+			store(
+				ctx,
+				slowKeys,
+				telem.NewSeriesV[float64](100),
+				telem.SecondTS,
+				telem.Second,
+			)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			stopped := time.Now()
+			store(
+				ctx,
+				fastKeys,
+				telem.NewSeriesV[float64](1, 2, 3, 4, 5),
+				2*telem.SecondTS,
+				250*telem.Millisecond,
+			)
+			Expect(receive(sOutlet, calc, 5)).To(Equal(
+				telem.NewSeriesV[float64](101, 102, 103, 104, 105).Data,
+			))
+			// The fast input could still lead at this stamp, so the output waits until
+			// that input has stopped.
+			store(
+				ctx,
+				slowKeys,
+				telem.NewSeriesV[float64](200),
+				3500*telem.MillisecondTS,
+				telem.Second,
+			)
+			Expect(receive(sOutlet, calc, 1)).To(Equal(
+				telem.NewSeriesV[float64](205).Data,
+			))
+			Expect(time.Since(stopped)).To(BeNumerically(">=", join.Stop.Duration()))
+			Expect(requests.Close()).To(Succeed())
+		})
+
+		It("Should give the state of two valves at each change of one", func(
+			ctx SpecContext,
+		) {
+			aKeys, a := createStored(ctx, telem.BooleanT)
+			bKeys, b := createStored(ctx, telem.BooleanT)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.BooleanT,
+				Expression: fmt.Sprintf("return %s or %s", a.Name, b.Name),
+			}))
+			flushChanges(ctx)
+			set := func(keys channel.Keys, second int, open bool) {
+				GinkgoHelper()
+				store(
+					ctx,
+					keys,
+					telem.NewSeriesV(open),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			set(aKeys, 1, false)
+			set(bKeys, 1, false)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			for _, change := range []struct {
+				keys   channel.Keys
+				second int
+				open   bool
+				want   bool
+			}{
+				{keys: aKeys, second: 10, open: true, want: true},
+				{keys: bKeys, second: 20, open: true, want: true},
+				{keys: aKeys, second: 30, open: false, want: true},
+				{keys: bKeys, second: 40, open: false, want: false},
+			} {
+				set(change.keys, change.second, change.open)
+				Expect(receive(sOutlet, calc, 1)).To(Equal(
+					telem.NewSeriesV(change.want).Data,
+				))
+			}
+			Expect(requests.Close()).To(Succeed())
 		})
 	})
 

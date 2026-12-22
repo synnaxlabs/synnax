@@ -60,9 +60,13 @@ func timed(
 
 // values returns the values of each int64 series of key in fr.
 func values(fr framer.Frame, key channel.Key) [][]int64 {
-	var out [][]int64
-	for _, s := range fr.Get(key).Series {
-		out = append(out, s.Unmarshal[int64]())
+	series := fr.Get(key).Series
+	if len(series) == 0 {
+		return nil
+	}
+	out := make([][]int64, len(series))
+	for i, s := range series {
+		out[i] = s.Unmarshal[int64]()
 	}
 	return out
 }

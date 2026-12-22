@@ -29,7 +29,8 @@ func (e *benchIterEnv) writeSlow(
 	delay telem.TimeSpan,
 ) {
 	b.Helper()
-	keys := channel.Keys{index.Key()}
+	keys := make(channel.Keys, 0, len(data)+1)
+	keys = append(keys, index.Key())
 	for _, ch := range data {
 		keys = append(keys, ch.Key())
 	}
@@ -55,7 +56,8 @@ func (e *benchIterEnv) writeSlow(
 			stamps[i] = telem.TimeStamp(n+1)*telem.SecondTS + telem.TimeStamp(late)
 			values[i] = float32(n)
 		}
-		series := []telem.Series{telem.NewSeries(stamps)}
+		series := make([]telem.Series, 0, len(keys))
+		series = append(series, telem.NewSeries(stamps))
 		for range data {
 			series = append(series, telem.NewSeries(values))
 		}
