@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rtsp, type secret } from "@synnaxlabs/client";
+import { rtsp, type secret, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { RTSP } from "@/feature/rtsp";
 import { createCamera } from "@/feature/rtsp/testutil";
@@ -29,6 +29,30 @@ const createOnRunningRack = async (
 ): Promise<rtsp.camera.Camera> => {
   const rack = await createRunningRack(client, "rtsp");
   return await createCamera(client, rack.key, fields);
+};
+
+const createReader = async (
+  device: rtsp.camera.Key,
+  path: string,
+): Promise<task.Task> =>
+  await client.tasks.create({
+    name: uniqueName("reader"),
+    type: RTSP.Task.READ_TYPE,
+    config: RTSP.Task.READ_SCHEMAS.config.parse({ device, path }),
+  });
+
+/** Creates a camera that binds a stream at each path. */
+const createWithStreams = async (paths: string[]): Promise<rtsp.camera.Camera> => {
+  const channels = await client.channels.create(
+    paths.map(() => ({ name: uniqueName("video"), dataType: "video", virtual: true })),
+  );
+  return await createOnRunningRack({
+    reads: channels.map(({ key }, i) => ({
+      key: `${i}`,
+      path: paths[i],
+      channel: key,
+    })),
+  });
 };
 
 const fill = async (name: string, host: string): Promise<void> => {
@@ -242,6 +266,7 @@ describe("RTSP.Camera.useConnectModal", () => {
       { client },
     );
     fireEvent.click(await screen.findByRole("button", { name: "Remove stream /old" }));
+    await waitFor(() => expect(screen.queryByText("/old")).toBeNull());
     const read = { key: "new", path: "/new", channel: added.key };
     await createTestClient().rtsp.cameras.dispatch(
       camera.key,
@@ -271,15 +296,7 @@ describe("RTSP.Camera.useConnectModal", () => {
       })),
     });
     cameras.push(camera.key);
-    const name = uniqueName("reader");
-    const reader = await client.tasks.create(
-      {
-        name,
-        type: RTSP.Task.READ_TYPE,
-        config: RTSP.Task.READ_SCHEMAS.config.parse({ device: camera.key, path: "/0" }),
-      },
-      RTSP.Task.READ_SCHEMAS,
-    );
+    const reader = await createReader(camera.key, "/0");
     const { result } = await renderModalOpener(
       RTSP.Camera.useConnectModal,
       [{ deviceKey: camera.key }],
@@ -289,7 +306,9 @@ describe("RTSP.Camera.useConnectModal", () => {
       await screen.findByRole("button", { name: `Remove stream ${path}` });
     fireEvent.click(await find("/0"));
     expect(
-      await screen.findByText(new RegExp(`^${name} reads this stream`)),
+      await screen.findByText(
+        `${reader.name} reads this stream. The next start fails unless it is a deploy from the task form, which creates a new channel. Plots and views of the old channel then get no more data.`,
+      ),
     ).toBeTruthy();
     const dialogs = screen.getAllByRole("dialog");
     fireEvent.click(
@@ -306,6 +325,100 @@ describe("RTSP.Camera.useConnectModal", () => {
     expect(reads.map(({ path }) => path)).toEqual(["/1"]);
     // The Core keeps a camera that a task uses.
     await client.tasks.delete(reader.key);
+  });
+
+  it("should name each task that reads the stream", async () => {
+    const camera = await createWithStreams(["/0"]);
+    cameras.push(camera.key);
+    const readers = [
+      await createReader(camera.key, "/0"),
+      await createReader(camera.key, "/0"),
+    ];
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ deviceKey: camera.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove stream /0" }));
+    const description = await screen.findByText(/ and .* read this stream\./);
+    for (const { name } of readers) expect(description.textContent).toContain(name);
+    await client.tasks.delete(readers.map(({ key }) => key));
+  });
+
+  it("should not ask for a task on another stream or another camera", async () => {
+    const camera = await createWithStreams(["/0", "/1"]);
+    const other = await createWithStreams(["/1"]);
+    cameras.push(camera.key, other.key);
+    const readers = [
+      await createReader(camera.key, "/0"),
+      await createReader(other.key, "/1"),
+    ];
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ deviceKey: camera.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove stream /1" }));
+    await waitFor(() => expect(screen.queryByText("/1")).toBeNull());
+    expect(screen.getByText("/0")).toBeTruthy();
+    await client.tasks.delete(readers.map(({ key }) => key));
+  });
+
+  describe("while the tasks load", () => {
+    /** Opens the form of a camera with a stream that a task reads. Holds one load. */
+    const openHeld = async () => {
+      const camera = await createWithStreams(["/0"]);
+      cameras.push(camera.key);
+      const reader = await createReader(camera.key, "/0");
+      const held = createTestClient();
+      const gate = Promise.withResolvers<void>();
+      const retrieve = held.tasks.retrieve.bind(held.tasks);
+      const load = vi
+        .spyOn(held.tasks, "retrieve")
+        .mockImplementationOnce(async (...args: Parameters<typeof retrieve>) => {
+          await gate.promise;
+          return await retrieve(...args);
+        });
+      const { result } = await renderModalOpener(
+        RTSP.Camera.useConnectModal,
+        [{ deviceKey: camera.key }],
+        { client: held },
+      );
+      const button = await screen.findByRole("button", { name: "Remove stream /0" });
+      return { reader, gate, load, result, button };
+    };
+
+    it("should ask once for two clicks", async () => {
+      const { reader, gate, load, button } = await openHeld();
+      fireEvent.click(button);
+      await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.click(button);
+      gate.resolve();
+      expect(await screen.findByText("Remove the stream /0?")).toBeTruthy();
+      expect(load).toHaveBeenCalledOnce();
+      await client.tasks.delete(reader.key);
+    });
+
+    it("should not ask once the form closes", async () => {
+      const { reader, gate, load, result, button } = await openHeld();
+      fireEvent.click(button);
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      expect(await result()).toBeNull();
+      gate.resolve();
+      await load.mock.results[0].value;
+      await expect(
+        screen.findByText("Remove the stream /0?", {}, { timeout: 200 }),
+      ).rejects.toThrow("Unable to find");
+      await client.tasks.delete(reader.key);
+    });
+
+    it("should keep the stream when the load fails, and allow a retry", async () => {
+      const { reader, gate, button } = await openHeld();
+      fireEvent.click(button);
+      await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+      gate.reject(new Error("the load failed"));
+      await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+      expect(screen.getByText("/0")).toBeTruthy();
+      fireEvent.click(button);
+      expect(await screen.findByText("Remove the stream /0?")).toBeTruthy();
+      await client.tasks.delete(reader.key);
+    });
   });
 
   it("should keep the focus in the form as streams are removed", async () => {
