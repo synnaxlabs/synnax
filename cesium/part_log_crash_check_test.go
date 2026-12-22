@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -31,18 +32,100 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// partedSwitchWait bounds the wait for the head of a switch, which a fault of the
-// profile can fail.
-const partedSwitchWait = 2 * time.Second
+// partedFaultWait bounds the wait for the head of a switch once a call of the disk
+// failed, since the head may then never come. It sets only the pace of the commits.
+const partedFaultWait = 2 * time.Second
+
+// partedTimeout ends an entry whose switch never comes on a disk with no fault.
+const partedTimeout = 5 * time.Minute
+
+// partedFS passes each call to FS, the disk of a workload, and records in failed that a
+// call failed with a fault of the profile.
+type partedFS struct {
+	xfs.FS
+	failed *atomic.Bool
+}
+
+// partedFault records err in failed when it is a fault of the disk, and returns err.
+func partedFault(failed *atomic.Bool, err error) error {
+	if errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC) {
+		failed.Store(true)
+	}
+	return err
+}
+
+func (f *partedFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, partedFault(f.failed, err)
+	}
+	return &partedFile{File: file, failed: f.failed}, nil
+}
+
+func (f *partedFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, partedFault(f.failed, err)
+	}
+	return &partedFS{FS: sub, failed: f.failed}, nil
+}
+
+func (f *partedFS) Remove(name string) error {
+	return partedFault(f.failed, f.FS.Remove(name))
+}
+
+func (f *partedFS) Rename(oldPath, newPath string) error {
+	return partedFault(f.failed, f.FS.Rename(oldPath, newPath))
+}
+
+func (f *partedFS) SyncDir(name string) error {
+	return partedFault(f.failed, f.FS.SyncDir(name))
+}
+
+// partedFile is a file of a partedFS.
+type partedFile struct {
+	xfs.File
+	failed *atomic.Bool
+}
+
+func (f *partedFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	return n, partedFault(f.failed, err)
+}
+
+func (f *partedFile) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.File.ReadAt(p, off)
+	return n, partedFault(f.failed, err)
+}
+
+func (f *partedFile) Write(p []byte) (int, error) {
+	n, err := f.File.Write(p)
+	return n, partedFault(f.failed, err)
+}
+
+func (f *partedFile) WriteAt(p []byte, off int64) (int, error) {
+	n, err := f.File.WriteAt(p, off)
+	return n, partedFault(f.failed, err)
+}
+
+func (f *partedFile) Truncate(size int64) error {
+	return partedFault(f.failed, f.File.Truncate(size))
+}
+
+func (f *partedFile) Sync() error { return partedFault(f.failed, f.File.Sync()) }
 
 // partedEngine moves the clock of its database past the switch interval after each
 // commit, and waits for the head of that switch. Each segment seals at its first write,
-// and each switch moves the sealed segments to a part, so each commit reaches a part.
+// and each switch moves the sealed segments to a part, so each commit reaches a part. A
+// switch on a disk with no fault always ends in a head, so the wait has no bound of its
+// own until a call of the disk fails.
 type partedEngine struct {
 	crash.Engine
-	fs    xfs.FS
+	fs    *partedFS
 	clock *timetestutil.Clock
 	parts *atomic.Int64
+	// counted is the generation of the newest head whose parts are in parts.
+	counted uint64
 }
 
 func (e *partedEngine) Commit(
@@ -54,20 +137,45 @@ func (e *partedEngine) Commit(
 	if err != nil {
 		return ack, err
 	}
-	before, _ := partedNewest(e.fs)
-	deadline := time.Now().Add(partedSwitchWait)
-	for e.clock.Pending() == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	e.count()
+	before := e.counted
+	e.wait(ctx, func() bool { return e.clock.Pending() > 0 })
 	e.clock.Advance(25 * time.Hour)
-	for time.Now().Before(deadline) {
-		if g, parts := partedNewest(e.fs); g > before {
-			e.parts.Add(int64(parts))
-			break
+	e.wait(ctx, func() bool { e.count(); return e.counted > before })
+	return ack, nil
+}
+
+// Close closes the database, and counts the parts of a head that came after the last
+// wait.
+func (e *partedEngine) Close(ctx context.Context) error {
+	err := e.Engine.Close(ctx)
+	e.count()
+	return err
+}
+
+// wait returns once done reports true, once ctx ends, or partedFaultWait after it finds
+// that a call of the disk failed.
+func (e *partedEngine) wait(ctx context.Context, done func() bool) {
+	var faulted time.Time
+	for !done() && ctx.Err() == nil {
+		if e.fs.failed.Load() {
+			if faulted.IsZero() {
+				faulted = time.Now()
+			}
+			if time.Since(faulted) > partedFaultWait {
+				return
+			}
 		}
 		time.Sleep(time.Millisecond)
 	}
-	return ack, nil
+}
+
+// count adds the parts of the newest head to parts, once for each head.
+func (e *partedEngine) count() {
+	if g, parts := partedNewest(e.fs.FS); g > e.counted {
+		e.counted = g
+		e.parts.Add(int64(parts))
+	}
 }
 
 // partedNewest returns the generation of the newest head in fs that reads, and the
@@ -153,6 +261,10 @@ func runParted(
 			partedOptions(clock, profile),
 			held.option,
 		)
+		disk := &partedFS{FS: fs, failed: &atomic.Bool{}}
+		if first {
+			fs = disk
+		}
 		eng, err := openCrashEngine(ack, opts...)(ctx, fs)
 		if profile == crash.RepeatedReadFaults && err != nil &&
 			strings.Contains(err.Error(), "Open skipped a directory with its key") {
@@ -169,7 +281,7 @@ func runParted(
 		if err != nil || !first {
 			return eng, err
 		}
-		return &partedEngine{Engine: eng, fs: fs, clock: clock, parts: &parts}, nil
+		return &partedEngine{Engine: eng, fs: disk, clock: clock, parts: &parts}, nil
 	}
 	res := MustSucceed(crash.Run(ctx, crash.Config{
 		Open:           open,
@@ -194,6 +306,7 @@ func runParted(
 var _ = Describe("Check: the crash harness on the pointer log with a part at each "+
 	"switch", func() {
 	DescribeTable("Should keep each acked commit that parts hold",
+		SpecTimeout(partedTimeout),
 		func(ctx SpecContext, ack crash.Ack, profile crash.Profile) {
 			var parts int64
 			for _, key := range partedRunKeys {
@@ -218,6 +331,7 @@ var _ = Describe("Check: the crash harness on the pointer log with a part at eac
 	)
 
 	DescribeTable("Should keep each acked commit that parts hold under Mixed",
+		SpecTimeout(partedTimeout),
 		func(ctx SpecContext, ack crash.Ack, ordered bool) {
 			var parts, unsynced, readFaults int64
 			for _, key := range partedRunKeys {
