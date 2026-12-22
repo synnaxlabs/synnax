@@ -351,3 +351,12 @@
         }
     }
 }
+
+/* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
+.pluto-schematic .react-flow__node {
+    transition: filter 160ms ease-out;
+
+    &:has(> .pluto-schematic__node--faded) {
+        filter: var(--pluto-lens-filter);
+    }
+}

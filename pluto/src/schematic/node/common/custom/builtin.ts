@@ -74,6 +74,13 @@ export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+/**
+ * @returns the value of an enumeration state at rest: that of its family of equipment,
+ * or 0 for any other enumeration.
+ */
+export const restOf = ({ enumeration }: schematic.symbol.EnumerationState): number =>
+  (enumeration == null ? undefined : AT_REST.get(enumeration)) ?? 0;
+
 const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,

@@ -11,6 +11,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
@@ -36,9 +37,11 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   } = rest;
   const resolve = Color.useResolve();
   const theme = Theming.use();
+  const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
-  const { stale } = StringValue.use({
+  const { stale, received } = StringValue.use({
     aetherKey: nodeKey,
+    faded,
     box,
     justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
@@ -46,6 +49,10 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     color: resolve(textColor) ?? theme.colors.gray.l11,
     stalenessTimeout,
     placeholder: Primitive.PLACEHOLDER,
+  });
+  Lens.useReport(nodeKey, {
+    reading: true,
+    lost: Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame

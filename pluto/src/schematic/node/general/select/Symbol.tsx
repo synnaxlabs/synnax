@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -63,6 +64,15 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   const target = options.find((o) => o.value === value)?.key ?? null;
+  Lens.useReport(nodeKey, {
+    control: true,
+    lost: Lens.isLost({
+      channel: stateChannel,
+      stale,
+      received: readback != null,
+      deleted,
+    }),
+  });
   return (
     <Grid.Grid
       nodeKey={nodeKey}

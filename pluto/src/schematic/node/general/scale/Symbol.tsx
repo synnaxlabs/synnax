@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -52,7 +53,9 @@ export const Symbol = ({
       ? { width: dims.width + gutter, height: dims.height }
       : { width: dims.width, height: dims.height + gutter };
   const telem = BaseScale.source({ channel, rollingAverage });
-  const { stale } = VisScale.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = VisScale.use({
+    faded,
     ...vis,
     telem,
     aetherKey: nodeKey,
@@ -60,6 +63,10 @@ export const Symbol = ({
     direction: dir,
   });
   const deleted = Channel.useDeleted(channel);
+  Lens.useReport(nodeKey, {
+    reading: true,
+    lost: Lens.isLost({ channel, stale, received, deleted }),
+  });
   // The bar has one orientation per axis, so rotating it toggles between them.
   const handleRotate = (): void =>
     onConfigChange({

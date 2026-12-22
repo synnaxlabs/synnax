@@ -367,6 +367,16 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("setLens", () => {
+    it("should keep a lens for only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      store.dispatch(Schematic.setLens({ key: KEY, lens: "controls" }));
+      expect(read(Schematic.useGet).lens).toBe("controls");
+      expect(read(Schematic.useGet, "other").lens).toBe("all");
+    });
+  });
+
   describe("setSnap", () => {
     it("should set the snap state of only the keyed schematic", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -505,6 +515,7 @@ describe("Schematic Slice", () => {
       expect(zero.editable).toBe(true);
       expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.lens).toBe("all");
       expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
       expect(zero.layers).toEqual({ hidden: false, width: 240 });
       expect(zero.selected).toEqual([]);

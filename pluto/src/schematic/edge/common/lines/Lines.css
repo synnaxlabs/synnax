@@ -17,6 +17,14 @@
     height: 1px;
     overflow: visible;
     pointer-events: none;
+
+    /* A lens fades a line by its ink, as every line shares one drawing. */
+    & g,
+    & path {
+        transition:
+            color 160ms ease-out,
+            stroke 160ms ease-out;
+    }
 }
 
 .pluto-lines__core {

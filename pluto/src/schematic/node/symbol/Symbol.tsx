@@ -16,6 +16,8 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
@@ -207,6 +209,28 @@ const readoutOf = (
   };
 };
 
+// MOVES is the least part of its range that a position leaves its lower bound by before
+// the symbol is active, so a noisy sensor never makes it so.
+const MOVES = 0.02;
+
+/**
+ * @returns whether a state that has a value is off its rest, such as an open valve or a
+ * pump that is on. A rate never says that a pump is on, and a number on a symbol that
+ * takes no command is a measurement.
+ */
+const isActive = (
+  { states, commands }: schematic.symbol.Spec,
+  { value, missing }: Pick<Reads, "value" | "missing">,
+): boolean =>
+  states.some((state) => {
+    if (!value.has(state.key) || missing.has(state.key)) return false;
+    const v = Custom.matched(state, value);
+    if (state.type === "enumeration") return v !== Custom.restOf(state);
+    if (state.key === Flow.RATE.key || commands.length === 0) return false;
+    const { lower, upper } = state.bounds;
+    return Math.abs(v - lower) > MOVES * Math.abs(upper - lower);
+  });
+
 interface Reads {
   /** value holds the value of each state that has one, by its key. */
   value: ReadonlyMap<string, number>;
@@ -348,6 +372,14 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
+  const staleIndicated = bind.stale(states, readings);
+  const unknown = missing.size > 0 || unmatched;
+  Lens.useReport(nodeKey, {
+    active: bound.spec != null && isActive(bound.spec, { value, missing }),
+    control: commandChannels.length > 0 && !config.disabled,
+    reading: readout?.state.type === "number",
+    lost: deleted || staleIndicated || unknown,
+  });
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
@@ -397,10 +429,7 @@ export const Node = ({
         channels={commandChannels}
         deleted={deleted}
       />
-      <Indicator.Corner
-        stale={bind.stale(states, readings)}
-        unknown={missing.size > 0 || unmatched}
-      />
+      <Indicator.Corner stale={staleIndicated} unknown={unknown} />
       {deleted && <Deleted.Item />}
       <Drawn
         {...bound}

@@ -11,7 +11,7 @@ import "@/schematic/edge/common/lines/Lines.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import { color } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
 import { type ReactElement, useId, useSyncExternalStore } from "react";
 
@@ -41,6 +41,7 @@ import type { walls } from "@/schematic/edge/common/lines/walls";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
 import { bind } from "@/schematic/node/symbol/bind";
@@ -69,6 +70,8 @@ interface Look {
   stroke: string;
   /** label is the color of the line's label. */
   label: string;
+  /** faded is whether the colors are faded. */
+  faded: boolean;
 }
 
 type Passes = {
@@ -111,6 +114,7 @@ export const Layer = ({ drawOf, edges }: LayerProps): ReactElement => {
   const draft = useSyncExternalStore(store.subscribeInput, store.draft);
   const guides = useSyncExternalStore(store.subscribeGuides, store.guides);
   const selected = useEdgesStore(selectSelected);
+  const faded = Lens.useFadedKeys(lines.map(({ key }) => key));
   return (
     <EdgeLabelRenderer>
       <svg className={CSS.B("lines")}>
@@ -119,6 +123,7 @@ export const Layer = ({ drawOf, edges }: LayerProps): ReactElement => {
           edges={edges}
           drawOf={drawOf}
           selected={new Set(selected.split(","))}
+          faded={faded}
           draftInvalid={draft?.invalid === true}
         />
         <Guides guides={guides} />
@@ -158,6 +163,8 @@ export interface DrawingProps extends LayerProps {
   lines: Line[];
   /** selected holds the keys of the lines that get a halo. */
   selected?: Set<string>;
+  /** faded holds the keys of the lines that draw faded. */
+  faded?: Set<string>;
   /** draftInvalid draws the draft line in the error color. */
   draftInvalid?: boolean;
 }
@@ -236,6 +243,7 @@ const sameInput = (a: Input, b: Input): boolean =>
   a.selected === b.selected &&
   a.look.stroke === b.look.stroke &&
   a.look.label === b.look.label &&
+  a.look.faded === b.look.faded &&
   (a.look.fill == null) === (b.look.fill == null);
 
 /**
@@ -258,22 +266,30 @@ export const Paths = ({
   lines,
   drawOf,
   selected = NONE,
+  faded = NONE,
   draftInvalid = false,
 }: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const lookOf = (ln: Line): Look => {
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
-      return { fill: undefined, stroke: error, label: error };
+      return { fill: undefined, stroke: error, label: error, faded: false };
     }
+    const isFaded = faded.has(ln.key);
     if (ln.variant === "vacuum")
-      return { fill: undefined, stroke: "var(--pluto-gray-l7)", label: TEXT };
+      return {
+        fill: undefined,
+        stroke: Lens.ink("var(--pluto-gray-l7)", isFaded),
+        label: Lens.ink(TEXT, isFaded),
+        faded: isFaded,
+      };
     const fill = resolve?.(ln.color);
-    if (fill != null) {
-      const hex = color.hex(fill);
-      return { fill, stroke: hex, label: hex };
-    }
-    return { fill, stroke: INK, label: TEXT };
+    return {
+      fill,
+      stroke: Lens.ink(fill ?? INK, isFaded),
+      label: Lens.ink(fill ?? TEXT, isFaded),
+      faded: isFaded,
+    };
   };
   const drawInto = (
     into: Passes,
@@ -441,6 +457,7 @@ export const Paths = ({
           line={ln}
           config={config}
           ink={look.stroke}
+          faded={look.faded}
           d={path}
           width={width}
           offset={input.offset}
