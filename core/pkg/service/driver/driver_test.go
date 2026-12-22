@@ -2221,6 +2221,48 @@ var _ = Describe("Driver", func() {
 			},
 		)
 
+		It("should keep a running task on its deployed config when an edit is saved",
+			func(ctx SpecContext) {
+				var (
+					configCount atomic.Int32
+					stopped     atomic.Bool
+					taskKey     atomic.Value
+				)
+				openDriver(ctx, &mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						if t.Key == taskKey.Load() {
+							configCount.Add(1)
+						}
+						return &mockTask{
+							key: t.Key,
+							stopFunc: func(context.Context) error {
+								if t.Key == taskKey.Load() {
+									stopped.Store(true)
+								}
+								return nil
+							},
+						}, nil
+					},
+				})
+				t := newTask(embeddedRackKey(ctx))
+				t.Config = map[string]any{"routing_key": routingKey1}
+				taskKey.Store(t.Key)
+				createTask(ctx, t)
+				writeCommand(
+					ctx,
+					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},
+				)
+				Eventually(configCount.Load).Should(Equal(int32(1)))
+				setTask(ctx, t.Key, []string{"config", "routing_key"}, routingKey2)
+				Consistently(configCount.Load).Should(Equal(int32(1)))
+				Expect(stopped.Load()).To(BeFalse())
+			},
+		)
+
 		It("should build a redeploy before it stops the instance it replaces", func(
 			ctx SpecContext,
 		) {

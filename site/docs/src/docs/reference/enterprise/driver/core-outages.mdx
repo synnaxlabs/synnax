@@ -50,6 +50,10 @@ When only the network is down, the Core still runs and the Console still opens. 
 "Driver not running" and "Task stopped responding", but the tasks on the Driver still
 run and still command their outputs.
 
+A stop or a start that you press then does not reach the Driver, and Synnax does not
+send it later. When the Driver is back, the task shows "No response to the stop command"
+if it still runs. Stop it again.
+
 <Divider.Divider x />
 
 ## What reaches the Core after the outage
@@ -65,6 +69,9 @@ the outage goes beside it:
   [`status.set`](/reference/control/arc/standard-library/status) for what happens when
   too many wait.
 - **Task statuses** -> the Driver sends only the last status of each task.
+
+A running task keeps the config that you last deployed. An edit that you saved before or
+during the outage waits until you deploy the task again.
 
 <Divider.Divider x />
 
