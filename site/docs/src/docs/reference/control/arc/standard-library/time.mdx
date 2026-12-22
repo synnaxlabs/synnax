@@ -219,11 +219,12 @@ type of the value.
 
 </Field.List>
 
-- Output -> the timestamp, type `i64 ns`. It comes from the index of the channel. A
-  channel with no index, such as a virtual channel, gives the stamp of its arrival.
+- Output -> the timestamp, type `i64 ns`. It is the time that the sample was written
+  with, from the index of the channel or from the write itself. A virtual channel gives
+  the stamp of its arrival.
 - Function form -> `time.of(channel)`. It gives the stamp of the sample that a read of
   the channel gives in the same call. It gives 0 when the channel has no sample, or when
-  its index has no stamp for the sample yet.
+  the stamp of the sample has not arrived yet.
 - Runs -> as a flow statement, once for each new series of the channel. It sends the
   timestamps of the series. It skips a series that does not convert to the data type of
   the channel, and reports the error.

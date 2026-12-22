@@ -567,12 +567,12 @@ func controller(input chan f64, output chan f64, threshold f64) {
 Functions can also reference global channels directly by name.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
-the same call: the stamp from the index of the channel, or its arrival stamp for a
-channel with no index. It gives 0 when the channel has no sample, or when its index has
-no stamp for the sample yet. The argument must name a channel: a local variable is a
-type error. As a flow statement, `time.of(channel) -> out` sends the timestamps of each
-new series of the channel. It skips a series that does not convert to the data type of
-the channel, and reports the error.
+the same call: the stamp that the sample was written with, or its arrival stamp for a
+virtual channel. It gives 0 when the channel has no sample, or when the stamp of the
+sample has not arrived yet. The argument must name a channel: a local variable is a type
+error. As a flow statement, `time.of(channel) -> out` sends the timestamps of each new
+series of the channel. It skips a series that does not convert to the data type of the
+channel, and reports the error.
 
 ```arc
 import time
