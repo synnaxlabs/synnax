@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni } from "@synnaxlabs/client";
+import { ni, rack, status, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,16 +15,15 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
+import { createRunningRack } from "@/platform/device/testutil";
+import { answerNextCommand } from "@/platform/task/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
 const createNIRackWithScanner = async () => {
-  const rack = await client.racks.create({
-    name: uniqueName("ni_rack"),
-    integrations: ["ni"],
-  });
-  const scanTask = await rack.createTask(
+  const r = await createRunningRack(client, "ni");
+  const scanTask = await r.createTask(
     {
       name: uniqueName("ni_scanner"),
       type: NI.Task.SCAN_TYPE,
@@ -32,83 +31,98 @@ const createNIRackWithScanner = async () => {
     },
     NI.Task.SCAN_SCHEMAS,
   );
-  return { rack, scanTask };
+  return { rack: r, scanTask };
 };
 
+const renderToggle = async (rackKey: rack.Key) => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  const { result } = renderHook(
+    () => ({
+      toggle: NI.Task.useToggleScanner(rackKey),
+      notifications: Status.useNotifications(),
+    }),
+    { wrapper },
+  );
+  return {
+    toggle: async () => await act(async () => result.current.toggle()),
+    expectNotification: async (expected: object) =>
+      await waitFor(() =>
+        expect(result.current.notifications.statuses).toContainEqual(
+          expect.objectContaining(expected),
+        ),
+      ),
+  };
+};
+
+const isDisabled = async (key: task.Key): Promise<boolean> =>
+  (await client.tasks.retrieve({ key, schemas: NI.Task.SCAN_SCHEMAS })).config.disabled;
+
 describe("useToggleScanner", () => {
-  it("should flip the disabled flag of the scanner task on the given rack", async () => {
-    const { rack, scanTask } = await createNIRackWithScanner();
-    const { wrapper } = await createConsoleWrapper({ client });
-    const { result } = renderHook(() => NI.Task.useToggleScanner(rack.key), {
-      wrapper,
+  it("should start the scanner with each new setting", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    const { scanTask: other } = await createNIRackWithScanner();
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    const off = await answerNextCommand(client, scanTask, {
+      type: "start",
+      variant: "disabled",
+      message: "Scanner disabled",
     });
-    await act(async () => {
-      result.current();
+    await toggle();
+    await off.answered;
+    await expectNotification({
+      variant: "success",
+      message: "Disabled NI device scanning",
     });
-    await waitFor(async () => {
-      const after = await client.tasks.retrieve({
-        key: scanTask.key,
-        schemas: NI.Task.SCAN_SCHEMAS,
-      });
-      expect(after.config.disabled).toBe(!scanTask.config.disabled);
+    expect(await isDisabled(scanTask.key)).toBe(true);
+    const on = await answerNextCommand(client, scanTask, { type: "start" });
+    await toggle();
+    await on.answered;
+    await expectNotification({
+      variant: "success",
+      message: "Enabled NI device scanning",
     });
+    expect(await isDisabled(scanTask.key)).toBe(false);
+    expect(await isDisabled(other.key)).toBe(false);
   });
 
-  it("should not affect the scanner task on a different rack", async () => {
-    const { rack: rackA, scanTask: taskA } = await createNIRackWithScanner();
-    const { scanTask: taskB } = await createNIRackWithScanner();
-    const { wrapper } = await createConsoleWrapper({ client });
-    const { result } = renderHook(() => NI.Task.useToggleScanner(rackA.key), {
-      wrapper,
+  it("should put the setting back and say why when the start fails", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    const { answered } = await answerNextCommand(client, scanTask, {
+      type: "start",
+      variant: "error",
+      message: "Failed to configure task",
+      description: "NI-DAQmx not found",
     });
-    await act(async () => {
-      result.current();
+    await toggle();
+    await answered;
+    await expectNotification({
+      variant: "error",
+      message: "Failed to toggle NI device scanner",
+      description: expect.stringContaining("Failed to configure task"),
     });
-    await waitFor(async () => {
-      const afterA = await client.tasks.retrieve({
-        key: taskA.key,
-        schemas: NI.Task.SCAN_SCHEMAS,
-      });
-      expect(afterA.config.disabled).toBe(!taskA.config.disabled);
-    });
-    const afterB = await client.tasks.retrieve({
-      key: taskB.key,
-      schemas: NI.Task.SCAN_SCHEMAS,
-    });
-    expect(afterB.config.disabled).toBe(taskB.config.disabled);
+    expect(await isDisabled(scanTask.key)).toBe(false);
   });
 
-  it("should report whether it disabled or enabled scanning", async () => {
-    const { rack } = await createNIRackWithScanner();
-    const { wrapper } = await createConsoleWrapper({ client });
-    const { result } = renderHook(
-      () => ({
-        toggle: NI.Task.useToggleScanner(rack.key),
-        notifications: Status.useNotifications(),
+  it("should put the setting back when the Driver is away", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    await toggle();
+    await waitFor(async () => expect(await isDisabled(scanTask.key)).toBe(true));
+    await client.statuses.set(
+      status.create<typeof rack.statusDetailsZ>({
+        owner: rack.resourceID(r.key),
+        name: r.name,
+        variant: "warning",
+        message: "Driver not running",
+        details: { running: false },
       }),
-      { wrapper },
     );
-    await act(async () => {
-      result.current.toggle();
+    await expectNotification({
+      variant: "error",
+      message: "Failed to toggle NI device scanner",
+      description: expect.stringContaining("Driver not running"),
     });
-    await waitFor(() =>
-      expect(result.current.notifications.statuses).toContainEqual(
-        expect.objectContaining({
-          variant: "success",
-          message: "Disabled NI device scanning",
-        }),
-      ),
-    );
-    await act(async () => {
-      result.current.toggle();
-    });
-    await waitFor(() =>
-      expect(result.current.notifications.statuses).toContainEqual(
-        expect.objectContaining({
-          variant: "success",
-          message: "Enabled NI device scanning",
-        }),
-      ),
-    );
+    expect(await isDisabled(scanTask.key)).toBe(false);
   });
 });

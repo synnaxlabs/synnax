@@ -24,7 +24,7 @@ import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
 import { createRunningRack } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
-import { createTaskStatus } from "@/platform/task/testutil";
+import { answerNextCommand, createTaskStatus } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
@@ -130,11 +130,37 @@ describe("Device.useConnectModal", () => {
       });
       await open({ integration: "ni", rack: rack.key });
       await screen.findByText("Scanning is off on this Driver");
+      const { answered } = await answerNextCommand(client, scanner, { type: "start" });
       fireEvent.click(findButton("Turn on"));
+      await answered;
+      await waitFor(() =>
+        expect(screen.queryByText("Scanning is off on this Driver")).toBeNull(),
+      );
+      const updated = await client.tasks.retrieve({ key: scanner.key });
+      expect(updated.config).toMatchObject({ disabled: false });
+    });
+
+    it("should show a scanner that its Driver did not start as off", async () => {
+      const rack = await createRunningRack(client, "ni");
+      const scanner = await rack.createTask({
+        name: uniqueName("ni_scan"),
+        type: NI.Device.HARDWARE.scanType,
+        config: { disabled: true },
+      });
+      await open({ integration: "ni", rack: rack.key });
+      await screen.findByText("Scanning is off on this Driver");
+      const { answered } = await answerNextCommand(client, scanner, {
+        type: "start",
+        variant: "error",
+        message: "Failed to configure task",
+      });
+      fireEvent.click(findButton("Turn on"));
+      await answered;
       await waitFor(async () => {
         const updated = await client.tasks.retrieve({ key: scanner.key });
-        expect(updated.config).toMatchObject({ disabled: false });
+        expect(updated.config).toMatchObject({ disabled: true });
       });
+      expect(await screen.findByText("Scanning is off on this Driver")).toBeTruthy();
     });
 
     it("should show why a scanner failed", async () => {

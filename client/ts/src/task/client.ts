@@ -118,13 +118,41 @@ const COMMAND_DEADLINE = TimeSpan.seconds(10);
  */
 const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
 
-/** A command awaiting the Driver's reply, with the timer that gives up on it. */
-interface CommandDeadline {
+/** A command awaiting the Driver's reply. */
+interface PendingCommand {
   cmd: Command;
-  timer: NodeJS.Timeout;
+  /** Gives up on the reply. Not set while the rack is down, when none can come. */
+  timer?: NodeJS.Timeout;
   /** The status this client last wrote for the command, which is never its reply. */
   optimistic: Status;
+  /** Whether the Driver said that it works on the command. */
+  acknowledged: boolean;
+  /** Whether the rack was down at any time since the command was sent. */
+  wasDown: boolean;
+  /** Whether the command is a stop that nothing answered, of a task that runs. */
+  lost: boolean;
+  /** The commands before this one, whose replies can still arrive after it. */
+  earlier: Set<string>;
 }
+
+/** Says why a command got no answer, what the task does, and what to do now. */
+const describeUnanswered = (
+  { type }: Command,
+  wasDown: boolean,
+  running: boolean,
+): string => {
+  const cause = wasDown
+    ? "The Driver was away from the Core and did not get the command."
+    : `The Driver did not respond within ${COMMAND_DEADLINE.toString()}.`;
+  if (!running) return `${cause} Start the task again.`;
+  const still = wasDown ? "The task still runs" : "The task may still run";
+  return type === "stop"
+    ? `${cause} ${still}. Stop it again.`
+    : `${cause} ${still} its last deployed config. Start it again.`;
+};
+
+const isRunning = (stat: status.Status): boolean =>
+  status.detailsOf(stat)?.running === true;
 
 /**
  * The task status schema without a details-data schema. Hoisted because statusZ()
@@ -400,9 +428,10 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Omit<Task, "status">>;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
-  private readonly commandDeadlines = new Map<Key, CommandDeadline>();
+  private readonly pendingCommands = new Map<Key, PendingCommand>();
   private readonly parsed = new WeakMap<Schemas, Parsed>();
-  private readonly localStatuses = new WeakSet<status.Status>();
+  // Each status that this client made for a command, with the status it stands over.
+  private readonly localStatuses = new WeakMap<status.Status, status.Status | null>();
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -455,7 +484,7 @@ export class Client extends query.Retriever<
             if (held == null) return;
             const optimistic = this.optimisticStatus(changed, held.key);
             this.setLocal(optimistic);
-            this.armCommandDeadline(changed, optimistic);
+            this.awaitReply(changed, optimistic);
           }),
         ),
     });
@@ -464,23 +493,8 @@ export class Client extends query.Retriever<
     statusStore.subscribe((event) => {
       if (event.variant !== "set") return;
       const { owner } = event.value;
-      if (owner?.type === "rack") this.standInForDownRack(event.value);
-      if (owner?.type !== "task") return;
-      const task = owner.key;
-      const pending = this.commandDeadlines.get(task);
-      if (pending == null || event.value === pending.optimistic) return;
-      if (status.detailsOf(event.value)?.cmd !== pending.cmd.key) return;
-      clearTimeout(pending.timer);
-      if (event.value.variant !== "loading") {
-        this.commandDeadlines.delete(task);
-        return;
-      }
-      // A loading reply acknowledges the command, and a down rack still stands in
-      // until the final reply or until the command is taken as lost.
-      pending.timer = setTimeout(
-        () => this.commandDeadlines.delete(task),
-        FINAL_STATUS_TIMEOUT.milliseconds,
-      );
+      if (owner?.type === "rack") this.onRackStatus(event.value);
+      if (owner?.type === "task") this.onTaskStatus(owner.key, event.value);
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
       name: "tasks",
@@ -777,58 +791,157 @@ export class Client extends query.Retriever<
     });
   }
 
-  // A waiting command shows each new problem of its rack, since the Core's outage copy
-  // carries no command key and so never answers the command.
-  private standInForDownRack(rackStatus: status.Status): void {
-    for (const [task, pending] of this.commandDeadlines) {
-      const down = this.downRackStatus(this.store.get(task)?.rack);
-      if (down?.key !== rackStatus.key) continue;
-      // A batch stores a reply before it delivers the reply's event.
-      const held = this.cfg.statuses.ownedBy(resourceID(task));
-      const answered =
-        held != null &&
-        held !== pending.optimistic &&
-        held.variant !== "loading" &&
-        status.detailsOf(held)?.cmd === pending.cmd.key;
-      if (answered) continue;
-      pending.optimistic = this.optimisticStatus(pending.cmd, pending.optimistic.key);
-      this.setLocal(pending.optimistic);
+  private awaitReply(cmd: Command, optimistic: Status): void {
+    const previous = this.pendingCommands.get(cmd.task);
+    clearTimeout(previous?.timer);
+    const earlier = new Set(previous?.earlier);
+    if (previous != null) earlier.add(previous.cmd.key);
+    const over = this.localStatuses.get(optimistic);
+    const answered = over == null ? undefined : status.detailsOf(over)?.cmd;
+    if (typeof answered === "string") earlier.add(answered);
+    const wasDown = this.downRackStatus(this.store.get(cmd.task)?.rack) != null;
+    const pending: PendingCommand = {
+      cmd,
+      optimistic,
+      acknowledged: false,
+      wasDown,
+      lost: false,
+      earlier,
+    };
+    this.pendingCommands.set(cmd.task, pending);
+    if (!wasDown) this.armDeadline(pending);
+  }
+
+  private armDeadline(pending: PendingCommand): void {
+    pending.timer = setTimeout(
+      () => this.onUnanswered(pending),
+      COMMAND_DEADLINE.milliseconds,
+    );
+  }
+
+  private forget({ cmd, timer }: PendingCommand): void {
+    clearTimeout(timer);
+    this.pendingCommands.delete(cmd.task);
+  }
+
+  private onRackStatus(rackStatus: status.Status): void {
+    for (const [task, pending] of this.pendingCommands) {
+      const key = this.store.get(task)?.rack;
+      if (key == null || primitive.isZero(key)) continue;
+      const rackHeld = this.cfg.statuses.ownedBy(rack.resourceID(key));
+      if (rackHeld?.key !== rackStatus.key) continue;
+      if (this.downRackStatus(key) != null) this.standInForDownRack(task, pending);
+      else if (pending.wasDown && pending.timer == null && !pending.lost)
+        this.onDriverBack(pending);
     }
   }
 
-  // Only a reply ends the wait sooner. The problem of a down rack outlasts the wait.
-  private armCommandDeadline(cmd: Command, optimistic: Status): void {
-    const { statuses } = this.cfg;
-    const owner = resourceID(cmd.task);
-    clearTimeout(this.commandDeadlines.get(cmd.task)?.timer);
-    // A reply disarms the deadline on arrival, so firing means nothing answered.
-    const timer = setTimeout(() => {
-      this.commandDeadlines.delete(cmd.task);
-      const held = statuses.ownedBy(owner);
-      if (held == null) return;
-      if (this.downRackStatus(this.store.get(cmd.task)?.rack) != null) return;
-      this.setLocal(
-        status.create<StatusDetailsZodObject>({
-          key: held.key,
-          name: optimistic.name,
-          owner,
-          variant: "warning",
-          message: `No response to the ${cmd.type} command`,
-          description: `The Driver did not respond within ${COMMAND_DEADLINE.toString()}.`,
-          // Nothing answered, so the command is taken to have had no effect.
-          details: {
-            ...optimistic.details,
-            cmd: cmd.key,
-            running: cmd.type === "stop",
-          },
-        }),
+  // A waiting command shows each new problem of its rack, since the Core's outage copy
+  // carries no command key and so never answers the command.
+  private standInForDownRack(task: Key, pending: PendingCommand): void {
+    // A batch stores a reply before it delivers the reply's event.
+    const held = this.cfg.statuses.ownedBy(resourceID(task));
+    const answered =
+      held != null &&
+      held !== pending.optimistic &&
+      held.variant !== "loading" &&
+      status.detailsOf(held)?.cmd === pending.cmd.key;
+    if (answered) return;
+    clearTimeout(pending.timer);
+    pending.timer = undefined;
+    pending.wasDown = true;
+    pending.lost = false;
+    pending.optimistic = this.optimisticStatus(pending.cmd, pending.optimistic.key);
+    this.setLocal(pending.optimistic);
+  }
+
+  // The Driver sends the status of each task again when it is back, before or after the
+  // status of its rack. Only the Driver says that a task runs, so that status needs no
+  // wait. Any other one may be the Core's outage copy.
+  private onDriverBack(pending: PendingCommand): void {
+    const held = this.cfg.statuses.ownedBy(resourceID(pending.cmd.task));
+    if (held != null && !this.localStatuses.has(held) && isRunning(held))
+      this.onUnanswered(pending);
+    else this.armDeadline(pending);
+  }
+
+  // A reply names its command in details.cmd. The Driver clears cmd on its next status,
+  // so the reply is matched on arrival rather than when the deadline fires.
+  private onTaskStatus(task: Key, stat: status.Status): void {
+    const pending = this.pendingCommands.get(task);
+    if (pending == null || this.localStatuses.has(stat)) return;
+    const cmd = status.detailsOf(stat)?.cmd;
+    if (cmd === pending.cmd.key) {
+      this.forget(pending);
+      if (stat.variant !== "loading") return;
+      // A loading reply acknowledges the command, and a down rack still stands in
+      // until the final reply or until the command is taken as lost.
+      pending.acknowledged = true;
+      pending.timer = setTimeout(
+        () => this.forget(pending),
+        FINAL_STATUS_TIMEOUT.milliseconds,
       );
-    }, COMMAND_DEADLINE.milliseconds);
-    this.commandDeadlines.set(cmd.task, { cmd, timer, optimistic });
+      this.pendingCommands.set(task, pending);
+      return;
+    }
+    if ((!pending.wasDown && !pending.lost) || stat.variant === "loading") return;
+    // The Driver answers a later command, so it is done with this one.
+    if (typeof cmd === "string" && cmd !== "" && !pending.earlier.has(cmd)) {
+      this.forget(pending);
+      return;
+    }
+    // While the rack is down, a task that does not run may be the Core's outage copy.
+    const rackDown = this.downRackStatus(this.store.get(task)?.rack) != null;
+    if (rackDown && !isRunning(stat)) return;
+    this.onUnanswered(pending);
+  }
+
+  // Nothing answered, so the last status of the Driver tells what the task does. A lost
+  // stop stays on screen for as long as the task runs.
+  private onUnanswered(pending: PendingCommand): void {
+    const { cmd, acknowledged, wasDown } = pending;
+    clearTimeout(pending.timer);
+    pending.timer = undefined;
+    const held = this.cfg.statuses.ownedBy(resourceID(cmd.task));
+    if (held == null) {
+      this.forget(pending);
+      return;
+    }
+    const over = this.localStatuses.get(held);
+    const last = defaultStatusZ.safeParse(over === undefined ? held : over).data;
+    const running = last?.details.running ?? false;
+    pending.lost = cmd.type === "stop" && running && !acknowledged;
+    if (!pending.lost) this.forget(pending);
+    // An error of the Driver says more than a lost command.
+    if (acknowledged || (over === undefined && held.variant === "error")) return;
+    const upToDate = last?.details.configHash === this.store.get(cmd.task)?.configHash;
+    const inEffect = cmd.type === "stop" ? !running : running && upToDate;
+    if (inEffect) {
+      if (over != null) this.cfg.statuses.store.set(over);
+      return;
+    }
+    this.setLocal(
+      status.create<StatusDetailsZodObject>({
+        key: held.key,
+        name: pending.optimistic.name,
+        owner: resourceID(cmd.task),
+        variant: "warning",
+        message: `No response to the ${cmd.type} command`,
+        description: describeUnanswered(cmd, wasDown, running),
+        details: {
+          cmd: cmd.key,
+          configHash: last?.details.configHash ?? "",
+          rack: last?.details.rack ?? 0,
+          running,
+        },
+      }),
+    );
   }
 
   private setLocal(stat: Status): void {
-    this.localStatuses.add(stat);
+    const held = this.cfg.statuses.store.get(stat.key);
+    const over = held == null ? undefined : this.localStatuses.get(held);
+    this.localStatuses.set(stat, over === undefined ? (held ?? null) : over);
     this.cfg.statuses.setLocal(stat);
   }
 

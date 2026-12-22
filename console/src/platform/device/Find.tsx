@@ -27,6 +27,7 @@ import { type ReactElement, type ReactNode, startTransition, useState } from "re
 import { CSS } from "@/platform/css";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
 import type { Found, Hardware } from "@/platform/device/integration";
+import { setScanDisabled } from "@/platform/device/setScanDisabled";
 import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import type { Session } from "@/session";
@@ -109,8 +110,7 @@ const ScannerState = ({
             onClick={() =>
               handleError(async () => {
                 if (client == null) throw new DisconnectedError();
-                const set = task.set({ path: ["config", "disabled"], value: false });
-                await client.tasks.dispatch(scanner.key, set);
+                await setScanDisabled(client, scanner.key, false);
               }, "Failed to turn on scanning")
             }
           >
