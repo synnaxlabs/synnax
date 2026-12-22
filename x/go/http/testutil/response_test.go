@@ -55,88 +55,67 @@ func answer(b io.ReadCloser) *http.Client {
 	)}
 }
 
-var _ = Describe("Response", func() {
+var _ = Describe("Do", func() {
 	var (
 		errBroken = errors.New("broken")
-		handler   = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.SetCookie(w, &http.Cookie{Name: "session", Value: "abc"})
-			w.Header().Set("X-Method", r.Method)
-			w.WriteHeader(http.StatusTeapot)
-			MustSucceed(io.Copy(w, r.Body))
-		})
-		expectEcho = func(res testutil.Response) {
-			GinkgoHelper()
-			Expect(res.StatusCode).To(Equal(http.StatusTeapot))
-			Expect(res.Header.Get("X-Method")).To(Equal(http.MethodPost))
-			Expect(res.Cookies()).To(HaveLen(1))
-			Expect(res.Cookies()[0].Value).To(Equal("abc"))
-			Expect(string(res.Body)).To(Equal("hello"))
-		}
+		req       *http.Request
 	)
-
-	Describe("Do", func() {
-		var req *http.Request
-		BeforeEach(func(ctx SpecContext) {
-			req = MustSucceed(http.NewRequestWithContext(
-				ctx, http.MethodGet, "http://localhost", nil,
-			))
-		})
-
-		It("Should return the status, the headers, and the body",
-			func(ctx SpecContext) {
-				srv := httptest.NewServer(handler)
-				DeferCleanup(srv.Close)
-				expectEcho(MustSucceed(testutil.Do(
-					srv.Client(),
-					MustSucceed(http.NewRequestWithContext(
-						ctx, http.MethodPost, srv.URL, strings.NewReader("hello"),
-					)),
-				)))
-			},
-		)
-
-		It("Should close the body", func() {
-			b := &body{Reader: strings.NewReader("hello")}
-			res := MustSucceed(testutil.Do(answer(b), req))
-			Expect(string(res.Body)).To(Equal("hello"))
-			Expect(b.closed).To(BeTrue())
-		})
-
-		It("Should return the error of a request that fails", func() {
-			client := &http.Client{Transport: roundTripper(
-				func(*http.Request) (*http.Response, error) { return nil, errBroken },
-			)}
-			Expect(testutil.Do(client, req)).Error().To(MatchError(errBroken))
-		})
-
-		It("Should close a body that does not read, and return what it read", func() {
-			b := &body{Reader: io.MultiReader(
-				strings.NewReader("hel"),
-				iotest.ErrReader(errBroken),
-			)}
-			res, err := testutil.Do(answer(b), req)
-			Expect(err).To(MatchError(errBroken))
-			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(string(res.Body)).To(Equal("hel"))
-			Expect(b.closed).To(BeTrue())
-		})
-
-		It("Should return the error of a body that does not close", func() {
-			b := &body{Reader: strings.NewReader("hello"), closeErr: errBroken}
-			res, err := testutil.Do(answer(b), req)
-			Expect(err).To(MatchError(errBroken))
-			Expect(string(res.Body)).To(Equal("hello"))
-		})
+	BeforeEach(func(ctx SpecContext) {
+		req = MustSucceed(http.NewRequestWithContext(
+			ctx, http.MethodGet, "http://localhost", nil,
+		))
 	})
 
-	Describe("Serve", func() {
-		It("Should return the status, the headers, and the body", func() {
-			expectEcho(testutil.Serve(
-				handler,
-				httptest.NewRequest(
-					http.MethodPost, "/", strings.NewReader("hello"),
-				),
-			))
-		})
+	It("Should return the status, the headers, and the body", func(ctx SpecContext) {
+		srv := httptest.NewServer(http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-Method", r.Method)
+				w.WriteHeader(http.StatusTeapot)
+				MustSucceed(io.Copy(w, r.Body))
+			},
+		))
+		DeferCleanup(srv.Close)
+		res := MustSucceed(testutil.Do(
+			srv.Client(),
+			MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, srv.URL, strings.NewReader("hello"),
+			)),
+		))
+		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
+		Expect(res.Header.Get("X-Method")).To(Equal(http.MethodPost))
+		Expect(string(res.Body)).To(Equal("hello"))
+	})
+
+	It("Should close the body", func() {
+		b := &body{Reader: strings.NewReader("hello")}
+		res := MustSucceed(testutil.Do(answer(b), req))
+		Expect(string(res.Body)).To(Equal("hello"))
+		Expect(b.closed).To(BeTrue())
+	})
+
+	It("Should return the error of a request that fails", func() {
+		client := &http.Client{Transport: roundTripper(
+			func(*http.Request) (*http.Response, error) { return nil, errBroken },
+		)}
+		Expect(testutil.Do(client, req)).Error().To(MatchError(errBroken))
+	})
+
+	It("Should close a body that does not read, and return what it read", func() {
+		b := &body{Reader: io.MultiReader(
+			strings.NewReader("hel"),
+			iotest.ErrReader(errBroken),
+		)}
+		res, err := testutil.Do(answer(b), req)
+		Expect(err).To(MatchError(errBroken))
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(string(res.Body)).To(Equal("hel"))
+		Expect(b.closed).To(BeTrue())
+	})
+
+	It("Should return the error of a body that does not close", func() {
+		b := &body{Reader: strings.NewReader("hello"), closeErr: errBroken}
+		res, err := testutil.Do(answer(b), req)
+		Expect(err).To(MatchError(errBroken))
+		Expect(string(res.Body)).To(Equal("hello"))
 	})
 })

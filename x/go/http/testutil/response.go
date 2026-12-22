@@ -13,7 +13,6 @@ package testutil
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -22,7 +21,7 @@ import (
 // nothing to clean up.
 type Response struct {
 	*http.Response
-	// Body is the full content of the body.
+	// Body is the content that Do read.
 	Body []byte
 }
 
@@ -37,12 +36,4 @@ func Do(client *http.Client, req *http.Request) (Response, error) {
 	}
 	body, err := io.ReadAll(res.Body)
 	return Response{Response: res, Body: body}, errors.Combine(err, res.Body.Close())
-}
-
-// Serve calls h with req, with no network between them, and returns the response that h
-// wrote.
-func Serve(h http.Handler, req *http.Request) Response {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return Response{Response: rec.Result(), Body: rec.Body.Bytes()}
 }
