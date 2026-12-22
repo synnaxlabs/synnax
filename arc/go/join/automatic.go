@@ -115,8 +115,9 @@ type timed struct {
 	// last push, or of the join's start before one.
 	arrivals median
 	arrived  telem.TimeStamp
-	// quiet is the time from which its stop counts: arrived, moved on by each pause of
-	// the fast inputs.
+	// quiet is the time from which its stop counts: arrived, moved on by the first
+	// pause
+	// of the fast inputs after it.
 	quiet  telem.TimeStamp
 	pushed bool
 	held   sample
@@ -206,9 +207,9 @@ func (j *Join) arrive(i int) {
 
 // resume leaves the pause that a push of input i ends out of the stop times. A pause is
 // the time since the last push of a fast input, when i is fast and each fast input that
-// has pushed is past stopsAt. The arrivals in place of stopsAt would count a pause
-// twice, and a dead input would stop later. An input that stopped before the pause
-// stays stopped.
+// has pushed is past stopsAt. An input that stopped before the pause stays stopped. The
+// stop time of an input moves only once until it pushes again. Else a dead input beside
+// one that pushes in bursts would start again at each burst.
 func (j *Join) resume(i int, now telem.TimeStamp) {
 	if !j.fast(i) {
 		return
@@ -226,7 +227,7 @@ func (j *Join) resume(i int, now telem.TimeStamp) {
 	}
 	for k := range j.auto.inputs {
 		in := &j.auto.inputs[k]
-		if in.pushed && last < in.stopsAt() && j.fast(k) {
+		if in.pushed && in.quiet == in.arrived && last < in.stopsAt() && j.fast(k) {
 			in.quiet += now - last
 		}
 	}
