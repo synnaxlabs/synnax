@@ -2382,6 +2382,42 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
     EXPECT_EQ(checker.output(0)->at<uint8_t>(0), 8);
 }
 
+/// @brief it should report a text batch of a channel that changed to string, name the
+/// channel, and read the next number batch.
+TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11, false, "flow"}});
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<std::string>{"hot"}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    on.s->ingest(first);
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_FALSE(changed);
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::CONVERSION_ERROR);
+    EXPECT_EQ(
+        errors[0].data(),
+        "channel flow (10): cannot convert a string series to float32"
+    );
+    auto data = clocked(::x::telem::Series(std::vector<double>{2.5}), 11);
+    data.alignment = ::x::telem::Alignment(1);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{101}), 11);
+    time.alignment = ::x::telem::Alignment(1);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(errors.size(), 1);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_FLOAT_EQ(checker.output(0)->at<float>(0), 2.5F);
+}
+
 /// @brief it should report a write node's batch that does not convert to the type of
 /// its channel, and write nothing.
 TEST(WriteTest, ReportsBatchThatDoesNotConvert) {

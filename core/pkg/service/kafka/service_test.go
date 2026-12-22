@@ -622,6 +622,39 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should change when the data type of a channel the task binds changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							f.value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Float32T,
+							}),
+						)
+						return err
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should not change when a channel the task binds is renamed",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channels.NewWriter(tx).Rename(
+							ctx,
+							f.value.Key(),
+							UniqueChannelName(),
+							false,
+						)
+					})).To(Succeed())
+					Expect(hash(ctx)).To(Equal(before))
+				},
+			)
+
 			Describe("Enumeration", func() {
 				var (
 					valve  enumeration.Enumeration
@@ -1252,6 +1285,24 @@ var _ = Describe("Service", func() {
 								Value: "/setpoint",
 							},
 						))
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should change when the data type of a command channel changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Int32T,
+							}),
+						)
+						return err
 					})).To(Succeed())
 					Expect(hash(ctx)).ToNot(Equal(before))
 				},

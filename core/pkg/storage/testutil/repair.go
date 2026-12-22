@@ -65,16 +65,13 @@ func writeSynced(
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, PointerLog(dir)))
 	stop := GoRun(ctx, l.Run)
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
 	for _, key := range keys {
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			Index:    IndexKey,
-			IsIndex:  key == IndexKey,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		types[key] = telem.TimestampT
 	}
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    IndexKey,
 		Start:    seconds[0][0] * telem.SecondTS,
 	}))

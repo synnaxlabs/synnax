@@ -32,6 +32,7 @@ import * as z from "zod";
 import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
+import { avatar } from "@/avatar";
 import { batch } from "@/batch";
 import { calculation } from "@/calculation";
 import { can } from "@/can";
@@ -407,6 +408,7 @@ export default class Synnax extends framer.Client {
   readonly calculations: calculation.Client;
   readonly auth: auth.Client;
   readonly users: user.Client;
+  readonly avatars: avatar.Client;
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
@@ -716,6 +718,11 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       connection: this.conn,
       identity,
+    });
+    this.avatars = new avatar.Client({
+      unary,
+      cache,
+      caller: () => this.auth.subject,
     });
     this.access = new access.Client({
       unary,

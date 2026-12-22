@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -166,15 +167,6 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 		changes: &partLoadChanges{},
 	}
 	r.open(ctx)
-	Expect(r.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{
-			Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
-		},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	return r
 }
 
@@ -287,6 +279,17 @@ func (p *partLoadWriter) config(start int) cesium.WriterConfig {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{
+				Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT,
+			},
+			testutil.Channel{
+				Key: partDelData, Index: partDelIndex, DataType: telem.Float64T,
+			},
+			testutil.Channel{
+				Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
+			},
+		),
 	}
 }
 
@@ -724,10 +727,16 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 		did = "fault"
 	case len(origins) > 0:
 		did = "went on"
+		// The checks of a writer open, and isClock, also go on: they give the fault to
+		// the error handler, and isClock keeps the files of the key.
 		Expect(origins).To(
-			HaveEach(SatisfyAll(
-				ContainSubstring("(*engine).partAfter"),
-				ContainSubstring("(*logWriter).commitRanges"),
+			HaveEach(SatisfyAny(
+				SatisfyAll(
+					ContainSubstring("(*engine).partAfter"),
+					ContainSubstring("(*logWriter).commitRanges"),
+				),
+				ContainSubstring("(*DB).readLogChannels"),
+				ContainSubstring("(*engine).isClock"),
 			)), "%s goes on", plan.kind,
 		)
 	}
@@ -822,7 +831,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 			"or a switch lands in its load",
 		func(ctx SpecContext) {
 			landed := map[string]int{}
-			for key := range Sweep(12, 60) {
+			for key := range Sweep(24, 60) {
 				rng := rand.New(rand.NewPCG(uint64(key), 183))
 				p := newPartLoadPair(ctx, telem.Size(1+rng.IntN(300)))
 				// In half the cases, each part covers a separate time span. A step can

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,7 +35,6 @@ func gapDB(ctx context.Context, sizeCap telem.Size) *cesium.DB {
 		cesium.WithFileSizeCap(sizeCap),
 		cesium.WithPointerLog(),
 	)
-	createWithIndex(ctx, db, gapIndex, gapData, telem.Float64T)
 	return db
 }
 
@@ -50,6 +50,10 @@ func gapWriter(
 		Clock:    gapIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
 		Bounded:  bounded,
+		Types: testutil.Types(
+			testutil.Channel{Key: gapIndex, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: gapData, Index: gapIndex, DataType: telem.Float64T},
+		),
 	})
 }
 

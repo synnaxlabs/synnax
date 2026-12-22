@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    avatar,
     calculation,
     can as can_,
     certificate,
@@ -423,6 +424,10 @@ class Synnax(framer.Client):
     @_Lazy
     def users(self) -> user.Client:
         return user.Client(self._transport.unary, self.auth.passwords.change_username)
+
+    @_Lazy
+    def avatars(self) -> avatar.Client:
+        return avatar.Client(self._transport.unary)
 
     @_Lazy
     def ranges(self) -> ranger.Client:

@@ -23,6 +23,7 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
@@ -176,6 +177,14 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.AuthPasswordSet = noop.UnaryServer[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
+	]{}
+
+	// AVATAR
+	t.AvatarSet = noop.UnaryServer[avatar.SetRequest, struct{}]{}
+	t.AvatarRemove = noop.UnaryServer[avatar.RemoveRequest, struct{}]{}
+	t.AvatarRetrieve = noop.UnaryServer[
+		avatar.RetrieveRequest,
+		avatar.RetrieveResponse,
 	]{}
 
 	// LICENSE

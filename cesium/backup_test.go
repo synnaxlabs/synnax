@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -41,17 +42,17 @@ import (
 )
 
 var (
-	metaIndexCh = cesium.Channel{
+	metaIndexCh = testutil.Channel{
 		Key:      1,
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	metaDataCh = cesium.Channel{
+	metaDataCh = testutil.Channel{
 		Key:      2,
 		Index:    1,
 		DataType: telem.Float64T,
 	}
-	metaAddedCh = cesium.Channel{
+	metaAddedCh = testutil.Channel{
 		Key:      3,
 		Index:    1,
 		DataType: telem.Float64T,
@@ -59,7 +60,7 @@ var (
 )
 
 // writeSamples writes three samples to each of the channels, starting at start seconds.
-// The first key must be the index channel.
+// The first key must be the index channel, and each other key a float64 channel on it.
 func writeSamples(
 	ctx context.Context,
 	db *cesium.DB,
@@ -69,11 +70,16 @@ func writeSamples(
 	GinkgoHelper()
 	series := make([]telem.Series, len(keys))
 	series[0] = telem.NewSeriesSecondsTSV(start, start+1, start+2)
+	chs := []testutil.Channel{{Key: keys[0], IsIndex: true, DataType: telem.TimestampT}}
 	for i := 1; i < len(keys); i++ {
 		series[i] = telem.NewSeriesV(1.0, 2.0, 3.0)
+		chs = append(
+			chs,
+			testutil.Channel{Key: keys[i], Index: keys[0], DataType: telem.Float64T},
+		)
 	}
-	Expect(write(ctx, db, start*telem.SecondTS, telem.MultiFrame(keys, series))).
-		To(Succeed())
+	fr := telem.MultiFrame(keys, series)
+	Expect(write(ctx, db, start*telem.SecondTS, fr, chs...)).To(Succeed())
 }
 
 func entryNames(fs xfs.FS, dir string) []string {
@@ -95,7 +101,7 @@ func writeOldSamples(fs xfs.FS) {
 }
 
 // oldChannel returns the old layout of ch with no samples.
-func oldChannel(ch cesium.Channel) oldlayout.Channel {
+func oldChannel(ch testutil.Channel) oldlayout.Channel {
 	return oldlayout.Channel{
 		Key:      ch.Key,
 		Index:    ch.Index,
@@ -106,9 +112,9 @@ func oldChannel(ch cesium.Channel) oldlayout.Channel {
 }
 
 // writeOldChannels writes to fs the old layout of each of chs, with no samples.
-func writeOldChannels(fs xfs.FS, chs ...cesium.Channel) {
+func writeOldChannels(fs xfs.FS, chs ...testutil.Channel) {
 	GinkgoHelper()
-	keys := lo.Map(chs, func(ch cesium.Channel, _ int) oldlayout.Key {
+	keys := lo.Map(chs, func(ch testutil.Channel, _ int) oldlayout.Key {
 		return oldlayout.Key{Channel: oldChannel(ch)}
 	})
 	Expect(oldlayout.Write(fs, keys...)).To(Succeed())
@@ -167,7 +173,6 @@ var _ = Describe("Meta backup", func() {
 			func(ctx SpecContext) {
 				db := openDBOnFS(ctx, fs)
 				stop := StartRun(db.Run)
-				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
@@ -221,13 +226,13 @@ var _ = Describe("Meta backup", func() {
 			"so a restore leaves them in place", func(ctx SpecContext) {
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
 			Expect(writeSeries(
 				ctx,
 				db,
 				metaIndexCh.Key,
 				1*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(1, 2, 3),
+				metaIndexCh,
 			)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -269,7 +274,7 @@ var _ = Describe("Meta backup", func() {
 					),
 				)).To(Succeed())
 				changed := metaDataCh
-				changed.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
+				changed.Concurrency = testutil.Concurrency(control.ConcurrencyShared)
 				Expect(xfs.WriteFile(
 					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
 					meta.File,
@@ -282,16 +287,19 @@ var _ = Describe("Meta backup", func() {
 				Expect(entryNames(fs, "orphans")).To(ConsistOf("3"))
 				Expect(entryNames(fs, "orphans/3")).To(ContainElement("meta.json"))
 				Expect(fs.Remove("orphans")).To(Succeed())
+				var restored testutil.Channel
+				Expect(json.Codec.Decode(MustSucceed(xfs.ReadFile(
+					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
+					meta.File,
+				)), &restored)).To(Succeed())
+				Expect(restored.Concurrency).
+					To(Equal(testutil.Concurrency(control.ConcurrencyExclusive)))
 
 				db := mustOpenDBOnFS(ctx, fs)
-				restored := MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key))
-				Expect(restored.Concurrency).
-					To(Equal(cesium.Concurrency(control.ConcurrencyExclusive)))
-				Expect(db.RetrieveChannel(ctx, metaAddedCh.Key)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(6))
-				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+				added := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaAddedCh.Key))
+				Expect(added.Len()).To(BeZero())
 			},
 		)
 
@@ -337,7 +345,6 @@ var _ = Describe("Meta backup", func() {
 				Expect(MustSucceed(fs.Stat("delete-intents")).Size()).To(BeZero())
 				for range 2 {
 					db := openDBOnFS(ctx, fs)
-					MustSucceed(db.RetrieveChannel(ctx, metaIndexCh.Key))
 					frame := MustSucceed(
 						db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key),
 					)
@@ -453,7 +460,6 @@ var _ = Describe("Meta backup", func() {
 			db := openDBOnFS(ctx, fs, cesium.WithRandom(src))
 			id = db.Identity().DB
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -565,8 +571,6 @@ var _ = Describe("Meta backup", func() {
 			Expect(files).To(ContainElements(
 				"0000000000000001.head",
 				"0000000000000001.log",
-				"1/channel",
-				"2/channel",
 			))
 			Expect(files).To(ContainElement(MatchRegexp(`^2/[0-9a-f]{16}\.seg$`)))
 
@@ -686,7 +690,7 @@ var _ = Describe("Meta backup", func() {
 			}))
 		})
 
-		It("Should keep the files of an undo at a failed create of a channel with "+
+		It("Should keep the files of an undo at a failed write of a channel with "+
 			"the key", func(ctx SpecContext) {
 			writeOld(fs)
 			files := undone(convert(ctx, fs, rand.NewPCG(1, 2), 10), rand.NewPCG(1, 2))
@@ -698,13 +702,23 @@ var _ = Describe("Meta backup", func() {
 			Eventually(db.Keys).Should(BeEmpty())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			// A file in place of the directory of key 5 fails its create.
+			// A file in place of the directory of key 5 fails its write.
 			Expect(MustSucceed(fs.Open("5", os.O_CREATE)).Close()).To(Succeed())
-			blocked := cesium.Channel{Key: 5, IsIndex: true, DataType: telem.TimestampT}
+			blocked := testutil.Channel{
+				Key:      5,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
 			db = openDBOnFS(ctx, fs)
 			stop = StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, blocked, metaIndexCh, metaDataCh)).
-				To(MatchError(syscall.ENOTDIR))
+			Expect(writeSeries(
+				ctx,
+				db,
+				blocked.Key,
+				telem.SecondTS,
+				telem.NewSeriesSecondsTSV(1),
+				blocked,
+			)).To(MatchError(syscall.ENOTDIR))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			for _, file := range files {
@@ -810,7 +824,6 @@ var _ = Describe("Meta backup", func() {
 				db = open()
 				Expect(db.Keys()).To(BeEmpty())
 				stop = StartRun(db.Run)
-				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 				writeSamples(ctx, db, 30, keys...)
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(3))
@@ -868,7 +881,7 @@ var _ = Describe("Meta backup", func() {
 					kept,
 					func(file string, _ int) string { return path.Base(file) },
 				)))
-				Expect(db.CreateChannel(ctx, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 30, metaIndexCh.Key, metaDataCh.Key)
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 			},
@@ -1035,7 +1048,9 @@ var _ = Describe("Meta backup", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(cesium.HoldsChannels(fs)).To(BeFalse())
 			db = openDBOnFS(ctx, fs)
-			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			stop := StartRun(db.Run)
+			writeSamples(ctx, db, 1, metaIndexCh.Key)
+			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(cesium.HoldsChannels(fs)).To(BeTrue())
 		})

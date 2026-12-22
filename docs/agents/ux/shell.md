@@ -6,16 +6,27 @@
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
   Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
   only while the Core is down.
+- The Core badge is a pack of two standard outlined buttons: the avatar of the logged-in
+  user, then the connection status icon. Neither shows text, and each opens its own
+  menu. The avatar sits inset in its button.
+- The account menu holds who is logged in, their settings, and Log out. The Core menu
+  holds the state, address, version, and license of the Core, its settings, Edit
+  connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
 - The Library holds what users make to use again: labels, colors, enumerations, and
   ICDs. Settings holds who gets in and with what: preferences, users, secrets,
   certificates, and the license.
-- The islands of a pre-workspace surface, such as login or the project splash, are not
-  the top bar. Their right end is the Core island, then the island of the theme toggle.
-  On the project splash, the Settings gear shares the island of the theme toggle.
-  Settings opened there puts its "Projects" back button at the top of its section list,
-  above the collapse button, never in the islands.
+- A pre-workspace surface, such as login or the project splash, has one island in the
+  look of the top bar: the theme toggle, the Settings gear on the project splash, then
+  the Core badge at the far right. Before a login, the badge is only the status icon,
+  with the name and address of the Core on hover.
+- The login card shows the name and address of the Core under the logo. The Core list,
+  the login form, and the projects share one card height, so the card does not move
+  between them. The login card grows only for login providers or an invite code.
+- Picking a Core always shows the login form. A logout keeps no login details.
+- Settings opened on the project splash puts its "Projects" back button at the top of
+  its section list, above the collapse button, never in the islands.
 
 ## Window controls
 

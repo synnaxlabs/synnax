@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	passwordversions "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
@@ -318,6 +319,8 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
+	// Avatar makes and stores the pictures of users.
+	Avatar *avatar.Service
 	// RBAC implements role-based access control for users.
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
@@ -1029,6 +1032,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Resource: user.ResourceID,
 		},
 	); !ok(err, nil) {
+		return nil, err
+	}
+	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{
+		Instrumentation: cfg.Child("avatar"),
+		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
+	}); !ok(err, l.Avatar) {
 		return nil, err
 	}
 	if l.APIKey, err = apikey.OpenService(ctx, apikey.ServiceConfig{
