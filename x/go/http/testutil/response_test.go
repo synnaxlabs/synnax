@@ -23,13 +23,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// roundTripper answers each request with the function itself.
-type roundTripper func(*http.Request) (*http.Response, error)
-
-func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
 // body is a response body that records its close and returns closeErr from it.
 type body struct {
 	io.Reader
@@ -42,20 +35,12 @@ func (b *body) Close() error {
 	return b.closeErr
 }
 
-// answer returns a client that gets a response with b for each request.
-func answer(b io.ReadCloser) *http.Client {
-	return &http.Client{Transport: roundTripper(
-		func(req *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Body:       b,
-				Request:    req,
-			}, nil
-		},
-	)}
+// answer returns a response to req with b as its body.
+func (b *body) answer(req *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: b, Request: req}, nil
 }
 
-var _ = Describe("Do", func() {
+var _ = Describe("Send", func() {
 	var (
 		errBroken = errors.New("broken")
 		req       *http.Request
@@ -75,8 +60,8 @@ var _ = Describe("Do", func() {
 			},
 		))
 		DeferCleanup(srv.Close)
-		res := MustSucceed(testutil.Do(
-			srv.Client(),
+		res := MustSucceed(testutil.Send(
+			srv.Client().Do,
 			MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost, srv.URL, strings.NewReader("hello"),
 			)),
@@ -88,16 +73,14 @@ var _ = Describe("Do", func() {
 
 	It("Should close the body", func() {
 		b := &body{Reader: strings.NewReader("hello")}
-		res := MustSucceed(testutil.Do(answer(b), req))
+		res := MustSucceed(testutil.Send(b.answer, req))
 		Expect(string(res.Body)).To(Equal("hello"))
 		Expect(b.closed).To(BeTrue())
 	})
 
 	It("Should return the error of a request that fails", func() {
-		client := &http.Client{Transport: roundTripper(
-			func(*http.Request) (*http.Response, error) { return nil, errBroken },
-		)}
-		Expect(testutil.Do(client, req)).Error().To(MatchError(errBroken))
+		do := func(*http.Request) (*http.Response, error) { return nil, errBroken }
+		Expect(testutil.Send(do, req)).Error().To(MatchError(errBroken))
 	})
 
 	It("Should close a body that does not read, and return what it read", func() {
@@ -105,7 +88,7 @@ var _ = Describe("Do", func() {
 			strings.NewReader("hel"),
 			iotest.ErrReader(errBroken),
 		)}
-		res, err := testutil.Do(answer(b), req)
+		res, err := testutil.Send(b.answer, req)
 		Expect(err).To(MatchError(errBroken))
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		Expect(string(res.Body)).To(Equal("hel"))
@@ -114,7 +97,7 @@ var _ = Describe("Do", func() {
 
 	It("Should return the error of a body that does not close", func() {
 		b := &body{Reader: strings.NewReader("hello"), closeErr: errBroken}
-		res, err := testutil.Do(answer(b), req)
+		res, err := testutil.Send(b.answer, req)
 		Expect(err).To(MatchError(errBroken))
 		Expect(string(res.Body)).To(Equal("hello"))
 	})

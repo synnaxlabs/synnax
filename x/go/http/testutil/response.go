@@ -21,16 +21,19 @@ import (
 // nothing to clean up.
 type Response struct {
 	*http.Response
-	// Body is the content that Do read.
+	// Body is the content that Send read.
 	Body []byte
 }
 
-// Do sends req with client, then reads and closes the body of the response. When the
-// request fails, it returns a zero Response and the error. When the body does not read
-// or close, it returns the response with the part of the body that it read, and the
-// error.
-func Do(client *http.Client, req *http.Request) (Response, error) {
-	res, err := client.Do(req)
+// Send sends req with do, then reads and closes the body of the response. do is a
+// method such as Do of a client or RoundTrip of a transport. When the request fails,
+// Send returns a zero Response and the error. When the body does not read or close, it
+// returns the response with the part of the body that it read, and the error.
+func Send(
+	do func(*http.Request) (*http.Response, error),
+	req *http.Request,
+) (Response, error) {
+	res, err := do(req)
 	if err != nil {
 		return Response{}, err
 	}

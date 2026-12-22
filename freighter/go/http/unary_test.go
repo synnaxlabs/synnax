@@ -273,7 +273,7 @@ var _ = Describe("Unary", func() {
 			if accept != "" {
 				httpReq.Header.Set("Accept", accept)
 			}
-			return MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+			return MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 		}
 
 		It(
@@ -326,7 +326,9 @@ var _ = Describe("Unary", func() {
 					"Accept",
 					"application/json, application/x-gob;q=0.5",
 				)
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
 					httpRes.Header.Get("Content-Type"),
@@ -351,7 +353,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Accept", accept)
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(status))
 				Expect(httpRes.Header.Get("Content-Type")).To(Equal(contentType))
 			},
@@ -522,7 +526,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Accept", "application/x-fail")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				var pld errors.Payload
 				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
@@ -551,7 +557,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Accept", "application/x-fail")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				Expect(
 					httpRes.Header.Get("Content-Type"),
@@ -597,7 +605,7 @@ var _ = Describe("Unary", func() {
 			))
 			maps.Copy(httpReq.Header, headers)
 			httpReq.Header.Set("Content-Type", "application/json")
-			httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+			httpRes := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var res testutil.Response
 			Expect(json.Codec.Decode(httpRes.Body, &res)).To(Succeed())
 			return res
@@ -613,7 +621,7 @@ var _ = Describe("Unary", func() {
 			))
 			httpReq.Header.Set("Content-Type", "application/json")
 			httpReq.Header.Set("Cookie", "session=abc; theme=dark")
-			httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+			httpRes := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var res testutil.Response
 			Expect(json.Codec.Decode(httpRes.Body, &res)).To(Succeed())
 			Expect(res.Message).To(Equal("session=abc; theme=dark"))
@@ -716,7 +724,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Accept", "application/x-gob")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 		)
@@ -736,7 +746,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/x-gob")
 				httpReq.Header.Set("Accept", "application/json")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusNotAcceptable))
 			},
 		)
@@ -756,7 +768,9 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/x-gob")
 				httpReq.Header.Set("Accept", "application/x-gob")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
 					httpRes.Header.Get("Content-Type"),
@@ -810,9 +824,10 @@ var _ = Describe("Unary", func() {
 				httpReq.Header.Set("Accept-Encoding", acceptEncoding)
 			}
 			httpReq.Close = true
-			return httptestutil.Do(&http.Client{
+			client := &http.Client{
 				Transport: &http.Transport{DisableCompression: true},
-			}, httpReq)
+			}
+			return httptestutil.Send(client.Do, httpReq)
 		}
 
 		It("should write the encoder's output as the body", func(
@@ -918,7 +933,7 @@ var _ = Describe("Unary", func() {
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set("Accept", "application/x-wait")
-				Expect(httptestutil.Do(http.DefaultClient, httpReq)).Error().
+				Expect(httptestutil.Send(http.DefaultClient.Do, httpReq)).Error().
 					To(MatchError(context.Canceled))
 			}()
 			var encodeCtx context.Context
@@ -964,7 +979,7 @@ var _ = Describe("Unary", func() {
 			if failAfterHandler {
 				httpReq.Header.Set(failAfterHandlerHeader, "true")
 			}
-			res := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+			res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var value *closingResponse
 			Eventually(closingResponses).Should(Receive(&value))
 			return res, value
@@ -1024,7 +1039,9 @@ var _ = Describe("Unary", func() {
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
 				httpReq.Header.Set("Content-Type", "application/json")
-				httpRes := MustSucceed(httptestutil.Do(http.DefaultClient, httpReq))
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				var pld errors.Payload
 				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
