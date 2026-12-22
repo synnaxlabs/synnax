@@ -356,8 +356,10 @@ After its first run, the rack breaker waits out a transient or interrupted Core 
 (§3.8) with no limit, since a reopened task manager stream only reads. Before it, an
 interrupted enrollment is not sent again, since a rack create is not safe to send twice.
 A reconnect changes no running task: it keeps its deployed config, and a saved edit
-waits for the next start or deploy. The task manager builds again only a task that
-failed on its own, or a stopped task whose config changed, which stays stopped.
+waits for the next start or deploy. The task manager builds only three kinds of task: a
+task with no live instance, such as one created during the outage or one whose configure
+failed; a task that failed on its own; and a stopped task whose config changed, which
+stays stopped.
 
 When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the

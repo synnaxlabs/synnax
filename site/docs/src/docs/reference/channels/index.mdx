@@ -265,9 +265,9 @@ channel never changes. For a calculated channel, Synnax sets the type from the
 expression and operations. An edit of the calculation can change that type.
 
 A running Arc automation reads and writes the old type until you deploy or start it
-again. It also takes the new type when its Core or Driver restarts. When an integer
-channel becomes a float, the automation drops the fraction of each sample until then,
-and its status shows a warning.
+again. It also takes the new type when the Driver or Core that runs it restarts. When an
+integer channel becomes a float, the automation drops the fraction of each sample until
+then, and its status shows a warning.
 
 ### What happens when I rename a channel?
 

@@ -66,6 +66,8 @@ export const setScanDisabled = async (
   };
   await save(disabled);
   if (!Rack.isReady(r)) return createWarning(NOT_READY, r.status?.description);
+  // The start sends the cached config hash, which changes only on the Core's echo.
+  await client.tasks.settled(scanner);
   let reply: task.Status<z.ZodUnknown>;
   try {
     reply = await client.tasks.executeCommandSync({

@@ -61,6 +61,9 @@ const renderToggle = async (rackKey: rack.Key) => {
   };
 };
 
+const expectStoredConfig = async (cmd: task.Command) =>
+  expect(cmd.configHash).toBe((await client.tasks.retrieve(cmd.task)).configHash);
+
 const isDisabled = async (key: task.Key): Promise<boolean> =>
   ni.scanConfigZ.parse((await client.tasks.retrieve(key)).config).disabled;
 
@@ -75,7 +78,7 @@ describe("useToggleScanner", () => {
       message: "Scanner disabled",
     });
     await toggle();
-    await off.answered;
+    await expectStoredConfig(await off.answered);
     await expectNotification({
       variant: "success",
       message: "Disabled NI device scanning",
@@ -83,7 +86,7 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(true);
     const on = await answerNextCommand(client, scanTask, { type: "start" });
     await toggle();
-    await on.answered;
+    await expectStoredConfig(await on.answered);
     await expectNotification({
       variant: "success",
       message: "Enabled NI device scanning",
