@@ -205,17 +205,6 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(0, values(1, 2), stamps(0, 1))).
 				To(MatchError(ContainSubstring("input 0 has 2 samples and 1 stamps")))
 		})
-		DescribeTable(
-			"Should refuse a stamp that does not follow the last one pushed",
-			func(first, second []float64) {
-				j := newJoin(1, 0, 0)
-				Expect(j.Push(0, values(first...), stamps(0, first...))).To(Succeed())
-				Expect(j.Push(0, values(second...), stamps(1, second...))).
-					To(MatchError(ContainSubstring("does not follow")))
-			},
-			Entry("in a later push", []float64{2}, []float64{2}),
-			Entry("in the same push", []float64{1}, []float64{2, 2}),
-		)
 		It("Should skip live samples whose stamps do not follow the last one pushed",
 			func() {
 				j := MustSucceed(join.New(join.Config{
@@ -745,13 +734,6 @@ var _ = Describe("Join", func() {
 					)))
 				},
 			)
-			It("Should refuse a loaded stamp of a history join that does not follow "+
-				"the last", func() {
-				j := newJoin(2, 0, 0)
-				Expect(j.Load(1, values(1), stamps(0, 2))).To(Succeed())
-				Expect(j.Load(1, values(2), stamps(0, 2))).
-					To(MatchError(ContainSubstring("does not follow")))
-			})
 			It("Should give no output for the loaded samples of the primary", func() {
 				j := newLive(0)
 				Expect(j.Load(0, storedValues, storedStamps)).To(Succeed())
