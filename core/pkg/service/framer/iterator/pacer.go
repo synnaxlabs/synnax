@@ -957,9 +957,11 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 			kept = p.keep.Contains(m.Channel.Key())
 		)
 		if m.from > p.pass.from {
-			_, in = split(fr.ExcludeKeys(m.held.Slice()), m.from)
+			// The cut comes first: a held clock can also hold the stamps of the
+			// primary.
+			_, in = split(fr, m.from)
 			if len(m.held) > 0 {
-				in = in.Extend(fr.KeepKeys(m.held))
+				in = in.ExcludeKeys(m.held.Slice()).Extend(fr.KeepKeys(m.held))
 			}
 		}
 		for {

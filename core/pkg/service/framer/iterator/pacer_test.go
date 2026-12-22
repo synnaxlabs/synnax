@@ -241,6 +241,28 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
 		})
 
+		It("Should give a read that starts after the first sample the full read's "+
+			"values of a join on one clock", func(ctx SpecContext) {
+			fast, _ := create(ctx, "same_fast", span(1, 10), seconds)
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "same_scaled",
+				Expression: "return same_fast * 2",
+			}))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "same",
+				Expression: "return same_fast + same_scaled",
+				Primary:    new(fast.Key()),
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{9, 12, 15, 18, 21, 24, 27},
+			))
+			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
+		})
+
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
 		) {
