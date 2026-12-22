@@ -167,10 +167,11 @@ type Reference struct {
 	// the raw format string around the reference cannot hold the new name, or the
 	// reference is Beside.
 	Kept bool
-	// Beside is true when the rewrite could write the reference, but kept another
-	// reference of Name in the texts of the holder. With only some of them written, the
-	// holder would read the channel, and a compile could not tell that the others read
-	// another one.
+	// Beside is true when the rewrite could write the reference, but Hold holds Name,
+	// or
+	// the rewrite kept another reference of Name in the texts of the holder. With only
+	// some of them written, the holder would read the channel, and a compile could not
+	// tell that the others read another one.
 	Beside bool
 }
 
@@ -243,8 +244,9 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 // When src does not parse or bind, or a symbol that the text declares takes the old
 // name at a reference, Rewrite leaves the text unchanged and marks each reference that
 // it could not write as kept. For a PathRename, Rewrite keeps only each captured
-// reference and writes the others. It also keeps each reference whose new text the raw
-// format string around it cannot hold. It keeps all references of a name, or none.
+// reference and each name in Hold, and writes the others. It also keeps each reference
+// whose new text the raw format string around it cannot hold. It keeps all references
+// of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 	return w.rewrite(ctx, src, w.Hold)
 }
