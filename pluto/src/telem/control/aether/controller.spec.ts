@@ -655,6 +655,40 @@ describe("control/aether/Controller", SUITE, () => {
       .toEqual([3]);
   });
 
+  it("should command and take control of a channel whose key is another one's name", async () => {
+    const [keyed, other] = await Promise.all([createIndexed(), createIndexed()]);
+    const named = await client.channels.create({
+      name: String(keyed.key),
+      dataType: DataType.FLOAT32,
+      index: other.index,
+    });
+    const { controller, source } = await setup([keyed.key, named.key]);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: keyed.key }),
+    );
+    controller.create(control.setChannelValue({ channel: named.key }));
+    const takeover = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [keyed.key], authority: 250 }),
+    );
+    assert(command != null && takeover != null);
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    command.set(3);
+    await expect
+      .poll(async () => Array.from(await client.read(TimeRange.MAX, keyed.key)), POLL)
+      .toEqual([3]);
+    expect(Array.from(await client.read(TimeRange.MAX, named.key))).toEqual([]);
+    const authorities = async () => {
+      const states = await client.control.retrieve([keyed.key, named.key]);
+      return states.map(({ authority }) => authority);
+    };
+    const [, initial] = await authorities();
+    takeover.set(true);
+    await expect.poll(authorities, POLL).toEqual([250, initial]);
+    takeover.set(false);
+    await expect.poll(authorities, POLL).toEqual([0, initial]);
+  });
+
   it("should give up the control it holds once it is disabled", async () => {
     const ch = await createIndexed();
     const { controller, source, setState } = await setup([ch.key]);
