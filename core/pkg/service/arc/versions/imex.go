@@ -57,12 +57,12 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
-	// A file written before inline was required has anonymous bodies with none.
-	a = v5.InlineArc(a)
 	// A file written before the paren rule can hold a space before a paren.
 	a = v5.TouchArc(a)
 	// A file written before a variable declared a body has a named top-level body.
 	a = v5.BodyVariableArc(a)
+	// A file written before the rule can declare a variable below another line.
+	a = v5.HoistArc(a)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

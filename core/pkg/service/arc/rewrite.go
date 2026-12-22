@@ -99,13 +99,13 @@ func rewriteTexts(
 	if err != nil {
 		return nil, err
 	}
-	texts := make([]string, len(results))
-	for i, res := range results {
-		texts[i] = res.Text
+	texts := make([]string, len(sources))
+	for i, src := range sources {
+		texts[i] = results[i].Text
 		if done == nil {
 			continue
 		}
-		if err := done(sources[i], res); err != nil {
+		if err := done(src, results[i]); err != nil {
 			return nil, err
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -140,6 +141,22 @@ var _ = Describe("Text sites", func() {
 		store := DeferClose(memkv.New())
 		stage(ctx, store, "", beside)
 		Expect(v1.StagedRenames(store)).To(BeEmpty())
+	})
+
+	It("Should return the names that the sites leave on a renamed channel", func(
+		ctx SpecContext,
+	) {
+		store := DeferClose(memkv.New())
+		stage(ctx, store, "", beside)
+		stage(ctx, store, "f", captured, v1.Reference{
+			Name:    "pt-01",
+			NewName: "pt-01",
+			Line:    3,
+			Bound:   true,
+			Kept:    true,
+		})
+		Expect(v1.HeldNames(store)).
+			To(Equal(map[resource.ID]set.Set[string]{calc: set.New("pt")}))
 	})
 
 	It("Should delete each staged site", func(ctx SpecContext) {

@@ -142,6 +142,42 @@ var _ = Describe("CodeAction", func() {
 			))
 		})
 
+		It("should leave a variable that is a step of its sequence at its line", func(
+			ctx SpecContext,
+		) {
+			server, uri, client = SetupTestServerWithClient(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(map[string]string{
+						"lib.m": "export sequence fill() {\n    stage open {\n" +
+							"    }\n}\nexport func one() i64 { return 1 }",
+					})
+				},
+			})
+			head := "import lib.m\n\n" +
+				"stage vent() {\n}\n\n" +
+				"sequence main() {\n"
+			steps := "    stage a {\n" +
+				"        true => next\n" +
+				"    }\n" +
+				"    f := m.fill()\n" +
+				"    v := vent()\n"
+			tail := "}\n\ntrue => main()\n"
+			content := head + steps + "    x := m.one()\n" + tail
+			OpenArcDocument(server, ctx, uri, content)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(1))
+			Expect(
+				DiagnosticCode(diags[0]),
+			).To(Equal(string(codes.DeclarationAfterStep.Code)))
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(1))
+			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+				head + "    x := m.one()\n" + steps + tail,
+			))
+		})
+
 		It("should move a trailing block comment too", func(ctx SpecContext) {
 			content := "import time\n\n" +
 				"sequence main() {\n" +
@@ -348,27 +384,6 @@ var _ = Describe("CodeAction", func() {
 					NewText: "true",
 				}}))
 			})
-
-		It("should add inline to an anonymous stage", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "true => stage {}\n")
-			diags := client.Diagnostics()
-			Expect(diags).To(HaveLen(1))
-			Expect(
-				DiagnosticCode(diags[0]),
-			).To(Equal(string(codes.InlineRequired.Code)))
-			actions := asCodeActions(
-				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
-			)
-			Expect(actions).To(HaveLen(1))
-			Expect(actions[0].Title).To(Equal("Add inline"))
-			Expect(actions[0].Edit.Changes[uri]).To(Equal([]protocol.TextEdit{{
-				Range: protocol.Range{
-					Start: protocol.Position{Character: 8},
-					End:   protocol.Position{Character: 8},
-				},
-				NewText: "inline ",
-			}}))
-		})
 
 		It("should give no fix from the analysis of older content",
 			func(ctx SpecContext) {

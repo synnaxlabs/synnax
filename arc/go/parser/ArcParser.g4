@@ -37,7 +37,6 @@ topLevelItem
     | EXPORT? stageDeclaration
     | EXPORT? variableDeclaration
     | assignment
-    | inlineBody
     ;
 
 // =============================================================================
@@ -155,20 +154,7 @@ bodyItem
     | variableDeclaration
     | assignment
     | flowStatement
-    | inlineBody
     | singleInvocation
-    ;
-
-// inline stage { items... }
-// inline abort
-// inline watch(500)
-inlineBody
-    : INLINE
-      ( stageDeclaration
-      | sequenceDeclaration
-      | function
-      | {!p.CalleeTouchesParen()}? identifier
-      )
     ;
 
 singleInvocation
@@ -216,7 +202,6 @@ flowNode
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
-    | inlineBody            // A copy of a stage or sequence that runs in place
     | NEXT              // Continue to next stage
     ;
 

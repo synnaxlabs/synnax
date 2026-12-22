@@ -37,9 +37,9 @@ func NewMigrations(root uuid.UUID) []gorp.Migration {
 			v4.NameMigration,
 			v4.ApplyNameMigration,
 			v5.Migration,
-			v5.InlineMigration,
 			v5.ParenMigration,
 			v5.BodyVariableMigration,
+			v5.HoistMigration,
 		},
 	)
 }

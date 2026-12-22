@@ -345,7 +345,8 @@ func moduleReads(
 
 // newRenameReport returns a migration that writes a warning status for each rename that
 // the name and clash passes staged and for each channel name that the text passes left
-// as it was, and then deletes both.
+// as it was, and then deletes the staged renames. newPathMigration reads and deletes
+// the staged text sites.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
@@ -359,9 +360,6 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 				return err
 			}
 			if err := reportTextSites(ctx, tx, res, w); err != nil {
-				return err
-			}
-			if err := channelv1.ClearTextSites(ctx, tx); err != nil {
 				return err
 			}
 			return channelv1.ClearRenames(ctx, tx)
