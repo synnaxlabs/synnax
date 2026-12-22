@@ -12,9 +12,10 @@
 import { binary, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { oidc } from "@/auth/oidc";
 import { resource } from "@/resource";
 
-export const SOURCES = ["uploaded", "removed"] as const;
+export const SOURCES = ["uploaded", "provider", "removed"] as const;
 const sourceZSchema = z.enum(SOURCES);
 type SourceZSchema = typeof sourceZSchema;
 export interface SourceZ extends SourceZSchema {}
@@ -46,6 +47,22 @@ export interface UploadedAvatarZ extends UploadedAvatarZSchema {}
 export const uploadedAvatarZ: UploadedAvatarZ = uploadedAvatarZSchema;
 export interface UploadedAvatar extends z.infer<typeof uploadedAvatarZ> {}
 
+const providerAvatarZSchema = baseZ.extend({
+  source: z.literal("provider"),
+  /** image is the picture, a square JPEG. */
+  image: binary.bytesZ,
+  /**
+   * link is the provider link whose login brought the picture. The avatar is deleted
+   * with it.
+   */
+  link: oidc.linkKeyZ,
+});
+type ProviderAvatarZSchema = typeof providerAvatarZSchema;
+export interface ProviderAvatarZ extends ProviderAvatarZSchema {}
+/** ProviderAvatar is a picture that the Core copied from an OpenID Connect provider. */
+export const providerAvatarZ: ProviderAvatarZ = providerAvatarZSchema;
+export interface ProviderAvatar extends z.infer<typeof providerAvatarZ> {}
+
 const removedAvatarZSchema = baseZ.extend({
   source: z.literal("removed"),
 });
@@ -55,16 +72,21 @@ export interface RemovedAvatarZ extends RemovedAvatarZSchema {}
 export const removedAvatarZ: RemovedAvatarZ = removedAvatarZSchema;
 export interface RemovedAvatar extends z.infer<typeof removedAvatarZ> {}
 
-const avatarZSchema = z.discriminatedUnion("source", [uploadedAvatarZ, removedAvatarZ]);
+const avatarZSchema = z.discriminatedUnion("source", [
+  uploadedAvatarZ,
+  providerAvatarZ,
+  removedAvatarZ,
+]);
 type AvatarZSchema = typeof avatarZSchema;
 export interface AvatarZ extends AvatarZSchema {}
 /** Avatar is the picture of a user. A subject holds at most one. */
 export const avatarZ: AvatarZ = avatarZSchema;
-export type Avatar = UploadedAvatar | RemovedAvatar;
+export type Avatar = UploadedAvatar | ProviderAvatar | RemovedAvatar;
 
 export const AVATAR_SCHEMAS: {
   [K in Source]: z.ZodType<Extract<Avatar, { source: K }>>;
 } = {
   uploaded: uploadedAvatarZ,
+  provider: providerAvatarZ,
   removed: removedAvatarZ,
 };

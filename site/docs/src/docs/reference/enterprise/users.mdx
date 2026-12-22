@@ -78,6 +78,11 @@ To go back to your initials, click <Icon.Edit /> and select **Remove picture**. 
 can remove the picture of another user: on the **Users** page, right-click the user and
 select **Remove picture**.
 
+If you log in through a provider, such as Google, the Core copies your picture from it
+at each login. A picture that you upload or remove yourself takes priority. To go back
+to the provider's picture, click <Icon.Edit /> and select **Use picture from provider**.
+The picture appears the next time you log in through the provider.
+
   </Fragment>
 
   <Fragment slot="python">
@@ -93,6 +98,9 @@ avatars = client.avatars.retrieve([jane.key])
 
 # Remove the picture of another user:
 client.avatars.remove(jane.key)
+
+# Use the picture from your provider again, from your next login:
+client.avatars.reset()
 ```
 
   </Fragment>
@@ -110,6 +118,9 @@ const avatars = await client.avatars.retrieve({ users: [jane.key] });
 
 // Remove the picture of another user:
 await client.avatars.remove({ user: jane.key });
+
+// Use the picture from your provider again, from your next login:
+await client.avatars.reset();
 ```
 
   </Fragment>

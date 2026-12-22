@@ -30,18 +30,24 @@ const referenceChangeName = "sy_reference_change"
 // PublishReferenceChanges declares the channel sy_reference_change. For each commit
 // that adds or removes a link, Run writes to it the resource ID of each target of those
 // links, once. A stream sends each sample only to a subject that can retrieve its
-// target, as for the channels of PublishTable. Call it once every table with references
-// is open: it fails when a table that a reference points at names no resource type.
-func (p *Provider) PublishReferenceChanges(ctx context.Context) error {
+// target, as for the channels of PublishTable. It announces no link to a record of the
+// private tables, which hold records that are not resources. Call it once every table
+// with references is open: it fails when any other table that a reference points at
+// names
+// no resource type.
+func (p *Provider) PublishReferenceChanges(
+	ctx context.Context,
+	private ...string,
+) error {
+	f := newReferenceFeed(private)
 	for _, table := range p.cfg.DB.ReferencedTables() {
-		if !resource.Type(table).IsValid() {
+		if !f.private.Contains(table) && !resource.Type(table).IsValid() {
 			return errors.Newf(
 				"[signals] - referenced table %q names no resource type",
 				table,
 			)
 		}
 	}
-	f := newReferenceFeed()
 	if err := p.add(ctx, f, &f.ch); err != nil {
 		return err
 	}
@@ -53,6 +59,8 @@ func (p *Provider) PublishReferenceChanges(ctx context.Context) error {
 // referenceFeed writes the target of each link that a commit adds or removes.
 type referenceFeed struct {
 	ch channel.Channel
+	// private holds the tables whose records the feed does not announce.
+	private set.Set[string]
 	// targets and seen hold the work of one commit. Commits append one at a time, so
 	// the feed reuses them.
 	targets []gorp.Target
@@ -65,10 +73,11 @@ type referenceFeed struct {
 // commit that uses less than a quarter of its peak.
 const referenceRetained = 1024
 
-func newReferenceFeed() *referenceFeed {
+func newReferenceFeed(private []string) *referenceFeed {
 	return &referenceFeed{
-		ch:   channel.Channel{Name: referenceChangeName, DataType: telem.StringT},
-		seen: make(set.Set[gorp.Target]),
+		ch:      channel.Channel{Name: referenceChangeName, DataType: telem.StringT},
+		private: set.New(private...),
+		seen:    make(set.Set[gorp.Target]),
 	}
 }
 
@@ -126,7 +135,7 @@ func (f *referenceFeed) reset() {
 }
 
 func (f *referenceFeed) addTarget(target gorp.Target) {
-	if !f.seen.Contains(target) {
+	if !f.private.Contains(target.Table) && !f.seen.Contains(target) {
 		f.seen.Add(target)
 		f.targets = append(f.targets, target)
 	}

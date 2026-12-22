@@ -9,14 +9,14 @@
 
 import "@/feature/user/Picture.css";
 
-import type { user } from "@synnaxlabs/client";
+import { user } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { User } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import { Credential, User } from "@synnaxlabs/pluto";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { pickPicture } from "@/feature/user/pickPicture";
 import { CSS } from "@/platform/css";
@@ -24,18 +24,25 @@ import { Settings } from "@/platform/settings";
 
 interface ItemsProps {
   onUpload: () => void;
-  onRemove: () => void;
+  /** Leave out to hide the item. */
+  onReset?: () => void;
+  /** Leave out to hide the item. */
+  onRemove?: () => void;
 }
 
-const Items = ({ onUpload, onRemove }: ItemsProps): ReactElement => {
+const Items = ({ onUpload, onReset, onRemove }: ItemsProps): ReactElement => {
   const { close } = Dialog.useContext();
   const handleUpload = (): void => {
     close();
     onUpload();
   };
+  const handleReset = (): void => {
+    close();
+    onReset?.();
+  };
   const handleRemove = (): void => {
     close();
-    onRemove();
+    onRemove?.();
   };
   return (
     <Menu.Menu>
@@ -43,10 +50,18 @@ const Items = ({ onUpload, onRemove }: ItemsProps): ReactElement => {
         <Icon.Import />
         Upload new picture
       </Menu.Item>
-      <Menu.Item itemKey="remove" onClick={handleRemove}>
-        <Icon.Delete />
-        Remove picture
-      </Menu.Item>
+      {onReset != null && (
+        <Menu.Item itemKey="reset" onClick={handleReset}>
+          <Icon.Reset />
+          Use picture from provider
+        </Menu.Item>
+      )}
+      {onRemove != null && (
+        <Menu.Item itemKey="remove" onClick={handleRemove}>
+          <Icon.Delete />
+          Remove picture
+        </Menu.Item>
+      )}
     </Menu.Menu>
   );
 };
@@ -57,45 +72,55 @@ export interface PictureProps {
 
 /** The setting for the logged-in user's own picture, which every user may change. */
 export const Picture = ({ current }: PictureProps): ReactElement => {
-  const { data: image } = User.useAvatarImage({ key: current.key });
+  const { data: source } = User.useAvatarSource({ key: current.key });
+  const { data: links = [] } = Credential.OIDC.useResult({
+    subject: user.resourceID(current.key),
+  });
   const { update: setAvatar } = User.useSetAvatar();
   const { update: removeAvatar } = User.useRemoveAvatar();
-  const [unreadable, setUnreadable] = useState(false);
+  const [note, setNote] = useState<"unreadable" | "reset" | null>(null);
+  const { update: resetAvatar } = User.useResetAvatar({
+    afterSuccess: () => setNote("reset"),
+  });
+  const shown = source === "uploaded" || source === "provider";
+  // The Core copies a provider's picture only for a user who made no choice.
+  const resettable =
+    links.length > 0 && (source === "uploaded" || source === "removed");
   const upload = async (): Promise<void> => {
     let picked: Uint8Array<ArrayBuffer> | null;
     try {
       picked = await pickPicture();
     } catch (e) {
       console.error(e);
-      setUnreadable(true);
+      setNote("unreadable");
       return;
     }
     if (picked == null) return;
-    setUnreadable(false);
+    setNote(null);
     setAvatar({ key: current.key, image: picked });
   };
   const handleUpload = (): void => void upload();
   const handleRemove = (): void => {
-    setUnreadable(false);
+    setNote(null);
     removeAvatar(current.key);
   };
+  const handleReset = (): void => resetAvatar(current.key);
+  let description: ReactNode = "Other users see this picture beside your name.";
+  if (note === "unreadable")
+    description = (
+      <Text.Text level="small" status="error">
+        Cannot read that file. Pick a JPEG, PNG, WebP, or GIF picture.
+      </Text.Text>
+    );
+  else if (note === "reset")
+    description =
+      "The picture from your provider appears the next time you log in through it.";
   return (
-    <Settings.Entry
-      label="Picture"
-      description={
-        unreadable ? (
-          <Text.Text level="small" status="error">
-            Cannot read that file. Pick a JPEG, PNG, WebP, or GIF picture.
-          </Text.Text>
-        ) : (
-          "Other users see this picture beside your name."
-        )
-      }
-    >
+    <Settings.Entry label="Picture" description={description}>
       <div className={CSS.B("user-picture")}>
         <User.Avatar user={current} size="huge" />
         <div className={CSS.BE("user-picture", "edit")}>
-          {image == null ? (
+          {!shown && !resettable ? (
             <Button.Button
               variant="outlined"
               size="tiny"
@@ -118,7 +143,11 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
                 <Icon.Edit />
               </Dialog.Trigger>
               <Menu.Dialog>
-                <Items onUpload={handleUpload} onRemove={handleRemove} />
+                <Items
+                  onUpload={handleUpload}
+                  onReset={resettable ? handleReset : undefined}
+                  onRemove={shown ? handleRemove : undefined}
+                />
               </Menu.Dialog>
             </Dialog.Frame>
           )}

@@ -28,6 +28,16 @@ func (a Avatar) EncodeOrc(w *orc.Writer) error {
 		if v.Image != nil {
 			w.WriteWithLen(v.Image)
 		}
+	case ProviderAvatar:
+		w.String("provider")
+		if err := v.Base.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.Bool(v.Image != nil)
+		if v.Image != nil {
+			w.WriteWithLen(v.Image)
+		}
+		w.Write(v.Link[:])
 	case RemovedAvatar:
 		w.String("removed")
 		if err := v.Base.EncodeOrc(w); err != nil {
@@ -62,6 +72,27 @@ func (a *Avatar) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+		a.Variant = v
+	case "provider":
+		var v ProviderAvatar
+		if err := v.Base.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				v.Image, err = r.ReadWithLen()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := r.Read(v.Link[:]); err != nil {
+			return err
 		}
 		a.Variant = v
 	case "removed":

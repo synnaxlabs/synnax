@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +38,11 @@ type Grant struct {
 	// PreferredUsername is the ID token's `preferred_username` claim. Empty leaves it
 	// out.
 	PreferredUsername string
+	// Picture is the ID token's `picture` claim. Empty leaves it out.
+	Picture string
+	// UserInfo is the answer of the userinfo endpoint to the grant's access token. Nil
+	// answers with an error that repeats the token.
+	UserInfo map[string]any
 	// Verifier is the PKCE code verifier the token request must present.
 	Verifier string
 	// RedirectURI is the redirect URI the token request must present.
@@ -52,22 +58,28 @@ type Grant struct {
 // after one request, so it leaves no idle goroutines behind.
 type Provider struct {
 	server *httptest.Server
+	mux    *http.ServeMux
 	key    *rsa.PrivateKey
-	mu     sync.Mutex
-	grants map[string]Grant
+	// omitted are the fields that the discovery document leaves out.
+	omitted []string
+	mu      sync.Mutex
+	grants  map[string]Grant
 }
 
-// NewProvider starts a Provider. Close it when done.
-func NewProvider() *Provider {
+// NewProvider starts a Provider whose discovery document leaves out the omitted fields.
+// Close it when done.
+func NewProvider(omitted ...string) *Provider {
 	p := &Provider{
-		key:    lo.Must(rsa.GenerateKey(rand.Reader, 2048)),
-		grants: make(map[string]Grant),
+		mux:     http.NewServeMux(),
+		key:     lo.Must(rsa.GenerateKey(rand.Reader, 2048)),
+		omitted: omitted,
+		grants:  make(map[string]Grant),
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
-	mux.HandleFunc("GET /keys", p.keys)
-	mux.HandleFunc("POST /token", p.token)
-	p.server = httptest.NewUnstartedServer(mux)
+	p.mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
+	p.mux.HandleFunc("GET /keys", p.keys)
+	p.mux.HandleFunc("POST /token", p.token)
+	p.mux.HandleFunc("GET /userinfo", p.userInfo)
+	p.server = httptest.NewUnstartedServer(p.mux)
 	p.server.Config.SetKeepAlivesEnabled(false)
 	p.server.Start()
 	return p
@@ -83,17 +95,42 @@ func (p *Provider) Grant(code string, g Grant) {
 	p.grants[code] = g
 }
 
+// Serve answers GET requests at path, such as one for a picture, with handler, and
+// returns the URL. A path takes one handler.
+func (p *Provider) Serve(path string, handler http.HandlerFunc) string {
+	p.mux.HandleFunc("GET "+path, handler)
+	return p.Issuer() + path
+}
+
+// AccessToken returns the access token that the provider issues for code.
+func AccessToken(code string) string { return "access-" + code }
+
 // Close stops the provider.
 func (p *Provider) Close() { p.server.Close() }
 
 func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, http.StatusOK, lo.OmitByKeys(map[string]any{
 		"issuer":                                p.Issuer(),
 		"authorization_endpoint":                p.Issuer() + "/authorize",
 		"token_endpoint":                        p.Issuer() + "/token",
+		"userinfo_endpoint":                     p.Issuer() + "/userinfo",
 		"jwks_uri":                              p.Issuer() + "/keys",
 		"id_token_signing_alg_values_supported": []string{string(jose.RS256)},
-	})
+	}, p.omitted))
+}
+
+func (p *Provider) userInfo(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	p.mu.Lock()
+	g := p.grants[strings.TrimPrefix(token, AccessToken(""))]
+	p.mu.Unlock()
+	if g.UserInfo == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"error": "invalid token " + token,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, g.UserInfo)
 }
 
 func (p *Provider) keys(w http.ResponseWriter, _ *http.Request) {
@@ -115,7 +152,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
 	}
-	res := map[string]any{"access_token": "access", "token_type": "Bearer"}
+	res := map[string]any{
+		"access_token": AccessToken(r.PostFormValue("code")),
+		"token_type":   "Bearer",
+	}
 	if !g.IDTokenOmitted {
 		res["id_token"] = p.sign(g)
 	}
@@ -143,6 +183,7 @@ func (p *Provider) sign(g Grant) string {
 		"name":               g.Name,
 		"email":              g.Email,
 		"preferred_username": g.PreferredUsername,
+		"picture":            g.Picture,
 	} {
 		if v != "" {
 			claims[k] = v

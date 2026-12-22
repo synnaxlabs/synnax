@@ -183,6 +183,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// AVATAR
 	t.AvatarSet = noop.UnaryServer[avatar.SetRequest, struct{}]{}
 	t.AvatarRemove = noop.UnaryServer[avatar.RemoveRequest, struct{}]{}
+	t.AvatarReset = noop.UnaryServer[avatar.ResetRequest, struct{}]{}
 	t.AvatarRetrieve = noop.UnaryServer[
 		avatar.RetrieveRequest,
 		avatar.RetrieveResponse,

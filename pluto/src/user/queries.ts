@@ -85,6 +85,15 @@ export const { useUpdate: useRemoveAvatar } = Flux.createUpdate<user.Key>({
   },
 });
 
+export const { useUpdate: useResetAvatar } = Flux.createUpdate<user.Key>({
+  name: AVATAR_RESOURCE_NAME,
+  verbs: { present: "reset", past: "reset", participle: "resetting" },
+  update: async ({ client, data }) => {
+    await client.avatars.reset({ user: data });
+    return data;
+  },
+});
+
 const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
   name: AVATAR_RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) =>
@@ -100,9 +109,17 @@ const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
  * Core stores every picture as a JPEG.
  */
 export const useAvatarImage = avatarQueries.createResultSelector(([a]) =>
-  a?.source === "uploaded"
-    ? `data:image/jpeg;base64,${binary.encodeBase64(a.image)}`
-    : null,
+  a == null || a.source === "removed"
+    ? null
+    : `data:image/jpeg;base64,${binary.encodeBase64(a.image)}`,
+);
+
+/**
+ * Where the picture of a user comes from: `removed` for a user who chose to have none,
+ * and null for a user with no picture and no such choice.
+ */
+export const useAvatarSource = avatarQueries.createResultSelector(
+  ([a]) => a?.source ?? null,
 );
 
 export const formSchema = user.userZ

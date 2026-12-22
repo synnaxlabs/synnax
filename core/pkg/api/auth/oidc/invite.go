@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -154,11 +155,15 @@ func (s *Service) RedeemInvite(
 		return session.CreateResponse{}, err
 	}
 	var (
+		link  oidc.Link
 		ses   auth.Session
 		token string
 	)
-	if err = s.invite.Redeem(ctx, req.Token, func(tx gorp.Tx, i invite.Invite) error {
-		link, err := s.oidc.NewWriter(tx).Create(ctx, i.User, account)
+	if err = s.invite.Redeem(ctx, req.Token, func(
+		tx gorp.Tx,
+		i invite.Invite,
+	) (err error) {
+		link, err = s.oidc.NewWriter(tx).Create(ctx, i.User, account)
 		if err != nil {
 			return err
 		}
@@ -168,6 +173,7 @@ func (s *Service) RedeemInvite(
 	}); err != nil {
 		return session.CreateResponse{}, err
 	}
+	s.oidc.CopyPicture(link, account)
 	return s.session.Respond(ctx, ses, token, req.Cookie)
 }
 

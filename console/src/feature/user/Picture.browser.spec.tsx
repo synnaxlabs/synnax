@@ -14,6 +14,7 @@ import {
   createTestClientAs,
   createTestUser,
 } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -98,7 +99,7 @@ describe("User.ProfileSettings picture", () => {
     vi.restoreAllMocks();
   });
 
-  const open = async () => {
+  const open = async (linked = false) => {
     const role = await createEmptyRole(client);
     const {
       user: u,
@@ -109,6 +110,17 @@ describe("User.ProfileSettings picture", () => {
       name: "Ada Lovelace",
     });
     const as: Synnax = createTestClientAs(username, password);
+    // No provider backs the test Core, so the client reads a stand-in link.
+    if (linked)
+      vi.spyOn(as.auth.oidc, "retrieve").mockResolvedValue([
+        {
+          key: uuid.create(),
+          user: u.key,
+          issuer: "https://sso.example.com",
+          account: "1234567890",
+          label: "ada@example.com",
+        },
+      ]);
     const { wrapper } = await createConsoleWrapper({ client: as });
     const picker = interceptFilePicker();
     const { container } = await act(async () =>
@@ -179,6 +191,32 @@ describe("User.ProfileSettings picture", () => {
     await screen.findByLabelText(UPLOAD);
     expect(container.querySelector("img")).toBeNull();
     expect((await retrieve())[0].source).toEqual("removed");
+  });
+
+  it("should give the choice of picture back to a linked provider", async () => {
+    const { container, pick, retrieve } = await open(true);
+    await press(UPLOAD);
+    await pick(await createImage([{ color: RED, size: 200 }], "image/png"));
+    await press(CHANGE);
+    await clickAndSettle("Remove picture");
+    await waitFor(() => expect(container.querySelector("img")).toBeNull());
+    // A user who removed their picture can still take the provider's.
+    await press(CHANGE);
+    await screen.findByText("Upload new picture");
+    expect(screen.queryByText("Remove picture")).toBeNull();
+    await clickAndSettle("Use picture from provider");
+    await screen.findByText(/appears the next time you log in/);
+    expect(await retrieve()).toEqual([]);
+    expect(await screen.findByLabelText(UPLOAD)).toBeTruthy();
+  });
+
+  it("should offer no provider's picture to a user with no linked account", async () => {
+    const { pick } = await open();
+    await press(UPLOAD);
+    await pick(await createImage([{ color: RED, size: 200 }], "image/png"));
+    await press(CHANGE);
+    await screen.findByText("Remove picture");
+    expect(screen.queryByText("Use picture from provider")).toBeNull();
   });
 
   it("should say when it cannot read a file, until a good one", async () => {

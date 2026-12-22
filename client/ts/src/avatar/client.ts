@@ -21,6 +21,7 @@ const DELETE_CHANNEL_NAME = "sy_avatar_delete";
 
 const SET_ENDPOINT = "/avatar/set";
 const REMOVE_ENDPOINT = "/avatar/remove";
+const RESET_ENDPOINT = "/avatar/reset";
 const RETRIEVE_ENDPOINT = "/avatar/retrieve";
 
 export interface UserParams {
@@ -37,6 +38,7 @@ const setReqZ = z.object({
   subject: resource.idZ.optional(),
   image: binary.bytesZ,
 });
+const resetReqZ = z.object({ subject: resource.idZ.optional() });
 const removeReqZ = z.object({ subject: resource.idZ.optional() });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ avatars: avatarZ.array().default(() => []) });
@@ -64,7 +66,7 @@ export interface ClientConfig {
   caller: () => resource.ID | undefined;
 }
 
-/** Uploads, removes, and reads the pictures of users. */
+/** Uploads, removes, resets, and reads the pictures of users. */
 export class Client {
   private readonly cfg: ClientConfig;
   private readonly table: query.Table<string, Entry>;
@@ -126,6 +128,18 @@ export class Client {
   async remove({ user: key }: UserParams = {}): Promise<void> {
     const subject = subjectOf(key);
     await this.cfg.unary.send(REMOVE_ENDPOINT, { subject }, removeReqZ, emptyResZ);
+    await this.refresh(subject);
+  }
+
+  /**
+   * Deletes the avatar of the caller, or of another user when the caller may delete that
+   * user. The user's next login through a provider then copies the provider's picture.
+   * Does nothing for a user with no avatar.
+   * @throws {AccessDeniedError} if the caller may not change the user's avatar.
+   */
+  async reset({ user: key }: UserParams = {}): Promise<void> {
+    const subject = subjectOf(key);
+    await this.cfg.unary.send(RESET_ENDPOINT, { subject }, resetReqZ, emptyResZ);
     await this.refresh(subject);
   }
 

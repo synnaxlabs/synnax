@@ -59,7 +59,8 @@ Avatar union on source Source extends Base { key, subject resource.ID }
   picture that came from it. A provider link has no resource type, and Oracle refuses a
   `@ref` to such a record (`refTables` in `oracle/plugin/go/query/ref.go`). So the
   avatar package registers this reference by hand with `gorp.NewKeyReference`, as
-  `core/pkg/service/certificate/reference.go` does.
+  `core/pkg/service/certificate/reference.go` does. The channel that announces changed
+  links (`core/pkg/service/signals/references.go`) leaves provider links out.
 - A subject holds at most one avatar. The writer replaces the one that exists, as the
   password writer does (`core/pkg/service/auth/password/writer.go`).
 - `removed` records that the person wants initials. No record means that the person made
@@ -140,21 +141,22 @@ cache. So one new picture does not send its bytes to every open Console.
 This changes RFC 0073 §4.2, which stores only `sub` and `name` from a login and discards
 every provider token in the login.
 
-1. `Verify` (`core/pkg/service/auth/oidc/service.go:413`) also returns the `picture`
-   claim and the access token, in memory only. The Console already asks for the
-   `profile` scope that covers the claim.
-2. After the login's transaction commits, the OIDC service gives the stored link, the
-   claim, and the token to a hook in its configuration. The avatar package supplies the
-   hook, so the OIDC service knows nothing about pictures. Two paths open a session and
-   call it: `Authenticate`, and `RedeemInvite` (`core/pkg/api/auth/oidc/invite.go`),
-   which does not go through `Authenticate`. Linking an account in Settings is not a
-   login, so its picture comes at the next login.
+1. `Verify` (`core/pkg/service/auth/oidc/service.go:413`) also keeps the `picture` claim
+   and the access token in the account that it returns, in memory only. The Console
+   already asks for the `profile` scope that covers the claim.
+2. After the login's transaction commits, the OIDC service gives the stored link and the
+   account to a hook in its configuration, which the avatar package supplies. The
+   account downloads its own picture (`DownloadPicture`), so the token never leaves the
+   OIDC package, and that package stores no picture. Two paths open a session and call
+   it: `Authenticate`, and `RedeemInvite` (`core/pkg/api/auth/oidc/invite.go`), which
+   does not go through `Authenticate`. Linking an account in Settings is not a login, so
+   its picture comes at the next login.
 3. The avatar service queues the work, and its `Run` does it. The login has already
    returned. A full queue drops the work with a warning, and the next login tries again.
    The token stays in memory until the work ends, and is never stored or logged.
 4. The service stops here when the user has an `uploaded` or `removed` avatar, so a
    person's own choice costs no request.
-5. When the ID token has no `picture`, the service asks the provider's userinfo
+5. When the ID token has no `picture`, the account asks the provider's userinfo
    endpoint. Okta, for example, can leave the claim out of the ID token. The answer
    counts only when its `sub` equals the one in the ID token, as OpenID Connect
    requires.
@@ -172,9 +174,10 @@ A provider entry gains `pictures-disabled`, `false` by default, beside
 `user-creation-disabled` (`core/cmd/start/cmd.go:371`). It stops new copies and keeps
 the pictures already stored.
 
-**Download rules.** A picture URL comes from outside, and other products had security
-holes here: CVE-2026-23603 in Gitea and GHSA-hq46-gw2v-q86p in Immich let one reach
-internal services. The rules cover the picture and the userinfo request.
+**Download rules.** `x/go/http/outbound` holds the rules in an HTTP client. A picture
+URL comes from outside, and other products had security holes here: CVE-2026-23603 in
+Gitea and GHSA-hq46-gw2v-q86p in Immich let one reach internal services. The rules cover
+the picture and the userinfo request.
 
 - The URL uses HTTPS. HTTP is allowed only on the issuer's own host and port.
 - The dialer checks the address after the name resolves, so a name that changes its
@@ -264,8 +267,8 @@ adds uploads. Phase 3 adds provider pictures.
   The Console's session keeps its schema, because the fields that a logout clears are
   already optional or empty.
 
-| Phase | Scope                                            | Touches                                                                                                                                              | Depends on |
-| ----- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Split the Core badge and restyle the login flow  | `console/src`, `lyra/src/avatar`, `integration/console`, `docs/agents/ux`                                                                            | -          |
-| 2     | Let users upload a profile picture               | `schemas/synnax`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `core/go.mod`, `client/ts`, `client/py`, `pluto/src/user`, `console/src` | 1          |
-| 3     | Copy profile pictures from OpenID Connect logins | `schemas/synnax`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `core/cmd/start`, `client/ts`, `client/py`, `console/src`, `site/docs`   | 2          |
+| Phase | Scope                                            | Touches                                                                                                                                                                           | Depends on |
+| ----- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Split the Core badge and restyle the login flow  | `console/src`, `lyra/src/avatar`, `integration/console`, `docs/agents/ux`                                                                                                         | -          |
+| 2     | Let users upload a profile picture               | `schemas/synnax`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `core/go.mod`, `client/ts`, `client/py`, `pluto/src/user`, `console/src`                              | 1          |
+| 3     | Copy profile pictures from OpenID Connect logins | `schemas/synnax`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `core/cmd/start`, `client/ts`, `client/py`, `console/src`, `site/docs`, `x/go/http`, `pluto/src/user` | 2          |

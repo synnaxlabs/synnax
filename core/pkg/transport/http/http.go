@@ -182,6 +182,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/avatar/remove",
 		),
+		AvatarReset: unary[avatar.ResetRequest, struct{}](
+			router,
+			"/api/v1/avatar/reset",
+		),
 		AvatarRetrieve: unary[avatar.RetrieveRequest, avatar.RetrieveResponse](
 			router,
 			"/api/v1/avatar/retrieve",
