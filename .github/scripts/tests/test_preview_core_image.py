@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from scripts_common import git, stub_env
+from scripts_common import git, stub_env, write_stubs
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
@@ -41,11 +41,7 @@ class Repo:
         self.output = path / "output"
         self.stderr = ""
         self.images = path / "images"
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        docker = bin_dir / "docker"
-        docker.write_text(FAKE_DOCKER)
-        docker.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"docker": FAKE_DOCKER})
         self.env = stub_env(
             bin_dir,
             FAKE_DIR=str(path),

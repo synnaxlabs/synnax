@@ -24,7 +24,8 @@ remove it and all of its data.
 
 Right-click the channel in the channels toolbar and select **Rename**. Type the new name
 and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change.
+automation, a dialog lists them. Click **Rename** to apply the change. To change the
+description or the data type at the same time, select **Edit channel** instead.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -89,7 +90,8 @@ channel. Update it to the new name.
 
 To make more than one change to a channel, send actions to `dispatch`. The Core applies
 the actions in order, in one transaction. If the Core refuses one action, it applies
-none of them. A `set` action can change only the group and the description of a channel.
+none of them. A `set` action can change only the group, the description, and the data
+type (`data_type`) of a channel.
 
 <Client.Tabs exclude={["console"]}>
 

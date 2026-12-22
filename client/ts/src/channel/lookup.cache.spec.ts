@@ -389,9 +389,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       await expect(renaming).rejects.toThrow(
         new PathError(
           ["0", "name"],
-          new ValidationError(
-            `a channel named '${other.name}' already exists at the top level`,
-          ),
+          new ValidationError(`a channel named ${other.name} already exists`),
         ),
       );
     });
@@ -424,9 +422,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       await expect(renaming).rejects.toThrow(
         new PathError(
           ["0", "name"],
-          new ValidationError(
-            `a channel named '${other.name}' already exists at the top level`,
-          ),
+          new ValidationError(`a channel named ${other.name} already exists`),
         ),
       );
     });
