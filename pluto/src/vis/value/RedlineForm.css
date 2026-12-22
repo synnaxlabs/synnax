@@ -76,4 +76,8 @@
 .pluto-redline-form__actions {
     flex-shrink: 0;
     width: 11rem;
+
+    &:has(> :nth-child(3)) {
+        width: 16rem;
+    }
 }
