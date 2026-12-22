@@ -960,6 +960,99 @@ Board struct {
 			},
 			[]string{"lo.Map", "List(old)", "Names(old)"},
 		),
+		Entry("routes a map or list whose held type changes to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Counts map<string, int32> {}
+Nested = map<string, Item>
+List = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Thing>
+Counts map<string, int64> {}
+Nested = map<string, Item[]>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Thing struct {
+	name string
+}
+
+Entries = map<string, Thing>
+Counts map<string, int64> {}
+Nested = map<string, Item[]>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+}
+`,
+			true,
+			[]string{
+				"return migrateEntries(ctx, old)",
+				"return migrateCounts(ctx, old)",
+				"return migrateNested(ctx, old)",
+				"return migrateList(ctx, old)",
+			},
+			[]string{
+				"make(map[string]Item", "make(map[string]Thing", "Entries(old)",
+				"Counts(old)", "Nested(old)", "lo.Map",
+			},
+		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",
 			`Item struct {

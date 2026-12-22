@@ -680,7 +680,7 @@ func (c *collector) mapFunc(
 	}
 	cls := c.classifyMap(mapRef.TypeArgs[0], mapRef.TypeArgs[1], "old", "migrated")
 	switch {
-	case cls.omit || !c.sameMapKey(typ, mapRef.TypeArgs[0]):
+	case cls.omit || !c.sameMapShape(typ, mapRef):
 		call := "migrate" + goName
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 	case cls.needsPreamble:
@@ -690,19 +690,20 @@ func (c *collector) mapFunc(
 	return fd
 }
 
-// sameMapKey reports whether the new version of typ is still a map whose key has the
-// Go type of oldKey. Go converts neither a map with another key type nor a map to
-// another kind of type.
-func (c *collector) sameMapKey(typ resolution.Type, oldKey resolution.TypeRef) bool {
+// sameMapShape reports whether the new version of typ is still a map whose key has the
+// Go type of the key of oldMap, and whose value is the new version of the value of
+// oldMap. Go converts neither a map with another key type nor a map to another kind of
+// type, and the per-value conversion yields only the new version of the old value.
+func (c *collector) sameMapShape(typ resolution.Type, oldMap resolution.TypeRef) bool {
 	newT, ok := c.newCounterpart(typ)
 	if !ok {
 		return true
 	}
 	newMap, isMap := mapBaseRef(newT, c.newTable)
-	if !isMap {
+	if !isMap || c.heldTypeChanged(oldMap.TypeArgs[1], newMap.TypeArgs[1]) {
 		return false
 	}
-	newKey := newMap.TypeArgs[0]
+	oldKey, newKey := oldMap.TypeArgs[0], newMap.TypeArgs[0]
 	oldGo, oldOk := typemap.PrimitiveGoType(oldKey.Name)
 	newGo, newOk := typemap.PrimitiveGoType(newKey.Name)
 	if oldOk || newOk {
@@ -710,6 +711,27 @@ func (c *collector) sameMapKey(typ resolution.Type, oldKey resolution.TypeRef) b
 	}
 	oldResolved, ok := c.resolveRef(oldKey)
 	return ok && oldKey.Name == newKey.Name && c.isSameType(oldResolved)
+}
+
+// heldTypeChanged reports whether newRef, the value of a map or the element of a list,
+// is not the new version of oldRef: another primitive Go type, another declaration,
+// a union in place of a struct or the reverse, or another kind or size of list or map.
+func (c *collector) heldTypeChanged(oldRef, newRef resolution.TypeRef) bool {
+	oldGo, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
+	newGo, newPrim := typemap.PrimitiveGoType(newRef.Name)
+	if oldPrim || newPrim {
+		return !oldPrim || !newPrim || oldGo != newGo
+	}
+	if builtinKind(oldRef) != builtinKind(newRef) ||
+		len(oldRef.TypeArgs) != len(newRef.TypeArgs) || !sameSize(oldRef, newRef) {
+		return true
+	}
+	for i := range oldRef.TypeArgs {
+		if c.heldTypeChanged(oldRef.TypeArgs[i], newRef.TypeArgs[i]) {
+			return true
+		}
+	}
+	return c.declarationMismatch(oldRef, newRef) || c.unionMismatch(oldRef, newRef)
 }
 
 func (c *collector) castFunc(typ resolution.Type) funcData {
@@ -1319,15 +1341,23 @@ func (c *collector) addField(
 	}
 }
 
-// stillArray reports whether the new version of typ is still an array. Go converts no
-// array to another kind of type.
-func (c *collector) stillArray(typ resolution.Type) bool {
+// builtinKind returns "Array" or "Map" for a list or map reference, else "".
+func builtinKind(ref resolution.TypeRef) string {
+	if ref.Name == "Array" || ref.Name == "Map" {
+		return ref.Name
+	}
+	return ""
+}
+
+// sameElem reports whether the new version of typ is an array whose element is the new
+// version of oldElem.
+func (c *collector) sameElem(typ resolution.Type, oldElem resolution.TypeRef) bool {
 	newT, ok := c.newCounterpart(typ)
 	if !ok {
 		return true
 	}
-	_, isArr := arrayBaseRef(newT, c.newTable)
-	return isArr
+	newElem, isArr := arrayBaseRef(newT, c.newTable)
+	return isArr && !c.heldTypeChanged(oldElem, newElem)
 }
 
 func (c *collector) sliceFunc(
@@ -1355,7 +1385,7 @@ func (c *collector) sliceFunc(
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 		return fd
 	}
-	if !c.stillArray(typ) || !equalSize(oldSize, newSize) {
+	if !c.sameElem(typ, elemRef) || !equalSize(oldSize, newSize) {
 		return hand()
 	}
 	elemResolved, ok := c.resolveRef(elemRef)
@@ -1409,7 +1439,11 @@ func (c *collector) classifyField(
 		}
 		return classification{inline: accessor}
 	}
-	if elemRef, ok := arrayBaseRef(resolved, c.oldTable); ok && c.stillArray(resolved) {
+	if elemRef, ok := arrayBaseRef(
+		resolved,
+		c.oldTable,
+	); ok &&
+		c.sameElem(resolved, elemRef) {
 		cls := c.classifySlice(
 			elemRef, accessor, goName, arrays.Size(ref, c.oldTable), isOptional,
 		)
