@@ -191,6 +191,11 @@ export class Store {
     this.node = node;
   }
 
+  /** The time up to which reads trust history. Samples after it can still commit. */
+  get commitPoint(): TimeStamp {
+    return this.now().sub(reader.COMMIT_MARGIN);
+  }
+
   /** @returns the block cached under the key, marking it the most recently used. */
   get(key: string): cacheBlock.Block | undefined {
     const entry = this.entries.get(key);
@@ -716,7 +721,7 @@ export class Store {
     if (clock == null || tiles?.has(tile) !== true) return;
     // The reader trusts history only up to the commit point.
     const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
-    if (end.after(this.now().sub(reader.COMMIT_MARGIN))) return;
+    if (end.after(this.commitPoint)) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of this.channelsOf.get(clock) ?? []) {
       if (key !== clock && !this.calculated.has(key)) continue;
@@ -737,7 +742,7 @@ export class Store {
   private trim(clock: number, open: cacheBlock.Raw): void {
     const prev = this.floors.get(clock);
     const keep = this.liveSamples / 4;
-    const committed = this.now().sub(reader.COMMIT_MARGIN);
+    const committed = this.commitPoint;
     let since = 0;
     let next: Mark | null = null;
     walk: for (let i = open.tile; ; i--) {
