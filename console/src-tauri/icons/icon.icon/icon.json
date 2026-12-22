@@ -17,7 +17,11 @@
       "layers": [
         {
           "image-name": "mark.svg",
-          "name": "mark"
+          "name": "mark",
+          "position": {
+            "scale": 0.87,
+            "translation-in-points": [0, 0]
+          }
         }
       ],
       "shadow": {
