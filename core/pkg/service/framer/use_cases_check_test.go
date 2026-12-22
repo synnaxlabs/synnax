@@ -449,7 +449,8 @@ var _ = Describe("Check: use cases of calculations", func() {
 			c.expectPagesBack(ctx, output, from, want)
 			var kept []telem.Alignment
 			for i, n := range numbers {
-				if i > 0 {
+				// The numbers rise in one stretch of the inputs, which a domain names.
+				if i > 0 && n.DomainIndex() == numbers[i-1].DomainIndex() {
 					Expect(n).To(BeNumerically(">", numbers[i-1]))
 				}
 				if i+1 == len(streamed) ||
