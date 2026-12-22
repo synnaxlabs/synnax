@@ -138,7 +138,12 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 	pipe := plumber.New()
 	pipe.SetSegment[Request, Request](
 		validatorAddr,
-		newValidator(channelMap, cfg.Clocks, cfg.DataTypes),
+		newValidator(
+			channelMap,
+			cfg.Clocks,
+			cfg.DataTypes,
+			lo.FromPtr(cfg.Aligned),
+		),
 	)
 	pipe.SetSegment[Request, Response](distributionAddr, dist)
 	pipe.MustConnect[Request](validatorAddr, distributionAddr, 30)

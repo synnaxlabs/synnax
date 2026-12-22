@@ -2678,6 +2678,123 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		It("Should relay the time of an aligned write only beside a series that names "+
+			"its clock", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:     "stored_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				{
+					Name:        "calculated",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+			}))
+			index, calculated := chs[0].Key(), chs[1].Key()
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			stream := func(keys ...channel.Key) <-chan framer.StreamerResponse {
+				GinkgoHelper()
+				st := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        keys,
+					SendOpenAck: new(true),
+				}))
+				_, out := confluencetestutil.Attach(st, 10)
+				st.Flow(sCtx)
+				Eventually(ctx, out.Outlet()).Should(Receive())
+				return out.Outlet()
+			}
+			both, timeOnly := stream(index, calculated), stream(index)
+			s.dist.Framer.SetChannelResolver(indexResolver{})
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{calculated},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			at := telem.NewAlignment(7, 3)
+			data := telem.NewSeriesV[float32](1, 2)
+			data.Alignment, data.Clock = at, uint32(index)
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Alignment, stamps.Clock = at, uint32(index)
+			Expect(writer.Write(frame.NewMulti(
+				channel.Keys{calculated, index},
+				[]telem.Series{data, stamps},
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(ctx, both).Should(Receive(&res))
+			Expect(res.Frame.Get(calculated).Series).To(HaveLen(1))
+			Expect(res.Frame.Get(index).Series).To(HaveLen(1))
+			Consistently(timeOnly).ShouldNot(Receive())
+		})
+
+		It("Should relay the time of an aligned write to a streamer that got the same "+
+			"time after its data", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:     "stored_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				{
+					Name:        "first",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+				{
+					Name:        "second",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+			}))
+			index, first, second := chs[0].Key(), chs[1].Key(), chs[2].Key()
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			st := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+				Keys:        channel.Keys{first, second},
+				SendOpenAck: new(true),
+			}))
+			_, out := confluencetestutil.Attach(st, 10)
+			st.Flow(sCtx)
+			Eventually(ctx, out.Outlet()).Should(Receive())
+			s.dist.Framer.SetChannelResolver(indexResolver{})
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{first, second},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			at := telem.NewAlignment(7, 3)
+			data := telem.NewSeriesV[float32](1, 2)
+			data.Alignment, data.Clock = at, uint32(index)
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Alignment, stamps.Clock = at, uint32(index)
+			relayed := func(fr frame.Frame) []channel.Key {
+				GinkgoHelper()
+				Expect(writer.Write(fr)).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				return res.Frame.KeysSlice()
+			}
+			Expect(relayed(frame.NewUnary(first, data))).
+				To(Equal([]channel.Key{first}))
+			Expect(relayed(frame.NewUnary(index, stamps))).
+				To(Equal([]channel.Key{index}))
+			Expect(relayed(frame.NewMulti(
+				channel.Keys{second, index},
+				[]telem.Series{data, stamps},
+			))).To(ConsistOf(second, index))
+		})
+
 		It(
 			"Should stamp index-less free channels with the host's clock",
 			func(ctx SpecContext) {

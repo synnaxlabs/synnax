@@ -351,6 +351,7 @@ inline std::pair<::service::arc::pb::Calculation, x::errors::Error>
 Calculation::to_proto() const {
     ::service::arc::pb::Calculation pb;
     pb.set_channel(this->channel);
+    pb.set_primary(this->primary);
     {
         auto [v, err] = this->program.to_proto();
         if (err) return {{}, err};
@@ -363,6 +364,7 @@ inline std::pair<Calculation, x::errors::Error>
 Calculation::from_proto(const ::service::arc::pb::Calculation &pb) {
     Calculation cpp;
     cpp.channel = pb.channel();
+    cpp.primary = pb.primary();
     {
         auto [v, err] = ::arc::program::Program::from_proto(pb.program());
         if (err) return {{}, err};
