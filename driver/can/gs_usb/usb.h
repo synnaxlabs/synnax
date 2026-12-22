@@ -31,6 +31,15 @@ inline const x::errors::Error BUSY_ERROR = transport::UNREACHABLE_ERROR.sub("bus
 /// @brief MAX_TRANSFER is the size of the longest transfer that a read can give.
 constexpr std::size_t MAX_TRANSFER = 512;
 
+/// @brief Read is what one read of a Device gives.
+struct Read {
+    /// @brief size is the number of bytes in the transfer, or 0 when none came.
+    std::size_t size = 0;
+    /// @brief starved is true when the host had no read left for the transfers after
+    /// this one, so the device may have lost some.
+    bool starved = false;
+};
+
 /// @brief Device is an open USB device that speaks the gs_usb protocol. One thread
 /// reads from it, while others write and send control requests. Each error is a
 /// transport::UNREACHABLE_ERROR with the text of the operating system.
@@ -51,9 +60,9 @@ public:
     receive(std::uint8_t request, std::uint16_t value, std::span<std::uint8_t> out) = 0;
 
     /// @brief reads the next transfer of the device into out, which holds MAX_TRANSFER
-    /// bytes. The device can send several transfers between two reads.
-    /// @returns the number of bytes in the transfer, or 0 when none came in timeout.
-    virtual std::pair<std::size_t, x::errors::Error>
+    /// bytes, and waits up to timeout for it. The device can send several transfers
+    /// between two reads.
+    virtual std::pair<Read, x::errors::Error>
     read(std::span<std::uint8_t> out, x::telem::TimeSpan timeout) = 0;
 
     /// @brief queues transfer for the device, and waits up to timeout while the queue

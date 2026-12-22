@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -442,6 +444,111 @@ var _ = Describe("Pacer", Ordered, func() {
 				[]float32{2, 8, 4, 6, 40, 42, 44, 46},
 			))
 		}, NodeTimeout(time.Minute))
+
+		// The check of converted data cuts the samples whose stamps fall. A read before
+		// it meets them.
+		DescribeTable("Should give a read of a held input that falls only samples at "+
+			"their stored stamps, or the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("falls_%d", chunk)
+				fast, _ := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				_, index := create(ctx, name+"_slow", []float64{1, 2, 3, 4, 9}, tens)
+				overwrite(disk, index, stampsAt(1, 2, 3, 4, 9), stampsAt(1, 5, 4, 5, 9))
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []telem.Series
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					got = append(got, iter.Value().Get(calc.Key()).Series...)
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				if chunk == 100 {
+					Expect(err).ToNot(HaveOccurred())
+				}
+				var sums []float32
+				if len(got) > 0 {
+					sums = values(got)
+				}
+				if err != nil {
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+				} else {
+					Expect(sums).To(HaveLen(10))
+				}
+				for i, sum := range sums {
+					// The slow channel holds 10 at 1 s, 20 and then 40 at 5 s, 30 at
+					// 4 s, and 90 at 9 s.
+					held := []float32{10}
+					switch {
+					case i >= 8:
+						held = []float32{90}
+					case i >= 4:
+						held = []float32{20, 40}
+					}
+					Expect(held).To(ContainElement(sum - float32(1000*(i+1))))
+				}
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
+
+		DescribeTable("Should read on past a whole chunk of a primary that falls, or "+
+			"give the error of storage",
+			func(ctx SpecContext, chunk int64) {
+				name := fmt.Sprintf("primary_falls_%d", chunk)
+				fast, index := create(ctx, name, span(1, 10), func(s float64) float32 {
+					return float32(1000 * s)
+				})
+				create(ctx, name+"_slow", []float64{1, 5, 8}, tens)
+				overwrite(
+					disk,
+					index,
+					stampsAt(span(1, 10)...),
+					stampsAt(1, 7, 2, 3, 4, 5, 6, 8, 9, 10),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sum",
+					Expression: fmt.Sprintf("return %s + %s_slow", name, name),
+					Primary:    new(fast.Key()),
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: chunk,
+				}))
+				var got []float32
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					series := iter.Value().Get(calc.Key()).Series
+					if len(series) > 0 {
+						got = append(got, values(series)...)
+					}
+				}
+				err := errors.Join(iter.Error(), iter.Close())
+				want := []float32{1010, 2050, 8080, 9080, 10080}
+				if err != nil {
+					Expect(chunk).To(BeNumerically("<", 100))
+					Expect(err).To(MatchError(ContainSubstring("are not in order")))
+					want = want[:len(got)]
+				}
+				Expect(got).To(HaveExactElements(want))
+			},
+			Entry("in chunks of 1", int64(1)),
+			Entry("in chunks of 2", int64(2)),
+			Entry("in chunks of 3", int64(3)),
+			Entry("in chunks of 100", int64(100)),
+		)
 
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,

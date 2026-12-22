@@ -80,6 +80,23 @@ export interface ChannelPositionZ extends ChannelPositionZSchema {}
 /** ChannelPosition is how far Sift has confirmed the values of one data channel. */
 export const channelPositionZ: ChannelPositionZ = channelPositionZSchema;
 export interface ChannelPosition extends z.infer<typeof channelPositionZ> {}
+const fillZSchema = z.object({
+  /**
+   * channel is the channel whose data arrived late. An index stands for every channel
+   * of the task on it.
+   */
+  channel: channel.keyZ,
+  /** timeRange is the span of the late data. */
+  timeRange: telem.timeRangeZ,
+});
+type FillZSchema = typeof fillZSchema;
+export interface FillZ extends FillZSchema {}
+/**
+ * Fill is a span of data that was stored behind the position of a stream, and that Sift
+ * has not confirmed.
+ */
+export const fillZ: FillZ = fillZSchema;
+export interface Fill extends z.infer<typeof fillZ> {}
 const uploadDetailsZSchema = z.object({
   /** device is the key of the Sift environment the upload sends to. */
   device: siftEnvironment.keyZ,
@@ -127,6 +144,11 @@ const streamDetailsZSchema = z.object({
    * Sift has not confirmed. It is empty while every channel arrives with its index.
    */
   behind: channelPositionZ.array().default(() => []),
+  /**
+   * fills holds the late data that Sift has not confirmed. It is empty while no data
+   * arrives behind the positions.
+   */
+  fills: fillZ.array().default(() => []),
 });
 type StreamDetailsZSchema = typeof streamDetailsZSchema;
 export interface StreamDetailsZ extends StreamDetailsZSchema {}

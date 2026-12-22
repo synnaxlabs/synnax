@@ -685,13 +685,11 @@ var _ = Describe("Repair", func() {
 			idx, data = 4, 5
 			keys = []cesium.ChannelKey{idx, data}
 			dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
-			capped = []cesium.Option{cesium.WithPartSize(telem.Byte)}
+			watch, taken := watchHeads()
+			capped = []cesium.Option{cesium.WithPartSize(telem.Byte), watch}
 			logGen = 2
 			session(ctx, func(db *cesium.DB) {
-				Eventually(func() error {
-					_, _, err := checkpoint.Read(fs, logGen)
-					return err
-				}).Should(Succeed())
+				taken.await(logGen)
 				_, head := MustSucceed2(checkpoint.Read(fs, logGen))
 				Expect(head.Channels[0].Len()).To(BeZero())
 				Expect(head.Channels[0].Oldest).NotTo(BeZero())
@@ -2254,11 +2252,9 @@ var _ = Describe("Repair", func() {
 			within(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, []telem.TimeStamp{15, 16})
 				for range 2 {
-					logGen = newest()
 					// One step of the clock for each switch: a second one would switch
 					// to a head that reads the part again.
-					clock.Advance(25 * time.Hour)
-					Eventually(newest).Should(BeNumerically(">", logGen))
+					switchHead(clock, taken.logs)
 				}
 				logGen = newest()
 				disk.fail("")

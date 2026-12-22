@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -40,7 +41,11 @@ var _ = Describe("Data directory lock", func() {
 				Expect(holder.Wait()).To(Succeed())
 			})
 			Expect(bufio.NewReader(stdout).ReadString('\n')).To(Equal("locked\n"))
-			cfg := storage.LayerConfig{Dirname: dir, Version: "0.60.0"}
+			cfg := storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			}
 			Expect(storage.OpenLayer(ctx, cfg)).Error().
 				To(MatchError(locked, "storage.ErrLocked"))
 		},

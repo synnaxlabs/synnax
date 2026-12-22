@@ -1,0 +1,14 @@
+2026-12-20T11:20:04.8397532Z ##[group]Run .github/scripts/auto_merge.sh "$PR"
+2026-12-20T11:20:04.8399155Z [36;1m.github/scripts/auto_merge.sh "$PR"[0m
+2026-12-20T11:20:04.8413859Z env:
+2026-12-20T11:20:04.8423293Z   PR: 12737
+2026-12-20T11:20:04.8424296Z ##[endgroup]
+2026-12-20T11:20:08.0083272Z gh api: transient failure, retry 1 in 2s
+2026-12-20T11:20:10.1827270Z gh api: transient failure, retry 2 in 4s
+2026-12-20T11:20:14.3192476Z gh api: transient failure, retry 3 in 8s
+2026-12-20T11:20:22.4540083Z gh api: transient failure, retry 4 in 16s
+2026-12-20T11:20:38.5874576Z gh-rest: job=5 remaining=14875 used=125
+2026-12-20T11:20:38.5891686Z invalid character 'S' looking for beginning of value
+2026-12-20T11:20:38.5905203Z gh: (HTTP 503)
+2026-12-20T11:20:38.5932106Z ##[error]Process completed with exit code 1.
+2026-12-20T11:20:38.6046796Z Post job cleanup.

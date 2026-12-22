@@ -117,6 +117,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -489,6 +490,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.OIDC.Run(ctx) })
+	g.Go(func() error { return l.Avatar.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
@@ -741,7 +743,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Status,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			l.Calculation.PrimaryMigration(),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1132,6 +1133,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		User:            l.User,
 		NewUserRole:     roles.Builtin.ViewerKey,
 		Providers:       cfg.OIDCProviders,
+		CopyPicture:     l.Avatar.CopyPicture,
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
@@ -1698,6 +1700,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(l.Status),
+			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(
 				l.Status,
 				movable(cfg.Distribution.DB, policies),
@@ -1723,7 +1726,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	if err = l.Signals.PublishReferenceChanges(ctx); !ok(err, nil) {
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		types.Name[oidc.Link](),
+	); !ok(err, nil) {
 		return nil, err
 	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
@@ -1797,7 +1803,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	if l.siftFactory, err = sift.OpenFactory(sift.FactoryConfig{
+	if l.siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,

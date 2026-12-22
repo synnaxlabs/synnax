@@ -1325,9 +1325,15 @@ class TestConsole:
 POST = Path(__file__).resolve().parents[1] / "post_preview_notices.sh"
 
 # Prints the notices in the file "notices" the way SSM does, with a tab before standard
-# error, and logs every command.
+# error, and logs every command. A command whose name is a file ends with the status in
+# that file, as a host that did not finish it or failed it does.
 FAKE_RUN = """#!/usr/bin/env bash
 echo "run $COMMAND" >> "$FAKE_DIR/calls"
+read -r _ name _ <<< "$COMMAND"
+if [[ -f "$FAKE_DIR/status-$name" ]]; then
+    echo "Status: $(cat "$FAKE_DIR/status-$name")"
+    exit 1
+fi
 if [[ $COMMAND == *" notices" ]]; then
     cat "$FAKE_DIR/notices" 2> /dev/null || true
     printf '\\t\\n'
@@ -1431,6 +1437,27 @@ class TestPostNotices:
         (poster.path / "patch_fails").touch()
         assert poster.run().returncode != 0
         assert poster.acks() == []
+
+    @pytest.mark.parametrize("status", ["Pending", "InProgress", "Delayed", "TimedOut"])
+    @pytest.mark.parametrize("command", ["notices", "ack"])
+    def test_should_pass_with_a_warning_when_the_host_is_busy(
+        self, poster: Poster, command: str, status: str
+    ) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / f"status-{command}").write_text(status)
+        result = poster.run()
+        assert result.returncode == 0, result.stderr
+        assert "::warning::The preview host is busy" in result.stdout
+
+    @pytest.mark.parametrize("command", ["notices", "ack"])
+    def test_should_fail_when_the_command_fails(
+        self, poster: Poster, command: str
+    ) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / f"status-{command}").write_text("Failed")
+        result = poster.run()
+        assert result.returncode != 0
+        assert "Status: Failed" in result.stdout
 
     def test_should_retry_a_server_error(self, poster: Poster) -> None:
         (poster.path / "notices").write_text(f"12 {AT} expired\n")
