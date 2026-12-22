@@ -573,6 +573,44 @@ describe("Panel.Selector", () => {
 
     // Each test visits the far end of the strip first, so the neighbor and the
     // most recently used panel are different panels.
+    it("should say that the components in the panel stay", async () => {
+      const { row } = await createStrip();
+      fireEvent.contextMenu(screen.getByText(row[0].name));
+      fireEvent.click(await screen.findByText("Delete"));
+      expect(
+        await screen.findByText(/only the layout, not the components in it/),
+      ).toBeTruthy();
+    });
+
+    const createDraft = async (tab: panel.Tab): Promise<panel.Panel> => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner, tab });
+      await renderStrip([draft], key);
+      fireEvent.contextMenu(screen.getByText(draft.name));
+      fireEvent.click(await screen.findByText("Delete"));
+      return draft;
+    };
+
+    it("should delete a draft of only view tabs with no prompt", async () => {
+      const draft = await createDraft(createTab());
+      await waitFor(() => expect(screen.queryByText(draft.name)).toBeNull());
+      await waitFor(async () =>
+        expect(await client.panels.retrieve({ key: [draft.key] })).toHaveLength(0),
+      );
+    });
+
+    it("should ask before it deletes a draft that holds a resource", async () => {
+      const draft = await createDraft({
+        variant: "resource",
+        key: uuid.create(),
+        resource: { type: "lineplot", key: uuid.create() },
+      });
+      expect(
+        await screen.findByText(`Are you sure you want to delete ${draft.name}?`),
+      ).toBeTruthy();
+    });
+
     it("should select the panel to the right of the deleted one", async () => {
       const { store, row } = await createStrip();
       await select(store, row[2]);

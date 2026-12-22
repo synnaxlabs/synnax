@@ -53,13 +53,25 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
+const DELETE_DESCRIPTION =
+  "This deletes only the layout, not the components in it. This action cannot be undone.";
+
+// A view tab, such as Settings or an explorer, opens again from its button or a command.
+// A draft of only view tabs holds nothing to lose, so it goes with no prompt, as it does
+// when its last tab closes.
+const isDisposable = ({ owner, root }: panel.Panel): boolean =>
+  owner != null && panel.tabs(root).every(({ variant }) => variant === "view");
+
 const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null => {
   const ids = panel.resourceID(keys);
   // The owner of a draft can change it with no access on it.
   const owned = Panel.useOwned({ key: keys.length === 1 ? keys[0] : null });
   const canUpdate = Access.useUpdateGranted(ids) || owned;
   const canDelete = Access.useDeleteGranted(ids) || owned;
-  const confirm = Modals.useConfirmDelete({ type: "Panel" });
+  const confirm = Modals.useConfirmDelete({
+    type: "Panel",
+    description: DELETE_DESCRIPTION,
+  });
   const dispatch = useDispatch();
   const client = Synnax.use();
   const openWindow = useOpenWindow();
@@ -70,11 +82,13 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
     }: Flux.BeforeUpdateParams<panel.Key | panel.Key[]>) => {
       const panelKeys = array.toArray(data);
       if (panelKeys.length === 0) return false;
-      const items = panelKeys.map((key) => {
+      const panels = panelKeys.map((key) => {
         const cached = client?.panels.watch(key).getCached();
-        return { name: query.isLive(cached) ? cached.name : "this panel" };
+        return query.isLive(cached) ? cached : undefined;
       });
-      if (!(await confirm(items))) return false;
+      const disposable = panels.every((pan) => pan != null && isDisposable(pan));
+      const items = panels.map((pan) => ({ name: pan?.name ?? "this panel" }));
+      if (!disposable && !(await confirm(items))) return false;
       dispatch(Session.Panel.remove({ keys: panelKeys }));
       return data;
     },
