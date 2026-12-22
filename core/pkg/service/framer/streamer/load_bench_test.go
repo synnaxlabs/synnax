@@ -160,9 +160,11 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 						p := env.openPipeline(b, keys, streamer.Config{
 							Keys: []channel.Key{out.Key()},
 						}, 0)
+						sample := telem.NewSeriesV[float32](1)
+						// The service's writer sets the clock of each series.
+						sample.Clock = uint32(index.Key())
 						fr := frame.NewMulti(keys, []telem.Series{
-							telem.NewSeriesV(at),
-							telem.NewSeriesV[float32](1),
+							telem.NewSeriesV(at), sample,
 						})
 						b.StartTimer()
 						p.writeFirst(b, fr, out.Key(), want)
