@@ -69,7 +69,7 @@ func (t *throttle) flush(sCtx signal.Context) error {
 }
 
 func (t *throttle) send(sCtx signal.Context, fr *frame.Frame, aligned bool) error {
-	if fr.Len() == 0 {
+	if !fr.HasData() {
 		return nil
 	}
 	if err := signal.SendUnderContext(

@@ -1852,7 +1852,8 @@ var _ = Describe("Streamer", Ordered, func() {
 				Should(Succeed())
 			for {
 				select {
-				case res := <-outlet.Outlet():
+				case res, ok := <-outlet.Outlet():
+					Expect(ok).To(BeTrue(), "the streamer closed its outlet")
 					got = append(got, res)
 				case <-time.After(200 * time.Millisecond):
 					return got
@@ -1996,7 +1997,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				AckRequested: true,
 			}
 			var stamps []telem.TimeStamp
-			samples := 0
+			var responses, samples int
 			for acked := false; !acked; {
 				var res streamer.Response
 				Eventually(outlet.Outlet(), 5*time.Second).Should(Receive(&res))
@@ -2006,10 +2007,15 @@ var _ = Describe("Streamer", Ordered, func() {
 				}
 				Expect(res.Applied).To(Equal(0))
 				expectTimed(Default, src, res)
-				samples += int(res.Frame.Get(src.sum).Len())
+				if n := int(res.Frame.Get(src.sum).Len()); n > 0 {
+					responses++
+					samples += n
+				}
 				stamps = append(stamps, shown(src, res)...)
 			}
 			Expect(samples).To(Equal(len(written)))
+			// The throttle joins the five frames of the calculation.
+			Expect(responses).To(BeNumerically("<", 5))
 			Expect(stamps).To(Equal(written))
 			added := write(src, len(written), 5, 4, 1)
 			var after []telem.TimeStamp
