@@ -249,6 +249,7 @@ cc_test(
         "//driver/spool",
         "//driver/tcp",
         "//driver/version",
+        "//x/cpp/crdt",
         "//x/cpp/defer",
         "//x/cpp/fs:file",
         "//x/cpp/kv",

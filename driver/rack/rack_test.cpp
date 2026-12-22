@@ -28,17 +28,19 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
-#include "arc/cpp/text/types.gen.h"
+#include "client/cpp/arc/actions.gen.h"
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
+#include "client/cpp/tcp/server/actions.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/tcp/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/crdt/types.gen.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
@@ -49,6 +51,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "arc/cpp/text/types.gen.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/http/scan_task.h"
@@ -1030,6 +1033,17 @@ protected:
         task = ASSERT_NIL_P(this->client.tasks.retrieve(task.key));
     }
 
+    /// @brief applies actions to the record with key, as the Console does. path is the
+    /// dispatch route of its type.
+    static void edit(
+        const std::string &path,
+        const x::uuid::UUID &key,
+        const x::json::json &actions
+    ) {
+        const x::json::json req{{"key", key.to_string()}, {"actions", actions}};
+        ASSERT_NIL(post_api(path, req).second);
+    }
+
     /// @brief waits until the Core holds another config hash for task than the deployed
     /// one.
     void wait_for_edit(const synnax::task::Task &task) {
@@ -1041,8 +1055,8 @@ protected:
         );
     }
 
-    /// @brief waits until the Driver is back and has handled its stored tasks, which the
-    /// answer of the HTTP scanner shows.
+    /// @brief waits until the Driver is back and has handled its stored tasks, which
+    /// the answer of the HTTP scanner shows.
     void wait_for_driver() {
         const auto scanner = ASSERT_NIL_P(
             this->rack.tasks.retrieve(synnax::task::Where{.type = http::SCAN_TASK_TYPE})
@@ -1113,13 +1127,33 @@ protected:
         ASSERT_GE(this->seen().size(), want);
     }
 
-    /// @brief saves the edited text and waits until the task has its new hash.
-    void edit() {
-        this->automation.source = synnax::arc::TextSource{
-            .text = ::arc::text::Text{.raw = this->text(1000)}
-        };
-        synnax::arc::Arc arc = this->automation;
-        ASSERT_NIL(this->client.arcs.create(arc));
+    /// @brief types 100 before the 0 that the count starts from, and waits until the
+    /// task has its new hash.
+    void edit_text() {
+        const auto &doc = std::get<synnax::arc::TextSource>(this->automation.source)
+                              .text.doc;
+        const auto zero = this->text(0).find("0\n");
+        ASSERT_LT(zero, doc.inserts.size());
+        ASSERT_EQ(doc.inserts[zero].char_, '0');
+        auto origin = doc.inserts[zero].id;
+        std::string side = "left";
+        auto actions = x::json::json::array();
+        for (const char c: std::string("100")) {
+            const x::crdt::ID next{
+                .replica = 2,
+                .counter = static_cast<uint32_t>(actions.size()) + 1,
+            };
+            actions.push_back(
+                synnax::arc::to_json(
+                    synnax::arc::insert_char(
+                        {.id = next, .origin = origin, .side = side, .char_ = c}
+                    )
+                )
+            );
+            origin = next;
+            side = "right";
+        }
+        ASSERT_NO_FATAL_FAILURE(edit("/arc/dispatch", this->automation.key, actions));
         this->wait_for_edit(this->task);
     }
 
@@ -1191,7 +1225,7 @@ protected:
 /// @brief it should run on with its deployed text when an edit was saved before the
 /// Driver lost the Core.
 TEST_F(ArcOutageTest, RunsOnWithAnEditSavedBeforeTheOutage) {
-    ASSERT_NO_FATAL_FAILURE(edit());
+    ASSERT_NO_FATAL_FAILURE(edit_text());
     ASSERT_NO_FATAL_FAILURE(feed(3));
     pipe->pause();
     std::this_thread::sleep_for(INTERVAL);
@@ -1203,13 +1237,13 @@ TEST_F(ArcOutageTest, RunsOnWithAnEditSavedBeforeTheOutage) {
 /// Driver was away from the Core.
 TEST_F(ArcOutageTest, RunsOnWithAnEditSavedDuringTheOutage) {
     pipe->pause();
-    ASSERT_NO_FATAL_FAILURE(edit());
+    ASSERT_NO_FATAL_FAILURE(edit_text());
     pipe->resume();
     expect_runs_on();
 }
 
-/// @brief it should keep both tasks on a TCP server running with its old address when an
-/// edit of the server was saved and the Driver lost the Core.
+/// @brief it should keep both tasks on a TCP server running with its old address when
+/// an edit of the server was saved and the Driver lost the Core.
 TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
     synnax::tcp::server::Server server{
         .rack = rack.key,
@@ -1219,11 +1253,13 @@ TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
     ASSERT_NIL(client.tcp.servers.create(server));
     std::vector<synnax::channel::Channel> channels;
     for (const auto *name: {"outage_value_", "outage_setpoint_"}) {
-        auto &ch = channels.emplace_back(synnax::channel::Channel{
-            .name = name + id,
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        });
+        auto &ch = channels.emplace_back(
+            synnax::channel::Channel{
+                .name = name + id,
+                .data_type = x::telem::FLOAT64_T,
+                .is_virtual = true,
+            }
+        );
         ASSERT_NIL(client.channels.create(ch));
     }
     synnax::tcp::ReadConfig read_config;
@@ -1244,8 +1280,13 @@ TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
     };
     ASSERT_NO_FATAL_FAILURE(deploy(read));
     ASSERT_NO_FATAL_FAILURE(deploy(write));
-    server.address.port = 2;
-    ASSERT_NIL(client.tcp.servers.create(server));
+    ASSERT_NO_FATAL_FAILURE(edit(
+        "/tcp/server/dispatch",
+        server.key,
+        x::json::json::array({synnax::tcp::server::to_json(
+            synnax::tcp::server::set({.path = {"address", "port"}, .value = 2})
+        )})
+    ));
     ASSERT_NO_FATAL_FAILURE(wait_for_edit(read));
     ASSERT_NO_FATAL_FAILURE(wait_for_edit(write));
     pipe->pause();
