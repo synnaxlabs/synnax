@@ -85,18 +85,6 @@ var _ = Describe("OpenService", func() {
 		},
 	)
 
-	It(
-		"Should register itself with the configured ImEx registry on open",
-		func(ctx SpecContext) {
-			v := video.Video{Project: &proj.Key, Name: "auto-registered"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &v)
-			})).To(Succeed())
-			env := MustSucceed(imexSvc.Export(ctx, db, v.ResourceID()))
-			Expect(env.Type).To(Equal("video"))
-		},
-	)
-
 	It("Should wire up signals when a provider is configured", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{

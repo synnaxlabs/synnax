@@ -120,6 +120,7 @@ var _ = Describe("Provision", func() {
 			Entry("lineplot", resource.TypeLineplot),
 			Entry("table", resource.TypeTable),
 			Entry("schematic symbol", resource.TypeSchematicSymbol),
+			Entry("video view", resource.TypeVideo),
 			Entry("view", resource.TypeView),
 			Entry("user", resource.TypeUser),
 			Entry("role", resource.TypeRole),

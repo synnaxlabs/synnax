@@ -664,7 +664,6 @@ export default class Synnax extends framer.Client {
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
-        video: (keys, to) => this.videos.setGroupRequest(keys, to),
         modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
         mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
@@ -682,6 +681,7 @@ export default class Synnax extends framer.Client {
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
         tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
         udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        video: (keys, to) => this.videos.setGroupRequest(keys, to),
         websocket_server: (keys, to) =>
           this.websocket.servers.setGroupRequest(keys, to),
       },

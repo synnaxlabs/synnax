@@ -83,14 +83,23 @@ var _ = Describe("ImEx", func() {
 		Expect(retrieveVideo(ctx, v.Key)).To(Equal(v))
 	})
 
-	It("Should clear a channel that the Core never issued", func(ctx SpecContext) {
-		id := MustSucceed(importVideo(ctx, envelope(
-			`{"version": 0, "type": "video", "name": "Other Core", "channel": 404}`,
-		)))
-		res := retrieveVideo(ctx, MustSucceed(uuid.Parse(id.Key)))
-		Expect(res.Name).To(Equal("Other Core"))
-		Expect(res.Channel).To(BeNil())
-	})
+	DescribeTable(
+		"Should import a video view with no channel",
+		func(ctx SpecContext, channel string) {
+			id := MustSucceed(importVideo(ctx, envelope(
+				`{"version": 0, "type": "video", "name": "Other Core"`+channel+`}`,
+			)))
+			res := retrieveVideo(ctx, MustSucceed(uuid.Parse(id.Key)))
+			Expect(res.Name).To(Equal("Other Core"))
+			Expect(res.Channel).To(BeNil())
+		},
+		Entry("for a channel that the Core never issued", `, "channel": 404`),
+		Entry(
+			"for the 0 that an export writes for a deleted channel",
+			`, "channel": 0`,
+		),
+		Entry("for a file with no channel", ""),
+	)
 
 	It("Should refuse an unknown version", func(ctx SpecContext) {
 		Expect(importVideo(ctx, envelope(

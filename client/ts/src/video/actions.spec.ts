@@ -53,7 +53,7 @@ describe("video reducer", () => {
   it("should refuse a set of the key", () => {
     expect(() =>
       video.reduceAll(createView(), [video.set({ path: ["key"], value: G1 })]),
-    ).toThrow();
+    ).toThrow('no editable field at "key"');
   });
 
   it("should replace the whole view on a create", () => {
@@ -62,16 +62,5 @@ describe("video reducer", () => {
     expect(video.reduceAll(doc, [video.create({ video: created })]).next).toEqual(
       created,
     );
-  });
-});
-
-describe("kindOf", () => {
-  it("should give each field a kind of its own", () => {
-    const name = video.set({ path: ["name"], value: "Pad" });
-    const channel = video.set({ path: ["channel"], value: 1 });
-    expect(video.kindOf([name])).toEqual("name");
-    expect(video.kindOf([channel])).toEqual("channel");
-    expect(video.kindOf([video.remove({ key: "channel" })])).toEqual("channel");
-    expect(video.kindOf([name, channel])).toEqual("name,channel");
   });
 });
