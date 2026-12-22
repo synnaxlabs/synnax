@@ -1229,6 +1229,7 @@ jobs:
     needs: [setup, build, openssl-fips, sign-macos-openssl]
     if: inputs.driver && inputs.sign_binaries && inputs.release_tag != ''
     timeout-minutes: 10
+    # Only a token that can write sees the draft release.
     permissions:
       contents: write
     strategy:
