@@ -12156,22 +12156,20 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					start => m(valve)
 					abort_cmd => m(tank_pt)
 				`)
-				for key, channel := range map[string]types.Param{
-					"$m_0": {Name: "valve", Value: uint32(103)},
-					"$m_1": {Name: "tank_pt", Value: uint32(106)},
+				for key, channel := range map[string]map[uint32]string{
+					"$m_0": {103: "valve"},
+					"$m_1": {106: "tank_pt"},
 				} {
 					scope := findTopLevelScope(inter, key)
 					Expect(inputsOf(inter, scope, "channel")).
-						To(ContainElement(channel.Value))
+						To(ContainElement(BeKeyOf(channel)))
 					used := types.NewChannels()
 					for _, n := range nodesOf(inter, scope) {
 						maps.Copy(used.Read, n.Channels.Read)
 						maps.Copy(used.Write, n.Channels.Write)
 					}
 					delete(used.Write, 104)
-					Expect(lo.Assign(used.Read, used.Write)).To(Equal(
-						map[uint32]string{channel.Value.(uint32): channel.Name},
-					))
+					Expect(lo.Assign(used.Read, used.Write)).To(Equal(channel))
 				}
 			},
 			inEachBody("a write", "5.0 -> c"),
