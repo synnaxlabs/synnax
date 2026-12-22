@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,6 +42,50 @@ inline bool reopens(const x::errors::Error &err) {
     return kind == synnax::errors::Kind::TRANSIENT ||
            kind == synnax::errors::Kind::INTERRUPTED;
 }
+
+/// @brief the stamps of an index that the bus gave. It keeps at least the newest KEPT
+/// and at most twice as many, so it does not grow with the stream. Of the older ones it
+/// keeps only the first and the last, and counts each stamp between them as given: a
+/// stamp of another writer in a gap comes from the Core soon after the gap, while data
+/// on an old stamp of the bus can come at any time.
+class Shown {
+public:
+    static constexpr size_t KEPT = 1 << 14;
+
+private:
+    /// @brief the newest stamps, in order.
+    std::vector<std::int64_t> newest;
+    /// @brief the first and the last of the older stamps.
+    std::int64_t first = std::numeric_limits<std::int64_t>::max();
+    std::int64_t last = std::numeric_limits<std::int64_t>::min();
+
+public:
+    /// @brief adds stamps, which are in order.
+    void add(const std::vector<std::int64_t> &stamps) {
+        const auto size = static_cast<std::ptrdiff_t>(this->newest.size());
+        const bool follows = size == 0 || this->newest.back() <= stamps.front();
+        this->newest.insert(this->newest.end(), stamps.begin(), stamps.end());
+        if (!follows)
+            std::ranges::inplace_merge(this->newest, this->newest.begin() + size);
+        if (this->newest.size() <= 2 * KEPT) return;
+        const auto kept = this->newest.end() - KEPT;
+        this->first = std::min(this->first, this->newest.front());
+        this->last = std::max(this->last, *(kept - 1));
+        this->newest.erase(this->newest.begin(), kept);
+    }
+
+    /// @brief reports whether the bus gave each of stamps, which are in order.
+    [[nodiscard]] bool holds(const std::vector<std::int64_t> &stamps) const {
+        auto at = std::ranges::lower_bound(this->newest, stamps.front());
+        return std::ranges::all_of(stamps, [&](const std::int64_t stamp) {
+            if (this->first <= stamp && stamp <= this->last) return true;
+            at = std::find_if(at, this->newest.end(), [stamp](const std::int64_t s) {
+                return s >= stamp;
+            });
+            return at != this->newest.end() && *at == stamp;
+        });
+    }
+};
 
 /// @brief a pipeline Streamer that merges local bus frames with Core frames. The Core
 /// half reads on a background thread, so bus frames never wait for the Core. No
@@ -73,10 +118,6 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
 
-    /// @brief the first and the last stamp of an index that the bus gave.
-    struct Shown {
-        std::int64_t first, last;
-    };
     /// @brief the stamps of each index that the bus gave. Used only by poll().
     std::unordered_map<synnax::channel::Key, Shown> shown;
 
@@ -215,13 +256,8 @@ private:
     /// @brief records the stamps of each index in a frame of the bus.
     void record_shown(const x::telem::Frame &frame) {
         for (const auto &[key, series]: frame) {
-            if (!is_index(key, series)) continue;
-            const auto first = series.at<std::int64_t>(0);
-            const auto last = series.at<std::int64_t>(-1);
-            const auto [it, added] = this->shown.try_emplace(key, Shown{first, last});
-            if (added) continue;
-            it->second.first = std::min(it->second.first, first);
-            it->second.last = std::max(it->second.last, last);
+            if (is_index(key, series))
+                this->shown[key].add(series.values<std::int64_t>());
         }
     }
 
@@ -234,8 +270,7 @@ private:
             if (!is_index(key, series)) return false;
             const auto it = this->shown.find(key);
             return it != this->shown.end() &&
-                   series.template at<std::int64_t>(0) >= it->second.first &&
-                   series.template at<std::int64_t>(-1) <= it->second.last;
+                   it->second.holds(series.template values<std::int64_t>());
         };
         std::vector<synnax::channel::Key> repeated;
         for (const auto &[key, series]: frame)

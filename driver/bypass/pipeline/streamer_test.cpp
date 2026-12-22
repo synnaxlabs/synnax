@@ -11,6 +11,7 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -656,6 +657,55 @@ TEST(StreamerTest, GivesTheStampsOfTheCoreInAGapOfTheBus) {
         given[1].series->at(0).values<std::int64_t>(),
         (std::vector<std::int64_t>{17, 18})
     );
+}
+
+/// @brief it should give old and new stamps of the bus once in a stream that is longer
+/// than what it keeps.
+TEST(StreamerTest, GivesTheStampsOfALongStreamOnce) {
+    constexpr std::int64_t COUNT = 5 * Shown::KEPT;
+    std::vector<std::int64_t> stamps(COUNT);
+    std::ranges::iota(stamps, 1);
+    std::vector<x::telem::Frame> core;
+    core.push_back(core_stamps({1, 2}, false));
+    core.push_back(core_stamps({COUNT / 2, COUNT / 2 + 1}, false));
+    core.push_back(core_stamps({COUNT - 1, COUNT}, false));
+    core.push_back(core_stamps({COUNT, COUNT + 1}, false));
+    const auto given = after_local_stamps(std::move(core), stamps);
+    ASSERT_EQ(given.size(), 1);
+    EXPECT_EQ(
+        given[0].series->at(0).values<std::int64_t>(),
+        (std::vector<std::int64_t>{COUNT, COUNT + 1})
+    );
+}
+
+/// @brief it should count a stamp in a gap as given only once the gap is older than the
+/// stamps that it keeps.
+TEST(ShownTest, CountsAStampInAnOldGapAsGiven) {
+    Shown shown;
+    shown.add({1, 2, 11, 12});
+    EXPECT_FALSE(shown.holds({5}));
+    std::vector<std::int64_t> later(2 * Shown::KEPT);
+    std::ranges::iota(later, 13);
+    later.back() += 10;
+    shown.add(later);
+    EXPECT_TRUE(shown.holds({1, 2}));
+    EXPECT_TRUE(shown.holds({5}));
+    EXPECT_FALSE(shown.holds({0}));
+    EXPECT_FALSE(shown.holds({later.back() - 5}));
+    EXPECT_TRUE(shown.holds({later.back()}));
+}
+
+/// @brief it should know the stamps that the bus gave when two local writers give them
+/// out of order, and not those between them.
+TEST(ShownTest, HoldsTheStampsThatCameOutOfOrder) {
+    Shown shown;
+    shown.add({20, 30});
+    shown.add({15, 25});
+    EXPECT_TRUE(shown.holds({15, 20, 25, 30}));
+    EXPECT_TRUE(shown.holds({20, 25}));
+    EXPECT_FALSE(shown.holds({15, 16}));
+    EXPECT_FALSE(shown.holds({26}));
+    EXPECT_FALSE(shown.holds({30, 31}));
 }
 
 /// @brief it should return a non-outage Core error from close.
