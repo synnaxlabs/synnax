@@ -219,7 +219,7 @@
 - Places turn and mirror with a body that turns. Text stays level, unless its label is
   vertical. A name or a control chip that nobody moved keeps its side of the screen. A
   body that stays still, such as a tank, a box, or a gauge, keeps its places on the
-  sides of the screen.
+  sides of the screen. Change symbol keeps each placed item on its side of the screen.
 - Items grow away from the body, so a long name or a live number never covers it.
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the

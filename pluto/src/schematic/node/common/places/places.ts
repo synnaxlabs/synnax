@@ -56,9 +56,15 @@ const turn = (
   return Handle.smart(flipped, orientation);
 };
 
+// A mirrored turn and a half turn undo themselves.
+const invert = (frame: Frame): Frame =>
+  frame.mirrored || location.direction(frame.orientation) === "x"
+    ? frame
+    : { ...frame, orientation: location.swap(frame.orientation) };
+
 /** @returns the side of the body that a side of the screen shows. */
 const unturn = (side: location.Location, frame: Frame): location.Location =>
-  OUTER.find((s) => turn(s, frame) === side) ?? "center";
+  turn(side, invert(frame));
 
 const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
   const fx = mirrored ? -x : x;
@@ -66,14 +72,6 @@ const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => 
   if (orientation === "top") return { x: y, y: -fx };
   if (orientation === "bottom") return { x: -y, y: fx };
   return { x: fx, y };
-};
-
-const unturnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
-  let from: xy.XY = { x, y };
-  if (orientation === "right") from = { x: -x, y: -y };
-  if (orientation === "top") from = { x: -y, y: x };
-  if (orientation === "bottom") from = { x: y, y: -x };
-  return mirrored ? { x: -from.x, y: from.y } : from;
 };
 
 const SWAPPED: Record<schematic.SideAlign, schematic.SideAlign> = {
@@ -232,17 +230,17 @@ export const reframe = (
   if (from.orientation === to.orientation && from.mirrored === to.mirrored)
     return places;
   const { items, sides } = places;
-  const move = (side: location.Location) => unturn(turn(side, from), to);
+  const sideIn = (side: location.Location) => unturn(turn(side, from), to);
   return {
     items: items.map((i) => ({
       ...i,
-      side: move(i.side),
-      nudge: unturnNudge(turnNudge(i.nudge, from), to),
+      side: sideIn(i.side),
+      nudge: turnNudge(turnNudge(i.nudge, from), invert(to)),
     })),
     sides: sides.map((s) => ({
       ...s,
-      side: move(s.side),
-      align: turnAlign(turnAlign(s.align, s.side, from), move(s.side), to),
+      side: sideIn(s.side),
+      align: turnAlign(turnAlign(s.align, s.side, from), sideIn(s.side), to),
     })),
   };
 };
