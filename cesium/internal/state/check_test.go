@@ -226,8 +226,7 @@ var _ = Describe("State.Check", func() {
 		})
 	}
 	// checking starts the Check of segment 3 of key 6 at the stamp at, waits until it
-	// is
-	// the only entry of the log that holds a Check, and returns its records and the
+	// is the only entry of the log that holds a Check, and returns its records and the
 	// channel of its result.
 	checking := func(at int64) ([]log.Record, chan error) {
 		GinkgoHelper()

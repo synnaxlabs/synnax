@@ -1606,12 +1606,9 @@ var _ = Describe("Writer Behavior", func() {
 										),
 									},
 								))
+								last := slices.Max(seconds[:committed])
 								Expect(mustCommit(ctx, iw)).To(
-									Equal(
-										slices.Max(
-											seconds[:committed],
-										)*telem.SecondTS + 1,
-									),
+									Equal(last*telem.SecondTS + 1),
 								)
 							}
 							mustWrite(ctx, iw, telem.MultiFrame(
@@ -1632,9 +1629,8 @@ var _ = Describe("Writer Behavior", func() {
 								).To(Equal(10 * telem.SecondTS))
 								expectNoData(ctx, data)
 							} else {
-								end := slices.Max(
-									seconds[:committed],
-								)*telem.SecondTS + 1
+								last := slices.Max(seconds[:committed])
+								end := last*telem.SecondTS + 1
 								Expect(mustCommit(ctx, dw)).To(Equal(end))
 								expectStored(ctx, data, end, 1, 2)
 							}
