@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -87,6 +87,44 @@ const TaskForm: FC = createForm<WriteChannel>({
   resolve,
 });
 
+const commandNames = ({ name, nodeName }: WriteChannel) => {
+  const base = primitive.isNonZero(name)
+    ? name
+    : `${channel.escapeInvalidName(nodeName)}_cmd`;
+  return { command: base, index: `${base}_time` };
+};
+
+/**
+ * Binds each channel to the unused command channel that a failed deploy left under its
+ * name, on the index that the deploy made for it.
+ * @returns the channels that still need a command channel.
+ */
+const bindLeftCommands = async (
+  client: Synnax,
+  bindings: Device.Bindings,
+  channels: WriteChannel[],
+): Promise<WriteChannel[]> => {
+  const names = channels.map(commandNames);
+  const unused = await Task.retrieveUnused(
+    client,
+    names.map(({ command }) => command),
+  );
+  if (unused.size === 0) return channels;
+  const indexes = await client.channels.retrieve(
+    [...unused.values()].map(({ index }) => index).filter(primitive.isNonZero),
+  );
+  return channels.filter((ch, i) => {
+    const left = unused.get(names[i].command);
+    if (left == null || left.isIndex) return true;
+    const index = indexes.find(({ key }) => key === left.index);
+    if (index?.name !== names[i].index) return true;
+    if (left.dataType.toString() !== ch.dataType) return true;
+    Device.bindCommand(bindings, ch, left.key);
+    unused.delete(left.name);
+    return false;
+  });
+};
+
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -96,38 +134,32 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const before = deep.copy(target.bindings);
   const createdKeys: channel.Key[] = [];
   try {
-    const commandsToCreate: WriteChannel[] = [];
+    const missing: WriteChannel[] = [];
     for (const channel of config.channels) {
       const key = Device.commandChannel(target.bindings, channel);
       if (!key) {
-        commandsToCreate.push(channel);
+        missing.push(channel);
         continue;
       }
       try {
         await client.channels.retrieve(key);
       } catch (e) {
-        if (NotFoundError.matches(e)) commandsToCreate.push(channel);
+        if (NotFoundError.matches(e)) missing.push(channel);
         else throw errors.fromUnknown(e);
       }
     }
+    const commandsToCreate = await bindLeftCommands(client, target.bindings, missing);
     if (commandsToCreate.length > 0) {
-      const commandIndexes = await client.channels.create(
-        commandsToCreate.map(({ name, nodeName }) => ({
-          name: primitive.isNonZero(name)
-            ? `${name}_time`
-            : `${channel.escapeInvalidName(nodeName)}_cmd_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        })),
+      const commandIndexes = await Task.createIndexes(
+        client,
+        commandsToCreate.map((ch) => commandNames(ch).index),
+        createdKeys,
       );
-      createdKeys.push(...commandIndexes.map(({ key }) => key));
       const commands = await client.channels.create(
-        commandsToCreate.map(({ dataType, name, nodeName }, i) => ({
-          name: primitive.isNonZero(name)
-            ? name
-            : `${channel.escapeInvalidName(nodeName)}_cmd`,
-          dataType,
-          index: commandIndexes[i].key,
+        commandsToCreate.map((ch, i) => ({
+          name: commandNames(ch).command,
+          dataType: ch.dataType,
+          index: commandIndexes[i],
         })),
       );
       createdKeys.push(...commands.map(({ key }) => key));

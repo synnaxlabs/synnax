@@ -783,6 +783,44 @@ describe("channels", () => {
     });
   });
 
+  describe("createIndexes", () => {
+    it("should take an unused index by its name and create the others", async () => {
+      const left = await createIndex(uniqueName("index"));
+      const name = uniqueName("index");
+      const created: channel.Key[] = [];
+      const keys = await Task.createIndexes(client, [name, left.name], created);
+      expect(keys[1]).toBe(left.key);
+      expect(created).toEqual([keys[0]]);
+      expect((await client.channels.retrieve(keys[0])).name).toBe(name);
+    });
+
+    it("should not take an index that a channel uses", async () => {
+      const used = await createIndex(uniqueName("index"));
+      await client.channels.create({
+        name: uniqueName("data"),
+        dataType: "float32",
+        index: used.key,
+      });
+      const created: channel.Key[] = [];
+      await expect(Task.createIndexes(client, [used.name], created)).rejects.toThrow(
+        "already exists",
+      );
+      expect(created).toEqual([]);
+    });
+
+    it("should not take an index in a folder", async () => {
+      const folder = await client.groups.create({ name: uniqueName("folder") });
+      const foldered = await client.channels.create({
+        name: uniqueName("index"),
+        dataType: "timestamp",
+        isIndex: true,
+        group: folder.key,
+      });
+      const [key] = await Task.createIndexes(client, [foldered.name], []);
+      expect(key).not.toBe(foldered.key);
+    });
+  });
+
   describe("withSharedIndex", () => {
     const exists = async (key: channel.Key) =>
       (await client.channels.retrieve({ where: { key: { in: [key] } } })).length > 0;

@@ -19,7 +19,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { deep, unique } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -144,6 +144,16 @@ const deleteStateIndex = async (slave: string, task: string) => {
 // Deploys the rendered draft and waits for the Core to create its task.
 const deployDraft = async (container: HTMLElement, draft: { key: string }) =>
   await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.WRITE_SCHEMAS);
+
+// Fails each delete until the returned function runs, as a lost connection does, so the
+// channels that a failed deploy made stay in the Core.
+const failDeletes = (): (() => void) => {
+  const spy = vi
+    .spyOn(client.channels, "delete")
+    .mockRejectedValue(new Error("the connection is lost"));
+  onTestFinished(() => spy.mockRestore());
+  return () => spy.mockRestore();
+};
 
 describe("Write", () => {
   it("should render output channels with their port labels", async () => {
@@ -505,7 +515,7 @@ describe("Write", () => {
     expect((await client.channels.retrieve(added.stateChannel)).index).toBe(index);
   });
 
-  it("should name the state index that is left when the state channels are gone", async () => {
+  it("should reuse the state index that is left when the state channels are gone", async () => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -525,19 +535,14 @@ describe("Write", () => {
       slave.key,
       EtherCAT.Slave.diff(deployed, cleared, ["writeBindings"]),
     );
-    await client.channels.delete(firstTask.config.channels[0].stateChannel);
+    const [{ stateChannel }] = firstTask.config.channels;
+    const { index } = await client.channels.retrieve(stateChannel);
+    await client.channels.delete(stateChannel);
 
-    const { container, statuses } = await renderWrite(config);
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `A channel named ${identifier}_state_time already exists\\. Rename or ` +
-          "delete it, or give the task a channel that it indexes, then deploy again\\.",
-      ),
-    );
-    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.writeBindings[0].state).toBeUndefined();
+    const { container, draft } = await renderWrite(config);
+    const second = await deployDraft(container, draft);
+    const [ch] = second.config.channels;
+    expect((await client.channels.retrieve(ch.stateChannel)).index).toBe(index);
   });
 
   it("should reject a custom state name that a channel of another device holds", async () => {
@@ -602,10 +607,15 @@ describe("Write", () => {
   it("should write no command channel when a channel holds the state index name", async () => {
     const identifier = createIdentifier();
     const indexName = `${identifier}_state_time`;
-    await client.channels.create({
+    const held = await client.channels.create({
       name: indexName,
       dataType: "timestamp",
       isIndex: true,
+    });
+    await client.channels.create({
+      name: uniqueName("live"),
+      dataType: "float32",
+      index: held.key,
     });
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -798,6 +808,108 @@ describe("Write", () => {
     const deployed = await deployDraft(container, draft);
     const cmd = await client.channels.retrieve(deployed.config.channels[0].cmdChannel);
     expect(cmd.name).toBe(cmdChannelName);
+  });
+
+  it("should deploy after a lost connection left the new indexes", async () => {
+    const identifier = createIdentifier();
+    const second = { ...CONTROL_ENTRY, name: "Second", index: 0x7010 };
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: { inputs: [], outputs: [CONTROL_ENTRY, second] },
+    });
+    const cmdChannelName = uniqueName("ecat_cmd");
+    const render = async (secondName: string) =>
+      await renderWrite(
+        writeConfig([
+          {
+            ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+            cmdChannelName,
+          },
+          {
+            ...EtherCAT.Task.createEntryWriteChannel(slave.key, second),
+            cmdChannelName: secondName,
+          },
+        ]),
+      );
+    const reconnect = failDeletes();
+    const failed = await render(`${cmdChannelName}_cmd_time`);
+    await clickDeploy(failed.container);
+    await awaitStatus(failed.statuses, /already exists/);
+    failed.unmount();
+    reconnect();
+    const names = [`${cmdChannelName}_cmd_time`, `${identifier}_state_time`];
+    const left = await client.channels.retrieve({ name: names });
+    expect(left.map(({ name }) => name).sort()).toEqual([...names].sort());
+
+    const { container, draft } = await render(uniqueName("ecat_cmd"));
+    const deployed = await deployDraft(container, draft);
+    const [ch] = deployed.config.channels;
+    const cmd = await client.channels.retrieve(ch.cmdChannel);
+    const state = await client.channels.retrieve(ch.stateChannel);
+    const keyOf = (name: string) => left.find((c) => c.name === name)?.key;
+    expect(cmd.index).toBe(keyOf(names[0]));
+    expect(state.index).toBe(keyOf(names[1]));
+  });
+
+  it("should deploy after a lost connection left the new channels with custom names", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const names = [uniqueName("ecat_cmd"), uniqueName("ecat_state")];
+    const config = writeConfig([
+      {
+        ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+        cmdChannelName: names[0],
+        stateChannelName: names[1],
+      },
+    ]);
+    const reconnect = failDeletes();
+    vi.spyOn(client.ethercat.slaves, "dispatch").mockRejectedValueOnce(
+      new Error("the connection is lost"),
+    );
+    const failed = await renderWrite(config);
+    await clickFailedDeploy(failed.container);
+    failed.unmount();
+    reconnect();
+    const left = await client.channels.retrieve({ name: names });
+    expect(left).toHaveLength(2);
+
+    const { container, draft } = await renderWrite(config);
+    const deployed = await deployDraft(container, draft);
+    const [ch] = deployed.config.channels;
+    const keyOf = (name: string) => left.find((c) => c.name === name)?.key;
+    expect(ch.cmdChannel).toBe(keyOf(names[0]));
+    expect(ch.stateChannel).toBe(keyOf(names[1]));
+  });
+
+  it("should not take a command index that a channel uses", async () => {
+    const cmdChannelName = uniqueName("ecat_cmd");
+    const live = await client.channels.create({
+      name: `${cmdChannelName}_cmd_time`,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    await client.channels.create({
+      name: uniqueName("live"),
+      dataType: "float32",
+      index: live.key,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const { container, statuses } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName,
+        },
+      ]),
+    );
+    await clickDeploy(container);
+    await awaitStatus(statuses, /already exists/);
+    expect(await client.channels.retrieve({ name: [cmdChannelName] })).toEqual([]);
   });
 
   it("should show that the slaves of the task are on different networks", async () => {

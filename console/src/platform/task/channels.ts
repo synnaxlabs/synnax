@@ -48,6 +48,49 @@ const createChannelWithIndex = async (
   return await client.channels.create({ name, dataType, index: index.key });
 };
 
+/**
+ * @returns the channels in no folder that hold names and that no record and no other
+ * channel uses, by name. A deploy that lost its connection leaves such channels. A
+ * retry can take them, since a channel of a device or a task is in use.
+ */
+export const retrieveUnused = async (
+  client: Client,
+  names: string[],
+): Promise<Map<string, channel.Channel>> => {
+  if (names.length === 0) return new Map();
+  const found = await client.channels.retrieve({
+    where: { name: { in: names }, used: { eq: false } },
+  });
+  return new Map(found.filter((ch) => ch.group == null).map((ch) => [ch.name, ch]));
+};
+
+/**
+ * Creates an index for each of names. An unused index that already has the name takes
+ * the place of a new one.
+ *
+ * @param created - Gets the key of each new index, so that the caller can delete it
+ * when the deploy fails.
+ * @returns the key of each index, in the order of names.
+ */
+export const createIndexes = async (
+  client: Client,
+  names: string[],
+  created: channel.Key[],
+): Promise<channel.Key[]> => {
+  const keys = new Map<string, channel.Key>();
+  for (const [name, ch] of await retrieveUnused(client, names))
+    if (ch.isIndex && !ch.virtual) keys.set(name, ch.key);
+  const missing = names.filter((name) => !keys.has(name));
+  if (missing.length > 0) {
+    const indexes = await client.channels.create(
+      missing.map((name) => ({ name, dataType: "timestamp", isIndex: true })),
+    );
+    created.push(...indexes.map(({ key }) => key));
+    indexes.forEach(({ key }, i) => keys.set(missing[i], key));
+  }
+  return names.map((name) => keys.get(name) ?? 0);
+};
+
 /** The channels of one read source, as the properties of a device store them. */
 export interface ReadChannelProps {
   channels: Record<string, channel.Key>;

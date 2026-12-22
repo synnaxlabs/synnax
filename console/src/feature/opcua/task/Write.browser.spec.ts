@@ -137,6 +137,53 @@ describe("Write", () => {
     expect(config.channels[0].cmdChannel).not.toBe(0);
   });
 
+  it("should deploy after a lost connection left the command indexes", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createWriteChannel();
+    const taken = await client.channels.create({
+      name: `${ch.nodeName}_cmd`,
+      dataType: "float32",
+      virtual: true,
+    });
+    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(
+      new Error("the connection is lost"),
+    );
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(`${ch.nodeName}_cmd_time`);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    const command = await client.channels.retrieve(config.channels[0].cmdChannel);
+    expect(command.index).toBe(left.key);
+  });
+
+  it("should deploy after a lost connection left the command channels", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createWriteChannel();
+    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    const lost = new Error("the connection is lost");
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(lost);
+    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(lost);
+    await clickFailedDeploy(container);
+    const left = await client.channels.retrieve(`${ch.nodeName}_cmd`);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).toBe(left.key);
+  });
+
   it("should create command and index channels on deploy", async () => {
     const dev = await createOPCServer(client);
     const chA = createWriteChannel();
