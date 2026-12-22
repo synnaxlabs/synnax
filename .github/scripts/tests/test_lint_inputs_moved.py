@@ -62,6 +62,16 @@ class TestInputs:
             ("cpp", ".bazelrc"),
             ("cpp", "BUILD.bazel"),
             ("cpp", "scripts/clang_tidy_wrapper.sh"),
+            ("cpp", ".github/scripts/cpp_lint_targets.py"),
+            ("cpp", ".github/scripts/git.py"),
+            ("cpp", ".github/scripts/lint_inputs_moved.py"),
+            ("cpp", ".bazelignore"),
+            ("cpp", ".bazelversion"),
+            ("cpp", ".gitmodules"),
+            ("cpp", "MODULE.bazel.lock"),
+            ("cpp", "patches/grpc-openssl-group-name.patch"),
+            ("cpp", "vendor/open62541/open62541"),
+            ("cpp", "vendor/open62541/patch.py"),
         ],
     )
     def test_should_match_an_input_of_one_language(self, lang: str, path: str) -> None:
