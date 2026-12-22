@@ -2529,6 +2529,42 @@ var _ = Describe("Writer", func() {
 			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
 		})
 
+		DescribeTable(
+			"Should claim from the last commit of the key after a holder that "+
+				"wrote only earlier samples",
+			func(ctx SpecContext, release func(SpecContext, *state.Writer)) {
+				first := open(clockWriter(200, false, 5))
+				between, w := inheriting(205, 5), inheriting(205, 5)
+				id := MustSucceed(first.NewSegment(5))
+				n := MustSucceed(first.NewAlignment())
+				late := commit(2, n, 0, 200, 210, slot(id, 16))
+				Expect(first.Commit(nil, late)).Error().To(Succeed())
+				seal := MustSucceed(first.Seal(5))
+				durable(create(id, 5, 5), late, &seal)
+				Expect(first.Close()).To(Succeed())
+				Expect(between.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				Expect(between.ClaimFrom(ctx, 100)).To(Succeed())
+				id = MustSucceed(between.NewSegment(5))
+				n = MustSucceed(between.NewAlignment())
+				early := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(between.Commit(nil, early)).Error().To(Succeed())
+				release(ctx, between)
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			},
+			Entry("after a close", func(_ SpecContext, w *state.Writer) {
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry(
+				"after a handoff and a close",
+				func(ctx SpecContext, w *state.Writer) {
+					to := inheriting(205, 5)
+					Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+					Expect(to.Close()).To(Succeed())
+					Expect(w.Close()).To(Succeed())
+				},
+			),
+		)
+
 		It(
 			"Should claim from the end of a segment that a silent holder took over from "+
 				"a bounded writer",
