@@ -99,13 +99,23 @@ describe("Open.use", () => {
     await resolveFocusedTab(store, client, isResourceOf(lineplot.TYPE_RESOURCE_ID));
   });
 
-  it("should open an index in a log", async () => {
-    const { index } = await createIndexed();
+  it.each([
+    ["an index", async () => (await createIndexed()).index],
+    [
+      "a timestamp channel that is not an index",
+      async () =>
+        await client.channels.create({
+          name: uniqueName("stamp"),
+          dataType: DataType.TIMESTAMP,
+        }),
+    ],
+  ])("should open %s in a log", async (_, create) => {
+    const ch = await create();
     const { wrapper, store } = await createConsoleWrapper({ client });
     await selectTestProject(store, client);
     const { result } = renderHook(Open.use, { wrapper });
     act(() => {
-      result.current(createResource(channel.resourceID(index.key), index.name));
+      result.current(createResource(channel.resourceID(ch.key), ch.name));
     });
     const tab = await resolveFocusedTab(
       store,
@@ -114,7 +124,7 @@ describe("Open.use", () => {
     );
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     const opened = await client.logs.retrieve({ key: tab.resource.key });
-    expect(opened.channels.map((c) => c.channel)).toEqual([index.key]);
+    expect(opened.channels.map((c) => c.channel)).toEqual([ch.key]);
   });
 
   it("should open a video channel in a video view, even with a log in focus", async () => {

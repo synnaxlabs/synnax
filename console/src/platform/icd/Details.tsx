@@ -100,8 +100,6 @@ interface TimestampFieldsProps {
   fields: icd.JSONField[];
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
-  /** The index channel that a new time field with no channel reads into. */
-  indexChannel: channel.Key;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
   plan?: MessagePlan;
@@ -116,7 +114,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   encoding = "json",
   fields,
   prefix,
-  indexChannel,
   sourceLabel,
   plan,
 }) => {
@@ -126,26 +123,25 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   const bindings = PForm.useFieldValue(readPath.bindings);
   const sourceDisabled = PForm.useFieldValue(path.disabled);
   const timeBinding = bindings.find(({ field }) => field === held);
+  // Deploying gives a time field no channel when the read binds another field.
+  const showsChannel =
+    timeBinding != null && (timeBinding.channel !== 0 || bindings.length === 1);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const timeable = timestamps.filter(givesTime);
   const time = timestamps.find(({ key }) => key === held);
   // An edit of the ICD can give the time field another type.
   const lost =
     held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
-  // Only an index channel moves to the next time field. The old time field keeps a
-  // data channel. A source that is off has no plan, so the kind of the channel decides.
-  const kind = Channel.useResultIsIndex(
-    plan != null || indexChannel === 0 ? null : { key: indexChannel },
+  // The old time field keeps a data channel, but not an index channel of an older
+  // release, so the choice waits for its channel.
+  const bound = Channel.useResult(
+    timeBinding == null || timeBinding.channel === 0
+      ? null
+      : { key: timeBinding.channel },
   );
-  const moves =
-    plan != null
-      ? plan.channels.indexField === held
-      : kind.variant === "success" && kind.data;
-  const into = moves ? indexChannel : 0;
-  // The choice waits for the kind of the channel, or it could move a data channel.
-  const pending = plan == null && kind.variant === "loading";
+  const pending = bound.variant === "loading";
   const setTime = (next: string | undefined) =>
-    set(readPath, withTime(get(readPath).value, next, into));
+    set(readPath, withTime(get(readPath).value, next, bound.data?.isIndex === true));
   const handleMode = (mode: TimingMode) =>
     setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
   const invalid = time != null && !givesTime(time);
@@ -215,7 +211,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {timeBinding != null && (
+      {showsChannel && (
         <Task.ChannelNameField
           {...previewOf(
             plan,

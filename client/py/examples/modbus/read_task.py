@@ -37,26 +37,16 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.modbus.servers.retrieve(name="Modbus Server")
 
-# Create an index channel that will be used to store the timestamps for the data.
-modbus_time = client.channels.create(
-    name="modbus_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the Modbus input register data.
 # The server provides sine wave data (0-255) at input register addresses 0 and 1.
 input_reg_0 = client.channels.create(
     name="input_register_0",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 input_reg_1 = client.channels.create(
     name="input_register_1",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
