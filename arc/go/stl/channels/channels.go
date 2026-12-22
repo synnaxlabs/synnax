@@ -299,6 +299,21 @@ func (s *source) marked(ser telem.Series) bool {
 		lower < s.mark
 }
 
+// afterMark returns the samples of ser, a marked series, that can still fire. A writer
+// of other data can repeat stamps of a bound clock together with stamps that the clock
+// has not brought yet. A marked series on another clock has none.
+func (s *source) afterMark(ser telem.Series) telem.Series {
+	n := int(ser.Len())
+	if ser.Clock != s.currKey {
+		return tail(ser, n)
+	}
+	var (
+		held = uint64(s.stretches[ser.Alignment.DomainIndex()] - ser.Alignment)
+		step = uint64(ser.Multiple())
+	)
+	return tail(ser, int(min((held+step-1)/step, uint64(n))))
+}
+
 // raise moves the mark to end, the end of a series on clock, when the series is on
 // another clock, in another stretch, or ends after the mark.
 func (s *source) raise(clock uint32, end telem.Alignment) {
@@ -357,8 +372,12 @@ func (s *source) Next(ctx node.Context) {
 		}
 		ab := ser.AlignmentBounds()
 		if s.marked(ser) {
-			s.take(number, ser, ab)
-			continue
+			rest := s.afterMark(ser)
+			if rest.Len() == 0 {
+				s.take(number, ser, ab)
+				continue
+			}
+			ser, ab = rest, rest.AlignmentBounds()
 		}
 		var (
 			out        = ser

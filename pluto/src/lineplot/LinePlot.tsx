@@ -168,6 +168,7 @@ export const UNPLOTTABLE_DATA_TYPES = [
   DataType.STRING,
   DataType.JSON,
   DataType.BYTES,
+  DataType.VIDEO,
   DataType.UUID,
 ];
 

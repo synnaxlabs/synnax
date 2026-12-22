@@ -9,6 +9,14 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-channel__description-modal {
-    width: 110rem;
+/* The form has no channel list, so its sections fill the box that holds one. */
+.console-rtsp-read {
+    flex-grow: 1;
+    padding: 3.5rem;
+    overflow-y: auto;
+
+    /* The name is as tall as a control, so it lines up with its label. */
+    .console-task__channel-name {
+        min-height: var(--pluto-height-medium);
+    }
 }

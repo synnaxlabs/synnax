@@ -137,6 +137,39 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		Expect(retrieve(ctx, g).Parent).To(Equal(new(to.ResourceID())))
 	})
 
+	It("Should refuse the apply of a move onto a name that is taken after the plan",
+		func(ctx SpecContext) {
+			g, to := createFolder(ctx, nil), createFolder(ctx, nil)
+			held := createFolder(ctx, &to)
+			u := createUser(
+				ctx,
+				all,
+				g.ResourceID(),
+				to.ResourceID(),
+				held.ResourceID(),
+			)
+			change := moveGroups(to, g)
+			planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change,
+			}))
+			moved, ok := planned.Variant.(apiimpact.MoveGroupsResponse)
+			Expect(ok).To(BeTrue())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).Rename(ctx, held.Key, g.Name)
+			})).To(Succeed())
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  moved.Plan.Token,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"a group named "+g.Name+" already exists in the same group",
+				)),
+			))
+			Expect(retrieve(ctx, g).Parent).To(BeNil())
+		},
+	)
+
 	It("Should move folders to the top when the parent is absent", func(
 		ctx SpecContext,
 	) {

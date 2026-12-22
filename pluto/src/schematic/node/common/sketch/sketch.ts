@@ -572,6 +572,23 @@ export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   handles?: Handle[];
 }
 
+/** MARGIN is the room around a drawing for half its widest stroke. */
+const MARGIN = 1;
+
+/** create sketches the shapes in their bounds, with room around them for strokes. */
+export const create = (
+  shapes: string,
+  [x0, y0, x1, y1]: [number, number, number, number],
+  handles: Handle[],
+): Sketch => ({
+  shapes,
+  x0: x0 - MARGIN,
+  y0: y0 - MARGIN,
+  x1: x1 + MARGIN,
+  y1: y1 + MARGIN,
+  handles,
+});
+
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];
 

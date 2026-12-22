@@ -9,3 +9,4 @@
 
 export { rtspCamera as camera } from "@/rtsp/camera";
 export * from "@/rtsp/client";
+export * from "@/rtsp/types.gen";

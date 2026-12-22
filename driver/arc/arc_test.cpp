@@ -55,15 +55,30 @@
 #include "driver/task/task.h"
 
 namespace driver::arc {
-/// @brief points the task at the Arc program and parses the resulting task config.
-arc::TaskConfig configure_task(
+/// @brief a task that runs an Arc program, and the config parsed from it.
+struct ConfiguredTask {
+    synnax::task::Task meta;
+    arc::TaskConfig cfg;
+};
+
+/// @brief creates a rack, and configures a task named name on it to run arc_prog.
+ConfiguredTask configure_task(
     const std::shared_ptr<synnax::Synnax> &client,
-    synnax::task::Task &task_meta,
+    const std::string &name,
     const synnax::arc::AutomationArc &arc_prog
 ) {
-    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
-    auto parser = x::json::Parser(task_meta.config);
-    return ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name(name + "_rack"))
+    );
+    synnax::task::Task meta{
+        .rack = rack.key,
+        .name = name,
+        .type = "arc_runtime",
+    };
+    meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(meta.config);
+    auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    return {.meta = std::move(meta), .cfg = std::move(cfg)};
 }
 
 /// @brief returns status keys in a new temporary file, which it removes when the keys
@@ -378,16 +393,7 @@ TEST(ArcTests, testCalcDoubling) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_calc_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_calc_test", arc_prog);
 
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
 
@@ -455,15 +461,7 @@ TEST(ArcTests, testRTCoreHeldOnlyWhileRunning) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(client->racks.create(make_unique_channel_name("rt_rack")));
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_rt_test",
-        .type = "arc_runtime",
-    };
-    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto [task_meta, task_cfg] = configure_task(client, "arc_rt_test", arc_prog);
     auto ctx = std::make_shared<driver::task::MockContext>(client);
     auto rt = std::make_shared<x::thread::rt::Manager>(std::vector{0});
     const auto build = [&] {
@@ -556,17 +554,7 @@ TEST(ArcTests, testBasicSequence) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    // Create rack and task
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_sequence_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_sequence_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_sequence_test", arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -655,18 +643,11 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_computed_range_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_computed_range_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_computed_range_test",
-        .type = "arc_runtime",
-    };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
 
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -757,17 +738,11 @@ TEST(ArcTests, testOneShotTruthiness) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    // Create rack and task
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_truthiness_test_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_truthiness_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_truthiness_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -923,17 +898,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    // Create rack and task
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_two_stage_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_two_stage_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_two_stage_test", arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -1073,16 +1038,7 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_trap_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_trap_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_trap_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -1511,15 +1467,11 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_type_change_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_type_change_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_type_change_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
     const auto now = x::telem::Timestamp::now();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     input_frames->push_back(
@@ -1614,16 +1566,11 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_restart_trap_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_restart_trap_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_restart_trap_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1703,16 +1650,11 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_multi_cycle_test_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_multi_cycle_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_multi_cycle_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1777,16 +1719,11 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         io
     );
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_status_verify_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_status_verify_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_status_verify_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2198,16 +2135,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
 
     const auto arc_prog = create_passthrough_automation(client, "rapid_test", io);
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_rapid_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_rapid_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_rapid_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2250,16 +2178,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
 
     const auto arc_prog = create_passthrough_automation(client, "nostart_test", io);
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_nostart_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_nostart_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_nostart_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2358,16 +2277,7 @@ TEST(ArcTests, testChannelConfigParam) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_cfg_ch_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_cfg_ch_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_cfg_ch_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2508,16 +2418,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_crw_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_crw_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_crw_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2592,16 +2493,11 @@ TEST(ArcEdgeCases, DoubleStart) {
         io
     );
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_double_start_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_double_start_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_double_start_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2652,16 +2548,7 @@ TEST(ArcTests, testRestartResetsState) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_restart_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_restart_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_restart_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2742,16 +2629,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_auth_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_auth_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_auth_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2849,16 +2727,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_pca_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_pca_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_pca_test", arc_prog);
 
     ASSERT_TRUE(task_cfg.program.authorities.default_.has_value());
     EXPECT_EQ(task_cfg.program.authorities.default_.value(), 100);
@@ -2954,16 +2823,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_dyn_auth_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_dyn_auth_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_dyn_auth_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3055,16 +2915,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_dpc_auth_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_dpc_auth_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_dpc_auth_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3148,15 +2999,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_mix_auth_rack"))
-    );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_mix_auth_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_mix_auth_test", arc_prog);
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -3219,16 +3062,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_auth_calc_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_auth_calc_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_auth_calc_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3295,16 +3129,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_eou_test_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_eou_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_eou_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3352,16 +3177,11 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_writer_fail_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_writer_fail_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_writer_fail_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Configure mock writer factory to fail when opening the writer.
     // Writer open errors are propagated through stopped_with_err.
@@ -3424,16 +3244,11 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_eager_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_eager_open_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_eager_open_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3610,16 +3425,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_read_only_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_read_only_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_read_only_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3680,16 +3486,11 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_write_only_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_write_only_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_write_only_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto empty_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -3736,16 +3537,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_own_write_rack"))
-    );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_own_write_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
+    auto [task_meta, task_cfg] = configure_task(client, "arc_own_write_test", arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
@@ -3856,16 +3648,11 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
     };
     ASSERT_NIL(create_automation(client, arc_prog));
 
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_failed_start_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_failed_start_test",
+        arc_prog
     );
-
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_failed_start_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto hold = std::make_shared<Hold>();
     auto ctx = create_context(client);

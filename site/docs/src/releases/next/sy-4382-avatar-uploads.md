@@ -11,4 +11,6 @@ section: feature
   your account: your profile, API keys, the theme, and **Log out**. The status opens the
   Core: its address, its version, and **Disconnect**.
 - The Python and TypeScript clients set, read, and remove pictures with
-  `client.avatars`. An Owner can remove the picture of another user.
+  `client.avatars`.
+- An Owner can remove the picture of another user: right-click the user on the **Users**
+  page and select **Remove picture**.

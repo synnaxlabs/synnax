@@ -487,6 +487,59 @@ var _ = Describe("Move", func() {
 			}))
 		})
 
+		It("Should refuse a move onto a name that the folder holds", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, held.Name, nil)
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{live.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{},
+			)).Error().To(MatchError(
+				"0.name: a channel named " + held.Name +
+					" already exists in the same group",
+			))
+		})
+
+		It("Should plan a move onto a name whose holder is hidden, and refuse the "+
+			"apply", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, held.Name, nil)
+			keys := []channel.Key{live.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{
+				Allowed: allowing(func(id resource.ID) bool {
+					return id != channel.ResourceID(held.Key())
+				}),
+			})
+			Expect(move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})).
+				Error().To(MatchError(validate.ErrValidation))
+			Expect(groupOf(ctx, live.Key())).To(BeNil())
+		})
+
+		It("Should refuse the apply of a move onto a name that is taken after the "+
+			"plan", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, UniqueChannelName(), nil)
+			keys := []channel.Key{live.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Rename(ctx, held.Key(), live.Name, false)
+			})).To(Succeed())
+			Expect(move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})).
+				Error().To(MatchError(
+				"0.name: a channel named " + live.Name +
+					" already exists in the same group",
+			))
+			Expect(groupOf(ctx, live.Key())).To(BeNil())
+		})
+
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
@@ -991,6 +1044,90 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 		})
 
+		Describe("Edits", func() {
+			var (
+				folder group.Group
+				live   channel.Channel
+			)
+			edits := []channel.Action{
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"description"},
+					Value: "Inlet pressure",
+				}),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"data_type"},
+					Value: telem.Float64T,
+				}),
+			}
+			renameAndEdit := func(
+				ctx SpecContext,
+				name string,
+				acts ...channel.Action,
+			) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyRename(
+						ctx,
+						tx,
+						live.Key(),
+						name,
+						nil,
+						impact.ApplyOptions{},
+						acts...,
+					)
+					return err
+				})
+			}
+			read := func(ctx SpecContext) channel.Channel {
+				GinkgoHelper()
+				var ch channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				return ch
+			}
+			BeforeEach(func(ctx SpecContext) {
+				folder = createFolder(ctx, nil)
+				live = create(ctx, UniqueChannelName(), &folder)
+				live = read(ctx)
+				Expect(live.DataType).ToNot(Equal(telem.Float64T))
+			})
+
+			It("Should apply the edits with the rename", func(ctx SpecContext) {
+				name := UniqueChannelName()
+				Expect(renameAndEdit(ctx, name, edits...)).To(Succeed())
+				want := live
+				want.Name = name
+				want.Description = "Inlet pressure"
+				want.DataType = telem.Float64T
+				Expect(read(ctx)).To(Equal(want))
+			})
+
+			It("Should keep every value when the data type is refused", func(
+				ctx SpecContext,
+			) {
+				Expect(renameAndEdit(
+					ctx,
+					UniqueChannelName(),
+					edits[0],
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.DataType("nope"),
+					}),
+				)).To(MatchError(ContainSubstring("unknown data type")))
+				Expect(read(ctx)).To(Equal(live))
+			})
+
+			It("Should keep every value when the name is refused", func(
+				ctx SpecContext,
+			) {
+				taken := create(ctx, UniqueChannelName(), &folder)
+				Expect(renameAndEdit(ctx, taken.Name, edits...)).
+					To(MatchError(validate.ErrValidation))
+				Expect(read(ctx)).To(Equal(live))
+			})
+		})
+
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -1022,6 +1159,107 @@ var _ = Describe("Move", func() {
 				impact.ApplyOptions{},
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+		})
+
+		Describe("The plan of a refused name", func() {
+			planRename := func(
+				ctx SpecContext,
+				key channel.Key,
+				name string,
+				allowed func(resource.ID) (bool, error),
+			) (impact.Plan, error) {
+				return svc.PlanRename(
+					ctx,
+					db,
+					key,
+					name,
+					nil,
+					impact.PlanOptions{Allowed: allowed},
+				)
+			}
+
+			It("Should refuse a name that another channel holds", func(
+				ctx SpecContext,
+			) {
+				other := create(ctx, UniqueChannelName(), nil)
+				live := create(ctx, UniqueChannelName(), nil)
+				Expect(planRename(ctx, live.Key(), other.Name, nil)).Error().To(
+					MatchError(
+						"0.name: a channel named " + other.Name + " already exists",
+					),
+				)
+			})
+
+			It("Should refuse a name that a folder beside the channel holds", func(
+				ctx SpecContext,
+			) {
+				parent := createFolder(ctx, nil)
+				holder := createFolder(ctx, &parent)
+				live := create(ctx, UniqueChannelName(), &parent)
+				Expect(planRename(ctx, live.Key(), holder.Name, nil)).Error().To(
+					MatchError(
+						"0.name: a group named " + holder.Name +
+							" already exists in the same group",
+					),
+				)
+			})
+
+			It("Should refuse an empty name", func(ctx SpecContext) {
+				live := create(ctx, UniqueChannelName(), nil)
+				Expect(planRename(ctx, live.Key(), "", nil)).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should plan the name that the channel holds", func(ctx SpecContext) {
+				live := create(ctx, UniqueChannelName(), nil)
+				MustSucceed(planRename(ctx, live.Key(), live.Name, nil))
+			})
+
+			It("Should plan a name that a channel in another folder holds", func(
+				ctx SpecContext,
+			) {
+				g := createFolder(ctx, nil)
+				other := create(ctx, UniqueChannelName(), &g)
+				live := create(ctx, UniqueChannelName(), nil)
+				MustSucceed(planRename(ctx, live.Key(), other.Name, nil))
+			})
+
+			It("Should refuse the apply of a name that is taken after the plan", func(
+				ctx SpecContext,
+			) {
+				other := create(ctx, UniqueChannelName(), nil)
+				live := create(ctx, UniqueChannelName(), nil)
+				name := UniqueChannelName()
+				planned := MustSucceed(planRename(ctx, live.Key(), name, nil))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Rename(ctx, other.Key(), name, false)
+				})).To(Succeed())
+				Expect(rename(ctx, live.Key(), name, impact.ApplyOptions{
+					Token: planned.Token,
+				})).Error().To(MatchError(
+					"0.name: a channel named " + name + " already exists",
+				))
+				Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+			})
+
+			It("Should plan a name whose holder is hidden, and refuse the apply", func(
+				ctx SpecContext,
+			) {
+				other := create(ctx, UniqueChannelName(), nil)
+				live := create(ctx, UniqueChannelName(), nil)
+				planned := MustSucceed(planRename(
+					ctx,
+					live.Key(),
+					other.Name,
+					func(id resource.ID) (bool, error) {
+						return id != channel.ResourceID(other.Key()), nil
+					},
+				))
+				Expect(rename(ctx, live.Key(), other.Name, impact.ApplyOptions{
+					Token: planned.Token,
+				})).Error().To(MatchError(validate.ErrValidation))
+				Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+			})
 		})
 	})
 

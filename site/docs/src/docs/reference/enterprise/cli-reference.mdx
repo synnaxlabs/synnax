@@ -334,10 +334,11 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux has `can`, and macOS
-has no `ni`. The Core logs a warning for, and ignores, an integration that the embedded
-Driver does not have on your platform. The Core does not start when the list names a
-value that is not an integration. You cannot use it with `--enable-integrations`.
+`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux and Windows have `can`,
+and macOS has no `ni`. The Core logs a warning for, and ignores, an integration that the
+embedded Driver does not have on your platform. The Core does not start when the list
+names a value that is not an integration. You cannot use it with
+`--enable-integrations`.
 
 </Field.Item>
 

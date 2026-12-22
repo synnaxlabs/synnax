@@ -157,7 +157,7 @@ func (s *Service) CreateOrRetrieve(
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.NewWriter(tx)
 		named := Group{Name: name, Scope: scope}
-		if err := w.checkName(&named); err != nil {
+		if err := checkName(w.rules, &named); err != nil {
 			return err
 		}
 		found, err := s.retrieveTop(ctx, tx, named.Name, scope, &g)
@@ -281,7 +281,7 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 			return err
 		}
 	}
-	if err := w.checkName(g); err != nil {
+	if err := checkName(w.rules, g); err != nil {
 		return err
 	}
 	return w.insert(ctx, g)
@@ -320,7 +320,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = w.checkName(&next); err != nil {
+				if err = checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
 			}
@@ -378,11 +378,11 @@ func withName(acts []Action, name string) []Action {
 	return acts
 }
 
-// checkName puts the name of g in the form that the rule of its scope stores, and
-// returns the error of the rule when g cannot hold the name. A scope with no rule takes
-// any name.
-func (w Writer) checkName(g *Group) error {
-	rule, ok := w.rules[g.Scope]
+// checkName puts the name of g in the form that the rule of its scope in rules stores,
+// and returns the error of the rule when g cannot hold the name. A scope with no rule
+// takes any name.
+func checkName(rules map[resource.Type]NameRule, g *Group) error {
+	rule, ok := rules[g.Scope]
 	if !ok {
 		return nil
 	}

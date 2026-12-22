@@ -300,7 +300,7 @@ describe("WriteFrameAdapter", () => {
   });
 });
 
-describe("writes to a bytes channel", () => {
+describe.for([DataType.BYTES, DataType.VIDEO])("writes to a %s channel", (dataType) => {
   const KEY = 1;
   // The first sample is shorter than a length prefix and is not valid UTF-8.
   const SAMPLES = [new Uint8Array([0xff, 0x00, 0xfe]), new Uint8Array([1, 2, 3, 4, 5])];
@@ -308,7 +308,7 @@ describe("writes to a bytes channel", () => {
   const payload = channel.payloadZ.parse({
     key: KEY,
     name: "blob",
-    dataType: DataType.BYTES,
+    dataType,
     leaseholder: 1,
     virtual: true,
   });

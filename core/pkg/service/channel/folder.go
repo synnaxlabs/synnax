@@ -9,10 +9,7 @@
 
 package channel
 
-import (
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
-)
+import "github.com/synnaxlabs/x/validate"
 
 // CheckFolderName returns name in NFC, the form in which a channel folder stores its
 // name, or a validation error when a path cannot hold it: it holds a '.', an invisible
@@ -23,10 +20,8 @@ func CheckFolderName(name string) (string, error) {
 	if name == "" || isPathSegment(name) {
 		return name, nil
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"group name '%s' must hold a visible character, and no '.' or invisible "+
-			"character",
+	return "", validate.PathedError(validate.Errorf(
+		"'%s' must hold a visible character, and no '.' or invisible character",
 		name,
 	), "name")
 }

@@ -189,6 +189,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
     bool datagram,
-    const Header &header = nullptr
+    const Header &header
 );
 }

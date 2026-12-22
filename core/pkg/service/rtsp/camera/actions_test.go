@@ -32,7 +32,7 @@ var _ = Describe("Actions", func() {
 			Address:   net.Address{Host: "camera.example.com"},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      camera.Auth{Variant: camera.NoneAuth{}},
-			Reads:     []camera.Read{{Path: "/live", Channel: 4}},
+			Reads:     []camera.Read{{Key: "live", Path: "/live", Channel: 4}},
 		}
 	})
 	set := func(path []string, value any) camera.Action {
@@ -115,26 +115,44 @@ var _ = Describe("Actions", func() {
 	It("Should replace the reads and keep the address", func() {
 		res := MustSucceed(camera.Reduce(base, set(
 			[]string{"reads"},
-			[]map[string]any{{"path": "/preview", "channel": 5}},
+			[]map[string]any{{"key": "preview", "path": "/preview", "channel": 5}},
 		)))
-		Expect(res.Reads).To(Equal([]camera.Read{{Path: "/preview", Channel: 5}}))
+		Expect(res.Reads).To(Equal([]camera.Read{
+			{Key: "preview", Path: "/preview", Channel: 5},
+		}))
 		Expect(res.Address).To(Equal(base.Address))
 	})
 
-	DescribeTable("Should reject a list edit of the reads",
-		func(act camera.Action) {
-			Expect(camera.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert", camera.NewInsertAction(camera.InsertPayload{
+	It("Should insert and remove one read and keep the others", func() {
+		added := MustSucceed(camera.Reduce(base, camera.NewInsertAction(
+			camera.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key":     "preview",
+					"path":    "/preview",
+					"channel": 5,
+				},
+				After: new("live"),
+			},
+		)))
+		Expect(added.Reads).To(Equal([]camera.Read{
+			{Key: "live", Path: "/live", Channel: 4},
+			{Key: "preview", Path: "/preview", Channel: 5},
+		}))
+		removed := MustSucceed(camera.Reduce(added, camera.NewRemoveAction(
+			camera.RemovePayload{Path: []string{"reads"}, Key: "live"},
+		)))
+		Expect(removed.Reads).To(Equal([]camera.Read{
+			{Key: "preview", Path: "/preview", Channel: 5},
+		}))
+	})
+
+	It("Should reject an insert of a read with no key", func() {
+		Expect(camera.Reduce(base, camera.NewInsertAction(camera.InsertPayload{
 			Path:  []string{"reads"},
 			Value: map[string]any{"path": "/preview", "channel": 5},
-		})),
-		Entry("a move", camera.NewMoveAction(camera.MovePayload{
-			Path: []string{"reads"},
-			Key:  "0",
-		})),
-	)
+		}))).Error().To(MatchError(validate.ErrValidation))
+	})
 
 	It("Should reject a path past the rack", func() {
 		Expect(camera.Reduce(base, set([]string{"rack", "key"}, 2))).Error().

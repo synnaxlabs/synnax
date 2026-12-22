@@ -11,7 +11,6 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Readout, Schematic, Select
 from framework.utils import create_indexed_channel, create_time_index
-from synnax import enumeration
 from x import random_name
 
 
@@ -50,15 +49,6 @@ class SelectReadout(ConsoleCase):
     the Readout label update correctly.
     """
 
-    states: enumeration.Enumeration | None = None
-
-    def teardown(self) -> None:
-        # The Core refuses to delete an enumeration that a schematic uses, so the
-        # schematic goes first.
-        super().teardown()
-        if self.states is not None:
-            self.client.enumerations.delete([self.states.key])
-
     def run(self) -> None:
         console = self.console
         client = self.client
@@ -66,13 +56,8 @@ class SelectReadout(ConsoleCase):
         self.log("Creating channels")
         CHANNEL_NAME = create_state_channel(client)
 
-        self.states = client.enumerations.create(
-            name=f"state_{random_name()}",
-            entries=[
-                enumeration.Entry(key="open", name="Open", value=1),
-                enumeration.Entry(key="closed", name="Closed", value=2),
-                enumeration.Entry(key="standby", name="Standby", value=3),
-            ],
+        states = self.create_enumeration(
+            f"state_{random_name()}", ["Open", "Closed", "Standby"]
         )
 
         self.log("Creating schematic")
@@ -81,7 +66,7 @@ class SelectReadout(ConsoleCase):
 
         self.log("Creating Select and Readout symbols")
         select, readout = create_select_and_readout(
-            schematic, CHANNEL_NAME, self.states.name
+            schematic, CHANNEL_NAME, states.name
         )
 
         schematic.connect_symbols(

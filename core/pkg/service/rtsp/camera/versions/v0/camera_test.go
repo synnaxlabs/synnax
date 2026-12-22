@@ -50,8 +50,8 @@ var _ = Describe("Camera", func() {
 			Password: new(uuid.New()),
 		}}
 		c.Reads = []v0.Read{
-			{Path: "/Streaming/Channels/101", Channel: 2},
-			{Path: "/cam/realmonitor?channel=1&subtype=0", Channel: 3},
+			{Key: "live", Path: "/Streaming/Channels/101", Channel: 2},
+			{Key: "sub", Path: "/cam/realmonitor?channel=1&subtype=0", Channel: 3},
 		}
 		return c
 	}
@@ -116,26 +116,29 @@ var _ = Describe("Camera", func() {
 		Entry("a user name with a control character", func(c *v0.Camera) {
 			c.Auth.Variant = v0.UsernameAuth{Username: "a\r\nb"}
 		}, "auth.username"),
+		Entry("a read with no key", func(c *v0.Camera) {
+			c.Reads = []v0.Read{{Path: "/live", Channel: 2}}
+		}, "reads.0.key"),
 		Entry("a read with no path", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read path with no leading slash", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "live", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "live", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read path with a space", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/live 1", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/live 1", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read path with a fragment", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/live#1", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/live#1", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read path with a quote", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/live\"", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/live\"", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read path with a line break", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/live\r\nX", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/live\r\nX", Channel: 2}}
 		}, "reads.0.path"),
 		Entry("a read with no channel", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/live"}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/live"}}
 		}, "reads.0.channel"),
 	)
 
@@ -150,11 +153,15 @@ var _ = Describe("Camera", func() {
 			c.Auth.Variant = v0.UsernameAuth{Username: "viewer"}
 		}),
 		Entry("a read of the root path", func(c *v0.Camera) {
-			c.Reads = []v0.Read{{Path: "/", Channel: 2}}
+			c.Reads = []v0.Read{{Key: "live", Path: "/", Channel: 2}}
 		}),
 		Entry("a read path with a query", func(c *v0.Camera) {
 			c.Reads = []v0.Read{
-				{Path: "/axis-media/media.amp?videocodec=h264", Channel: 2},
+				{
+					Key:     "live",
+					Path:    "/axis-media/media.amp?videocodec=h264",
+					Channel: 2,
+				},
 			}
 		}),
 	)

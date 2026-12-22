@@ -11,6 +11,7 @@ package auth_test
 
 import (
 	"context"
+	"strings"
 	"time"
 	"uuid"
 
@@ -21,14 +22,18 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func requestCtx(ctx context.Context) freighter.Context {
@@ -249,6 +254,37 @@ var _ = Describe("Middleware", func() {
 				},
 			),
 		)).To(MatchError(errBoom))
+	})
+})
+
+var _ = Describe("ResolveUser", func() {
+	var (
+		caller = user.ResourceID(uuid.New())
+		other  = user.ResourceID(uuid.New())
+	)
+	resolve := func(ctx context.Context, id resource.ID) (resource.ID, error) {
+		return apiauth.ResolveUser(apitestutil.SubjectCtx(ctx, caller), id)
+	}
+	It("Should return the caller for an empty ID", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{})).To(Equal(caller))
+	})
+	It("Should return the user that the ID names", func(ctx SpecContext) {
+		Expect(resolve(ctx, other)).To(Equal(other))
+	})
+	It("Should return the canonical form of a key", func(ctx SpecContext) {
+		upper := resource.ID{Type: resource.TypeUser, Key: strings.ToUpper(other.Key)}
+		Expect(resolve(ctx, upper)).To(Equal(other))
+	})
+	It("Should reject an ID that is not a user", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeRack, Key: "1"})).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("subject: must be a user, not a rack")),
+			))
+	})
+	It("Should reject a malformed key", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeUser, Key: "nope"})).
+			Error().To(MatchError(validate.ErrValidation))
 	})
 })
 

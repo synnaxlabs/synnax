@@ -127,6 +127,11 @@ func (v *validator) validate(req Request) error {
 		if err := validateSeriesDataType(k, dataType, s); err != nil {
 			return err
 		}
+		if dataType == telem.VideoT {
+			if err := validateVideo(k, s); err != nil {
+				return err
+			}
+		}
 		if !v.calculated {
 			s.Clock = uint32(clock)
 			req.Frame.SetRawSeriesAt(rawI, s)
@@ -161,6 +166,17 @@ func validateSeriesDataType(k channel.Key, cDt telem.DataType, s telem.Series) e
 			cDt,
 			sDt,
 		)}
+	}
+	return nil
+}
+
+// validateVideo returns an error when a sample of s has no valid header, so each reader
+// of the header can trust it.
+func validateVideo(k channel.Key, s telem.Series) error {
+	for sample := range s.Samples() {
+		if _, err := telem.DecodeVideoSample(sample); err != nil {
+			return distchannel.Error{Key: k, Err: err}
+		}
 	}
 	return nil
 }

@@ -628,6 +628,55 @@ var _ = Describe("Calculation", Ordered, func() {
 				To(MatchSeriesDataV[float32](3, 5))
 		})
 
+		It("Should recompile a calculation whose own type stays the same", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					Expression: fmt.Sprintf("return %s > 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			before := calcs[0].DataType
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[int64](1, 3),
+			)))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcs[0].Key()).Series[0].Data).To(Equal([]byte{0, 1}))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					bases[0].Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Float32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			flushChanges(ctx)
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[float32](1.5, 2.5),
+			)))).To(BeTrue())
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			series := res.Frame.Get(calcs[0].Key()).Series[0]
+			Expect(series.DataType).To(Equal(before))
+			Expect(series.Data).To(Equal([]byte{0, 1}))
+		})
+
 		// The slow input holds the samples 10, 20, and 30 from before the change.
 		DescribeTable("Should start a calculation on stored samples from before the "+
 			"change", func(ctx SpecContext, after []float64, want float64) {
@@ -1758,6 +1807,63 @@ var _ = Describe("Calculation", Ordered, func() {
 			}
 		})
 
+		It(
+			"Should keep the state of a calculation when a request replaces it with one "+
+				"that reads it",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				peak := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + base.Name,
+					Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+				}))
+				doubled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + peak.Name + " * 2",
+				}))
+				rm := c.OpenRequestManager()
+				defer func() { Expect(rm.Close()).To(Succeed()) }()
+				Expect(rm.Set(ctx, channel.Keys{peak.Key()})).To(Succeed())
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				w := MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
+				}))
+				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{peak.Key(), doubled.Key()},
+					SendOpenAck: new(true),
+				}))
+				_, sOutlet := confluencetestutil.Attach(streamer, 1)
+				streamer.Flow(sCtx)
+				Eventually(sOutlet.Outlet()).Should(Receive())
+				var res framer.StreamerResponse
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](10),
+				)))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(peak.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](10)))
+				Expect(rm.Set(ctx, channel.Keys{doubled.Key()})).To(Succeed())
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](5),
+				)))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(doubled.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](20)))
+			},
+		)
+
 		Describe("Reset Channels", func() {
 			var base, sig channel.Channel
 			// Requests only calc, writes [10, 20, 30] with the signal off, then [5, 7]
@@ -2551,7 +2657,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		)
 
 		It(
-			"Should reopen a group after a calculator in it fails to open",
+			"Should keep a group running when a calculator that joins it fails to open",
 			func(ctx SpecContext) {
 				base := createVirtual(ctx, telem.Int64T)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
@@ -2601,7 +2707,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
-					Keys:        channel.Keys{held.Key()},
+					Keys:        channel.Keys{held.Key(), joined.Key()},
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.WithCancel(ctx)
@@ -2618,22 +2724,33 @@ var _ = Describe("Calculation", Ordered, func() {
 				).Error().
 					To(MatchError(ContainSubstring("failed to open calculator")))
 				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(),
+					telem.NewSeriesV[int64](1, 2),
+				)))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
+
+				By("Opening the calculator again after a change to its channel")
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(
 						ctx, joined.Key(), UniqueChannelName(), false,
 					)
 				})).To(Succeed())
-				var res framer.StreamerResponse
 				Eventually(func(g Gomega) {
 					g.Expect(w.Write(clocked(frame.NewUnary(
 						base.Key(),
 						telem.NewSeriesV[int64](1, 2),
 					)))).To(BeTrue())
 					g.Expect(outlet.Outlet()).To(Receive(&res))
+					g.Expect(res.Frame.Get(joined.Key()).Series).To(HaveLen(1))
 				}).Should(Succeed())
-				Expect(
-					res.Frame.Get(held.Key()).Series[0],
-				).To(MatchSeriesDataV[int64](2, 4))
+				Expect(res.Frame.Get(joined.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](3, 6))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
 			},
 		)
 	})

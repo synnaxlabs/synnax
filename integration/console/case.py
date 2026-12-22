@@ -27,6 +27,7 @@ from framework import resources
 from framework.models import STATUS
 from framework.proxy import SeverableProxy
 from framework.test_case import Config, TestCase, param
+from synnax import enumeration
 
 
 class ConsoleCase(TestCase):
@@ -60,6 +61,7 @@ class ConsoleCase(TestCase):
         self.proxies: list[SeverableProxy] = []
         self._cleanup_pages: list[str] = []
         self._project: sy.Project | None = None
+        self._cleanup_enumerations: list[enumeration.Key] = []
 
     def execute(self) -> None:
         # Teardown errors are logged, not raised, so a subclass cleanup that raises
@@ -237,7 +239,29 @@ class ConsoleCase(TestCase):
                 self.client.projects.delete(project.key)
             except Exception as e:
                 self.log(f"Failed to delete project {project.name}: {e}")
+        # The Core refuses to delete an enumeration that a schematic uses, so the pages
+        # and the project go first.
+        if self._cleanup_enumerations:
+            try:
+                self.client.enumerations.delete(self._cleanup_enumerations)
+            except Exception as e:
+                self.log(f"Failed to delete enumerations: {e}")
         super().teardown()
+
+    def create_enumeration(
+        self, name: str, entries: list[str]
+    ) -> enumeration.Enumeration:
+        """Creates an enumeration with one entry for each name, of values 1, 2, and on,
+        and deletes it in teardown."""
+        created = self.client.enumerations.create(
+            name=name,
+            entries=[
+                enumeration.Entry(key=entry.lower(), name=entry, value=i)
+                for i, entry in enumerate(entries, start=1)
+            ],
+        )
+        self._cleanup_enumerations.append(created.key)
+        return created
 
     def _close_browser(self) -> None:
         # Stopping the driver also closes every browser it launched.

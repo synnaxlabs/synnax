@@ -1361,13 +1361,10 @@ class Poster:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        scripts = path / "scripts"
-        scripts.mkdir()
-        for script in (POST, POST.parent / "gh_api.sh"):
-            (scripts / script.name).write_text(script.read_text())
-        write_stubs(scripts, {"run_preview_command.sh": FAKE_RUN})
-        for script in scripts.iterdir():
-            script.chmod(0o755)
+        copies = {s.name: s.read_text() for s in (POST, POST.parent / "gh_api.sh")}
+        scripts = write_stubs(
+            path / "scripts", {**copies, "run_preview_command.sh": FAKE_RUN}
+        )
         bin_dir = write_stubs(path / "bin", {"gh": FAKE_GH})
         (path / "calls").touch()
         self.script = scripts / POST.name

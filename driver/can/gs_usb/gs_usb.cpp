@@ -278,7 +278,7 @@ std::pair<std::size_t, x::errors::Error> count_channels(Device &device) {
 }
 
 class Adapters {
-    /// @brief open holds the adapters that ports have open, by path.
+    /// @brief open_adapters holds the adapters that ports have open, by path.
     std::map<std::string, std::weak_ptr<Adapter>> open_adapters;
 
 public:
@@ -563,8 +563,7 @@ public:
             std::lock_guard lock(this->adapter->mu);
             this->channel.sends.insert_or_assign(sent, frame);
         }
-        const auto index = static_cast<std::uint8_t>(this->props.interface);
-        encode_transfer(frame, index, sent, this->transfer);
+        encode_transfer(frame, this->props.interface, sent, this->transfer);
         const auto err = this->adapter->usb().write(this->transfer, timeout);
         if (!err) return x::errors::NIL;
         {

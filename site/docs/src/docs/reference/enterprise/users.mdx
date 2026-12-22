@@ -61,6 +61,67 @@ page of Settings. To change a username, see [manage sign-in](#manage-sign-in).
 
 <Divider.Divider x />
 
+## Set a profile picture
+
+Every user can set their own picture. Other users see it beside the name of the user. A
+user with no picture shows their initials.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Open the **Profile** page of Settings.
+2. Click <Icon.Edit /> on the picture and pick a JPEG, PNG, WebP, or GIF file. If you
+   already have a picture, select **Upload new picture** first.
+
+To go back to your initials, click <Icon.Edit /> and select **Remove picture**. An Owner
+can remove the picture of another user: on the **Users** page, right-click the user and
+select **Remove picture**.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+from pathlib import Path
+
+# Set your own picture:
+client.avatars.set(Path("me.jpg").read_bytes())
+
+# Read the picture of a user you retrieved. A user who never had one is left out.
+avatars = client.avatars.retrieve([jane.key])
+
+# Remove the picture of another user:
+client.avatars.remove(jane.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { readFile } from "node:fs/promises";
+
+// Set your own picture:
+await client.avatars.set(new Uint8Array(await readFile("me.jpg")));
+
+// Read the picture of a user you retrieved. A user who never had one is left out.
+const avatars = await client.avatars.retrieve({ users: [jane.key] });
+
+// Remove the picture of another user:
+await client.avatars.remove({ user: jane.key });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The Core stores the largest centered square of the picture, 256 pixels wide. A file can
+be at most about 3 MB and 4096 pixels on a side. The Console makes a larger picture
+smaller before it uploads it.
+
+<Divider.Divider x />
+
 ## Delete users
 
 1. On the **Users** page, select one or more users.
