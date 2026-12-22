@@ -486,15 +486,14 @@ var _ = Describe("NewUnstoredAlignment", func() {
 	) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, testutil.Channel{
-			Key: key, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		// write returns the alignment of a sample at stamp in a new writer.
 		write := func(unstored bool, stamp telem.TimeStamp) telem.Alignment {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{key},
 				Start:    stamp,
+				Clock:    key,
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 				Unstored: unstored,
 			}))
 			out, _ := MustSucceed2(w.Write(
