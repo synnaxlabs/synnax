@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1753,6 +1755,62 @@ var _ = Describe("Calculator", Ordered, func() {
 	})
 
 	Describe("Group", func() {
+		DescribeTable("MASKDIAG nested calculation on a filtered frame",
+			func(ctx SpecContext, extra int) {
+				idx := []channel.Channel{{
+					Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				}}
+				base := []channel.Channel{{
+					Name: UniqueChannelName(), DataType: telem.Int64T,
+				}}
+				first, mid := open(ctx, &idx, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+				})
+				second, out := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", mid.Name),
+				})
+				stamps := telem.NewSeriesSecondsTSV(1, 2)
+				input := clocked(frame.NewMulti(
+					[]channel.Key{idx[0].Key(), base[0].Key()},
+					[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+				))
+				for i := range uint32(extra) {
+					input = input.Append(
+						channel.Key(math.MaxUint32-i),
+						telem.NewSeriesV[int64](0),
+					)
+				}
+				input = input.KeepKeys(set.New(idx[0].Key(), base[0].Key()))
+				output, changed := calculator.Group{first, second}.
+					Next(ctx, input, saveReport)
+				names := map[channel.Key]string{
+					idx[0].Key(): "index", base[0].Key(): "base",
+					mid.Key(): "first", mid.Index(): "first time",
+					out.Key(): "second", out.Index(): "second time",
+				}
+				for k, s := range output.Entries() {
+					GinkgoWriter.Printf("MASKDIAG %s key=%v clock=%d data=%v\n",
+						names[k], k, s.Clock, s)
+				}
+				Expect(changed).To(BeTrue())
+				Expect(output.Get(out.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](12, 22)))
+				Expect(output.Get(out.Index()).Series).
+					To(ContainElement(MatchSeriesData(stamps)))
+				for k, s := range output.Entries() {
+					if s.DataType == telem.TimestampT {
+						Expect(s).To(MatchSeriesData(stamps), names[k])
+					}
+				}
+			},
+			Entry("few entries", 0),
+			Entry("127 entries", 125),
+		)
+
 		It(
 			"Should aggregate ReadFrom keys from all calculators",
 			func(ctx SpecContext) {
