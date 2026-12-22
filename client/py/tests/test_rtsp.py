@@ -277,6 +277,12 @@ class TestReadTask:
         with pytest.raises(sy.ValidationError, match="Select a camera for the task"):
             client.tasks.configure(task)
 
+    def test_configure_a_channel_with_a_missing_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a channel when the camera does not exist."""
+        task = sy.rtsp.ReadTask(name="Video", device=uuid4(), path="/live", channel=1)
+        with pytest.raises(sy.NotFoundError):
+            client.tasks.configure(task)
+
     def test_rejects_a_device_that_is_not_a_key(self) -> None:
         """Should reject a device that is not a camera key."""
         with pytest.raises(ValidationError):

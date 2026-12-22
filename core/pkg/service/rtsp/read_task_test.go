@@ -372,23 +372,29 @@ var _ = Describe("Read task", func() {
 			Expect(cam.logins.Load()).To(Equal(int64(1)))
 		})
 
-		It("Should send no login to another address", func(ctx SpecContext) {
-			other := newCamera(cameraConfig{
-				format: h264Format(), user: "viewer", password: "p@ss:/word",
-			})
-			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(other.port)))
-			cam.locations = map[string]string{livePath: "rtsp://" + address + livePath}
-			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"))
-			stat := eventually(
-				ctx,
-				t,
-				status.VariantError,
-				"sends the task to "+address,
-			)
-			Expect(stat.Details.Running).To(BeFalse())
-			Expect(other.path.Load()).To(BeNil())
-			Expect(other.logins.Load()).To(BeZero())
-		})
+		DescribeTable("Should send no login to another address",
+			func(ctx SpecContext, scheme string) {
+				other := newCamera(cameraConfig{
+					format: h264Format(), user: "viewer", password: "p@ss:/word",
+				})
+				address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(other.port)))
+				cam.locations = map[string]string{
+					livePath: scheme + "://" + address + livePath,
+				}
+				t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"))
+				stat := eventually(
+					ctx,
+					t,
+					status.VariantError,
+					"sends the task to "+address,
+				)
+				Expect(stat.Details.Running).To(BeFalse())
+				Expect(other.path.Load()).To(BeNil())
+				Expect(other.logins.Load()).To(BeZero())
+			},
+			Entry("in plain text", "rtsp"),
+			Entry("over TLS", "rtsps"),
+		)
 
 		It("Should follow a camera to another path", func(ctx SpecContext) {
 			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(cam.port)))

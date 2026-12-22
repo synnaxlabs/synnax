@@ -50,7 +50,9 @@ Set the login on the camera.
 
 Create the channel, and give it to the task with the path of the stream. The camera
 keeps the channel of each path, so a later task on the same path needs no channel. A
-task with another channel moves every task on that path to it.
+task with another channel moves every task on that path to it. A task that runs keeps
+its channel until you
+[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
 
 ```python
 from synnax import rtsp
