@@ -146,8 +146,6 @@ using Key = x::uuid::UUID;
 
 /// @brief AnalogInputPorts holds the channels that a device reads analog input into.
 struct AnalogInputPorts {
-    /// @brief index is the index channel of the analog input channels.
-    std::optional<::synnax::channel::Key> index;
     /// @brief temperature is the channel that holds the built-in temperature of the
     /// device.
     std::optional<::synnax::channel::Key> temperature;
@@ -167,8 +165,6 @@ struct AnalogInputPorts {
 
 /// @brief AnalogOutputChannels holds the channels of one analog output port.
 struct AnalogOutputChannels {
-    /// @brief state_index is the index channel of the state channel.
-    std::optional<::synnax::channel::Key> state_index;
     /// @brief command is the channel that commands the port.
     std::optional<::synnax::channel::Key> command;
     /// @brief state is the channel that holds the state of the port.
@@ -187,8 +183,6 @@ struct AnalogOutputChannels {
 
 /// @brief CounterInputChannels holds the channels of one counter input.
 struct CounterInputChannels {
-    /// @brief index is the index channel of the counter.
-    std::optional<::synnax::channel::Key> index;
     /// @brief channel is the channel that holds the samples of the counter.
     std::optional<::synnax::channel::Key> channel;
 
@@ -205,8 +199,6 @@ struct CounterInputChannels {
 
 /// @brief DigitalInputChannels holds the channels of one digital input port.
 struct DigitalInputChannels {
-    /// @brief index is the index channel of the port.
-    std::optional<::synnax::channel::Key> index;
     /// @brief lines maps a line number to the channel that holds its samples.
     std::unordered_map<std::uint8_t, ::synnax::channel::Key> lines = {};
 
@@ -223,8 +215,6 @@ struct DigitalInputChannels {
 
 /// @brief DigitalOutputChannels holds the channels of one digital output port.
 struct DigitalOutputChannels {
-    /// @brief state_index is the index channel of the state channels.
-    std::optional<::synnax::channel::Key> state_index;
     /// @brief lines maps a line number to the channels that write to it.
     std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair> lines = {};
 

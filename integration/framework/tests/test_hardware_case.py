@@ -35,6 +35,7 @@ _RECORDS = [
     "ni.chassis",
     "ni.devices",
     "opcua.servers",
+    "rtsp.cameras",
     "serial.ports",
     "sift.environments",
     "tcp.servers",
@@ -228,7 +229,7 @@ class TestDeleteTestServers:
         case = create_case(**{kind: servers})
         keys = [uuid4()]
         getattr(case, track)(keys)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="refused"):
             case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys, keys]

@@ -126,7 +126,7 @@ func (n *Node) PatchKey() string { return n.Key }
 func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "hidden":
-		return patch.Value(&rc.Hidden, c.Next())
+		return patch.OptionalValue(&rc.Hidden, c.Next())
 	case "orientation":
 		return patch.OptionalValue(&rc.Orientation, c.Next())
 	default:
@@ -1770,9 +1770,7 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 	case "units":
 		return patch.Value(&rnc.Units, c.Next())
 	case "inline_size":
-		return patch.Defaulted(&rnc.InlineSize, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.InlineSize = def.InlineSize
-		})
+		return patch.OptionalValue(&rnc.InlineSize, c.Next())
 	case "level":
 		return patch.Defaulted(&rnc.Level, c.Next(), func(def *ReadoutNodeConfig) {
 			rnc.Level = def.Level

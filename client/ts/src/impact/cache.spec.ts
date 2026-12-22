@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -107,6 +107,30 @@ describe("impact cache", () => {
     await client.impact.apply(impact.moveGroups([folder.key]));
     expect(await groupOf(client, ch.key)).toBeUndefined();
     expect(await parentOf(client, folder.key)).toBeUndefined();
+  });
+
+  it("should make the edits of a channel rename before the stream does", async () => {
+    const { client, hold } = await createHeldClient();
+    const ch = await newVirtualChannel(client);
+    const name = id.create();
+    hold();
+    await client.impact.apply(
+      impact.renameChannel(ch.key, name, {
+        description: "Inlet pressure",
+        dataType: DataType.FLOAT32,
+      }),
+    );
+    const edited = await client.channels.retrieve(ch.key);
+    expect(edited.name).toEqual(name);
+    expect(edited.description).toEqual("Inlet pressure");
+    expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
+    // An empty description removes it, and an absent edit leaves its field.
+    await client.impact.apply(
+      impact.renameChannel(ch.key, id.create(), { description: "" }),
+    );
+    const cleared = await client.channels.retrieve(ch.key);
+    expect(cleared.description).toEqual("");
+    expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
   });
 
   it("should drop deleted channels and folders before the stream does", async () => {

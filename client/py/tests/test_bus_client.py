@@ -147,7 +147,9 @@ class TestBusClient:
         """Should raise a ValidationError for a rack that does not exist."""
         resource = res.new(rack, "A")
         resource.rack = 999_999
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="rack: rack 999999 does not exist"
+        ):
             res.client(client).create(resource)
 
     def test_retrieve_by_name(
@@ -205,7 +207,7 @@ class TestBusClient:
         """Should raise a ValidationError for an invalid result."""
         c = res.client(client)
         created = c.create(res.new(rack, "A"))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             c.dispatch(created.key, res.rename(""))
 
     def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:

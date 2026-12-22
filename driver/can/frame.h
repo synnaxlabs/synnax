@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
@@ -41,6 +42,9 @@ constexpr std::size_t DATA_OFFSET = 8;
 constexpr std::size_t MAX_CLASSIC_LENGTH = 8;
 /// @brief MAX_FD_LENGTH is the largest payload of a CAN FD frame.
 constexpr std::size_t MAX_FD_LENGTH = 64;
+/// @brief FD_LENGTHS are the payload lengths above MAX_CLASSIC_LENGTH that a CAN FD
+/// frame can hold. The first has the length code 9 on the bus, and each next one more.
+constexpr std::array<std::size_t, 7> FD_LENGTHS = {12, 16, 20, 24, 32, 48, 64};
 
 /// @brief EXTENDED_FLAG marks a 29-bit identifier in the first word of a frame.
 constexpr std::uint32_t EXTENDED_FLAG = 0x80000000U;
@@ -145,6 +149,9 @@ struct Filter {
 
     bool operator==(const Filter &) const = default;
 };
+
+/// @returns true when one of filters selects f.
+bool selects(const std::vector<Filter> &filters, const Frame &f);
 
 /// @brief returns the filter of the data frames that match can. The filter of a J1939
 /// message ignores the priority, since the J1939-21 transport protocol does not carry

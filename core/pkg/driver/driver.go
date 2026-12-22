@@ -230,10 +230,8 @@ func integrations(goos string) []string {
 		rack.IntegrationWebsocket,
 	}
 	switch goos {
-	case "linux":
+	case "linux", "windows":
 		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
-	case "windows":
-		runs = append(runs, rack.IntegrationNI)
 	}
 	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
 	slices.Sort(names)

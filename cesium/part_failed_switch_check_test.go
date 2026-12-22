@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -235,13 +236,15 @@ func partFailReadKept(
 	); err != nil {
 		return "", err
 	}
-	_, err = db.RetrieveChannel(ctx, partFailGone)
-	if errors.Is(err, cesium.ErrChannelNotFound) {
-		s.missing = true
-		return s.String(), nil
-	}
+	stored, err := db.Keys()
 	if err != nil {
 		return "", err
+	}
+	s.missing = !slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
+		return k.Key == partFailGone && !k.Deleted
+	})
+	if s.missing {
+		return s.String(), nil
 	}
 	fr, err := db.Read(ctx, telem.TimeRangeMax, partFailGone)
 	if err != nil {
@@ -387,6 +390,7 @@ func (r *partFailRun) commit(
 		Channels: keys,
 		Clock:    keys[0],
 		Start:    stamps[0],
+		Types:    partFailTypes,
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series[:len(keys)]), nil))
 	MustSucceed2(w.Commit(ctx, nil))
@@ -511,23 +515,23 @@ func (r *partFailRun) open(ctx context.Context, opts ...cesium.Option) {
 }
 
 var (
-	partFailKeys    = []cesium.ChannelKey{partDelIndex, partDelData}
-	partFailChannel = cesium.Channel{
-		Key: partFailGone, IsIndex: true, DataType: telem.TimestampT,
-	}
+	partFailKeys  = []cesium.ChannelKey{partDelIndex, partDelData}
+	partFailTypes = testutil.Types(
+		testutil.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{
+			Key:      partDelData,
+			Index:    partDelIndex,
+			DataType: telem.Float64T,
+		},
+		testutil.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: partFailGone, IsIndex: true, DataType: telem.TimestampT},
+	)
 )
 
 // create makes the channels with their first samples, and switches until parts hold
 // them. It returns the event of the first switch.
 func (r *partFailRun) create(ctx context.Context) string {
 	GinkgoHelper()
-	Expect(r.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-		partFailChannel,
-	)).To(Succeed())
 	first := partFailState{gone: []int{50, 51, 52, 53}}
 	for s := 100; s <= 600; s += 100 {
 		r.commit(ctx, s, s+9, partFailKeys...)
@@ -579,12 +583,23 @@ func (r *partFailRun) cut(ctx context.Context, first, last int) {
 	})
 }
 
-// drop deletes the channel partFailGone.
+// drop deletes the channel partFailGone, and waits until Run removes its files. The
+// removal starts once a later entry of the log covers the Drop, and it ends with a sync
+// of the root, which the fault of a switch also fails. A commit after the Delete
+// covers the Drop, so that the removal ends before the next switch. The fault can fail
+// the removal, which goes to the events that each caller checks.
 func (r *partFailRun) drop(ctx context.Context) {
 	GinkgoHelper()
 	r.op(ctx, partFailOp{
 		do: func() {
 			Expect(r.db.Delete([]cesium.ChannelKey{partFailGone})).To(Succeed())
+			r.nudge(ctx)
+			Expect(r.db.WaitRemoved(
+				ctx, []cesium.ChannelKey{partFailGone},
+			)).To(Or(Succeed(), SatisfyAll(
+				beMarked(cesium.ErrRemoveFailed),
+				MatchError(errPartFail),
+			)))
 		},
 		change: func(s *partFailState) { s.gone, s.missing = nil, true },
 	})
@@ -614,20 +629,25 @@ var _ = Describe(
 				r.op(ctx, partFailOp{
 					do: func() {
 						Eventually(func() error {
-							err := r.db.CreateChannel(ctx, partFailChannel)
-							if err != nil && !strings.Contains(
-								err.Error(), "its delete has not finished",
-							) {
-								return StopTrying("create refused").Wrap(err)
+							w, err := r.db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{partFailGone},
+								Clock:    partFailGone,
+								Start:    80 * telem.SecondTS,
+								Types:    partFailTypes,
+							})
+							if errors.Is(err, cesium.ErrChannelNotFound) {
+								return err
 							}
-							return err
+							if err != nil {
+								return StopTrying("open refused").Wrap(err)
+							}
+							return w.Close(ctx)
 						}).Should(Succeed())
+						r.commit(ctx, 80, 82, partFailGone)
 					},
-					change: func(s *partFailState) { s.missing = false },
-				})
-				r.op(ctx, partFailOp{
-					do:     func() { r.commit(ctx, 80, 82, partFailGone) },
-					change: func(s *partFailState) { s.gone = []int{80, 81, 82} },
+					change: func(s *partFailState) {
+						s.gone, s.missing = []int{80, 81, 82}, false
+					},
 				})
 				r.write(ctx, 800, 809)
 				Expect(r.events()).To(Equal([]string{cleared, "failed", "failed"}))

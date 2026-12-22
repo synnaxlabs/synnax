@@ -9,8 +9,11 @@
 
 #pragma once
 
+#include <set>
 #include <string>
+#include <vector>
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/breaker/breaker.h"
@@ -159,5 +162,30 @@ inline synnax::framer::WriterMode
 data_saving_writer_mode(const bool data_saving_disabled) {
     if (data_saving_disabled) return synnax::framer::WriterMode::StreamOnly;
     return synnax::framer::WriterMode::PersistStream;
+}
+
+/// @brief returns a writer config for a task that times all of its channels with one
+/// clock. The stored channels form one time group, and a task of only virtual
+/// channels has none. The writer also opens on the index of each stored channel, in
+/// no group: the Core stores the time of the group under it, and refuses a writer with
+/// no start that does not hold it.
+/// @param channels the channels of the task, each once, in frame order.
+inline synnax::framer::WriterConfig one_group_writer_config(
+    const std::vector<synnax::channel::Channel> &channels,
+    const synnax::framer::WriterMode mode
+) {
+    synnax::framer::WriterConfig cfg{.mode = mode};
+    std::vector<synnax::channel::Key> stored;
+    std::set<synnax::channel::Key> indexes;
+    cfg.channels.reserve(channels.size());
+    for (const auto &ch: channels) {
+        cfg.channels.push_back(ch.key);
+        if (ch.is_virtual) continue;
+        stored.push_back(ch.key);
+        if (ch.index != 0) indexes.insert(ch.index);
+    }
+    cfg.channels.insert(cfg.channels.end(), indexes.begin(), indexes.end());
+    if (!stored.empty()) cfg.time_groups.push_back(std::move(stored));
+    return cfg;
 }
 }

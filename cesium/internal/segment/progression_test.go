@@ -172,6 +172,7 @@ var _ = Describe("Progressions", func() {
 					Expect(s.Stamps(rd, h, got, 8*3, 2)).To(Succeed())
 					Expect(got).To(Equal(stampBytes(stamps[5:9])))
 					search := func(x int64) (int64, bool) {
+						GinkgoHelper()
 						lower, upper := MustSucceed2(
 							rd.Search(h, s, x, 0, int64(len(stamps))),
 						)

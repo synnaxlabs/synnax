@@ -190,6 +190,118 @@ describe("Symbol form", () => {
     );
   });
 
+  describe("the match of a picked enumeration", () => {
+    const createEnumeration = async (values: number[]) =>
+      await client.enumerations.create({
+        name: `Valve ${id.create()}`,
+        entries: values.map((v) => ({ key: `e${v}`, value: v, name: `Entry ${v}` })),
+      });
+
+    it("should store an exact match for an enumeration with values other than 0 and 1", async () => {
+      const created = await createEnumeration([0, 1, 2, 3]);
+      const { findByRole, value } = await render();
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      await pickOption(created.name, "Search enumerations...");
+      await waitFor(() =>
+        expect(value(path.states)).toEqual([
+          schematic.stateBindingZ.parse({
+            key: "active",
+            enumeration: created.key,
+            match: { type: "exact" },
+          }),
+        ]),
+      );
+    });
+
+    it("should keep the match of the symbol for an enumeration of 0 and 1", async () => {
+      const created = await createEnumeration([0, 1]);
+      const { findByRole, value } = await render();
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      await pickOption(created.name, "Search enumerations...");
+      await waitFor(() =>
+        expect(value(path.states)).toEqual([
+          schematic.stateBindingZ.parse({ key: "active", enumeration: created.key }),
+        ]),
+      );
+    });
+
+    it("should store an exact match for a new enumeration with other values", async () => {
+      const created = await createEnumeration([0, 1, 2]);
+      prompt.mockResolvedValueOnce(created.key);
+      const { findByRole, value } = await render();
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      await waitFor(() =>
+        expect(value(path.states)).toEqual([
+          schematic.stateBindingZ.parse({
+            key: "active",
+            enumeration: created.key,
+            match: { type: "exact" },
+          }),
+        ]),
+      );
+    });
+
+    it("should hide the threshold of a light once it reads exact values", async () => {
+      const created = await createEnumeration([0, 1, 2]);
+      const { findByRole, findByLabelText, queryByLabelText } = await render(
+        "telemetry",
+        { type: "builtin", name: "light" },
+      );
+      await findByLabelText("Threshold start");
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      await pickOption(created.name, "Search enumerations...");
+      await waitFor(() => expect(queryByLabelText("Threshold start")).toBeNull());
+    });
+
+    it("should drop the exact match on a pick of an enumeration of 0 and 1", async () => {
+      const wide = await createEnumeration([0, 1, 2, 3]);
+      const binary = await createEnumeration([0, 1]);
+      const { findByRole, value } = await render("telemetry", VALVE, [
+        { key: "active", enumeration: wide.key, match: { type: "exact" } },
+      ]);
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      await pickOption(binary.name, "Search enumerations...");
+      await waitFor(() =>
+        expect(value(path.states)).toEqual([
+          schematic.stateBindingZ.parse({ key: "active", enumeration: binary.key }),
+        ]),
+      );
+    });
+
+    it("should drop the exact match on a pick of the drawing's own enumeration", async () => {
+      const own = await createEnumeration([0, 1, 2, 3]);
+      const wide = await createEnumeration([0, 1, 2]);
+      const symbol = await client.schematics.symbols.create({
+        name: `Mode ${id.create()}`,
+        data: schematic.symbol.specZ.parse({
+          drawing: { type: "svg", markup: "<svg/>" },
+          states: [
+            {
+              type: "enumeration",
+              key: "active",
+              name: "Mode",
+              enumeration: own.key,
+              match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
+            },
+          ],
+        }),
+      });
+      const { findByRole, value } = await render(
+        "telemetry",
+        { type: "custom", key: symbol.key },
+        [{ key: "active", enumeration: wide.key, match: { type: "exact" } }],
+      );
+      fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
+      await pickOption(own.name, "Search enumerations...");
+      await waitFor(() =>
+        expect(value(path.states)).toEqual([
+          schematic.stateBindingZ.parse({ key: "active", enumeration: own.key }),
+        ]),
+      );
+    });
+  });
+
   it("should pick the default from the entries of the enumeration", async () => {
     const { findByRole, value } = await render();
     fireEvent.click(await findByRole("button", { name: "Default" }));

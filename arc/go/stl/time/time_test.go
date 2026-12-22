@@ -2089,6 +2089,7 @@ var _ = Describe("Time", func() {
 		varConfig := func(
 			nodeType, param string, initial telem.TimeSpan,
 		) (node.Config, func(telem.TimeSpan)) {
+			GinkgoHelper()
 			v := ir.Node{
 				Key:  "v",
 				Type: "variable",

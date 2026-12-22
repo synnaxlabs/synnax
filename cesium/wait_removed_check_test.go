@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,22 +84,30 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		StartRun(db.Run)
 		release = sync.OnceFunc(func() { close(fs.release) })
 		DeferCleanup(func() { release() })
 	})
-	createIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
+	// writeIndexes commits one sample to each of keys, each an index of its own.
+	writeIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
-		channels := make([]cesium.Channel, len(keys))
-		for i, key := range keys {
-			channels[i] = cesium.Channel{
-				Key: key, IsIndex: true, DataType: telem.TimestampT,
-			}
+		for _, key := range keys {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
+				Start:    telem.SecondTS,
+				Types: testutil.Types(testutil.Channel{
+					Key: key, IsIndex: true, DataType: telem.TimestampT,
+				}),
+			}))
+			MustSucceed2(w.Write(
+				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)), nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 	}
 	wait := func(ctx SpecContext, key cesium.ChannelKey) chan error {
 		waited := make(chan error, 1)
@@ -110,7 +119,7 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		ctx SpecContext,
 	) {
 		failing, other := GenerateChannelKey(), GenerateChannelKey()
-		createIndexes(ctx, failing, other)
+		writeIndexes(ctx, failing, other)
 		failingDir, otherDir := strconv.Itoa(int(failing)), strconv.Itoa(int(other))
 		fs.refuse.Store(&failingDir)
 		Expect(db.Delete([]cesium.ChannelKey{failing})).To(Succeed())
@@ -129,7 +138,7 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		"same delete is held", func(ctx SpecContext) {
 		first, later := GenerateChannelKey(), GenerateChannelKey()
 		Expect(first).To(BeNumerically("<", later))
-		createIndexes(ctx, first, later)
+		writeIndexes(ctx, first, later)
 		firstDir, laterDir := strconv.Itoa(int(first)), strconv.Itoa(int(later))
 		fs.hold.Store(&firstDir)
 		Expect(db.Delete([]cesium.ChannelKey{first, later})).To(Succeed())

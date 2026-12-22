@@ -35,14 +35,20 @@ namespace driver::icd {
 /// timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on each read.
 inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
 
+/// @brief Selection is a multiplexor and its sorted values that select a binary field.
+using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
+
 /// @brief Reader reads payloads, each one of several ICD messages of one format, into
 /// the channels of that message. It is not safe for concurrent use.
 ///
 /// The channels of a message on one index channel form a group, which takes one time
-/// per read. The time of a group comes from the first of: a bound field that writes
-/// its index channel, the time field of the message when that field writes no index
-/// channel, or the time of arrival. A group that holds only its index channel is no
-/// time group: its index channel takes the time as a plain series.
+/// per read. Its stored channels with no index channel form one more group for each
+/// selection of multiplexor values, since a payload holds only the fields that its
+/// values select. The time of a group comes from the first of: a bound field that
+/// writes its index channel, the time field of the message, or the time of arrival. A
+/// time field that writes an index channel times no group on another index channel. A
+/// group that holds only its index channel is no time group: its index channel takes
+/// the time as a plain series.
 class Reader {
 public:
     /// @brief Failure is a field that the last read could not decode.
@@ -83,10 +89,13 @@ public:
     };
 
 private:
-    /// @brief Group is the channels of a message on one index channel.
+    /// @brief Group is the channels of a message that take one time.
     struct Group {
         /// @brief index is the index channel, or 0 for channels that have none.
         synnax::channel::Key index = 0;
+        /// @brief selection selects the fields of a group with no index channel, or is
+        /// nothing when each payload holds them or the group has an index channel.
+        std::optional<Selection> selection;
         /// @brief field is the position in the codec bindings of the field that gives
         /// the time, or nothing when the group takes the arrival time.
         std::optional<std::size_t> field;

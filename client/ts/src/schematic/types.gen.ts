@@ -186,8 +186,11 @@ export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
 export const controlStateConfigZ: ControlStateConfigZ = controlStateConfigZSchema;
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
 const readoutConfigZSchema = z.object({
-  /** hidden hides the readout. */
-  hidden: z.boolean().default(false),
+  /**
+   * hidden hides the readout. Absent follows the symbol: the readout of a valve state
+   * or a rate shows, and every other readout hides.
+   */
+  hidden: zod.nullToUndefined(z.boolean()),
   /**
    * orientation is the side of the symbol that the readout sits on. Absent puts it on
    * the side away from the actuator.
@@ -543,7 +546,7 @@ const buttonNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("button"),
   /** size is the rendered size preset of the button. */
   size: componentSizeZ.default("medium"),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -635,7 +638,7 @@ const inputNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ext
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(150),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -739,7 +742,7 @@ const selectNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ex
   inlineSize: zod.uint16.min(1).default(100),
   /** disabled indicates whether the select rejects interaction. */
   disabled: z.boolean().default(false),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -803,7 +806,7 @@ const setpointNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(100),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -857,16 +860,19 @@ const readoutNodeConfigZSchema = labeledConfigZ
      */
     textColor: zod.nullToUndefined(color.refZ),
     /**
-     * fillColor is the fill behind the content where no redline band paints, a named
-     * color or a fixed color. Absent paints no fill.
+     * fillColor is the fill behind the content, a named color or a fixed color. Absent
+     * paints no fill.
      */
     fillColor: zod.nullToUndefined(color.refZ),
-    /** redline is the threshold band mapping applied to the background. */
+    /** redline holds the threshold bands of a number, which a strip under it shows. */
     redline: xcolor.scaleZ.prefault({}),
     /** units is the unit suffix displayed after a number. */
     units: z.string().default(""),
-    /** inlineSize is the width of the content in pixels, not counting the border. */
-    inlineSize: zod.uint16.min(1).default(70),
+    /**
+     * inlineSize is the width inside the border in pixels, units included. Absent takes
+     * the width from the content and its format.
+     */
+    inlineSize: zod.nullToUndefined(zod.uint16.min(1)),
     /** level is the typography level of the displayed content. */
     level: text.levelZ.default("h4"),
   });
@@ -1008,7 +1014,7 @@ const symbolNodeConfigZSchema = labeledConfigZ
     disabled: z.boolean().default(false),
     /** motionDisabled is true when the node draws no motion. */
     motionDisabled: z.boolean().default(false),
-    /** onClickDelay is the debounce delay applied to clicks. */
+    /** onClickDelay is how long a press lasts before its click runs. */
     onClickDelay: telem.numericTimeSpanZ
       .check(z.gte(0), z.lte(2147483647000000))
       .default(0),

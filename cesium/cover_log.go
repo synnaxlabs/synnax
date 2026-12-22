@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -490,6 +491,13 @@ func (e *engine) removeDir(key ChannelKey) error {
 	e.cover.ended()
 	e.cover.Unlock()
 	return err
+}
+
+// droppingKeys returns the keys for which dropping reports true.
+func (e *engine) droppingKeys() []ChannelKey {
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	return slices.Collect(maps.Keys(e.cover.dropped))
 }
 
 // dropping reports whether a Drop took key out of the state and the removal of its

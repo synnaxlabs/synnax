@@ -589,7 +589,7 @@ class TestCodec:
 
         # Encoder updates - old frame should now fail
         encoder.update(keys=[2], data_types=[sy.DataType.INT64])
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="not in the codec state"):
             encoder.encode(frame)
 
         # New frame with updated channel should work
@@ -779,8 +779,8 @@ class TestAgreement:
                 "remote sent data type code 0, which this codec does not know",
             ),
             (
-                _set(6, 17),
-                "remote sent data type code 17, which this codec does not know",
+                _set(6, 200),
+                "remote sent data type code 200, which this codec does not know",
             ),
             (
                 _set(6, 13),

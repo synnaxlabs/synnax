@@ -399,7 +399,9 @@ describe("Symbol Client", () => {
 
       await client.schematics.symbols.delete(symbol.key);
 
-      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow();
+      await expect(client.schematics.symbols.retrieve(symbol.key)).rejects.toThrow(
+        new NotFoundError(`schematic symbol with key ${symbol.key} not found`),
+      );
     });
   });
 

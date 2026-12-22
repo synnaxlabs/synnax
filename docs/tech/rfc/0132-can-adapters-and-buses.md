@@ -132,7 +132,7 @@ and development protocol, which is our market.
    (`driver/transport/connection.h:52-57`), but every CAN task must see each frame that
    matches it.
 3. **Health lives in the bus status**: never in health channels
-   (`docs/agents/domain-model.md:23-24`).
+   (`docs/agents/domain-model.md:31-32`).
 4. **The Driver owns recovery and time**: every backend restarts after bus-off and
    aligns clocks the same way, because vendor defaults differ (§4.4, §4.5).
 5. **A backend ships with its adapter test**: it is visible only after its tasks pass on
@@ -143,8 +143,9 @@ and development protocol, which is our market.
    (`driver/labjack/ljm/api.h:31`), so a vendor driver installed after the Driver starts
    works with no restart.
 7. **Transports move bytes and the ICD parses**: reassembly and ISO-TP are transport;
-   the ICD declares which transport a message uses, and the task holds the query that
-   asks for a reply (`docs/agents/domain-model.md:15-22`).
+   the ICD declares which transport a message uses and holds each request with the
+   messages that answer it, and the task picks which requests it sends
+   (`docs/agents/domain-model.md:15-30`).
 8. **The Driver never sends unasked**: a bus sends only what a task asks for. Address
    claim, node start, and ECU setup are opt-in, because each can disturb a live machine.
 
@@ -197,24 +198,30 @@ keeps one engine per network. The first task opens it and the last closes it. On
 receive loop reads each batch and gives each frame to every task whose filters match.
 Each task reads from a bounded queue of its own, so the receive loop never waits on a
 task. A slow task loses only its own frames, and its task status warns of the loss.
-Sends go through one queue in order. A port also reads the frames that it sends, after
-the adapter sends them, so a read task records the frames of a write task on its bus. A
-backend turns this on in its adapter, or adds the frame itself when the adapter cannot.
-The session owns the bus state, the counters, recovery, and the clock alignment, so it
-is the one writer of the bus status.
+Sends go through one queue in order. A port also reads the frames that it sends, so a
+read task records the frames of a write task on its bus. A backend turns this on in its
+adapter, or adds the frame itself when the adapter cannot. candleLight firmware returns
+a frame when the controller takes it, before another node acknowledges it. So on a
+gs_usb adapter, a returned frame does not prove that it was sent. The session owns the
+bus state, the counters, recovery, and the clock alignment, so it is the one writer of
+the bus status.
 
 Each session claims its adapter interface while it is open, as `serial::Ports` claims a
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
 the same interface fails with an error that names the bus that holds it. PCAN-Basic
 allows one open per channel: a second open fails with "channel occupied" (PEAK forum,
-t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. On
-SocketCAN, the session sets the union of its tasks' filters on its socket.
+t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. The session
+sets the union of its tasks' filters on its port. CANlib shows a handle the frames of
+other handles only, so the Kvaser port opens the interface three times: one handle
+reads, one sends, and one takes the CANlib callback at each change of the state of the
+controller, because a Kvaser adapter can leave the bus and come back between two
+requests for its state (§4.4).
 
 ### 4.2 Backends
 
 ```cpp
 struct Backend {
-    std::vector<Found> list();                       // interfaces present now
+    Listing list();                                  // interfaces, and failures
     std::pair<std::unique_ptr<Port>, Error> open(const Bus &bus);
 };
 struct Port {
@@ -240,13 +247,18 @@ backend from that branch and tests it on a real adapter.
 | Backend       | OS               | Library          | Identity              | CAN FD  | Sharing         |
 | ------------- | ---------------- | ---------------- | --------------------- | ------- | --------------- |
 | SocketCAN     | Linux, NI LRT    | kernel           | interface name        | yes     | many sockets    |
-| Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | many handles    |
-| gs_usb        | Windows, macOS   | WinUSB or libusb | USB serial, channel   | adapter | one USB claim   |
+| Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | one init access |
+| gs_usb        | Windows, macOS   | WinUSB (Windows) | USB serial, channel   | adapter | one USB claim   |
 | PCAN-Basic    | Windows          | `PCANBasic.dll`  | device GUID, channel  | yes     | one open        |
 | NI-XNET       | Windows, NI LRT  | `nixnet.dll`     | NI MAX interface name | yes     | many sessions   |
 | Vector XL     | Windows (64-bit) | `vxlapi64.dll`   | serial, channel       | yes     | one init access |
 | Ixxat VCI     | Windows          | VCI 4            | hardware ID, channel  | yes     | one bus owner   |
 | slcan         | all              | serial port      | port path             | no      | one serial port |
+
+WinUSB is part of Windows, and candleLight firmware asks Windows to load it, so the
+gs_usb backend needs no library and no install. The USB calls sit behind one interface
+(`driver/can/gs_usb/usb.h`), so Phase 23 picks the USB library for macOS and adds only a
+macOS version of it.
 
 On Linux, Kvaser, PEAK, and gs_usb adapters already work through SocketCAN with mainline
 kernel drivers, so a vendor backend there would add nothing. An Ixxat USB driver is
@@ -299,13 +311,29 @@ fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
   sent are lost. When the adapter does not start again, the next restart brings the
   interface up. The restart needs `CAP_NET_ADMIN`, which the Driver service does not
   have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
-  it, the status gives the `ip link` command.
+  it, the status gives the `ip link` command. A Kvaser adapter ends a bus-off by itself,
+  about 17 ms later on a Leaf v3 (the station), and CANlib has no setting that stops it:
+  no `canIOCTL_` code in `canlib.h` does, and the Linux driver keeps a controller off
+  only by stopping it after the event (`kvaser_usb_hydra.c`, `CMD_STOP_CHIP_REQ`). So
+  the port takes its handles off the bus when it reads a bus-off, up to 20 ms after the
+  event, and keeps them off until the restart. On CANlib the controller starts again
+  only after every handle goes off the bus, so a restart takes all three handles of the
+  port off. It fails while another program is on the interface, and the status says so;
+  the controller then ends each bus-off by itself. On gs_usb the restart resets the
+  controller, sets its bit timing again, and starts it. Some candleLight versions also
+  recover by themselves, and others never do.
+- **State on gs_usb**: the adapter sends an error frame when the state changes, and can
+  lose that frame on a full bus. The backend therefore also asks for the state each
+  second, on firmware that answers. Other firmware gives only the error frames.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
   `11c7a1ef638`).
 - **Loss**: the session counts host drops (`SO_RXQ_OVFL` and vendor queue overruns) and
-  adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart.
+  adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart. CANlib flags
+  a loss with no count, so each flagged message adds 1. A full receive queue sets both
+  overrun flags of CANlib, and counts as a host drop. The gs_usb overflow flag has no
+  count either, and older candleLight firmware loses frames with no flag at all.
 - **Full send queue**: a write waits and retries within its deadline. A SocketCAN
   interface queues 10 frames by default, and `write` fails with `ENOBUFS` when full.
 
@@ -321,7 +349,8 @@ ms ahead of it or 10 s behind it. Adapters differ widely: on the station, the cl
 the CANable 2 runs about 2,260 ppm fast and wanders by 100 ppm in 10 s, and that of the
 Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor hardware time differently (`gs_usb`
 to wall time at open, `kvaser_usb` to raw ticks), and none corrects drift continuously.
-The status description names the clock source.
+The clock of a gs_usb adapter counts microseconds in 32 bits, so it wraps every 71.6
+minutes, and the backend extends it. The status description names the clock source.
 
 ### 4.6 Finding adapters
 
@@ -330,9 +359,11 @@ command to a CAN scan task that Phase 4 adds, as the OPC UA browser does with
 `BROWSE_COMMAND_TYPE` (`console/src/feature/opcua/device/scan.ts:130`). The CAN
 integration has no scan task today. The form lists each interface with its backend,
 adapter name, and serial number. Picking one fills the adapter. A user can still type a
-SocketCAN interface name. The Driver never creates a bus on its own, because a bus
-opened at the wrong bitrate puts error frames on a live bus. Until a Driver's platform
-has a backend, the Console says that CAN needs a Linux Driver.
+SocketCAN interface name. A host can have several backends, so a backend that fails to
+list its interfaces is reported beside the interfaces of the others, and never hides
+them. The Driver never creates a bus on its own, because a bus opened at the wrong
+bitrate puts error frames on a live bus. The Console says that CAN needs a Driver on
+Linux or Windows, the platforms that have a backend.
 
 ### 4.7 Linux interface setup
 
@@ -368,9 +399,9 @@ Transport union on type {
 }
 ```
 
-Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`, and the home
-of a poll's request identifier waits for open question 4, before Phase 15. A new variant
-adds to the union and needs no migration.
+Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. A request is
+an ICD message of its own, so its identifier is the CAN identifier of that message
+(decision 15). A new variant adds to the union and needs no migration.
 
 | Transport     | Longest payload | The session                                          |
 | ------------- | --------------- | ---------------------------------------------------- |
@@ -431,23 +462,30 @@ and SavvyCAN each have both views.
 
 ### 4.10 Requests and replies
 
-A CAN read entry may carry the existing `bus.Poll` when its message has a request
-identifier, on the ICD transport or on the task as open question 4 settles. The session
-sends the poll's query to that identifier at the poll rate and decodes the reply with
-the ICD. The Core lifts its refusal of a CAN poll for such an entry
-(`core/pkg/service/can/check.go:61`).
+A CAN request is an ICD message with its own identifier that names the messages that
+answer it (RFC 0115 decision 17). A read entry lists the requests it sends, each with a
+rate. The session sends each request at its rate, waits for a message that the request
+names, and decodes it with the ICD. A request message may state the device's reply time;
+with none, the session waits 100 ms. The wait ends when the session has joined the whole
+reply, so a request whose reply comes by ISO-TP or a J1939 transfer states a reply time
+that covers the transfer (§4.8). A reply that comes after the wait still decodes by its
+identifier. RFC 0115 Phase 35 moves the Core's refusals of a CAN poll and a CAN start
+request (`core/pkg/service/can/check.go:60-83`) onto requests, and Phase 15 lifts both
+for a request message that has a CAN identifier.
 
-- **ISO-TP**: for an `iso_tp` message, the session sends the query in ISO-TP frames,
+- **ISO-TP**: for an `iso_tp` message, the session sends the request in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
   runs in user space, as J1939 does: the kernel `CAN_ISOTP` socket is Linux only.
   isotp-c (MIT) is the reference.
-- **UDS**: a query of `22 F4 0D` reads data identifier `0xF40D`. The session waits
-  through "response pending" replies and names the negative response code of a refusal
-  in the task status. The reply decodes with an ICD that multiplexes on the identifier
-  bytes, as CSS Electronics decodes UDS with a DBC. A write target sends `2E`, the
-  identifier, and the value, and waits for the positive reply.
-- **OBD-II**: a poll of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
-  needs no code beyond ISO-TP. The docs ship an OBD-II ICD as a DBC file to import.
+- **UDS**: a request of `22 F4 0D` reads data identifier `0xF40D`, and names its
+  positive reply and the negative reply. The session waits through "response pending"
+  replies and names the negative response code of a refusal in the task status. The
+  reply decodes with an ICD that multiplexes on the identifier bytes, as CSS Electronics
+  decodes UDS with a DBC. A write target sends `2E`, the identifier, and the value, and
+  waits for the positive reply.
+- **OBD-II**: a request of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
+  needs no code beyond ISO-TP. The docs ship an OBD-II ICD with each request and its
+  reply.
 
 ### 4.11 J1939 as a node
 
@@ -455,9 +493,9 @@ A bus may join a J1939 network as a node: `can.Bus` gains an optional
 `j1939 { name uint64, address uint8 }`. At open, the session claims the address with the
 J1939-81 address claim, defends it, and reports a lost claim in the bus status. With an
 address, the session answers RTS with CTS for transfers sent to it, sends long messages
-by BAM or RTS/CTS, and a poll can send a request (PGN 59904) for a group that a device
-sends only on request. A claim on a live machine can push another ECU off its address,
-so the field is off by default (principle 8).
+by BAM or RTS/CTS, and a read entry can send a request (PGN 59904) for a group that a
+device sends only on request. A claim on a live machine can push another ECU off its
+address, so the field is off by default (principle 8).
 
 ### 4.12 CANopen
 
@@ -473,9 +511,10 @@ so the field is off by default (principle 8).
   start. A heartbeat that stops sets the task status to a warning that names the node.
 - **SYNC**: a write target with a period sends SYNC, with no new code.
 
-The node ID is a rig choice, and an ICD holds no value that a rig chooses. So the ICD
-stores PDO and SDO identifiers relative to the node ID, and the task names the node ID.
-We build a small master: the matching parts of python-canopen (MIT) are about 2,000
+The node ID changes with the unit, and a CAN bus is a shared connection, so the task
+entry that stands for the node holds it (`docs/agents/domain-model.md:15-30`). So the
+ICD stores PDO and SDO identifiers relative to the node ID, and the task names the node
+ID. We build a small master: the matching parts of python-canopen (MIT) are about 2,000
 lines, while Lely CANopen is 140,623 lines with its own I/O loop. The EtherCAT CoE code
 already holds the CiA 301 SDO abort codes (`driver/ethercat/errors/sdo.cpp`) and the SDO
 read errors (`driver/ethercat/coe/coe.h`). CoE is CANopen over EtherCAT, so Phase 18
@@ -489,7 +528,7 @@ values: names, addresses, data types, conversions, and the settings of the link.
 
 - **The A2L record**: an A2L file is a copy of another system's data, so it gets its own
   record and table (`a2l`), as an OPC UA node index does
-  (`docs/agents/domain-model.md:30`). It does not fit in an ICD. XCP chooses the frame
+  (`docs/agents/domain-model.md:38`). It does not fit in an ICD. XCP chooses the frame
   layout when a task starts, from the values the task reads, and A2L conversions include
   formulas and tables that ICD fields cannot hold.
 - **Reads**: an XCP read task names an A2L record, the values, and a rate for each. At
@@ -520,11 +559,15 @@ masters pass `driver/ethercat/master/contract.h`, and on a real adapter in the n
 hardware suite (`integration/tests/hitl`). The station already holds a Kvaser Leaf v3
 and a CANable 2 with candleLight firmware on one bus. Phase 6 tests the Kvaser and
 gs_usb backends against each other in both directions, plus bus-off from a wrong
-bitrate. Each later backend adds its adapter to that bus. The bar for each backend: no
-lost frames at 1 Mbit/s with 8-byte frames (9,009 frames/s) for 60 s where the adapter
-is rated for it, and a status change within 1 s of bus-off. Each protocol phase tests
-against an open-source peer on the station's second adapter: the iso14229 server for
-UDS, and CANopenNode for CANopen.
+bitrate. Both adapters must send for that, because a node that only listens at the wrong
+bitrate goes error passive and never bus-off. The CANable refuses CAN FD, so CAN FD
+between two adapters waits for another CAN FD adapter. Until then, two ports on one
+virtual interface of the Kvaser driver test CAN FD through the real CANlib, on a host
+that has that driver. Each later backend adds its adapter to that bus. The bar for each
+backend: no lost frames at 1 Mbit/s with 8-byte frames (9,009 frames/s) for 60 s where
+the adapter is rated for it, and a status change within 1 s of bus-off. Each protocol
+phase tests against an open-source peer on the station's second adapter: the iso14229
+server for UDS, and CANopenNode for CANopen.
 
 ## 5 Implementation phases
 
@@ -560,7 +603,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 3     | Report CAN bus health and align adapter clocks         | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                               | 2          |
 | 4     | List the CAN interfaces that a Driver finds            | `driver/can`, `driver/rack`, `client/ts/src/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                                                               | 2          |
 | 5     | Add the Kvaser CANlib backend on Windows               | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                | 3, 4       |
-| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
+| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                     | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |
@@ -629,6 +672,10 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
     description, and a user learns which one a protocol uses.
 14. **J1939 address claim off by default**: a claim can push another ECU off its
     address. A user turns it on per bus.
+15. **A request's identifier lives on the ICD** (2026-12-21): a CAN request is an ICD
+    message with its own identifier, by RFC 0115 decision 17. A request in the task's
+    poll was rejected: it copies the identifier fields of the ICD, and each rig types
+    the same request again. Phase 15 builds on RFC 0115 Phase 35.
 
 ## 7 Open questions
 
@@ -640,17 +687,15 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
    LabVIEW, and whether NI Linux Real-Time also shows its CAN ports as SocketCAN
    interfaces. If it does, Phase 13 may only test the SocketCAN backend on a cRIO. Not
    confirmed; settled before Phase 13.
-4. **Where a poll's request identifier lives**: on the `frame` variant of the ICD
-   transport (§4.8), or in the task's poll. Reviewed before Phase 15.
-5. **ISO-TP timing in user space**: whether the session meets a separation time under 1
+4. **ISO-TP timing in user space**: whether the session meets a separation time under 1
    ms. Not confirmed; Phase 16 measures it on the station.
-6. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
+5. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
    and where a task names its nodes. Reviewed before Phase 18.
-7. **The A2L record and the XCP task**: a new record type and a new task model. They
+6. **The A2L record and the XCP task**: a new record type and a new task model. They
    come to you as a finished case before Phase 19.
-8. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
+7. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
    Settled before Phase 20.
-9. **The seed and key library interface**: the calls that vendor libraries export. Not
+8. **The seed and key library interface**: the calls that vendor libraries export. Not
    confirmed; settled before Phase 22.
 
 ## 8 Out of scope

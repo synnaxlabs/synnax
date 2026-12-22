@@ -212,8 +212,11 @@ NumericTelemConfig = v13.NumericTelemConfig
 ControlStateConfig = v9.ControlStateConfig
 
 ReadoutConfig struct {
-    hidden      bool = false {
-        @doc value "hides the readout."
+    hidden      bool?                  {
+        @doc value """
+            hides the readout. Absent follows the symbol: the readout of a valve state
+            or a rate shows, and every other readout hides.
+        """
     }
     orientation spatial.OuterLocation? {
         @doc value """
@@ -509,7 +512,7 @@ NodeConfig union on variant extends v13.NodeConfig {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay    telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }
@@ -664,19 +667,22 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
         fill_color   color.Ref?       {
             @doc value """
-                is the fill behind the content where no redline band paints, a named
-                color or a fixed color. Absent paints no fill.
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
             """
         }
         redline      color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
+            @doc value """
+                holds the threshold bands of a number, which a strip under it shows.
+            """
         }
         units        string = "" {
             @doc value "is the unit suffix displayed after a number."
         }
-        inline_size  uint16 = 70 {
+        inline_size  uint16?          {
             @doc value    """
-                is the width of the content in pixels, not counting the border.
+                is the width inside the border in pixels, units included. Absent takes
+                the width from the content and its format.
             """
             @validate min 1
         }

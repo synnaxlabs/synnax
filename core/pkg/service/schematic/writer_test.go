@@ -996,11 +996,25 @@ var _ = Describe("Writer", func() {
 				Expect(retrieve(ctx)).To(BeZero())
 			})
 
-			It("Should hide the readout", func(ctx SpecContext) {
+			It("Should hide the readout and clear the choice", func(ctx SpecContext) {
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
 					set("hidden", true),
 				})).To(Succeed())
-				Expect(retrieve(ctx)).To(Equal(schematic.ReadoutConfig{Hidden: true}))
+				Expect(
+					retrieve(ctx),
+				).To(Equal(schematic.ReadoutConfig{Hidden: new(true)}))
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", nil),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+
+			It("Should store a readout that shows", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", false),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).
+					To(Equal(schematic.ReadoutConfig{Hidden: new(false)}))
 			})
 
 			It("Should store the side and clear it", func(ctx SpecContext) {

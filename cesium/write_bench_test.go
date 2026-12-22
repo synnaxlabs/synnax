@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	ctestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -45,8 +46,8 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	b.Helper()
 	db := openBenchDB(b, mem)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
-	w := openBenchWriter(b, db, keys)
+	chs := benchChannels(keys)
+	w := openBenchWriter(b, db, keys, chs...)
 	stop := func() {}
 	if contended {
 		lw, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
@@ -54,6 +55,7 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 			Clock:      keys[0],
 			Start:      telem.SecondTS,
 			Inheriting: true,
+			Types:      ctestutil.Types(chs...),
 		})
 		if err != nil {
 			b.Fatal(err)
@@ -181,31 +183,16 @@ func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	return db
 }
 
-// createBenchChannels creates an index channel keys[0] and a float32 data channel
-// keys[1] that it indexes.
-func createBenchChannels(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey) {
-	b.Helper()
-	if err := db.CreateChannel(
-		b.Context(),
-		cesium.Channel{
-			Key:      keys[0],
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		},
-		cesium.Channel{
-			Key:      keys[1],
-			Index:    keys[0],
-			DataType: telem.Float32T,
-		},
-	); err != nil {
-		b.Fatal(err)
-	}
+// benchChannels returns an index channel keys[0] and a float32 data channel keys[1]
+// that it indexes.
+func benchChannels(keys []cesium.ChannelKey) []ctestutil.Channel {
+	return withIndex(keys[0], keys[1], telem.Float32T)
 }
 
 const benchFrameSamples = 100
 
 // benchFrame returns a frame of benchFrameSamples samples for the channels
-// createBenchChannels creates, with timestamps from start.
+// benchChannels returns, with timestamps from start.
 func benchFrame(keys []cesium.ChannelKey, start telem.TimeStamp) cesium.Frame {
 	ts := make([]telem.TimeStamp, benchFrameSamples)
 	for i := range ts {
@@ -217,16 +204,20 @@ func benchFrame(keys []cesium.ChannelKey, start telem.TimeStamp) cesium.Frame {
 	})
 }
 
+// openBenchWriter opens a writer of keys, whose clock is keys[0], with the data types
+// of chs.
 func openBenchWriter(
 	b *testing.B,
 	db *cesium.DB,
 	keys []cesium.ChannelKey,
+	chs ...ctestutil.Channel,
 ) *cesium.Writer {
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
 		Clock:    keys[0],
 		Start:    telem.SecondTS,
+		Types:    ctestutil.Types(chs...),
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -251,12 +242,13 @@ func benchCommitDataOnly(b *testing.B, ahead int) {
 	b.Helper()
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
-	createBenchChannels(b, db, keys)
+	types := ctestutil.Types(benchChannels(keys)...)
 	open := func(group cesium.Group) *cesium.Writer {
 		b.Helper()
 		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 			Groups: []cesium.Group{group},
 			Start:  telem.SecondTS,
+			Types:  types,
 		})
 		if err != nil {
 			b.Fatal(err)

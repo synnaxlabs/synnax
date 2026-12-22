@@ -33,7 +33,7 @@ const Preview = ({
       fillColor={resolve(fillColor)}
       orientation={orientation}
       units={units}
-      width={inlineSize}
+      minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       level={level}
     >
       <Text.Text level={level} variant="numeric" color={resolve(textColor)}>

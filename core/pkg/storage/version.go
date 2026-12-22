@@ -55,11 +55,6 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	if order < 0 {
 		return nil, newerCoreError(recorded)
 	}
-	if !*cfg.PointerLogEnabled {
-		if err = b.checkOldLayout(); err != nil {
-			return nil, err
-		}
-	}
 	if order == 0 {
 		return nil, nil
 	}
@@ -110,20 +105,6 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 // that have not finished. The "-0" pre-release orders it before each 0.63.0 candidate,
 // whose engine keeps them too.
 const deleteIntentsVersion = "0.63.0-0"
-
-// checkOldLayout refuses time-series data that only a newer Core can read, which the
-// undo of an update by a Core before 0.63.0 leaves behind.
-func (b *Backups) checkOldLayout() error {
-	ts, err := b.openStore(cesiumDir)
-	if err != nil {
-		return err
-	}
-	err = cesium.CheckOldLayout(ts)
-	if errors.Is(err, errors.ErrUnsupported) {
-		return errors.Mark(err, ErrRefused)
-	}
-	return err
-}
 
 // segmentsVersion is the first release whose time-series engine writes segments and
 // the pointer log. An update from an older release converts the old files. The "-0"

@@ -855,7 +855,12 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 			return err
 		}
 		w.String(v.Units)
-		w.Uint16(uint16(v.InlineSize))
+		if v.InlineSize != nil {
+			w.Bool(true)
+			w.Uint16(uint16(*v.InlineSize))
+		} else {
+			w.Bool(false)
+		}
 		w.String(string(v.Level))
 	case CylinderNodeConfig:
 		w.String("cylinder")
@@ -1799,8 +1804,18 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if v.Units, err = r.String(); err != nil {
 			return err
 		}
-		if v.InlineSize, err = r.Uint16(); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uint16
+				if hv, err = r.Uint16(); err != nil {
+					return err
+				}
+				v.InlineSize = &hv
+			}
 		}
 		{
 			rawV, err := r.String()
@@ -2482,7 +2497,12 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
-	w.Bool(rc.Hidden)
+	if rc.Hidden != nil {
+		w.Bool(true)
+		w.Bool(*rc.Hidden)
+	} else {
+		w.Bool(false)
+	}
 	if rc.Orientation != nil {
 		w.Bool(true)
 		w.String(string(*rc.Orientation))
@@ -2494,9 +2514,18 @@ func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rc.Hidden, err = r.Bool(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			rc.Hidden = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

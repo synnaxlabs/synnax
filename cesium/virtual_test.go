@@ -15,11 +15,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Virtual channel directories", func() {
@@ -48,8 +48,6 @@ var _ = Describe("Virtual channel directories", func() {
 		func(ctx SpecContext) {
 			before := MustSucceed(xfs.ReadFile(mem, metaPath()))
 			db := openDBOnFS(ctx, mem)
-			Expect(db.RetrieveChannel(ctx, key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(xfs.ReadFile(mem, metaPath())).To(Equal(before))
 		},
@@ -62,12 +60,15 @@ var _ = Describe("Virtual channel directories", func() {
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(mem.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
 		// The delete finishes once its intent clears, after the directory goes.
+		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
 		Eventually(func() error {
-			return db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})
+			return write(
+				ctx,
+				db,
+				telem.SecondTS,
+				telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+				ch,
+			)
 		}).Should(Succeed())
 	})
 
@@ -75,29 +76,18 @@ var _ = Describe("Virtual channel directories", func() {
 		"loads as torn", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, mem)
 		stop := StartRun(db.Run)
-		ch := cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
+		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
+		Expect(write(
+			ctx,
+			db,
+			telem.SecondTS,
+			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+			ch,
+		)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		db = mustOpenDBOnFS(ctx, mem)
-		Expect(db.RetrieveChannel(ctx, key)).To(SatisfyAll(
-			HaveField("Key", key),
-			HaveField("IsIndex", true),
-			HaveField("DataType", telem.TimestampT),
-		))
-	})
-
-	It("Should refuse to create a virtual channel", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      GenerateChannelKey(),
-			Virtual:  true,
-			DataType: telem.Int64T,
-		})).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"cannot create a virtual channel, which has no storage",
-			)),
-		))
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series).
+			To(ConsistOf(HaveField("Data", telem.NewSeriesSecondsTSV(1).Data)))
 	})
 })

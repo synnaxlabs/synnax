@@ -15,6 +15,15 @@
 #include <string>
 #include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/rack/key.h"
@@ -50,6 +59,7 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
         .error_frames = parser.field<std::uint64_t>("error_frames", 0),
         .dropped = parser.field<std::uint64_t>("dropped", 0),
         .overruns = parser.field<std::uint64_t>("overruns", 0),
+        .bus_load = parser.field<std::optional<std::uint8_t>>("bus_load"),
     };
 }
 
@@ -64,6 +74,7 @@ inline x::json::json StatusDetails::to_json() const {
     j["error_frames"] = this->error_frames;
     j["dropped"] = this->dropped;
     j["overruns"] = this->overruns;
+    if (this->bus_load.has_value()) j["bus_load"] = *this->bus_load;
     return j;
 }
 
@@ -200,9 +211,52 @@ inline x::json::json SocketcanAdapter::to_json() const {
     return j;
 }
 
+inline KvaserAdapter KvaserAdapter::parse(x::json::Parser parser) {
+    KvaserAdapter result;
+    result.ean = parser.field<std::string>("ean");
+    result.serial = parser.field<std::uint64_t>("serial");
+    result.interface = parser.field<std::uint8_t>("interface");
+    result.backend = parser.field<std::string>("backend");
+    static const std::regex ean_pattern(R"re(^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$)re");
+    if (!parser.field_has_err("ean") && !std::regex_search(result.ean, ean_pattern))
+        parser.field_err("ean", "EAN must be in the form 73-30130-01424-4");
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    return result;
+}
+
+inline x::json::json KvaserAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["ean"] = this->ean;
+    j["serial"] = this->serial;
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
+inline GsUSBAdapter GsUSBAdapter::parse(x::json::Parser parser) {
+    GsUSBAdapter result;
+    result.serial = parser.field<std::string>("serial");
+    result.interface = parser.field<std::uint8_t>("interface");
+    result.backend = parser.field<std::string>("backend");
+    if (!parser.field_has_err("serial") && result.serial.empty())
+        parser.field_err("serial", "This field is required");
+    return result;
+}
+
+inline x::json::json GsUSBAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["serial"] = this->serial;
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
 inline Adapter parse_adapter(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("backend");
     if (discriminator == "socketcan") return SocketcanAdapter::parse(parser);
+    if (discriminator == "kvaser") return KvaserAdapter::parse(parser);
+    if (discriminator == "gs_usb") return GsUSBAdapter::parse(parser);
     parser.field_err("backend", "unknown Adapter backend: " + discriminator);
     return {};
 }

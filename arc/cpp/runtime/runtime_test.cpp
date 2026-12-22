@@ -11,6 +11,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -194,12 +195,57 @@ TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
+/// @brief it should declare a time group for each stored output with no index, and none
+/// for an output on an index beside them.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutputWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6, 8, 9}));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}, {9}}));
+}
+
+/// @brief it should declare one time group for the stored outputs with no index that a
+/// compiled time group holds, and a group of its own for any other.
+TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
+    auto cfg = authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+    });
+    cfg.program.time_groups = std::vector<arc::ir::TimeGroup>{{.channels = {5, 8}}};
+    const auto rt = ASSERT_NIL_P(load(cfg));
+    EXPECT_EQ(
+        rt->time_groups,
+        std::vector<std::vector<types::ChannelKey>>({{5, 8}, {9}})
+    );
+}
+
 /// @brief it should declare no time group when every output has an index.
 TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
         {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
     })));
     EXPECT_TRUE(rt->time_groups.empty());
+}
+
+/// @brief it should name the compiled type of each output that is not an index, and
+/// no type for an index, written or not.
+TEST(RuntimeTest, LoadNamesTheTypesOfTheOutputs) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 6, .data_type = x::telem::TIMESTAMP_T, .index = 6},
+        {.key = 8, .data_type = x::telem::INT32_T, .index = 0},
+    })));
+    EXPECT_EQ(
+        rt->data_types,
+        (std::unordered_map<types::ChannelKey, x::telem::DataType>{
+            {5, x::telem::FLOAT64_T},
+            {8, x::telem::INT32_T},
+        })
+    );
 }
 
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is
@@ -894,6 +940,57 @@ struct ComputeFixture {
         return {rt, node_ptr};
     }
 };
+
+/// @brief it should report a channel once when its samples lose their fraction.
+TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+                    {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    ASSERT_TRUE(rt.start());
+    for (const auto key: {1U, 1U, 2U})
+        ASSERT_NIL(rt.write(x::telem::Frame(key, x::telem::Series(2.5F))));
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    EXPECT_EQ(reports[0].first, "Channel data type changed");
+    EXPECT_EQ(
+        reports[0].second,
+        "The channel valve (1) now holds float32 samples, but the automation reads "
+        "them as int64 and drops their fractions. Deploy the automation to read the "
+        "new type."
+    );
+    EXPECT_NE(reports[1].second.find("channel pump (2)"), std::string::npos);
+}
 
 /// @brief it should run cycles until one writes nothing, and return every write.
 TEST(RuntimeComputeTest, RunsUntilACycleWritesNothing) {

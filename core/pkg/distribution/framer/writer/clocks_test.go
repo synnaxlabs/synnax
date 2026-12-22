@@ -194,7 +194,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			clockC channel.Keys
 		)
 		BeforeEach(func(ctx SpecContext) {
-			db = openTestDB(ctx, fs.NewMem(), true)
+			db = openTestDB(ctx, fs.NewMem())
 			newClock := func(data int) channel.Keys {
 				GinkgoHelper()
 				idx := channel.Key(GenerateChannelKey())

@@ -21,14 +21,11 @@ import (
 // returns the entire slice as first, and last is nil.
 func Truncate[T any](slice []T, maxDisplayValues int) (first, last []T) {
 	if len(slice) <= maxDisplayValues || maxDisplayValues <= 0 {
-		first = slice
-		return first, last
+		return slice, nil
 	}
 	startCount := maxDisplayValues / 2
 	endCount := maxDisplayValues - startCount
-	first = slice[:startCount]
-	last = slice[len(slice)-endCount:]
-	return first, last
+	return slice[:startCount], slice[len(slice)-endCount:]
 }
 
 // ConvertNegativeIndex adds compatibility for working with negative indexes in slices,

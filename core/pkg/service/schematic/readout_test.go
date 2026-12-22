@@ -56,7 +56,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		return readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = states
 			c.Level = level
-			c.InlineSize = 98
+			c.InlineSize = new(uint16(98))
 			set(c)
 		})
 	}
@@ -84,7 +84,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.TextColor = paint(0xd0, 0x37, 0x2f, 255)
 			c.FillColor = paint(0x10, 0x20, 0x30, 0x40)
 			c.Units = "kPa"
-			c.InlineSize = 120
+			c.InlineSize = new(uint16(161))
 			c.Level = text.LevelH3
 			c.Redline = color.Scale{Smooth: true, Bands: []color.Band{
 				{Key: "low", Threshold: 0, Color: color.Color{G: 255, A: 0x40}},
@@ -104,7 +104,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		}),
 		"value-narrow": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = number
-			c.InlineSize = 1
+			c.InlineSize = new(uint16(1))
 			c.Level = text.LevelSmall
 		}),
 		"text-full": readout(func(c *schematic.ReadoutNodeConfig) {
@@ -115,19 +115,19 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.StalenessTimeout = 7 * telem.Second
 			c.StrokeColor = paint(0x1a, 0x7f, 0x37, 255)
 			c.TextColor = paint(0x82, 0x50, 0xdf, 255)
-			c.InlineSize = 158
+			c.InlineSize = new(uint16(158))
 			c.Level = text.LevelH2
 		}),
 		"text-plain": readout(func(c *schematic.ReadoutNodeConfig) {
-			c.InlineSize = 98
+			c.InlineSize = new(uint16(98))
 		}),
 		"text-narrow": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = words
-			c.InlineSize = 1
+			c.InlineSize = new(uint16(1))
 		}),
 		"text-two": readout(func(c *schematic.ReadoutNodeConfig) {
 			c.Channel = words
-			c.InlineSize = 1
+			c.InlineSize = new(uint16(1))
 		}),
 		"state-tiny":   outlined(text.LevelSmall),
 		"state-small":  outlined(text.LevelH5),
@@ -135,11 +135,11 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		"state-large":  outlined(text.LevelH3),
 		"state-huge":   outlined(text.LevelH2),
 		"state-turned": indicator(text.LevelH4, func(c *schematic.ReadoutNodeConfig) {
-			c.InlineSize = 138
+			c.InlineSize = new(uint16(138))
 		}),
 		"state-empty": indicator(text.LevelH4, func(*schematic.ReadoutNodeConfig) {}),
 		"state-narrow": indicator(text.LevelH4, func(c *schematic.ReadoutNodeConfig) {
-			c.InlineSize = 1
+			c.InlineSize = new(uint16(1))
 		}),
 	}
 	// options holds how many options each state indicator of the fixture had.

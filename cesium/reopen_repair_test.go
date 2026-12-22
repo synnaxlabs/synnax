@@ -35,8 +35,13 @@ var _ = Describe("Repair of a short data segment", func() {
 		name      string
 		unclean   []byte
 		keys      = []cesium.ChannelKey{1, 2}
-		tr        = telem.TimeRange{Start: 1, End: 10000}
-		notices   chan error
+		types     = map[cesium.ChannelKey]telem.DataType{
+			1: telem.TimestampT,
+			2: telem.Int64T,
+			3: telem.Int64T,
+		}
+		tr      = telem.TimeRange{Start: 1, End: 10000}
+		notices chan error
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { root, dir, notices = nil, nil, nil })
@@ -89,19 +94,14 @@ var _ = Describe("Repair of a short data segment", func() {
 		notices = make(chan error, 12)
 		opts = []cesium.Option{
 			cesium.WithFS(root), heldIdentity(MustSucceed(root.Sub("db"))),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 			cesium.WithErrorHandler(func(err error) { notices <- err }),
 		}
 		db := MustSucceed(cesium.Open(ctx, "db", opts...))
 		closeDB := run(ctx, db)
-		Expect(db.CreateChannel(ctx,
-			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Start: 1, Clock: 1, Channels: keys,
+			Start: 1, Clock: 1, Types: types, Channels: keys,
 		}))
 		stamps := make([]telem.TimeStamp, kept+1)
 		for i := range stamps {
@@ -286,7 +286,12 @@ var _ = Describe("Repair of a short data segment", func() {
 			gap := telem.TimeRange{Start: 4096, End: 4097}
 			Expect(db.DeleteTimeRange(ctx, keys, nil, gap)).To(Succeed())
 			shorten(0)
-			cfg := cesium.WriterConfig{Start: 9000, Clock: 1, Channels: keys}
+			cfg := cesium.WriterConfig{
+				Start:    9000,
+				Clock:    1,
+				Types:    types,
+				Channels: keys,
+			}
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
 			Expect(MustSucceed(db.Read(ctx, tr, 1)).Get(1).Len()).To(Equal(int64(4097)))
 			var report error
@@ -310,7 +315,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		db := MustSucceed(cesium.Open(ctx, "db", opts...))
 		closeDB := run(ctx, db)
 		writer := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Start: 9000, Clock: 1, Channels: keys,
+			Start: 9000, Clock: 1, Types: types, Channels: keys,
 		}))
 		var report error
 		Eventually(notices).Should(Receive(&report))
@@ -334,7 +339,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			closeDB := run(ctx, db)
 			defer closeDB()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start: 9000, Clock: 1, Channels: keys,
+				Start: 9000, Clock: 1, Types: types, Channels: keys,
 			}))
 			Expect(w.Close(ctx)).To(Succeed())
 			read(ctx, db, kept)
@@ -353,7 +358,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			closeDB := run(ctx, db)
 			defer closeDB()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start: 9000, Clock: 1, Channels: keys,
+				Start: 9000, Clock: 1, Types: types, Channels: keys,
 			}))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(
@@ -372,11 +377,8 @@ var _ = Describe("Repair of a short data segment", func() {
 			const stopped = 100
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
 			closeDB := run(ctx, db)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 3, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start: 1, Clock: 1, Channels: []cesium.ChannelKey{3},
+				Start: 1, Clock: 1, Types: types, Channels: []cesium.ChannelKey{3},
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{3},
@@ -393,7 +395,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			db = MustSucceed(cesium.Open(ctx, "db", opts...))
 			closeDB = run(ctx, db)
 			w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start: 9000, Clock: 1, Channels: []cesium.ChannelKey{3},
+				Start: 9000, Clock: 1, Types: types, Channels: []cesium.ChannelKey{3},
 			}))
 			Expect(w.Close(ctx)).To(Succeed())
 			closeDB()

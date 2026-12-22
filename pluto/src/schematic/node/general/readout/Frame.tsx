@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import { type ReactElement, type ReactNode, type Ref, useRef } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -42,12 +41,18 @@ export interface FrameProps
     >,
     Pick<
       Primitive.BoxProps,
-      "width" | "names" | "units" | "strokeColor" | "fillColor"
+      | "width"
+      | "minWidth"
+      | "names"
+      | "units"
+      | "strokeColor"
+      | "fillColor"
+      | "strip"
+      | "contentRef"
     > {
   stale: boolean;
   /** Set when the content cannot be told. A deleted channel has its own badge. */
   unknown?: boolean;
-  contentRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
 }
 
@@ -63,21 +68,22 @@ export const Frame = ({
   stale,
   unknown = false,
   width,
+  minWidth,
   names,
   units,
   strokeColor,
   fillColor,
+  strip,
   contentRef,
   children,
 }: FrameProps): ReactElement => {
-  const content = useRef<HTMLDivElement>(null);
+  const reading = useRef<HTMLDivElement>(null);
   // The content can widen the box past inlineSize, so a drag starts from what it draws.
   const resize = Grid.useInlineResize(
-    inlineSize,
+    inlineSize ?? Primitive.DEFAULT_WIDTH,
     (inlineSize) => onConfigChange({ inlineSize }),
-    () => content.current?.offsetWidth ?? inlineSize,
+    () => reading.current?.offsetWidth ?? inlineSize ?? Primitive.DEFAULT_WIDTH,
   );
-  const ref = useCombinedRefs(content, contentRef);
   return (
     <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
       <Label.Label
@@ -92,11 +98,14 @@ export const Frame = ({
         level={level}
         orientation={orientation}
         width={width}
+        minWidth={minWidth}
         names={names}
         units={units}
         strokeColor={strokeColor}
         fillColor={fillColor}
-        contentRef={ref}
+        strip={strip}
+        contentRef={contentRef}
+        readingRef={reading}
       >
         {children}
       </Primitive.Readout>

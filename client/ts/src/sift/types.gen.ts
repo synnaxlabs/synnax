@@ -50,17 +50,23 @@ export interface StreamConfigZ extends StreamConfigZSchema {}
 export const streamConfigZ: StreamConfigZ = streamConfigZSchema;
 export interface StreamConfig extends z.infer<typeof streamConfigZ> {}
 const positionZSchema = z.object({
-  /** index is the index channel the position belongs to. */
+  /**
+   * index is the channel the position belongs to: an index, or a data channel with no
+   * index.
+   */
   index: channel.keyZ,
   /**
    * time is the time before which Sift confirmed every sample of the channels on the
-   * index.
+   * index, or of the channel with no index.
    */
   time: telem.timeStampZ,
 });
 type PositionZSchema = typeof positionZSchema;
 export interface PositionZ extends PositionZSchema {}
-/** Position is how far a transfer to Sift has reached on one index. */
+/**
+ * Position is how far a transfer to Sift has reached on one index, or on one channel
+ * with no index.
+ */
 export const positionZ: PositionZ = positionZSchema;
 export interface Position extends z.infer<typeof positionZ> {}
 const channelPositionZSchema = z.object({
@@ -74,6 +80,23 @@ export interface ChannelPositionZ extends ChannelPositionZSchema {}
 /** ChannelPosition is how far Sift has confirmed the values of one data channel. */
 export const channelPositionZ: ChannelPositionZ = channelPositionZSchema;
 export interface ChannelPosition extends z.infer<typeof channelPositionZ> {}
+const fillZSchema = z.object({
+  /**
+   * channel is the channel whose data arrived late. An index stands for every channel
+   * of the task on it.
+   */
+  channel: channel.keyZ,
+  /** timeRange is the span of the late data. */
+  timeRange: telem.timeRangeZ,
+});
+type FillZSchema = typeof fillZSchema;
+export interface FillZ extends FillZSchema {}
+/**
+ * Fill is a span of data that was stored behind the position of a stream, and that Sift
+ * has not confirmed.
+ */
+export const fillZ: FillZ = fillZSchema;
+export interface Fill extends z.infer<typeof fillZ> {}
 const uploadDetailsZSchema = z.object({
   /** device is the key of the Sift environment the upload sends to. */
   device: siftEnvironment.keyZ,
@@ -88,7 +111,10 @@ const uploadDetailsZSchema = z.object({
   channels: channel.keyZ.array().default(() => []),
   /** asset is the name of the Sift asset that receives the data. */
   asset: z.string(),
-  /** positions holds, for each index, how far Sift has confirmed the upload. */
+  /**
+   * positions holds, for each index and each channel with no index, how far Sift has
+   * confirmed the upload.
+   */
   positions: positionZ.array().default(() => []),
   /** samples is the number of values Sift has confirmed. */
   samples: z.int().nonnegative().default(0),
@@ -106,7 +132,10 @@ const streamDetailsZSchema = z.object({
    * it gets no run.
    */
   start: telem.timeStampZ,
-  /** positions holds, for each index, how far Sift has confirmed the stream. */
+  /**
+   * positions holds, for each index and each channel with no index, how far Sift has
+   * confirmed the stream.
+   */
   positions: positionZ.array().default(() => []),
   /** runsThrough is the time before which every labeled range that ended has a run. */
   runsThrough: telem.timeStampZ,
@@ -115,6 +144,11 @@ const streamDetailsZSchema = z.object({
    * Sift has not confirmed. It is empty while every channel arrives with its index.
    */
   behind: channelPositionZ.array().default(() => []),
+  /**
+   * fills holds the late data that Sift has not confirmed. It is empty while no data
+   * arrives behind the positions.
+   */
+  fills: fillZ.array().default(() => []),
 });
 type StreamDetailsZSchema = typeof streamDetailsZSchema;
 export interface StreamDetailsZ extends StreamDetailsZSchema {}

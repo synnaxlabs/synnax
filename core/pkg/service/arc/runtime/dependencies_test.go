@@ -78,6 +78,32 @@ var _ = Describe("Dependencies", Ordered, func() {
 		return create(ctx, channel.Channel{Name: name, Virtual: true, DataType: dt})
 	}
 
+	Describe("RetrieveDataTypes", func() {
+		It("Should return the types of the channels that exist", func(ctx SpecContext) {
+			read := createVirtual(ctx, "typed_read", telem.Float32T)
+			written := createVirtual(ctx, "typed_write", telem.Int64T)
+			prog := program("node", "on", types.Channels{
+				Read: map[uint32]string{
+					uint32(read.Key()): read.Name,
+					999999:             "nonexistent",
+				},
+				Write: map[uint32]string{uint32(written.Key()): written.Name},
+			})
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
+				To(Equal(map[channel.Key]telem.DataType{
+					read.Key():    telem.Float32T,
+					written.Key(): telem.Int64T,
+				}))
+		})
+
+		It("Should return no types for a program with no channels", func(
+			ctx SpecContext,
+		) {
+			prog := program("node", "constant", types.Channels{})
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).To(BeEmpty())
+		})
+	})
+
 	Describe("NewDependencies", func() {
 		It("Should build dependencies with read node channels", func(ctx SpecContext) {
 			ch := createVirtual(ctx, "sensor_1", telem.Float32T)
@@ -559,13 +585,22 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should put virtual outputs on one index in one group",
 			func(ctx SpecContext) {
+				idx := &channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}
+				create(ctx, idx)
 				a := &channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
 					DataType:    telem.Float64T,
 					Leaseholder: node.KeyFree,
 					Virtual:     true,
+					LocalIndex:  idx.LocalKey,
 				}
-				create(ctx, a, channel.FreeIndex())
+				create(ctx, a)
 				b := &channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
 					DataType:    telem.Float64T,

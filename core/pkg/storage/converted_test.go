@@ -114,9 +114,8 @@ var _ = Describe("Undo of an update that converted", func() {
 	BeforeEach(func(ctx SpecContext) {
 		dir = newDataDir()
 		cfg = storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.63.0",
-			PointerLogEnabled: new(true),
+			Dirname: dir,
+			Version: "0.63.0",
 		}
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)

@@ -99,10 +99,10 @@ If you can see a channel with that name at another path, the error names the pat
 you pass an array, `retrieve` returns an array and leaves out the channels that it does
 not find. To get one channel for any other filter, pass `one: true`.
 
-Pass an array of names and paths or an array of numeric keys. To mix keys and paths, use
-`client.channels.lookUp`. It throws a `NotFoundError` if any lookup fails. For a single
-result, omit `limit` and `after`. Store keys in long-running programs because a rename
-does not change the key.
+An array can mix names, paths, and numeric keys. `client.channels.lookUp` takes the same
+array, but throws a `NotFoundError` if any lookup fails. Pass a key as a number: a
+string of digits is a name. For a single result, omit `limit` and `after`. Store keys in
+long-running programs because a rename does not change the key.
 
   </Fragment>
 

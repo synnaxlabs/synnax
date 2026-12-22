@@ -28,9 +28,12 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//arc/cpp/ir",
         "//arc/cpp/program",
         "//arc/cpp/runtime",
         "//arc/cpp/runtime/loop",
+        "//arc/cpp/stl/join",
+        "//arc/cpp/stl/join:module",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
         "//client/cpp/errors",
@@ -74,6 +77,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/arc/task",
+        "//client/cpp/channel",
         "//client/cpp/testutil",
         "//core/pkg/transport/grpc:api_grpc",
         "//driver/arc",

@@ -120,6 +120,41 @@ interface RenderParams extends Partial<RecordParams> {
   as?: Synnax;
 }
 
+/** Creates an ICD with a unique name of prefix that holds one JSON message. */
+const createICD = async (
+  name: string,
+  fields: icd.JSONField[],
+  prefix = "format",
+  match?: icd.JSONMatch,
+) => {
+  const message: icd.Message = {
+    key: uuid.create(),
+    name,
+    payload: { format: "json", match, fields },
+  };
+  const format = await client.icds.create({
+    name: uniqueName(prefix),
+    messages: [message],
+  });
+  return { message, format };
+};
+
+/**
+ * Creates an ICD whose oven message holds a temperature field, and returns a maker of
+ * the records that read it.
+ */
+const createOvenICD = async () => {
+  const temperature = createField("temperature", "float");
+  const { message, format } = await createICD("oven", [temperature]);
+  const readOven = (recordKey = "oven-1") =>
+    kafka.readRecordZ.parse({
+      icd: format.key,
+      recordKey,
+      messages: [{ message: message.key, bindings: [{ field: temperature.key }] }],
+    });
+  return { temperature, format, readOven };
+};
+
 /** Creates an ICD that holds one message, and a record that reads it. */
 const createRecord = async ({
   fields,
@@ -128,15 +163,12 @@ const createRecord = async ({
   bound = Object.fromEntries(fields.map(({ key }) => [key, 0])),
   match,
 }: RecordParams): Promise<Kafka.Task.ReadRecord> => {
-  const message: icd.Message = {
-    key: uuid.create(),
-    name: recordKey === "" ? "Any key" : recordKey,
-    payload: { format: "json", match, fields },
-  };
-  const format = await client.icds.create({
-    name: uniqueName("format"),
-    messages: [message],
-  });
+  const { message, format } = await createICD(
+    recordKey === "" ? "Any key" : recordKey,
+    fields,
+    "format",
+    match,
+  );
   const bindings = Object.entries(bound).map(([field, channel]) => ({
     field,
     channel,
@@ -4761,24 +4793,10 @@ describe("Kafka read form", () => {
     });
 
     it("should add a field to the message that the records of the keys read", async () => {
-      const temperature = createField("temperature", "float");
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: "oven",
-        payload: { format: "json", fields: [temperature] },
-      };
-      const format = await client.icds.create({
-        name: uniqueName("format"),
-        messages: [message],
+      const { format, readOven } = await createOvenICD();
+      const { draft, dev } = await renderRead({
+        records: [readOven("oven-1"), readOven("oven-2")],
       });
-      const records = ["oven-1", "oven-2"].map((recordKey) =>
-        kafka.readRecordZ.parse({
-          icd: format.key,
-          recordKey,
-          messages: [{ message: message.key, bindings: [{ field: temperature.key }] }],
-        }),
-      );
-      const { draft, dev } = await renderRead({ records });
       await screen.findAllByRole("treeitem", { name: /^temperature/ });
       const dialog = await openAddData(dev, { data: sampleOf(PRESSURE_SHAPE) });
       fireEvent.click(
@@ -4826,25 +4844,10 @@ describe("Kafka read form", () => {
     });
 
     it("should add a field to the records of only the topic that the dialog reads", async () => {
-      const temperature = createField("temperature", "float");
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: "oven",
-        payload: { format: "json", fields: [temperature] },
-      };
-      const format = await client.icds.create({
-        name: uniqueName("format"),
-        messages: [message],
-      });
-      const createOven = () =>
-        kafka.readRecordZ.parse({
-          icd: format.key,
-          recordKey: "oven-1",
-          messages: [{ message: message.key, bindings: [{ field: temperature.key }] }],
-        });
+      const { temperature, format, readOven } = await createOvenICD();
       const { draft, dev } = await renderRead({
-        records: [createOven()],
-        topics: [kafka.readTopicZ.parse({ name: "plant", records: [createOven()] })],
+        records: [readOven()],
+        topics: [kafka.readTopicZ.parse({ name: "plant", records: [readOven()] })],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
       const oven = { ...PRESSURE_SHAPE, sources: ["oven-1"], count: 1 };
@@ -4870,25 +4873,10 @@ describe("Kafka read form", () => {
     });
 
     it("should add a field once to a message that two picked topics read", async () => {
-      const temperature = createField("temperature", "float");
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: "oven",
-        payload: { format: "json", fields: [temperature] },
-      };
-      const format = await client.icds.create({
-        name: uniqueName("format"),
-        messages: [message],
-      });
-      const createOven = () =>
-        kafka.readRecordZ.parse({
-          icd: format.key,
-          recordKey: "oven-1",
-          messages: [{ message: message.key, bindings: [{ field: temperature.key }] }],
-        });
+      const { format, readOven } = await createOvenICD();
       const { draft, dev } = await renderRead({
-        records: [createOven()],
-        topics: [kafka.readTopicZ.parse({ name: "plant", records: [createOven()] })],
+        records: [readOven()],
+        topics: [kafka.readTopicZ.parse({ name: "plant", records: [readOven()] })],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
       const shape = {
@@ -5569,15 +5557,11 @@ describe("Kafka read form", () => {
     it("should read a message of another ICD with each of its fields", async () => {
       const pressure = createField("pressure", "float");
       const mode = createField("mode", "string");
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: uniqueName("status"),
-        payload: { format: "json", fields: [pressure, mode] },
-      };
-      const shared = await client.icds.create({
-        name: uniqueName("pump"),
-        messages: [message],
-      });
+      const { message, format: shared } = await createICD(
+        uniqueName("status"),
+        [pressure, mode],
+        "pump",
+      );
       const { draft } = await renderRead({
         fields: [createField("temperature", "float")],
       });
@@ -5602,15 +5586,11 @@ describe("Kafka read form", () => {
     });
 
     it("should delete a message with no fields that the task made when its record stops reading it", async () => {
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: uniqueName("status"),
-        payload: { format: "json", fields: [createField("pressure", "float")] },
-      };
-      const shared = await client.icds.create({
-        name: uniqueName("pump"),
-        messages: [message],
-      });
+      const { message, format: shared } = await createICD(
+        uniqueName("status"),
+        [createField("pressure", "float")],
+        "pump",
+      );
       const { draft, dev } = await renderRead({ empty: true });
       await screen.findByText("No topics");
       const scan = await createScanTask(client, dev);
@@ -5657,15 +5637,11 @@ describe("Kafka read form", () => {
     const switchTemperature = async (kind: payload.Kind) => {
       const { ch, rec, beforeRender } = await createBoundRecord();
       const next = createField("temperature", kind);
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: uniqueName("status"),
-        payload: { format: "json", fields: [next] },
-      };
-      const shared = await client.icds.create({
-        name: uniqueName("pump"),
-        messages: [message],
-      });
+      const { message, format: shared } = await createICD(
+        uniqueName("status"),
+        [next],
+        "pump",
+      );
       const { draft } = await renderRead({ records: [rec], beforeRender });
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
       await pickMessageFormat("Any key", message.name, shared.name);

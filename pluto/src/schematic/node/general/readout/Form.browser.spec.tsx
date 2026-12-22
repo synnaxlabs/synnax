@@ -74,6 +74,55 @@ describe("Readout form", () => {
     await waitFor(() => expect(value(path.channel)).toBe(0));
   });
 
+  describe("width", () => {
+    const input = async (): Promise<HTMLInputElement> => {
+      const label = await screen.findByText("Width");
+      const el = label.closest(".lyra-input__item")?.querySelector("input");
+      if (el == null) throw new Error("expected a width input");
+      return el;
+    };
+    const type = async (text: string): Promise<void> => {
+      const el = await input();
+      fireEvent.change(el, { target: { value: text } });
+      fireEvent.blur(el);
+    };
+
+    it("should be automatic until a person types one", async () => {
+      const { value } = render({}, "style");
+      expect((await input()).value).toBe("");
+      expect(screen.getByText("Auto")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Auto" })).toBeNull();
+      await type("120");
+      expect(value(path.inlineSize)).toBe(120);
+      expect(screen.queryByText("Auto")).toBeNull();
+    });
+
+    it("should have a drag handle only when it has a width to start from", async () => {
+      render({}, "style");
+      const handle = async (): Promise<Element | null> =>
+        (await input())
+          .closest(".lyra-input__item")
+          ?.querySelector(".lyra-input__drag-btn") ?? null;
+      expect(await handle()).toBeNull();
+      await type("120");
+      expect(await handle()).not.toBeNull();
+    });
+
+    it("should go back to automatic with its button", async () => {
+      const { value } = render({ inlineSize: 120 }, "style");
+      expect((await input()).value).toBe("120");
+      fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+      expect(value(path.inlineSize)).toBeUndefined();
+      expect((await input()).value).toBe("");
+    });
+
+    it("should go back to automatic when a person clears it", async () => {
+      const { value } = render({ inlineSize: 120 }, "style");
+      await type("");
+      expect(value(path.inlineSize)).toBeUndefined();
+    });
+  });
+
   it("should store a picked enumeration", async () => {
     const created = await createEnumeration();
     const { findByRole, value } = render();
@@ -82,7 +131,7 @@ describe("Readout form", () => {
     await waitFor(() => expect(value(path.enumeration)).toBe(created.key));
   });
 
-  it("should offer a channel of each data type", async () => {
+  it("should offer a channel of each data type but video", async () => {
     const term = id.create();
     const channels = await client.channels.create(
       [
@@ -93,6 +142,11 @@ describe("Readout form", () => {
         DataType.FLOAT32,
       ].map((dataType, i) => ({ name: `${term}_${i}`, dataType, virtual: true })),
     );
+    const video = await client.channels.create({
+      name: `${term}_video`,
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
     const { findByRole } = render();
     fireEvent.click(await findByRole("button", { name: /channel/i }));
     fireEvent.change(await screen.findByPlaceholderText(/search/i), {
@@ -100,6 +154,7 @@ describe("Readout form", () => {
     });
     const list = await screen.findByRole("listbox");
     for (const ch of channels) await within(list).findByText(ch.name);
+    expect(within(list).queryByText(video.name)).toBeNull();
   });
 
   it("should offer every field of a number", async () => {

@@ -427,26 +427,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return result;
     }
 
-    /// @brief configuration for opening a synnax writer for the task. Every stored
-    /// channel shares one time group, since one read times all of them. The writer
-    /// also opens on the index of each stored channel, in no group: the Core then
-    /// stores the time of the group under it, and refuses a writer with no start that
-    /// does not hold it.
+    /// @brief configuration for opening a synnax writer for the task. One read times
+    /// every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        synnax::framer::WriterConfig cfg{
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
-        std::vector<synnax::channel::Key> stored;
-        std::set<synnax::channel::Key> indexes;
-        for (const auto &ch: this->data_channels()) {
-            cfg.channels.push_back(ch.key);
-            if (ch.is_virtual) continue;
-            stored.push_back(ch.key);
-            if (ch.index != 0) indexes.insert(ch.index);
-        }
-        cfg.channels.insert(cfg.channels.end(), indexes.begin(), indexes.end());
-        if (!stored.empty()) cfg.time_groups.push_back(std::move(stored));
-        return cfg;
+        return common::one_group_writer_config(
+            this->data_channels(),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 };
 

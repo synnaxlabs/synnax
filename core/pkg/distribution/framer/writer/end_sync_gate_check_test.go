@@ -76,7 +76,6 @@ func openEndGateDB(
 		opts,
 		cesium.WithIdentity(id),
 		cesium.WithFS(fsys),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),
 	)...))
 	DeferCleanup(func(ctx SpecContext) {
@@ -90,11 +89,10 @@ func openEndGateDB(
 	db := &testDB{
 		DB: ts,
 		svc: MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:                ts,
-			Writes:            r,
-			RelayStopped:      r.stopped,
-			Clock:             now,
-			PointerLogEnabled: new(true),
+			TS:           ts,
+			Writes:       r,
+			RelayStopped: r.stopped,
+			Clock:        now,
 		})),
 		writes:  r.Stream,
 		virtual: make(map[channel.Key]channel.Channel),
@@ -213,16 +211,8 @@ func openEndGateWriter(
 	keys ...cesium.ChannelKey,
 ) *writer.Writer {
 	GinkgoHelper()
-	return MustSucceed(db.svc.Open(ctx, writer.Config{
-		ControlSubject:           control.Subject{Key: name, Name: name},
-		Keys:                     channel.KeysFromUint32(keys),
-		Start:                    telem.TimeStamp(second) * telem.SecondTS,
-		Mode:                     mode,
-		Authorities:              []control.Authority{authority},
-		EnableAutoCommit:         new(autoCommit),
-		AutoIndexPersistInterval: telem.Hour,
-		Sync:                     new(true),
-	}))
+	start := telem.TimeStamp(second) * telem.SecondTS
+	return db.openSession(ctx, name, mode, keys, start, autoCommit, authority)
 }
 
 // openEndGate opens the two sessions of a stretch from first on, that of data in mode,

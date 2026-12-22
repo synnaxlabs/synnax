@@ -296,25 +296,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
             dev.properties,
           );
           stateChannels.forEach((c, i) => {
-            const statesToCreateC = stateChannelsToCreate[i];
-            const port = statesToCreateC.port;
-            if (
-              !(
-                port in
-                dev.properties[convertWriteChannelTypeToPortType(statesToCreateC.type)]
-                  .channels
-              )
-            )
-              dev.properties[
-                convertWriteChannelTypeToPortType(statesToCreateC.type)
-              ].channels[port] = {
-                state: c.key,
-                command: 0,
-              };
-            else
-              dev.properties[
-                convertWriteChannelTypeToPortType(statesToCreateC.type)
-              ].channels[port].state = c.key;
+            const { port, type } = stateChannelsToCreate[i];
+            const { channels } =
+              dev.properties[convertWriteChannelTypeToPortType(type)];
+            if (port in channels) channels[port].state = c.key;
+            else channels[port] = { state: c.key, command: 0 };
           });
         }
         if (commandChannelsToCreate.length > 0) {
@@ -337,25 +323,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
             dev.properties,
           );
           commandChannels.forEach((c, i) => {
-            const cmdToCreate = commandChannelsToCreate[i];
-            const port = cmdToCreate.port;
-            if (
-              !(
-                port in
-                dev.properties[convertWriteChannelTypeToPortType(cmdToCreate.type)]
-                  .channels
-              )
-            )
-              dev.properties[
-                convertWriteChannelTypeToPortType(cmdToCreate.type)
-              ].channels[port] = {
-                state: 0,
-                command: c.key,
-              };
-            else
-              dev.properties[
-                convertWriteChannelTypeToPortType(cmdToCreate.type)
-              ].channels[port].command = c.key;
+            const { port, type } = commandChannelsToCreate[i];
+            const { channels } =
+              dev.properties[convertWriteChannelTypeToPortType(type)];
+            if (port in channels) channels[port].command = c.key;
+            else channels[port] = { state: 0, command: c.key };
           });
         }
         await Device.writeProperties(client, dev.key, before, dev.properties);

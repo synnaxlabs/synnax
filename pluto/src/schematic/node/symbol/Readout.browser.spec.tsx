@@ -12,8 +12,9 @@ import "@xyflow/react/dist/base.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, scale, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
@@ -233,6 +234,24 @@ describe("Readout", () => {
       await expectWord(s, "Venting");
     });
 
+    it("should name each entry of a four entry enumeration that reads exact values", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Position ${id.create()}`,
+        entries: [0, 1, 2, 3].map((value) => ({
+          key: uuid.create(),
+          name: `Position ${value}`,
+          value,
+        })),
+      });
+      const props = valve("valve", {
+        states: [active({ enumeration, match: { type: "exact" } })],
+      });
+      const s = await setup(props, { [READING]: 3 });
+      await expectWord(s, "Position 3");
+      s.sources.get(READING)?.setValue(2);
+      await expectWord(s, "Position 2");
+    });
+
     it("should follow the channel", async () => {
       const s = await setup(valve(), { [READING]: 0 });
       await expectWord(s, "Closed");
@@ -275,13 +294,38 @@ describe("Readout", () => {
       await expectWord(s, "Option 1");
     });
 
-    it("should be blank with no data, never the state at rest", async () => {
+    it("should show the dashes with no data, never the state at rest", async () => {
       const s = await setup(valve());
       await vi.waitFor(() =>
         expect(s.find(".pluto-readout__names")?.dataset.names).toContain("Closed"),
       );
-      expect(s.readout()?.textContent).toBe("");
+      expect(s.readout()?.textContent).toBe("--");
       expect(s.drawn()).toBeNull();
+    });
+
+    it("should show the dashes in gray l9 and the word in gray l11", async () => {
+      const s = await setup(valve());
+      await expectWord(s, "--");
+      const word = (): Element => s.find(".pluto-readout__content .lyra-text")!;
+      expect(computed(word(), "color")).toBe(resolve("var(--pluto-gray-l9)"));
+      s.sources.get(READING)?.setValue(1);
+      await expectWord(s, "Open");
+      expect(computed(word(), "color")).toBe(resolve("var(--pluto-gray-l11)"));
+    });
+
+    it("should sit in the box of a new readout, with the word at its level", async () => {
+      const s = await setup(valve(), { [READING]: 1 });
+      await expectWord(s, "Open");
+      expect(s.readout()!.getBoundingClientRect().height).toBe(
+        Component.HEIGHTS.medium,
+      );
+      const word = s.find(".pluto-readout__content .lyra-text")!;
+      expect(computed(word, "font-size")).toBe(
+        resolve("var(--pluto-h4-size)", "font-size"),
+      );
+      expect(computed(word, "font-weight")).toBe(
+        resolve("var(--pluto-h4-weight)", "font-weight"),
+      );
     });
 
     it("should show the number when an exact match names no state", async () => {
@@ -335,6 +379,10 @@ describe("Readout", () => {
       expect(s.units()).toBe("%");
     });
 
+    it("should show the dashes with no data", async () => {
+      await expectNumber(await setup(pump()), "--");
+    });
+
     it("should draw a new rate with no render", async () => {
       const s = await setup(pump(), { [READING]: 10 });
       await expectNumber(s, "10.00");
@@ -345,6 +393,20 @@ describe("Readout", () => {
         await expectNumber(s, `${v}.00`);
       }
       expect(renders()).toBe(before);
+    });
+
+    it("should keep its width over the range of a percent", async () => {
+      const s = await setup(pump(), { [READING]: 1 });
+      await expectNumber(s, "1.00");
+      await expectInside(s);
+      const width = s.readout()!.offsetWidth;
+      // The box takes a new width a frame after the number that needs it.
+      for (const v of [100, 99.99, 100]) {
+        s.sources.get(READING)?.setValue(v);
+        await expectNumber(s, v.toFixed(2));
+        await new Promise(requestAnimationFrame);
+      }
+      expect(s.readout()!.offsetWidth).toBe(width);
     });
 
     it("should show no unit for a range that is not a percent", async () => {
@@ -398,6 +460,69 @@ describe("Readout", () => {
       const s = await setup(props, { [READING]: 1 });
       await vi.waitFor(() => expect(s.find("svg")).not.toBeNull());
       expect(s.readout()).toBeNull();
+    });
+
+    it.each([
+      ["an on/off pump", "pump", "Running"],
+      ["a switch", "switch", "On"],
+      ["a contact", "process_switch", "On"],
+      ["a light", "light", "On"],
+    ])("should hide the state of %s until the node shows it", async (_, name, word) => {
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "builtin", name }, states: [active()], readout },
+      });
+      const s = await setup(props({}), { [READING]: 1 });
+      await vi.waitFor(() => expect(s.find("svg")).not.toBeNull());
+      expect(s.readout()).toBeNull();
+      await s.update(props({ hidden: false }));
+      await expectWord(s, word);
+    });
+
+    it("should show the rate of a pump that reads its state and its rate", async () => {
+      const s = await setup(
+        {
+          config: {
+            spec: { type: "builtin", name: "pump" },
+            states: [active(), rate()],
+          },
+        },
+        { [READING]: 1 },
+      );
+      await expectNumber(s, "1.00");
+      expect(s.units()).toBe("%");
+    });
+
+    it("should hide the state of a custom symbol unless the node shows it", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Mode ${id.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Idle", value: 0 },
+          { key: uuid.create(), name: "Purge", value: 1 },
+        ],
+      });
+      const { key } = await client.schematics.symbols.create({
+        name: `Mode ${id.create()}`,
+        data: schematic.symbol.specZ.parse({
+          drawing: { type: "svg", markup: "<svg viewBox='0 0 10 10'/>" },
+          states: [
+            {
+              type: "enumeration",
+              key: "active",
+              name: "Mode",
+              enumeration,
+              match: { type: "exact" },
+            },
+          ],
+        }),
+      });
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "custom", key }, states: [active()], readout },
+      });
+      // The symbol loads from the Core, so the readout shows first, then hides.
+      const s = await setup(props({ hidden: false }), { [READING]: 1 });
+      await expectWord(s, "Purge");
+      await s.update(props({}));
+      await expect.poll(() => s.readout()).toBeNull();
     });
 
     it("should leave the missing data badge to the symbol", async () => {
@@ -499,7 +624,7 @@ describe("Readout", () => {
       });
       await dragTo(s, "right");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { hidden: false, orientation: undefined },
+        readout: { orientation: undefined },
       });
     });
 

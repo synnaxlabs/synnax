@@ -51,6 +51,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/adapter.h"
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
@@ -514,13 +515,7 @@ public:
                 deadline - std::chrono::steady_clock::now()
             );
             if (left <= std::chrono::nanoseconds::zero())
-                return x::errors::Error(
-                    transport::UNREACHABLE_ERROR,
-                    interface_name(this->props) +
-                        " cannot queue more frames. Check that another node on the "
-                        "bus acknowledges frames, and that its bitrate matches the "
-                        "bus."
-                );
+                return queue_full(interface_name(this->props));
             if (code == ENOBUFS) {
                 std::this_thread::sleep_for(
                     std::min<std::chrono::nanoseconds>(
@@ -847,8 +842,16 @@ list(const std::filesystem::path &sys) {
 
 Backend::Backend(Calls calls): calls(std::move(calls)) {}
 
-std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
-    return socketcan::list("/sys");
+Listing Backend::list() {
+    auto [interfaces, err] = socketcan::list("/sys");
+    if (err)
+        return {
+            .failures = {{
+                .backend = synnax::can::bus::BACKEND_SOCKETCAN,
+                .error = err,
+            }},
+        };
+    return {.interfaces = std::move(interfaces)};
 }
 
 std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &props) {
@@ -904,7 +907,9 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backend::open(const synnax::can::bus::Bus &props) {
+Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &filters) {
+    if (!std::holds_alternative<synnax::can::bus::SocketcanAdapter>(props.adapter))
+        return {nullptr, wrong_backend(props, "SocketCAN interfaces")};
     const auto &port = interface_name(props);
     const auto [l, link_err] = this->prepare(props);
     if (link_err) return {nullptr, link_err};
@@ -940,7 +945,7 @@ Backend::open(const synnax::can::bus::Bus &props) {
             port + ": failed to turn on the copies of sent frames"
         ))
         return {nullptr, err};
-    if (const auto err = filter_socket(fd, this->calls, port, {}))
+    if (const auto err = filter_socket(fd, this->calls, port, filters))
         return {nullptr, err};
     if (const auto err = set_option(
             fd,

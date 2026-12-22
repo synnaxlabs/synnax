@@ -17,10 +17,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Sample names a sample of an index by its alignment, on a layout whose data ranges
-// hold the alignment of their index samples. A lookup from a Sample never searches for
-// its stamp, since the stamps of a converted index can fall, and a search in them can
-// find another sample.
+// Sample names a sample of an index by its alignment. A lookup from a Sample never
+// searches for its stamp, since the stamps of a converted index can fall, and a search
+// in them can find another sample.
 type Sample struct {
 	// Alignment is the alignment of the sample.
 	Alignment telem.Alignment
@@ -97,9 +96,9 @@ func (i *Domain) stampOf(
 }
 
 // appendSegmentsFrom splits the n samples from s into one segment per domain that holds
-// them, and appends the segments to dst in time order, as AppendSegments does. It reads
-// no stamp. It returns ErrDiscontinuous when no domain holds s, or when the samples
-// extend past the domains that continue the domain of s.
+// them, and appends the segments to dst in time order. It reads no stamp. It returns
+// ErrDiscontinuous when no domain holds s, or when the samples extend past the domains
+// that continue the domain of s.
 func (i *Domain) appendSegmentsFrom(
 	ctx context.Context,
 	dst []Segment,

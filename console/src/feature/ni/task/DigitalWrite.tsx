@@ -123,27 +123,18 @@ const configureDevice = async (
 ): Promise<void> => {
   const dout = dev.channels;
   const before = deep.copy(dout);
-  let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(dout.stateIndex);
-  if (!shouldCreateStateIndex)
-    try {
-      await client.channels.retrieve(dout.stateIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
   const identifier = channel.escapeInvalidName(dev.identifier ?? "");
+  const stateIndexName = `${identifier}_do_state_time`;
+  const found = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      Object.values(dout.channels).map(({ state }) => planner.retrieveVisible(state)),
+      stateIndexName,
+    ),
+  );
+  let created: channel.Key = 0;
+  let modified = false;
   try {
-    if (shouldCreateStateIndex) {
-      modified = true;
-      const stateIndex = await client.channels.create({
-        name: `${identifier}_do_state_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      dout.stateIndex = stateIndex.key;
-      for (const pair of Object.values(dout.channels)) pair.state = 0;
-    }
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];
     for (const channel of Task.firstPerPort(channels, getDigitalChannelDeviceKey)) {
@@ -200,10 +191,15 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
+      let stateIndex = found;
+      if (primitive.isZero(stateIndex)) {
+        created = await Task.createSharedIndex(client, stateIndexName);
+        stateIndex = created;
+      }
       const states = await client.channels.create(
         statesToCreate.map((c) => ({
           name: digitalOutputStateName(c, dev),
-          index: dout.stateIndex,
+          index: stateIndex,
           dataType: "uint8",
         })),
       );
@@ -215,7 +211,14 @@ const configureDevice = async (
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, "digitalOutput", before, dout);
+      await Device.writeChannels(
+        client,
+        dev.key,
+        "digitalOutput",
+        before,
+        dout,
+        created,
+      );
   }
 };
 

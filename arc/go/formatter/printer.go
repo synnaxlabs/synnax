@@ -1108,9 +1108,15 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
-	if p.lastTokenType == parser.ArcLexerEXPORT ||
-		p.lastTokenType == parser.ArcLexerINLINE ||
-		p.lastTokenType == parser.ArcLexerDECLARE {
+	// A stage or sequence after an arrow, a routing key, or := stays on its line.
+	switch p.lastTokenType {
+	case parser.ArcLexerEXPORT, parser.ArcLexerTRANSITION, parser.ArcLexerARROW,
+		parser.ArcLexerCOLON, parser.ArcLexerDECLARE:
+		return false
+	}
+	// In a parameter list, stage and sequence are the type of a parameter.
+	if depth := len(p.parenContextStack); depth > 0 &&
+		p.parenContextStack[depth-1] == parenContextInputList {
 		return false
 	}
 	switch tokType {
@@ -1271,7 +1277,7 @@ func (p *printer) isKeyword(tokType int) bool {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
 		parser.ArcLexerFOR, parser.ArcLexerRETURN,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerNOT,
+		parser.ArcLexerNEXT, parser.ArcLexerNOT,
 		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,
 		parser.ArcLexerAS:
 		return true
@@ -1306,6 +1312,7 @@ func (p *printer) isLiteral(tokType int) bool {
 
 func (p *printer) isWordToken(tokType int) bool {
 	return tokType == parser.ArcLexerIDENTIFIER ||
+		tokType == parser.ArcLexerCHANNEL_PATH ||
 		p.isKeyword(tokType) || p.isType(tokType) || p.isLiteral(tokType)
 }
 

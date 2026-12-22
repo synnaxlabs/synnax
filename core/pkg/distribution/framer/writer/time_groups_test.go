@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -37,7 +38,7 @@ var _ = Describe("Time groups", func() {
 	index := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
@@ -47,7 +48,7 @@ var _ = Describe("Time groups", func() {
 	data := func(ctx SpecContext, idx channel.Key) channel.Key {
 		GinkgoHelper()
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			Index:    uint32(idx),
 			DataType: telem.Int64T,
@@ -896,7 +897,7 @@ var _ = Describe("Time groups", func() {
 			i1, i2 = index(ctx), index(ctx)
 			a, b = data(ctx, i1), data(ctx, i2)
 			v = channel.Key(GenerateChannelKey())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      uint32(v),
 				Virtual:  true,
 				DataType: telem.Float32T,
@@ -985,12 +986,6 @@ var _ = Describe("Time groups", func() {
 					TimeGroups: []channel.Keys{{i1, a}},
 				}
 			}, "time_groups.0", "is an index channel. It times its group"),
-			Entry("a stored channel in no group", func() writer.Config {
-				return writer.Config{
-					Keys:       channel.Keys{a, b},
-					TimeGroups: []channel.Keys{{a}},
-				}
-			}, "time_groups", "is in no time group"),
 			Entry("arrival_timed with no stored channel", func() writer.Config {
 				return writer.Config{Keys: channel.Keys{v}, ArrivalTimed: new(true)}
 			}, "arrival_timed", "no channel of the writer has stored time"),
@@ -1063,41 +1058,6 @@ var _ = Describe("Time groups", func() {
 				))),
 			))
 		})
-
-		DescribeTable("Should fail an open that declares time on the old storage "+
-			"layout", func(
-			ctx SpecContext,
-			declare func(idx, d channel.Key) writer.Config,
-			field string,
-		) {
-			old := openTestDB(ctx, fs.NewMem(), false)
-			idx, d := old.createIndexed(ctx, telem.Int64T)
-			cfg := declare(channel.Key(idx), channel.Key(d))
-			cfg.ControlSubject = testSubject
-			Expect(old.svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					field+": the Core's storage layout does not take declared time",
-				)),
-			))
-		},
-			Entry("time groups", func(idx, d channel.Key) writer.Config {
-				return writer.Config{
-					Keys:       channel.Keys{idx, d},
-					TimeGroups: []channel.Keys{{d}},
-				}
-			}, "time_groups"),
-			Entry("arrival_timed", func(_, d channel.Key) writer.Config {
-				return writer.Config{Keys: channel.Keys{d}, ArrivalTimed: new(true)}
-			}, "arrival_timed"),
-			Entry("time_of", func(idx, d channel.Key) writer.Config {
-				return writer.Config{
-					Keys:   channel.Keys{d},
-					TimeOf: idx,
-					Start:  10 * telem.SecondTS,
-				}
-			}, "time_of"),
-		)
 
 		It("Should return one clock per group, in the order of the groups", func() {
 			cfg := writer.Config{TimeGroups: []channel.Keys{{b}, {a}}}

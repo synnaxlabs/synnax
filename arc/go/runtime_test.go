@@ -151,21 +151,40 @@ func newModuleRuntimeHarness(
 	return newProgramHarness(ctx, prog, channelDigests...)
 }
 
-// newProgramHarness runs prog.
+// newProgramHarness runs prog, with each channel of channelDigests as an output.
 func newProgramHarness(
 	ctx context.Context,
 	prog arc.Program,
 	channelDigests ...channels.Digest,
 ) *runtimeHarness {
 	GinkgoHelper()
-	nodeState := MustSucceed(node.New(prog.IR))
+	return newGroupsHarness(
+		ctx,
+		prog,
+		outputGroups(prog, channelDigests),
+		channelDigests...,
+	)
+}
+
+// outputGroups returns the groups of prog with each channel of channelDigests as an
+// output.
+func outputGroups(prog arc.Program, channelDigests []channels.Digest) []channels.Group {
 	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
 		return d.Key
 	})...)
-	channelState := channels.NewProgramState(
-		channelDigests,
-		channels.NewGroups(channelDigests, outputs),
-	)
+	return channels.NewGroups(channelDigests, outputs, prog.TimeGroups)
+}
+
+// newGroupsHarness runs prog with the outputs in groups.
+func newGroupsHarness(
+	ctx context.Context,
+	prog arc.Program,
+	groups []channels.Group,
+	channelDigests ...channels.Digest,
+) *runtimeHarness {
+	GinkgoHelper()
+	nodeState := MustSucceed(node.New(prog.IR))
+	channelState := channels.NewProgramState(channelDigests, groups)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
 	authorityState := &control.ProgramState{}

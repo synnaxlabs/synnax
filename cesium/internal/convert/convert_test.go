@@ -745,6 +745,38 @@ var _ = Describe("Read", func() {
 			}}))
 		})
 
+		It("Should read a data file that an old compaction rewrote after its "+
+			"index.domain was stored at its stored offsets, as the old layout does, and "+
+			"warn for the pointer that ends past it", func() {
+			// The old layout compacts a file by copying the bytes of its pointers back
+			// to back, then moves their offsets in memory only. A crash before the next
+			// store of index.domain leaves the old offsets over the compacted file, so
+			// the old
+			// layout reads the values of 70 and 80 for 50 and 60. A file with a delete
+			// hole and a tail that a power loss took before a sync has the same lengths
+			// and offsets, and there they are right, so the conversion does not guess
+			// that the file is packed. Each channel compacts on its own, so here the
+			// compaction cut the samples at 30 and 40 from the data file only.
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 40, 50, 60, 70, 80))
+			root.pointers(1, old{10, 21, 1, 0, 16}, old{50, 61, 1, 32, 16},
+				old{70, 81, 1, 48, 16})
+			root.channel(data(telem.Uint8T))
+			root.file(2, 1, []byte{1, 2, 5, 6, 7, 8})
+			root.pointers(2, old{10, 21, 1, 0, 2}, old{50, 61, 1, 4, 2},
+				old{70, 81, 1, 6, 2})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(HaveExactElements(
+				ptr(10, 20, 1, 0, 0, 2, 2),
+				ptr(50, 60, 2, 0, 4, 2, 2),
+			))
+			Expect(warned(pastFile)).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("channel", "data"),
+				HaveKeyWithValue("file", "2/1.domain"),
+				HaveKeyWithValue("kept", int64(0)),
+			)))
+		})
+
 		It("Should drop a pointer that names data file 0, and read no file as its "+
 			"samples", func() {
 			root.channel(idx(1))
@@ -2720,6 +2752,16 @@ var _ = Describe("Skips", func() {
 		}, uint32(2), true),
 		Entry("of a virtual channel", func(r oldRoot) {
 			r.channel(channel.Channel{Key: 2, DataType: telem.StringT, Virtual: true})
+		}, uint32(2), false),
+		// Before version 3, a virtual channel could carry the index flag, and older
+		// files hold the Go field names.
+		Entry("of an old virtual channel with the index flag", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
+				`"IsIndex":true,"Virtual":true,"version":2}`))
+		}, uint32(2), false),
+		Entry("of an old index with Go field names", func(r oldRoot) {
+			r.write("2/meta.json", []byte(`{"key":2,"data_type":"timestamp",`+
+				`"IsIndex":true,"Virtual":false,"version":1}`))
 		}, uint32(2), false),
 	)
 

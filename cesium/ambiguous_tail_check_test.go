@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -43,7 +44,6 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 			open := func(fs xfs.FS, extra ...cesium.Option) (*cesium.DB, func() error) {
 				GinkgoHelper()
 				opts := []cesium.Option{
-					cesium.WithPointerLog(),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
@@ -63,25 +63,12 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 				return db, closeDB
 			}
 			db, closeDB := open(disk)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      crashClock,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      crashData,
-					Index:    crashClock,
-					DataType: telem.Uint8T,
-				},
-				cesium.Channel{
-					Key:      crashMirror,
-					Index:    crashClock,
-					DataType: telem.Uint8T,
-				},
-				cesium.Channel{Key: spare, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
+			chs := []testutil.Channel{
+				{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
+				{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
+				{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
+				{Key: spare, IsIndex: true, DataType: telem.TimestampT},
+			}
 			write := func(id uint64, n int) {
 				GinkgoHelper()
 				payload := make([]byte, n)
@@ -101,6 +88,7 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 								telem.NewSeries(reversed(payload)),
 							},
 						),
+						chs...,
 					),
 				).To(Succeed())
 			}
@@ -115,6 +103,7 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 					db,
 					telem.SecondTS,
 					telem.UnaryFrame(spare, telem.NewSeriesSecondsTSV(1, 2)),
+					chs...,
 				),
 			).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
@@ -175,6 +164,7 @@ var _ = Describe("Check: lasting damage at a committed end", func() {
 				Channels: []cesium.ChannelKey{spare},
 				Clock:    spare,
 				Start:    5 * telem.SecondTS,
+				Types:    testutil.Types(chs...),
 			}
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
 			read("pending before the seal")
@@ -263,17 +253,12 @@ var _ = DescribeTable("Check: a lost trailer with all the data still on disk",
 	func(ctx SpecContext, short, checked bool) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		const key = crashClock
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, disk)
 		stop := GoRun(ctx, db.Run)
-		Expect(
-			db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-			),
-		).To(Succeed())
+		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
 		samples := clock(1, segment.BlockSize/8)
 		Expect(
-			commitFrame(ctx, db, telem.SecondTS, telem.UnaryFrame(key, samples)),
+			commitFrame(ctx, db, telem.SecondTS, telem.UnaryFrame(key, samples), ch),
 		).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
@@ -295,7 +280,6 @@ var _ = DescribeTable("Check: a lost trailer with all the data still on disk",
 		var mu sync.Mutex
 		var reports []string
 		opts := []cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -340,12 +324,15 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		const stored = 20 * telem.SecondTS
 		const changed = stored + 1
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, disk)
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		chs := []testutil.Channel{
+			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			{Key: data, Index: idx, DataType: telem.Int64T},
+		}
 		Expect(commitFrame(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
 			idx, telem.NewSeriesSecondsTSV(10, 20, 30),
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
@@ -367,7 +354,6 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		open := func() func() {
 			GinkgoHelper()
 			opts := []cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithErrorHandler(func(err error) {
 					GinkgoWriter.Printf("open status %v\n", err)
 				}),
@@ -387,7 +373,10 @@ var _ = DescribeTable("Check: placement against a retained clock",
 		overlap := func() {
 			GinkgoHelper()
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{idx}, Clock: idx, Start: stored,
+				Channels: []cesium.ChannelKey{idx},
+				Clock:    idx,
+				Start:    stored,
+				Types:    testutil.Types(chs...),
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("write conflict")),
@@ -400,6 +389,7 @@ var _ = DescribeTable("Check: placement against a retained clock",
 			db,
 			changed,
 			telem.UnaryFrame(data, telem.NewSeriesV[int64](42)),
+			chs...,
 		)
 		if err != nil {
 			Expect(err).To(MatchError(place.ErrCorrupt))
@@ -419,6 +409,7 @@ var _ = DescribeTable("Check: placement against a retained clock",
 				telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(40, 50), telem.NewSeriesV[int64](4, 5),
 				}),
+				chs...,
 			),
 		).To(Succeed())
 		for attempt := range 3 {

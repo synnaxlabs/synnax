@@ -224,12 +224,13 @@ class ReadoutConfig(BaseModel):
     symbol. ReadoutNodeConfig is the readout that stands alone.
 
     Attributes:
-        hidden: Hides the readout.
+        hidden: Hides the readout. Absent follows the symbol: the readout of a valve
+            state or a rate shows, and every other readout hides.
         orientation: Is the side of the symbol that the readout sits on. Absent puts it
             on the side away from the actuator.
     """
 
-    hidden: bool = False
+    hidden: bool | None = None
     orientation: spatial.OuterLocation | None = None
 
 
@@ -753,7 +754,7 @@ class ReadoutNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     fill_color: color_.Ref | None = None
     redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
-    inline_size: int = Field(default=70, ge=1, le=65535)
+    inline_size: int | None = Field(default=None, ge=1, le=65535)
     level: text_.Level = "h4"
 
 

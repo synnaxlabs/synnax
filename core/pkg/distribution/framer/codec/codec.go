@@ -467,14 +467,6 @@ func (c *Codec) prune(seqNum uint32) {
 	}
 }
 
-func (c *Codec) panicIfNotUpdated(opName string) {
-	if c.mu.seqNum < 1 {
-		panic(
-			"dynamic codec was not updated for first call to " + opName,
-		)
-	}
-}
-
 // encodeState returns the newest state. It panics when UpdateDecodeOnly made the
 // state, since such a state has no types to encode with.
 func (c *Codec) encodeState() *state {
@@ -649,7 +641,9 @@ func (c *Codec) retrieveName(ctx context.Context, key channel.Key) string {
 func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.encodeSorter.reset(src.Count())
 	c.processUpdates()
-	c.panicIfNotUpdated("Encode")
+	if c.mu.seqNum < 1 {
+		panic("dynamic codec was not updated for first call to Encode")
+	}
 	c.prune(c.mu.seqNum)
 	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)

@@ -27,11 +27,40 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { size } from "@/schematic/node/common/size";
 
 const FILL = CSS.variable("readout-fill");
+const STATE = CSS.variable("readout-state");
+const STRIP_HEIGHT = CSS.variable("readout-strip-height");
 
 const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[level]];
 
 /** The width of the border of a readout. */
 const BORDER = 1;
+
+/** The width inside the border of a readout whose content sets none. */
+export const DEFAULT_WIDTH = 70;
+
+/** PLACEHOLDER shows in a readout while it has no data. */
+export const PLACEHOLDER = "--";
+
+export interface PlaceholderProps {
+  level: text.Level;
+}
+
+/** Placeholder is the {@link PLACEHOLDER} of a readout that shows on the page. */
+export const Placeholder = ({ level }: PlaceholderProps): ReactElement => (
+  <Text.Text level={level} variant="numeric" color={9}>
+    {PLACEHOLDER}
+  </Text.Text>
+);
+
+interface StateStripProps {
+  /** The color of the state. A state with no color leaves the strip empty. */
+  value?: color.Crude;
+}
+
+/** StateStrip fills the strip of a readout with the color of a state. */
+export const StateStrip = ({ value }: StateStripProps): ReactElement => (
+  <div className={CSS.BE("readout", "state")} style={{ [STATE]: color.hex(value) }} />
+);
 
 /** @returns the radius of the corners of a readout's content, inside its border. */
 export const contentRadius = (t: theme.Theme): number =>
@@ -41,13 +70,19 @@ export interface BoxProps extends Omit<ComponentPropsWithRef<"div">, "color"> {
   level: text.Level;
   /** The width of the content, which leaves out the border and the units. */
   width?: number;
+  /** The least width inside the border, for the content and its units. */
+  minWidth?: number;
   /** The names that the box can show. The box widens to hold the longest. */
   names?: string[];
   units?: string;
   /** Tints the box and its border. */
   strokeColor?: color.Crude;
-  /** Fills the content. A number that draws its own background passes none. */
+  /** Fills the box behind the content and its units. */
   fillColor?: color.Crude;
+  /** Shows in a strip under the content and its units, over the width of the box. */
+  strip?: ReactNode;
+  /** readingRef receives the element that holds the content and its units. */
+  readingRef?: Ref<HTMLDivElement>;
   /** contentRef receives the element that the canvas draws text into. */
   contentRef?: Ref<HTMLDivElement>;
   /** The connection points, which sit outside the content. */
@@ -63,10 +98,13 @@ export const Box = ({
   style,
   level,
   width,
+  minWidth,
   names,
   units = "",
   strokeColor,
   fillColor,
+  strip,
+  readingRef,
   contentRef,
   handles,
   children,
@@ -74,8 +112,9 @@ export const Box = ({
 }: BoxProps): ReactElement => {
   const symbolColor = color.rgbaString(strokeColor);
   const unitsLevel = text.downLevel(level);
+  const height = heightOf(level);
+  const readingStyle: CSSProperties = { [FILL]: color.hex(fillColor), minWidth };
   const contentStyle: CSSProperties = {
-    [FILL]: color.hex(fillColor),
     minWidth: width,
     maxWidth: names == null ? width : undefined,
   };
@@ -86,41 +125,49 @@ export const Box = ({
         CSS.symbolColored,
         CSS.B("symbol-readout"),
         symbolColor != null && CSS.M("colored"),
+        strip != null && CSS.BM("readout", "stripped"),
         className,
       )}
       style={{
         [Primitive.SYMBOL_COLOR]: symbolColor,
-        height: heightOf(level),
+        height: strip == null ? height : `calc(${height}px + var(${STRIP_HEIGHT}))`,
         ...style,
       }}
       {...rest}
     >
       <div
-        ref={contentRef}
-        className={CSS.cls(
-          CSS.BE("readout", "content"),
-          names != null && CSS.BEM("readout", "content", "named"),
-        )}
-        style={contentStyle}
+        ref={readingRef}
+        className={CSS.BE("readout", "reading")}
+        style={readingStyle}
       >
-        {children}
-        {names != null && (
-          <Text.Text
-            level={level}
-            variant="numeric"
-            className={CSS.BE("readout", "names")}
-            data-names={names.join("\n")}
-            aria-hidden
-          />
+        <div
+          ref={contentRef}
+          className={CSS.cls(
+            CSS.BE("readout", "content"),
+            names != null && CSS.BEM("readout", "content", "named"),
+          )}
+          style={contentStyle}
+        >
+          {children}
+          {names != null && (
+            <Text.Text
+              level={level}
+              variant="numeric"
+              className={CSS.BE("readout", "names")}
+              data-names={names.join("\n")}
+              aria-hidden
+            />
+          )}
+        </div>
+        {units.length > 0 && (
+          <div className={CSS.BE("readout", "units")}>
+            <Text.Text level={unitsLevel} weight={400} color={9}>
+              {units}
+            </Text.Text>
+          </div>
         )}
       </div>
-      {units.length > 0 && (
-        <div className={CSS.BE("readout", "units")}>
-          <Text.Text level={unitsLevel} weight={400} color={9}>
-            {units}
-          </Text.Text>
-        </div>
-      )}
+      {strip != null && <div className={CSS.BE("readout", "strip")}>{strip}</div>}
       {handles}
     </div>
   );

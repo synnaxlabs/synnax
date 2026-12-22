@@ -53,12 +53,6 @@ var _ = Describe("Check: a delete inside a segment of less than one block", func
 		w.samples = smallSamples
 		w.clock = timetestutil.NewClock(time.Unix(1_000_000, 0))
 		w.open(ctx)
-		Expect(w.db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
-			cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		w.write(ctx, 0, 1, 2)
 		w.switchHead(ctx)
 		Expect(waitSegments(w.files())).To(Equal(3))

@@ -400,12 +400,11 @@ export const Paths = ({
     </>
   );
   const drawnOf = (input: Input): Drawn => {
-    const { line: ln, draw, look, selected: isSelected } = input;
+    const { line: ln, draw, look, config, selected: isSelected } = input;
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
     const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
-    const config = input.config;
     let bridgeFlow: ReactElement | undefined;
     if (config == null) drawInto(passes, ln, draw, look, d, radius, ln.key);
     else {

@@ -308,6 +308,15 @@ TEST(Frame, MatchesDataFramesOfIdentifier) {
     ASSERT_FALSE(f.matches(remote));
 }
 
+/// @brief it should select a frame that matches any of the filters, and no frame with
+/// no filters.
+TEST(Frame, SelectsFramesOfAnyFilter) {
+    const std::vector filters{filter({.id = 0x123}), filter({.id = 0x125})};
+    ASSERT_TRUE(selects(filters, testutil::data_frame(0x125, {1})));
+    ASSERT_FALSE(selects(filters, testutil::data_frame(0x124, {1})));
+    ASSERT_FALSE(selects({}, testutil::data_frame(0x123, {1})));
+}
+
 /// @brief it should compare only the bits of its mask.
 TEST(Frame, MatchesBitsOfMask) {
     const auto f = filter({.id = 0x18FF5000, .extended = true, .mask = 0x00FFFF00});

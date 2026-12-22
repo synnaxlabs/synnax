@@ -58,12 +58,27 @@ export interface WriteChannelOptions extends WriteOptions {
   time?: CrudeSeries;
 }
 
+// The lookup of a property of a record in a one-shot write. No channel has a key below
+// MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is the
+// key of a channel that was never created.
+const propertyLookup = (property: string): channel.Lookup => {
+  const lookup = channel.recordLookup(property);
+  if (typeof lookup === "string" || lookup === 0 || lookup >= channel.MIN_KEY)
+    return lookup;
+  return property;
+};
+
 /** Config for {@link Client}. */
 export interface ClientConfig {
   stream: WebSocketClient;
   unary: UnaryClient;
   file: FileTransport;
   retrieveChannels: ChannelRetriever;
+  /**
+   * Retrieves the channels of names that are in no group. It leaves out a name that
+   * finds no channel, or one that the caller cannot retrieve.
+   */
+  retrieveTopLevel: (names: channel.Name[]) => Promise<channel.Payload[]>;
   /** Receives each failed reconnect attempt of a feed's stream. */
   onRetry?: (error: Error) => void;
   /** The key of the Core node the client connects to, once known. */
@@ -188,7 +203,8 @@ export class Client {
    * @throws {UnauthorizedError} if another writer holds control of a channel.
    * @throws {ValidationError} if the data type does not match the channel's, or if
    * the `time` option is given for a write of more than one channel, or if `time` in
-   * the data is the time of no channel in the write.
+   * the data is the time of no channel in the write, or if a property of a record
+   * reads as a key and is also the name of a top-level channel with another key.
    */
   async write(
     start: CrudeTimeStamp,
@@ -204,9 +220,12 @@ export class Client {
       throw new ValidationError(
         'time is only for a write of one channel. Put "time" in the data.',
       );
+    if (isRecord) await this.checkProperties(Object.keys(channels));
     const w = await this.openWriter({
       start,
-      channels: channelsOfWrite(isRecord ? Object.keys(channels) : channels),
+      channels: channelsOfWrite(
+        isRecord ? Object.keys(channels).map(propertyLookup) : channels,
+      ),
       arrivalTimed,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
@@ -224,6 +243,23 @@ export class Client {
       throw errors.fromUnknown(err);
     }
     await w.close();
+  }
+
+  // Fails when a property that a one-shot write reads as a key is also the name of
+  // another channel, since the data could go to the wrong one.
+  private async checkProperties(properties: string[]): Promise<void> {
+    const digits = properties.filter((p) => {
+      const lookup = propertyLookup(p);
+      return typeof lookup === "number" && lookup !== 0;
+    });
+    if (digits.length === 0) return;
+    const named = await this.cfg.retrieveTopLevel(digits);
+    named.forEach(({ name, key }) => {
+      if (channel.recordLookup(name) === key) return;
+      throw new ValidationError(
+        `${name} is the name of channel ${key}, and a record reads it as the key ${name}. Write a list of channels, with the key as a number or the name as a string.`,
+      );
+    });
   }
 
   /**

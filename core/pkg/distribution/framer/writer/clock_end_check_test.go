@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -106,11 +107,11 @@ var _ = Describe("Clock end check", func() {
 		hold.catch(dY)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: iY, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: dY, Index: iY, DataType: telem.Int64T},
-			cesium.Channel{Key: iX, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d1, Index: iX, DataType: telem.Int64T},
-			cesium.Channel{Key: d2, Index: iX, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: iY, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: dY, Index: iY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: iX, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: d1, Index: iX, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: d2, Index: iX, DataType: telem.Int64T},
 		)).To(Succeed())
 		keys = []cesium.ChannelKey{iY, dY, iX, d1}
 	})

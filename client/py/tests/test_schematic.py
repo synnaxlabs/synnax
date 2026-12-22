@@ -797,7 +797,7 @@ class TestSymbolClient:
         bundle = tmp_path / "empty.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("notes.txt", "not symbols")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
             client.schematics.symbols.import_group(bundle)
 
     def test_retrieve_builtins(self, client: sy.Synnax) -> None:

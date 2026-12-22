@@ -14,9 +14,9 @@
 name: Test - HITL
 
 on:
-  # The hardware is free for CI from 06:00 to 14:00 UTC. A run takes about 40 minutes,
-  # and the last attempt leaves four hours. An attempt does nothing once a run on main
-  # passed its tests that day.
+  # The hardware is free for CI from 06:00 to 14:00 UTC. A run takes about 80 minutes
+  # with its build, and over three hours when server-2 is busy. An attempt does nothing
+  # once a run on main passed its tests that day.
   schedule:
     # Off the hour, when GitHub drops the most scheduled runs.
     - cron: "7 6 * * *" # after the nightly build frees the bots
@@ -61,6 +61,12 @@ jobs:
                 .conclusion == "success")')
             if [ -n "$passed" ]; then skip=true; fi
           done
+          # The build takes about 40 minutes and the test job up to 150, and an attempt
+          # that waited for the one before it can start late.
+          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1045 ]; then
+            echo "::error::The attempt started too late to end by 14:00 UTC."
+            exit 1
+          fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   build:
@@ -88,7 +94,7 @@ jobs:
     name: Test (synnax-server-1)
     needs: build
     runs-on: [self-hosted, hitl]
-    timeout-minutes: 90
+    timeout-minutes: 150
     # gh run download reads the build artifacts.
     permissions:
       actions: read
@@ -139,15 +145,16 @@ jobs:
           }
 
       # The run needs the hardware to itself. A Core without a Driver holds none.
-      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles.
+      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles. A CAN
+      # monitor keeps an adapter for itself.
       - name: Check that the hardware is free
         id: hardware
         shell: powershell
         run: |
+          $names = 'synnax-driver', 'driver-[0-9a-f]{16}', 'DEWEsoft', 'RunExeFile',
+            'CanKing', 'cangaroo', 'SavvyCAN'
           $procs = Get-CimInstance Win32_Process |
-            Where-Object {
-              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft|RunExeFile)'
-            }
+            Where-Object { $_.Name -match "^($($names -join '|'))" }
           if ($procs) {
             # GetOwner needs an administrator to read other users' processes. quser
             # does not, so the owner is the user of the process's session.
@@ -224,12 +231,13 @@ jobs:
           uv run python -m tests.hitl.station --server $env:CORE_HOST --port
           $env:CORE_PORT --password synnax-test-password
 
-      # A load on server-2 that is not the test's own skews the timing of its cases.
+      # A load on server-2 that is not the test's own skews the timing of its cases. A
+      # Bazel build there takes about 40 minutes, and the load needs a few more to fall.
       - name: Wait for server-2 to be idle
         id: idle
-        timeout-minutes: 12
+        timeout-minutes: 47
         shell: powershell
-        run: .github/scripts/hitl_load_guard.ps1 wait
+        run: .github/scripts/hitl_load_guard.ps1 wait -Seconds 2700
 
       # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
       # suite with no case left does not run, as tc stops with an error for it.

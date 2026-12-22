@@ -138,7 +138,8 @@ class Readout(Symbol):
     def get_name(self) -> str:
         """Read the name that the symbol shows for the number of its channel.
 
-        :returns: The name of the entry, or blank when the symbol shows none.
+        :returns: The name of the entry, two dashes with no data, or blank when the
+            symbol shows a number.
         """
         self._disable_edit_mode()
         content = self.locator.locator(".pluto-readout__content").first

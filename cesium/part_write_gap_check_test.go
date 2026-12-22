@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,6 +50,7 @@ func partGapWrite(ctx context.Context, db *cesium.DB, start int) error {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types:    partDelTypes,
 	})
 	if err != nil {
 		return err
@@ -125,7 +126,7 @@ var _ = Describe("Check: writes around parted segments that a delete cut", func(
 						To(Equal(want), "an iterator back in steps of %d", chunk)
 				}
 			}
-			conflict := MatchError(domain.ErrWriteConflict)
+			conflict := MatchError(state.ErrWriteConflict)
 
 			Expect(partGapWrite(ctx, wl.db, 250)).To(Succeed())
 			Expect(partGapWrite(ctx, wl.db, 400)).To(Succeed())

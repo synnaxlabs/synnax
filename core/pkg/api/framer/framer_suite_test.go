@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"testing"
 	"uuid"
 
@@ -21,6 +22,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -76,16 +78,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = WrapFaultyFS(xfs.NewMem())
 	kv := DeferClose(memkv.New())
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	clockKeys := func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
 	store := &storage.Layer{
-		PointerLogEnabled: true,
-		KV:                kv,
-		Gorp:              gorp.Wrap(kv),
-		TS: DeferCloseContext(
-			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
-		),
+		KV:   kv,
+		Gorp: gorp.Wrap(kv),
+		TS: DeferCloseContext(MustSucceed(cesium.Open(
+			ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+		))),
 	}
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+	clocks.Bind(node.Channel)
 	dist = node.Layer
 	db = node.DB
 	relayBuffer = node.Framer.StreamerBufferSize()

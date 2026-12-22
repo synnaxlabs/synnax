@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	cstestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -37,6 +38,13 @@ const (
 	crashData
 	crashMirror
 )
+
+// crashChannels are the channels that each commit of a crash engine writes.
+var crashChannels = []cstestutil.Channel{
+	{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
+	{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
+	{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
+}
 
 // crashEngine adapts Cesium to the crash harness. One record is one DB.Write of a frame
 // at the second of its ID: one timestamp for each payload byte on the clock, the
@@ -139,26 +147,12 @@ func openCrashEngine(
 		}
 		// Open checks the tails of the open segments after an unclean stop, and hands
 		// the error handler the ones that fail before it returns.
-		e := &crashEngine{
+		return &crashEngine{
 			db:   db,
 			stop: testutil.GoRun(ctx, db.Run),
 			ack:  ack,
 			torn: torn.snapshot(),
-		}
-		for _, ch := range []cesium.Channel{
-			{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
-			{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
-			{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
-		} {
-			_, err = db.RetrieveChannel(ctx, ch.Key)
-			if errors.Is(err, cesium.ErrChannelNotFound) {
-				err = db.CreateChannel(ctx, ch)
-			}
-			if err != nil {
-				return nil, errors.Combine(err, e.Close(ctx))
-			}
-		}
-		return e, nil
+		}, nil
 	}
 }
 
@@ -193,7 +187,7 @@ func (e *crashEngine) Commit(
 		},
 	)
 	start := telem.TimeStamp(r.ID) * telem.SecondTS
-	if err := commitFrame(ctx, e.db, start, frame); err != nil {
+	if err := commitFrame(ctx, e.db, start, frame, crashChannels...); err != nil {
 		return 0, err
 	}
 	return e.ack, nil
@@ -241,7 +235,7 @@ func (e *crashEngine) Close(ctx context.Context) error {
 	return errors.Combine(e.stop(), e.db.Close(ctx))
 }
 
-// skipped reports if err is the error of a retrieve of a key whose directory Open
+// skipped reports if err is the error of a write of a key whose directory Open
 // skipped, which a damaged meta file or index causes.
 func skipped(err error) bool { return errors.Is(err, cesium.ErrMetaInvalid) }
 
@@ -278,8 +272,9 @@ var _ = Describe("Crash adapter", func() {
 		for i, k := range keys {
 			series[i] = all[k]
 		}
-		Expect(commitFrame(ctx, e.db, start, telem.MultiFrame(keys, series))).
-			To(Succeed())
+		Expect(commitFrame(
+			ctx, e.db, start, telem.MultiFrame(keys, series), crashChannels...,
+		)).To(Succeed())
 	}
 
 	DescribeTable("Should return no payload for a commit whose channels do not agree",
@@ -316,7 +311,8 @@ var _ = Describe("Crash adapter", func() {
 				[]cesium.ChannelKey{crashClock},
 				[]telem.Series{telem.NewSeries([]telem.TimeStamp{after})},
 			)
-			Expect(commitFrame(ctx, e.db, after, extra)).To(Succeed())
+			Expect(commitFrame(ctx, e.db, after, extra, crashChannels...)).
+				To(Succeed())
 			records := testutil.MustSucceed(e.Recovered(ctx))
 			Expect(records).To(HaveLen(1))
 			Expect(records[0].ID).To(Equal(uint64(2)))
@@ -326,22 +322,26 @@ var _ = Describe("Crash adapter", func() {
 })
 
 // commitFrame writes fr from start with one writer on the clock of its first channel,
-// commits it, and closes the writer.
+// commits it, and closes the writer. chs holds the channels of fr.
 func commitFrame(
 	ctx context.Context,
 	db *cesium.DB,
 	start telem.TimeStamp,
 	fr cesium.Frame,
+	chs ...cstestutil.Channel,
 ) error {
 	keys := fr.KeysSlice()
-	first, err := db.RetrieveChannel(ctx, keys[0])
-	if err != nil {
-		return err
+	clock := keys[0]
+	for _, ch := range chs {
+		if ch.Key == keys[0] {
+			clock = ch.Clock()
+		}
 	}
 	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
-		Clock:    first.Clock(),
+		Clock:    clock,
 		Start:    start,
+		Types:    cstestutil.Types(chs...),
 	})
 	if err != nil {
 		return err

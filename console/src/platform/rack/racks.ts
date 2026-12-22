@@ -57,7 +57,10 @@ interface PlatformLimit {
 
 /** The integrations that a Driver on some platforms is built without. */
 const PLATFORM_LIMITS: Partial<Record<rack.Integration, PlatformLimit>> = {
-  can: { sentence: "Only a Driver on Linux can run CAN.", fits: "runs on Linux" },
+  can: {
+    sentence: "Only a Driver on Linux or Windows can run CAN.",
+    fits: "runs on Linux or Windows",
+  },
   ni: { sentence: "A Driver on macOS cannot run NI.", fits: "does not run on macOS" },
   labjack: {
     sentence: "A Driver on NI Linux Real-Time cannot run LabJack.",

@@ -37,6 +37,7 @@ type crashImages struct {
 }
 
 func (im *crashImages) take() {
+	GinkgoHelper()
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	im.list = append(im.list, MustSucceed(im.disk.Crash(fault.CrashConfig{

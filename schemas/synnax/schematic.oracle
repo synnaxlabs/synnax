@@ -350,8 +350,11 @@ ControlStateConfig struct {
 }
 
 ReadoutConfig struct {
-    hidden      bool = false {
-        @doc value "hides the readout."
+    hidden      bool?                  {
+        @doc value """
+            hides the readout. Absent follows the symbol: the readout of a valve state
+            or a rate shows, and every other readout hides.
+        """
     }
     orientation spatial.OuterLocation? {
         @doc value """
@@ -394,7 +397,7 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the button."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         command_channel channel.Key = 0 {
@@ -503,7 +506,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -622,7 +625,7 @@ NodeConfig union on variant {
             @doc value "indicates whether the select rejects interaction."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -693,7 +696,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -746,18 +749,23 @@ NodeConfig union on variant {
         }
         fill_color   color.Ref?       {
             @doc value """
-                is the fill behind the content where no redline band paints, a named
-                color or a fixed color. Absent paints no fill.
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
             """
         }
         redline      color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
+            @doc value """
+                holds the threshold bands of a number, which a strip under it shows.
+            """
         }
         units        string = "" {
             @doc value "is the unit suffix displayed after a number."
         }
-        inline_size  uint16 = 70 {
-            @doc value "is the width of the content in pixels, not counting the border."
+        inline_size  uint16?          {
+            @doc value """
+                is the width inside the border in pixels, units included. Absent takes
+                the width from the content and its format.
+            """
         }
         level        text.Level = text.LevelH4 {
             @doc value "is the typography level of the displayed content."
@@ -926,7 +934,7 @@ NodeConfig union on variant {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay    telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         states            StateBinding[] = [] {

@@ -11,9 +11,11 @@ package cesium
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,20 +39,20 @@ import (
 // error that wraps ErrSamplesDropped with their count. With no such key, Handoff moves
 // nothing and returns nil.
 //
-// to claims each moved key from its start, from the end of the last commit of the key
+// to claims each moved key from its start, after the newest stored sample of the key
 // when that is later, or from its first write when it opened with no start. A to that
 // writes data without its clock places its next sample after the last stored sample of
 // a moved key when it would place it at or before that sample. A write of a moved key
 // on from fails as a write of a key that another writer claims. Handoff waits for a
-// time range delete of a moved key, and fails as an open of to does when its start lies
-// in other stored data of the key.
+// time range delete of a moved key, and never fails for stored data: each commit of to
+// checks it.
 //
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
 // the keys. Handoff fails with a validation error when one of the writers does not
 // write on clock or stores no samples, and with an error that wraps
-// errors.ErrUnsupported when a group of either
-// writer on clock has TimeOf. It moves nothing on an error, and closes neither writer.
+// errors.ErrUnsupported when a group of either writer on clock has TimeOf. It moves
+// nothing on an error, and closes neither writer.
 // Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
 	ctx context.Context,
@@ -59,12 +61,6 @@ func (db *DB) Handoff(
 	keys ...ChannelKey,
 ) error {
 	db.guard.check()
-	if len(from.groups) == 0 || len(to.groups) == 0 {
-		return errors.Mark(errors.Wrap(
-			errors.ErrUnsupported,
-			"the old layout hands off no writer",
-		), ErrHandoffRefused)
-	}
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -74,16 +70,36 @@ func (db *DB) Handoff(
 			"a writer does not hand off to itself",
 		), ErrHandoffRefused)
 	}
-	old, next := from.group(clock), to.group(clock)
-	if old == nil || next == nil || old.unstored || next.unstored {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"a handoff of clock %d needs two writers that store samples on it",
-			clock,
-		)
+	return retryMove(ctx, from, to, func() (old, next *logWriter, err error) {
+		old, next = from.group(clock), to.group(clock)
+		if old == nil || next == nil || old.unstored || next.unstored {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"a handoff of clock %d needs two writers that store samples on it",
+				clock,
+			)
+		}
+		return old, next, handoff(ctx, from, to, old, next, keys)
+	})
+}
+
+// retryMove calls move with the locks of both writers held, until it does not fail with
+// a flightError or an error that wraps state.ErrStampsNotDurable. move returns the
+// group of from and the group of to that it moves keys between. It chooses them at each
+// call, since a pause can move a key to another group while no call holds the locks.
+// Between the calls, retryMove waits for the sync or the stamps that the error names,
+// with both locks free.
+func retryMove(
+	ctx context.Context,
+	from, to *Writer,
+	move func() (old, next *logWriter, err error),
+) error {
+	locked := func() (*logWriter, *logWriter, error) {
+		defer lockBoth(from, to)()
+		return move()
 	}
 	for {
-		err := handoff(ctx, from, to, old, next, keys)
+		old, next, err := locked()
 		if f, ok := errors.AsType[flightError](err); ok {
 			select {
 			case <-f.done:
@@ -119,14 +135,6 @@ func handoff(
 	old, next *logWriter,
 	keys []ChannelKey,
 ) error {
-	first, second := from, to
-	if second.order < first.order {
-		first, second = second, first
-	}
-	first.lock.Lock()
-	defer first.lock.Unlock()
-	second.lock.Lock()
-	defer second.lock.Unlock()
 	if err := to.check(); err != nil {
 		return err
 	}
@@ -137,6 +145,14 @@ func handoff(
 		return refuse(err)
 	}
 	moved, whole := old.movable(next, keys)
+	// A pause move keeps a key of from on the clock, so no writer can be the gainer of
+	// the clock while from holds the segments that the move left.
+	if invariants.Enabled && whole && slices.ContainsFunc(
+		old.extra,
+		func(lk *logKey) bool { return lk.unclaimed != nil && lk.w != nil },
+	) {
+		panic("cesium: a handoff of a whole clock whose writer holds left segments")
+	}
 	if len(moved) == 0 {
 		return nil
 	}
@@ -170,6 +186,20 @@ func handoff(
 		"the writer of clock %d is bounded",
 		old.clock,
 	))
+}
+
+// lockBoth takes the locks of a and b in the order of their opens, and returns the
+// function that releases them.
+func lockBoth(a, b *Writer) func() {
+	if b.order < a.order {
+		a, b = b, a
+	}
+	a.lock.Lock()
+	b.lock.Lock()
+	return func() {
+		b.lock.Unlock()
+		a.lock.Unlock()
+	}
 }
 
 // syncMove makes durable the records that a move from old to next needs before it, as

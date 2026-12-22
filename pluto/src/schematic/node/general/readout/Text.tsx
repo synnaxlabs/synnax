@@ -7,17 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
 import { StringValue } from "@/vis/stringValue";
 
 /**
- * Text draws the latest sample of a string, JSON, or bytes channel on the canvas. It
- * fades at the width of the box.
+ * Text draws the latest sample of a string, JSON, or bytes channel in the middle of the
+ * box, on the canvas. Text wider than the box starts at the left and fades out.
  */
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
@@ -33,20 +35,23 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     },
   } = rest;
   const resolve = Color.useResolve();
+  const theme = Theming.use();
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale } = StringValue.use({
     aetherKey: nodeKey,
     box,
+    justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
     level,
-    color: resolve(textColor),
+    color: resolve(textColor) ?? theme.colors.gray.l11,
     stalenessTimeout,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <Frame
       {...rest}
       stale={stale}
-      width={inlineSize}
+      width={inlineSize ?? Primitive.DEFAULT_WIDTH}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       contentRef={ref}

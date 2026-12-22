@@ -13,6 +13,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <limits>
 #include <map>
@@ -22,6 +23,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "absl/log/log.h"
 
 #include "client/cpp/labjack/json.gen.h"
 #include "client/cpp/synnax.h"
@@ -33,6 +36,7 @@
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/errors/errors.h"
+#include "driver/labjack/device/restart.h"
 #include "driver/labjack/labjack.h"
 #include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
@@ -406,10 +410,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const std::optional<synnax::labjack::device::Key> device;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
-    /// @brief the indexes of the stored channels in the task, retrieved from the Core.
-    std::set<synnax::channel::Key> indexes;
-    /// @brief the stored channels in the task, which share one time group.
-    std::vector<synnax::channel::Key> stored;
     /// @brief the number of samples per channel to connect on each call to read.
     const std::size_t samples_per_chan;
     /// @brief the configurations for each channel in the task.
@@ -433,8 +433,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::BaseReadTaskConfig(std::move(other)),
         device(other.device),
         serial(std::move(other.serial)),
-        indexes(std::move(other.indexes)),
-        stored(std::move(other.stored)),
         samples_per_chan(other.samples_per_chan),
         channels(std::move(other.channels)),
         registers(std::move(other.registers)),
@@ -513,12 +511,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         size_t i = 0;
-        for (const auto &ch: sy_channels) {
+        for (const auto &ch: sy_channels)
             this->channels[i++]->ch = ch;
-            if (ch.is_virtual) continue;
-            this->stored.push_back(ch.key);
-            if (ch.index != 0) this->indexes.insert(ch.index);
-        }
         for (const auto &ch: this->channels)
             this->registers.push_back(ch->port);
         for (size_t j = 0; j < this->channels.size(); ++j) {
@@ -566,25 +560,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
-    /// @brief the number of time groups that the writer declares: one when the task
-    /// holds a stored channel, since one read times all of them, else none.
-    [[nodiscard]] size_t groups() const { return this->stored.empty() ? 0 : 1; }
-
-    /// @brief returns configuration for opening a writer to write data to Synnax.
-    /// The writer also opens on the index of each stored channel, in no group: the
-    /// Core then stores the time of the group under it.
+    /// @brief returns configuration for opening a writer to write data to Synnax. One
+    /// read times every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->channels.size() + this->indexes.size());
-        for (const auto &ch: this->channels)
-            keys.push_back(ch->ch.key);
-        keys.insert(keys.end(), this->indexes.begin(), this->indexes.end());
-        synnax::framer::WriterConfig cfg{
-            .channels = std::move(keys),
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
-        if (!this->stored.empty()) cfg.time_groups.push_back(this->stored);
-        return cfg;
+        return common::one_group_writer_config(
+            this->sy_channels(),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 
     /// @brief parses the configuration from the provided Synnax task.
@@ -686,6 +668,16 @@ const common::Warning DEFAULT_CALIBRATION_WARNING{
                    "may be inaccurate. Contact LabJack support.",
 };
 
+/// @brief the warning a source reports from a restart of the device until the task
+/// stops, while it has no other warning.
+const common::Warning DEVICE_RESTARTED_WARNING{
+    .message = "Device restarted",
+    .description = "The device restarted, for example after a power loss, and lost its "
+                   "channel settings. The Driver sent the settings again and dropped "
+                   "the samples read without them. Check the power supply and the "
+                   "cable of the device. Stop the task to clear this warning.",
+};
+
 /// @brief a source that polls the device with one request per sample, on a software
 /// clock. T7 tasks with thermocouples use it, because a T7 cannot stream its CJC
 /// sensors.
@@ -696,34 +688,101 @@ class UnarySource final : public common::Source {
     const std::shared_ptr<device::Manager> devs;
     /// @brief the device, or null while the source holds none.
     std::shared_ptr<device::Device> dev;
+    /// @brief paces the requests and times the readings of the device timer.
+    x::loop::HostClock clock;
     /// @brief regulates the rate of the requests.
     x::loop::Timer timer;
-    /// @brief the registers of each request.
+    /// @brief finds a restart that LJM hides: LJM reconnects by itself, and returns no
+    /// error when no request falls in the outage.
+    device::RestartDetector restarts;
+    /// @brief whether the device has the timer. Old firmware does not.
+    bool timer_readable = true;
+    /// @brief whether the device restarted since the task started.
+    bool restarted = false;
+    /// @brief the registers of each request: those of the config, then the device
+    /// timer. LJM can split a request into packets, so the timer comes last to show a
+    /// restart before any of them.
     std::vector<const char *> registers;
     /// @brief the values of one request, in the order of registers.
     std::vector<double> values;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
+
+    /// @brief records a reading of the device timer.
+    /// @param sent the steady time just before the request.
+    /// @returns true if the device restarted since the last reading.
+    bool check_restart(const double ticks, const hs_clock::time_point sent) {
+        if (!this->restarts.update({
+                .ticks = static_cast<std::uint32_t>(ticks),
+                .sent = sent,
+                .received = this->clock.steady(),
+            }))
+            return false;
+        LOG(WARNING) << "[labjack] device " << this->cfg.serial << " restarted";
+        this->restarted = true;
+        return true;
+    }
+
+    /// @brief reads the device timer, and finds out whether the device has it.
+    /// @returns an error unless the firmware or the LJM constants file is too old to
+    /// have the timer.
+    x::errors::Error read_timer(const device::Device &d) {
+        double ticks = 0;
+        const auto sent = this->clock.steady();
+        const auto err = d.e_read_name(device::TIMER_REGISTER, &ticks);
+        if (err && !err.matches(ljm::OLD_FIRMWARE) && !err.matches(ljm::INVALID_NAME))
+            return err;
+        if (err && this->timer_readable)
+            LOG(WARNING) << "[labjack] cannot detect restarts of device "
+                         << this->cfg.serial << ": " << err;
+        this->timer_readable = !err;
+        if (this->timer_readable) this->check_restart(ticks, sent);
+        return x::errors::NIL;
+    }
+
+    /// @brief returns warning, or the lasting warning of the device when it is empty.
+    [[nodiscard]] common::Warning or_device_warning(common::Warning warning) const {
+        if (!warning.empty()) return warning;
+        if (this->dev->calibration_invalid()) return DEFAULT_CALIBRATION_WARNING;
+        if (this->restarted) return DEVICE_RESTARTED_WARNING;
+        return {};
+    }
 
     /// @brief acquires the device and applies the channel settings. A device that lost
-    /// power also lost its settings, so every connect applies them.
+    /// power also lost its settings, so every connect applies them. The timer is read
+    /// first, so the next read finds a restart that comes after the settings.
     x::errors::Error connect() {
         auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
+        if (const auto timer_err = this->read_timer(*d)) return timer_err;
         if (const auto apply_err = this->cfg.apply(d)) return apply_err;
         this->dev = std::move(d);
-        this->timer = x::loop::Timer(this->cfg.sample_rate);
+        this->timer = this->clock.timer(this->cfg.sample_rate.period());
         return x::errors::NIL;
     }
 
 public:
-    UnarySource(const std::shared_ptr<device::Manager> &devs, ReadTaskConfig cfg):
-        cfg(std::move(cfg)), devs(devs), values(this->cfg.registers.size()) {
-        this->registers.reserve(this->cfg.registers.size());
+    UnarySource(
+        const std::shared_ptr<device::Manager> &devs,
+        ReadTaskConfig cfg,
+        x::loop::HostClock clock = {}
+    ):
+        cfg(std::move(cfg)),
+        devs(devs),
+        clock(std::move(clock)),
+        values(this->cfg.registers.size() + 1),
+        groups(this->cfg.writer().time_groups.size()) {
+        this->registers.reserve(this->values.size());
         for (const auto &reg: this->cfg.registers)
             this->registers.push_back(reg.c_str());
+        this->registers.push_back(device::TIMER_REGISTER);
     }
 
     /// @brief claims the device and applies the channel settings.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->restarts.reset();
+        this->restarted = false;
         return this->connect();
     }
 
@@ -737,7 +796,8 @@ public:
     }
 
     /// @brief reads samples_per_chan samples. After a temporary error, the source
-    /// releases the device, and the next read claims it again.
+    /// releases the device, and the next read claims it again. After a restart of the
+    /// device, the source drops the samples and applies the channel settings again.
     common::ReadResult
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
@@ -747,7 +807,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.groups(),
+            this->groups,
             this->cfg.samples_per_chan
         );
         for (auto &s: *fr.series)
@@ -757,10 +817,11 @@ public:
                 t.series.clear();
         for (size_t i = 0; i < this->cfg.samples_per_chan && breaker.running(); ++i) {
             if (!this->timer.wait(breaker).second) res.warning = common::SKEW_WARNING;
+            const auto sent = this->clock.steady();
             const auto start = x::telem::Timestamp::now();
             int err_addr = 0;
             if (res.error = this->dev->e_read_names(
-                    this->registers.size(),
+                    this->registers.size() - (this->timer_readable ? 0 : 1),
                     this->registers.data(),
                     this->values.data(),
                     &err_addr
@@ -772,6 +833,16 @@ public:
                 return res;
             }
             const auto end = x::telem::Timestamp::now();
+            if (this->timer_readable &&
+                this->check_restart(this->values.back(), sent)) {
+                fr.clear();
+                res.error = this->cfg.apply(this->dev);
+                if (!res.error)
+                    res.warning = this->or_device_warning(res.warning);
+                else if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
+                    this->dev.reset();
+                return res;
+            }
             if (res.error = this->cfg.convert_thermocouples(
                     *this->dev,
                     this->values.data(),
@@ -787,8 +858,7 @@ public:
                 for (auto &t: *fr.times)
                     t.series.write(x::telem::Timestamp(end - (end - start) / 2));
         }
-        if (res.warning.empty() && this->dev->calibration_invalid())
-            res.warning = DEFAULT_CALIBRATION_WARNING;
+        res.warning = this->or_device_warning(res.warning);
         if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
@@ -816,6 +886,9 @@ class StreamSource final : public common::Source {
     std::vector<double> channel_grouped_buf;
     /// @brief the indices of the scans that the last read kept.
     std::vector<size_t> kept_scans;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
 
     /// @brief moves the scans that LJM filled with LJM_DUMMY_VALUE out of
     /// interleaved_buf, keeping the order of the rest. The device skips scans when its
@@ -933,7 +1006,8 @@ public:
             )
         ),
         interleaved_buf(this->cfg.samples_per_chan * this->cfg.registers.size()),
-        channel_grouped_buf(this->cfg.samples_per_chan * this->cfg.channels.size()) {
+        channel_grouped_buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
+        groups(this->cfg.writer().time_groups.size()) {
         this->kept_scans.reserve(this->cfg.samples_per_chan);
     }
 
@@ -977,7 +1051,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.groups(),
+            this->groups,
             this->cfg.samples_per_chan
         );
         const auto start = this->sample_clock.wait(breaker);

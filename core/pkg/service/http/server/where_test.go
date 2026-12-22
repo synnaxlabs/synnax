@@ -10,58 +10,39 @@
 package server_test
 
 import (
-	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/gorp"
+	"context"
+
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Where", Ordered, func() {
-	var (
-		v       vectors.Vectors[server.Server, server.Where]
-		whereDB *gorp.DB
-		svc     *server.Service
-	)
-	v = MustSucceed(vectors.Read[server.Server, server.Where]("http_servers"))
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		env := racktestutil.OpenServices(ctx)
-		whereDB = env.DB
+var _ = racktestutil.DescribeWhere(
+	"http_servers",
+	server.MatchWhere,
+	"name",
+	func(d server.Server) rack.Key { return d.Rack },
+	func(ctx context.Context, env *racktestutil.Services) func() server.Retrieve {
 		secrets := secrettestutil.OpenService(
 			ctx,
-			whereDB,
+			env.DB,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
-			DB:     whereDB,
+		svc := MustOpen(server.OpenService(ctx, server.ServiceConfig{
+			DB:     env.DB,
 			Status: env.Status,
 			Secret: secrets,
 			Certificate: openCertificates(
 				ctx,
-				whereDB,
+				env.DB,
 				secrets,
 				env.Status,
 				env.Rack.EmbeddedKey,
 			),
 		}))
-		env.CreateRacks(ctx, vectors.Distinct(v, func(d server.Server) rack.Key {
-			return d.Rack
-		})...)
-		vectors.Create(ctx, whereDB, v)
-	})
-
-	vectors.DescribeCases(
-		v,
-		server.MatchWhere,
-		func() server.Retrieve { return svc.NewRetrieve() },
-		func() gorp.Snapshot { return whereDB },
-	)
-
-	vectors.ItRejectsInvalidLines(server.MatchWhere, "name")
-})
+		return svc.NewRetrieve
+	},
+)

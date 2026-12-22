@@ -341,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+std::vector<stl::channels::Truncation> State::take_truncations() {
+    return this->channel->take_truncations();
+}
+
 void State::set_reserved(const x::telem::Timestamp last) {
     this->channel->set_reserved(last);
 }
@@ -517,6 +521,8 @@ std::pair<Series, bool> Node::consume_input(const size_t i) {
     this->accumulated[i].time = src.time;
     this->accumulated[i].last_rev = src.rev;
     this->accumulated[i].consumed = true;
+    this->aligned_data[i] = src.data;
+    this->aligned_time[i] = src.time;
     return {src.data, true};
 }
 

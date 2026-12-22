@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -170,7 +171,6 @@ var _ = Describe("Switch at open", func() {
 		db := openDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithPartSize(partSize),
 			cesium.WithInstrumentation(ins),
 		)
@@ -277,6 +277,7 @@ func writePair(
 		Channels: keys,
 		Clock:    1,
 		Start:    stamps[0],
+		Types:    testutil.Types(withIndex(1, 2, telem.Int32T)...),
 	}))
 	for c := 0; c < len(stamps); c += 5 {
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

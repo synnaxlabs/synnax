@@ -480,6 +480,7 @@ class DeviceSetClient final : public synnax::status::SetClient {
     bool held = false;
     std::deque<x::errors::Error> failures;
     std::vector<synnax::status::Status<x::json::json>> written;
+    std::vector<int> sizes;
 
 public:
     std::atomic<bool> holding = false;
@@ -492,6 +493,7 @@ public:
         const freighter::SendOptions &
     ) override {
         std::unique_lock lock{this->mu};
+        this->sizes.push_back(req.statuses_size());
         for (const auto &pb: req.statuses()) {
             auto [status, err] = synnax::status::Status<x::json::json>::from_proto(pb);
             if (err) return {{}, err};
@@ -532,6 +534,12 @@ public:
     std::vector<synnax::status::Status<x::json::json>> sent() {
         std::lock_guard lock{this->mu};
         return this->written;
+    }
+
+    /// @returns the number of statuses of each request, in order.
+    std::vector<int> requests() {
+        std::lock_guard lock{this->mu};
+        return this->sizes;
     }
 };
 
@@ -650,6 +658,107 @@ TEST_F(DeviceStatusCacheTest, FlushWritesOnlyNewStatuses) {
     ASSERT_EQ(sent.size(), 3);
     EXPECT_EQ(sent[2].owner, (synnax::resource::ID{.type = PORT_TYPE, .key = "a"}));
     EXPECT_EQ(sent[2].message, "Failed to reach device");
+}
+
+/// @returns a status of the device with key, with message, set at time.
+synnax::status::Status<x::json::json> device_status(
+    const std::string &key,
+    const std::string &message,
+    const x::telem::Timestamp time
+) {
+    auto status = device_status(key, message);
+    status.time = time;
+    return status;
+}
+
+/// @brief it should write each status of another text that came between two flushes,
+/// in order, each with its own time and in a call of its own, so that a short state
+/// of a device reaches the Core.
+TEST_F(DeviceStatusCacheTest, FlushWritesEachTextSinceLastFlush) {
+    const auto start = x::telem::Timestamp::now();
+    this->cache->set(device_status("a", "Device connected", start));
+    ASSERT_NIL(this->cache->flush());
+    this->cache->set(
+        device_status("a", "Failed to reach device", start + x::telem::MILLISECOND)
+    );
+    this->cache->set(
+        device_status("a", "Failed to reach device", start + 2 * x::telem::MILLISECOND)
+    );
+    this->cache->set(
+        device_status("a", "Device connected", start + 3 * x::telem::MILLISECOND)
+    );
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->flush());
+    std::vector<std::pair<std::string, x::telem::Timestamp>> got;
+    for (const auto &status: this->transport->sent())
+        got.emplace_back(status.message, status.time);
+    EXPECT_EQ(
+        got,
+        (std::vector<std::pair<std::string, x::telem::Timestamp>>{
+            {"Device connected", start},
+            {"Failed to reach device", start + 2 * x::telem::MILLISECOND},
+            {"Device connected", start + 3 * x::telem::MILLISECOND},
+        })
+    );
+    EXPECT_EQ(this->transport->requests(), (std::vector{1, 1, 1}));
+}
+
+/// @brief it should write a failed status, and the statuses of its device after it,
+/// on the next flush.
+TEST_F(DeviceStatusCacheTest, FlushWritesFailedEarlierStatusesAgain) {
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    this->cache->set(device_status("a", "Failed to reach device"));
+    this->cache->set(device_status("a", "Device connected"));
+    this->transport->fail(freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->flush());
+    std::vector<std::string> messages;
+    for (const auto &status: this->transport->sent())
+        messages.push_back(status.message);
+    EXPECT_EQ(
+        messages,
+        (std::vector<std::string>{
+            "Device connected",
+            "Failed to reach device",
+            "Failed to reach device",
+            "Device connected",
+        })
+    );
+}
+
+/// @brief it should keep the statuses of a device when it cannot read the devices.
+TEST_F(DeviceStatusCacheTest, FailedDeviceReadKeepsEarlierStatuses) {
+    this->cache->set(device_status("a", "Device connected"));
+    this->cache->set(device_status("a", "Failed to reach device"));
+    this->devices->fail(freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    std::vector<std::string> messages;
+    for (const auto &status: this->transport->sent())
+        messages.push_back(status.message);
+    EXPECT_EQ(
+        messages,
+        (std::vector<std::string>{
+            "Device connected",
+            "Failed to reach device",
+            "Device connected",
+        })
+    );
+}
+
+/// @brief it should write at most nine statuses of a device in one flush, the latest
+/// last.
+TEST_F(DeviceStatusCacheTest, FlushWritesNoMoreThanNineStatusesOfDevice) {
+    for (int i = 0; i < 20; i++)
+        this->cache->set(device_status("a", "Change " + std::to_string(i)));
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 9);
+    EXPECT_EQ(sent.front().message, "Change 11");
+    EXPECT_EQ(sent.back().message, "Change 19");
 }
 
 /// @brief it should not call the Core on a flush with no new status.

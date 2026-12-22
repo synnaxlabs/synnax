@@ -169,6 +169,18 @@ public:
     /// @param series the timestamps of the samples of the group in the frame.
     void emplace_time(std::uint32_t group, Series &&series);
 
+    /// @brief returns the time whose GroupTime::group equals group, or null when the
+    /// frame holds no time for the group.
+    /// @param group the position of the group in the time groups of the writer. It is
+    /// a key into times, not an index.
+    [[nodiscard]] const Series *time(std::uint32_t group) const;
+
+    /// @brief returns the time whose GroupTime::group equals group, or null when the
+    /// frame holds no time for the group.
+    /// @param group the position of the group in the time groups of the writer. It is
+    /// a key into times, not an index.
+    [[nodiscard]] Series *time(std::uint32_t group);
+
     /// @brief returns true if the frame has no series.
     [[nodiscard]] bool empty() const;
 

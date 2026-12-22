@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -142,7 +143,7 @@ public:
         transport::Clock now = std::chrono::steady_clock::now;
     };
 
-    /// @brief starts the receive loop, which opens the port of bus.
+    /// @brief creates the session of bus. Its receive loop starts with start.
     /// @param claim holds the interface of bus for the session until it is destroyed.
     /// @param report sets the status of bus. The receive loop calls it.
     Session(
@@ -231,14 +232,16 @@ private:
     synnax::can::bus::Status status;
     Reporter reporter;
 
-    /// @brief loop runs the receive loop. It is the last member, so it starts after the
-    /// others.
     std::thread loop;
 
+    /// @brief starts the receive loop, which opens the port with the filters of the
+    /// subscriptions.
+    void start();
     /// @brief reads the port and gives its frames to the subscriptions until the
     /// session stops.
     void run();
-    /// @brief opens the port and sets its filters once the backoff passes.
+    /// @brief opens the port with the filters of the subscriptions once the backoff
+    /// passes.
     void reopen();
     /// @brief sets the filters of the port and the selectors of the joiner when the
     /// subscriptions changed.
@@ -257,11 +260,9 @@ private:
     void refresh(ErrorState state);
     /// @brief sets the status of the bus to next, and keeps the counts of the session.
     void describe(synnax::can::bus::Status next);
-    /// @brief closes the open port after it failed with err.
+    /// @brief closes the port if it is open, records err as its error, and schedules
+    /// the next open.
     void fail(const x::errors::Error &err);
-    /// @brief records err as the error of the closed port, and schedules the next
-    /// open.
-    void failed(const x::errors::Error &err);
     /// @returns the union of the selectors of the subscriptions, and the value of
     /// changes that it holds. Requires mu.
     [[nodiscard]] std::pair<std::vector<Selector>, std::uint64_t> selectors() const;
@@ -297,6 +298,16 @@ class Sessions {
     std::mutex mu;
     std::unordered_map<std::string, Entry> entries;
 
+    /// @returns the session of bus, or a new one whose receive loop has not started,
+    /// and true when it is new. The errors are those of acquire.
+    std::tuple<std::shared_ptr<Session>, bool, x::errors::Error>
+    find(const synnax::can::bus::Bus &bus, const Report &report);
+
+    /// @brief starts the receive loop of session when it is new, and waits for the
+    /// first open of its port.
+    /// @returns the error of an open that reopening cannot fix.
+    static x::errors::Error ready(Session &session, bool created);
+
 public:
     /// @param cfg how each session opens and reopens its port.
     explicit Sessions(Session::Config cfg);
@@ -312,5 +323,18 @@ public:
     /// fix.
     std::pair<std::shared_ptr<Session>, x::errors::Error>
     acquire(const synnax::can::bus::Bus &bus, const Report &report);
+
+    /// @brief subscribes to the messages of bus that one of selectors selects, as
+    /// acquire and Session::subscribe do. A new session opens its port with their
+    /// filters, so the subscription gets each frame from the moment that the port
+    /// joins the bus.
+    /// @param capacity the most messages that the queue of the subscription holds.
+    /// @returns the errors of acquire.
+    std::pair<std::unique_ptr<Subscription>, x::errors::Error> subscribe(
+        const synnax::can::bus::Bus &bus,
+        const Report &report,
+        std::vector<Selector> selectors,
+        std::size_t capacity = QUEUE_SIZE
+    );
 };
 }

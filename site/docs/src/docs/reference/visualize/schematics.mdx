@@ -110,7 +110,7 @@ schematic. Each channel adds a symbol that shows it:
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
 
-Index channels and `uuid` channels add no symbol. Each symbol takes the name of its
+Index, `uuid`, and `video` channels add no symbol. Each symbol takes the name of its
 channel, and a pair takes `<name>`. The first symbol goes with its top left corner at
 the pointer, and the others go below it in a column. The new symbols are selected, the
 schematic gets the keyboard focus, and one undo removes them all.
@@ -203,8 +203,9 @@ schematic. Click it again to show them.
 
 A valve with a state channel shows its state, such as **Open** or **Closed**, in a box
 beside it. A pump or a compressor with a **Rate** channel shows the rate. To move the
-box to another side, turn on editing, select the symbol, and drag the box. To hide it,
-turn off **Show readout** on the **Telemetry** tab.
+box to another side, turn on editing, select the symbol, and drag the box. **Show
+readout** on the **Telemetry** tab shows or hides the box. A switch, a light, or an
+on/off pump hides its box until you show it there.
 
 To command the valve, turn off editing and click the valve. To take and release control,
 and to see what each symbol writes, see [manual control](/reference/control/manual).
@@ -243,7 +244,7 @@ setting that a selected item has:
   color of a valve or the stroke of a line. **Stroke**, **Fill**, and **Text** show for
   items where they are a second color, such as the fill of a tank. The **Selection**
   swatches list each color in use. Change a swatch to recolor every item that uses it.
-  **Symbol size** and **Line style** are also on this tab.
+  **Valve**, **Symbol size**, **Pipe ends**, and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
 - **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
 - **Control** -> the control chip.
@@ -377,11 +378,11 @@ not replace copied symbols.
 2. In the header of the component toolbar, click **Change** next to the symbol name.
 3. On the **Symbols** tab, click the new symbol.
 
-The new symbol keeps its name, the colors that it accepts, and its channels. A **Value**
-that changes to a valve shows the same channel, and a **Setpoint** that changes to a
-valve also keeps its command channel. A symbol that still has the default name of the
-old symbol takes the default name of the new one. One undo reverses the change for the
-whole selection. To stop without a change, click **Cancel**.
+The new symbol keeps its name, the colors that it accepts, and its channels. A
+**Readout** that changes to a valve shows the same channel, and a **Setpoint** that
+changes to a valve also keeps its command channel. A symbol that still has the default
+name of the old symbol takes the default name of the new one. One undo reverses the
+change for the whole selection. To stop without a change, click **Cancel**.
 
 You cannot change a group. You can change a locked symbol.
 
@@ -461,6 +462,14 @@ A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motio
 off. **Orientation** sets the direction of the symbol. For a normally open solenoid
 valve, add the **Normally open solenoid** symbol from the **Valves** group.
 
+A gate, ball, globe, butterfly, plug, diaphragm, needle, angled, three way, or three way
+ball valve also has a **Valve** section, where **Body** and **Actuator** change the type
+of the valve. **Pipe ends** under **Appearance** sets how pipes join the symbol:
+**Plain**, **Welded**, **Flanged**, **Socket weld**, **Tri clamp**, **Grooved**, or
+**Compression**. **Schematic default** uses the pipe ends of the schematic. To set them,
+clear the selection: the **Properties** tab then shows **Pipe ends** for the whole
+schematic. A symbol with fixed ends has no **Pipe ends** field.
+
 ### Label tab
 
 Each symbol, line, and group has one name. The label draws it, and the **Layers** panel
@@ -505,16 +514,18 @@ A valve, pump, switch, light, or custom symbol reads each of its states from a
 has an **Enumeration** that names and colors its values, and a **Default**, the value
 that the symbol shows before data arrives. A state that no command writes, such as the
 state of a light, also has a **Threshold**. A value from its start up to, but not
-including, its end reads as 1, and any other value as 0. **Reset** gives the fields of a
-state the values of its symbol. The channels that commands write are on the
-[Control tab](#control-tab). See the
+including, its end reads as 1, and any other value as 0. When you pick an enumeration
+with values other than 0 and 1, the state reads each value as its own entry and has no
+**Threshold**. **Reset** gives the fields of a state the values of its symbol. The
+channels that commands write are on the [Control tab](#control-tab). See the
 [node properties](/reference/visualize/custom-symbols#node-properties) of a custom
 symbol.
 
-Valves, and pumps and compressors with a **Rate**, also have a **Readout** section.
-**Show readout** shows the box with the state or the rate. For a rate, **Units**,
-**Precision**, and **Notation** set how the number shows. With no units, a rate with a
-range of 0 to 100 shows `%`.
+A symbol with a state that has an enumeration, and a pump or compressor with a **Rate**
+channel, also has a **Readout** section. **Show readout** shows the box with the state
+or the rate. It is on by default for the state of a valve and for a rate, and off for
+every other symbol. For a rate, **Units**, **Precision**, and **Notation** set how the
+number shows. With no units, a rate with a range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol
@@ -582,15 +593,17 @@ each with a name, a value, and a color, then click **Create**. Two entries canno
 the same value. To change an enumeration, right-click it in the list and click **Edit**.
 The editor tells how many schematics the change affects.
 
-A readout shows the name and the color of the entry that matches the value of its
-channel. The value must match exactly. When no entry matches, it shows the number and an
-unknown indicator. Its box is as wide as the longest name, so it keeps its size when the
-value changes. A select with no enumeration lists no options.
+A readout shows the name of the entry that matches the value of its channel, and the
+color of the entry in a strip under the box. An entry with no color leaves the strip
+empty. The value must match exactly. When no entry matches, the readout shows the number
+and an unknown indicator. Its box is as wide as the longest name, so it keeps its size
+when the value changes. A select with no enumeration lists no options.
 
 ### Redline tab
 
-A readout of a number can change its background color when the value passes a threshold.
-A readout that shows text or names has no redline. See
+A readout of a number can show its limits in a strip under the box. The strip takes the
+color of the band that the value is in. The number and the box keep their own colors. A
+readout that shows text or names has no redline. See
 [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings

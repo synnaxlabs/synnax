@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -49,20 +50,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		autoCommit bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		chs := make(channel.Keys, len(keys))
-		for i, k := range keys {
-			chs[i] = channel.Key(k)
-		}
-		return MustSucceed(db.svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: name, Name: name},
-			Keys:                     chs,
-			Start:                    start,
-			Mode:                     mode,
-			Authorities:              []control.Authority{control.AuthorityAbsolute},
-			EnableAutoCommit:         new(autoCommit),
-			AutoIndexPersistInterval: telem.Hour,
-			Sync:                     new(true),
-		}))
+		return db.openSession(
+			ctx,
+			name,
+			mode,
+			keys,
+			start,
+			autoCommit,
+			control.AuthorityAbsolute,
+		)
 	}
 	// open opens a session of name that persists and streams.
 	open := func(
@@ -197,7 +193,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			held = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			for _, seconds := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
 				clock := open(
@@ -433,7 +429,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			data2 = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 		})
 		// openAt opens a session of name in mode on keys from start, at auth.
@@ -447,20 +443,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			autoCommit bool,
 		) *writer.Writer {
 			GinkgoHelper()
-			chs := make(channel.Keys, len(keys))
-			for i, k := range keys {
-				chs[i] = channel.Key(k)
-			}
-			return MustSucceed(db.svc.Open(ctx, writer.Config{
-				ControlSubject:           control.Subject{Key: name, Name: name},
-				Keys:                     chs,
-				Start:                    start,
-				Mode:                     mode,
-				Authorities:              []control.Authority{auth},
-				EnableAutoCommit:         new(autoCommit),
-				AutoIndexPersistInterval: telem.Hour,
-				Sync:                     new(true),
-			}))
+			return db.openSession(ctx, name, mode, keys, start, autoCommit, auth)
 		}
 		openClock := func(ctx context.Context, auth control.Authority) *writer.Writer {
 			GinkgoHelper()
@@ -566,9 +549,21 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				db = mustOpenLogDBOnFS(ctx, openFS())
 				Expect(db.CreateChannel(
 					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+					cesiumtestutil.Channel{
+						Key:      data2,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
 				)).To(Succeed())
 				withData2 := func(fr frame.Frame, v ...int64) frame.Frame {
 					return fr.Append(channel.Key(data2), telem.NewSeriesV(v...))
@@ -827,8 +822,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			db = mustOpenLogDBOnFS(ctx, tsFS)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
 			leader := openAt(
@@ -905,12 +904,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Describe("At the file size cap", func() {
 			var text cesium.ChannelKey
 			BeforeEach(func(ctx SpecContext) {
-				db = openTestDB(
-					ctx,
-					fs.NewMem(),
-					true,
-					cesium.WithFileSizeCap(32),
-				)
+				db = openTestDB(ctx, fs.NewMem(), cesium.WithFileSizeCap(32))
 				idx, text = db.createIndexed(ctx, telem.StringT)
 			})
 

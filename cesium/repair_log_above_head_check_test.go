@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -78,7 +79,6 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 			ctx,
 			"",
 			cesium.WithFS(gate),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithClock(clock),
 			heldIdentity(gate),
@@ -86,11 +86,10 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		commit := func(sec int) {
 			GinkgoHelper()
 			at := telem.TimeStamp(sec) * telem.SecondTS
@@ -98,6 +97,7 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 				Channels: keys,
 				Clock:    idx,
 				Start:    at,
+				Types:    types,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesV(at),
@@ -150,7 +150,6 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 
 		opts := []cesium.Option{
 			cesium.WithFS(image),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			heldIdentity(image),
 		}
