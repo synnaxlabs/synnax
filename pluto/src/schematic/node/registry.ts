@@ -21,6 +21,7 @@ import {
   PARTS,
 } from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
+import { Handle } from "@/schematic/node/common/handle";
 import { Places } from "@/schematic/node/common/places";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -402,6 +403,48 @@ export const showsReadout = (
 ): boolean => {
   const state = readoutStateOf(config, specOf);
   return state != null && readoutShown(state, config.readout);
+};
+
+const bindsReadout = (config: schematic.SymbolNodeConfig, specOf: SpecOf): boolean => {
+  const key = readoutStateOf(config, specOf)?.key;
+  const source = config.states.find((b) => b.key === key)?.source;
+  return source?.type === "channel" && source.key != null;
+};
+
+// These draw their text as their face, so no label sits around them.
+const FACES: ReadonlySet<Variant> = new Set([
+  "button",
+  "off_page_reference",
+  "text_box",
+]);
+
+/**
+ * @returns the items that the node draws around its symbol, in their start order. An
+ * item that hides, or that has no channel to show, is left out.
+ */
+export const itemsOf = (
+  config: LabeledNodeConfig,
+  specOf: SpecOf,
+): Places.Placeable[] => {
+  const items: Places.Placeable[] = [];
+  if (!FACES.has(config.variant) && !config.label.hidden)
+    items.push({ itemKey: "label", location: labelStart(config) });
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, specOf) &&
+    bindsReadout(config, specOf)
+  )
+    items.push({
+      itemKey: "readout",
+      location: Handle.smart("bottom", config.orientation),
+    });
+  if ("control" in config && config.control != null) {
+    const { hidden, chipHidden, indicatorHidden } = config.control;
+    const shown = !hidden && !(chipHidden && indicatorHidden);
+    if (shown && commandChannelsOf(config).some((key) => key !== 0))
+      items.push({ itemKey: "control", location: "bottom" });
+  }
+  return items;
 };
 
 /**

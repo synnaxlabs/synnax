@@ -292,6 +292,140 @@ describe("Places", () => {
     });
   });
 
+  describe("write", () => {
+    const dropped = (
+      frame: Places.Frame,
+      side: location.Outer,
+      layout: Partial<Pick<Places.Side, "direction" | "align">> = {},
+    ): Places.Side => ({
+      ...arrange({}, frame)[side],
+      ...layout,
+      items: [READOUT, LABEL].map((item) => ({ item, nudge: { x: 7, y: -3 } })),
+    });
+
+    it("should draw each side as it was given, however the body turns", () => {
+      for (const frame of FRAMES)
+        for (const side of location.OUTER_LOCATIONS)
+          for (const direction of ["x", "y"] as const)
+            for (const align of ["start", "center", "end"] as const) {
+              const given = dropped(frame, side, { direction, align });
+              const drawn = arrange(Places.write(EMPTY, frame, [given]), frame)[side];
+              // The control chip that nobody moved can start on the same side.
+              const items = drawn.items.filter(({ item }) =>
+                given.items.some((i) => i.item === item),
+              );
+              expect({ ...drawn, items }).toEqual(given);
+            }
+    });
+
+    it("should store no layout for a side that draws as it starts", () => {
+      const side = arrange({}).top;
+      expect(Places.write(EMPTY, Places.UPRIGHT, [side])).toEqual(
+        placesOf({ items: [{ item: "label", side: "top" }] }),
+      );
+    });
+
+    it("should drop the layout of a side that loses its last item", () => {
+      const places = placesOf({
+        items: [{ item: "label", side: "right" }],
+        sides: [{ side: "right", direction: "y", align: "end" }],
+      });
+      const empty = { ...arrange({}).right, items: [] };
+      expect(Places.write(places, Places.UPRIGHT, [empty]).sides).toEqual([]);
+    });
+
+    it("should keep a hidden item after the item that it followed", () => {
+      const places = placesOf({
+        items: [
+          { item: "label", side: "top" },
+          { item: "readout", side: "top" },
+          { item: "control", side: "top" },
+        ],
+      });
+      const shown = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, false).top;
+      const { items } = Places.write(places, Places.UPRIGHT, [
+        { ...shown, items: shown.items.toReversed() },
+      ]);
+      expect(items.map((i) => i.item)).toEqual(["control", "label", "readout"]);
+    });
+
+    it("should keep a hidden item in its order when the item before it leaves", () => {
+      const places = placesOf({
+        items: [
+          { item: "control", side: "top" },
+          { item: "label", side: "top" },
+          { item: "readout", side: "top" },
+        ],
+      });
+      const sides = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, false);
+      const to = { ...sides.left, items: [{ item: LABEL, nudge: xy.ZERO }] };
+      const { items } = Places.drop(places, Places.UPRIGHT, sides, "label", to);
+      expect(items.map((i) => `${i.item} ${i.side}`)).toEqual([
+        "control top",
+        "readout top",
+        "label left",
+      ]);
+    });
+
+    it("should store no item that is fixed", () => {
+      const side = {
+        ...arrange({}).bottom,
+        items: [{ item: DELETED, nudge: xy.ZERO }],
+      };
+      expect(Places.write(EMPTY, Places.UPRIGHT, [side]).items).toEqual([]);
+    });
+  });
+
+  describe("drop", () => {
+    const label = { item: LABEL, nudge: xy.ZERO };
+    const readout = { item: READOUT, nudge: xy.ZERO };
+
+    it("should store the items of the side that the item leaves and of its new side", () => {
+      const sides = arrange({});
+      const to: Places.Side = { ...sides.right, align: "end", items: [readout] };
+      expect(Places.drop(EMPTY, Places.UPRIGHT, sides, "readout", to)).toEqual(
+        placesOf({
+          items: [
+            { item: "control", side: "bottom" },
+            { item: "readout", side: "right" },
+          ],
+          sides: [{ side: "right", direction: "x", align: "end" }],
+        }),
+      );
+    });
+
+    it("should move no other item of a side laid out for another symbol", () => {
+      const places = placesOf({ items: [{ item: "readout", side: "right" }] });
+      const sides = arrange({ items: [{ item: "readout", side: "right" }] });
+      const to = { ...sides.bottom, items: [readout, label] };
+      const { items } = Places.drop(places, Places.UPRIGHT, sides, "label", to);
+      expect(items.map((i) => `${i.item} ${i.side}`)).toEqual([
+        "readout right",
+        "label bottom",
+        "control bottom",
+      ]);
+    });
+
+    it("should return the same places for an item that the sides do not show", () => {
+      const sides = Places.arrange([READOUT], EMPTY, Places.UPRIGHT, false);
+      const to = { ...sides.left, items: [label] };
+      expect(Places.drop(EMPTY, Places.UPRIGHT, sides, "label", to)).toBe(EMPTY);
+    });
+  });
+
+  describe("nudge", () => {
+    it("should add the offset to one item only", () => {
+      const side = arrange({
+        items: [
+          { item: "label", side: "right", nudge: { x: 1, y: 2 } },
+          { item: "readout", side: "right" },
+        ],
+      }).right;
+      const { items } = Places.nudge(side, "label", { x: 10, y: -5 });
+      expect(items.map((i) => i.nudge)).toEqual([{ x: 11, y: -3 }, xy.ZERO]);
+    });
+  });
+
   describe("reframe", () => {
     const places = placesOf({
       items: [

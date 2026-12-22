@@ -9,16 +9,14 @@
 
 import "@/schematic/node/common/grid/grid.css";
 
-import { schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
-import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { dimensions, location, xy } from "@synnaxlabs/x";
 import {
   type ControlLinePosition,
@@ -32,10 +30,9 @@ import {
   cloneElement,
   createContext,
   type CSSProperties,
-  type DragEvent,
   type FC,
-  Fragment,
   isValidElement,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
@@ -49,19 +46,26 @@ import { createPortal } from "react-dom";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import type { Custom } from "@/schematic/node/common/custom";
+import {
+  Hints,
+  ITEM_ATTRIBUTE,
+  usePlaceDrag,
+} from "@/schematic/node/common/grid/placeDrag";
 import { Places } from "@/schematic/node/common/places";
 import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
-type DraggableElement = ReactElement<{
+interface ElementProps {
   style?: CSSProperties;
-  draggable?: boolean;
-  onDragStart?: (e: DragEvent<HTMLElement>) => void;
-  onDragEnd?: (e: DragEvent<HTMLElement>) => void;
-}>;
+  className?: string;
+  [ITEM_ATTRIBUTE]?: string;
+  onPointerDown?: (e: PointerEvent<HTMLElement>) => void;
+}
+
+type ItemElement = ReactElement<ElementProps>;
 
 export interface ItemProps extends Places.Placeable {
-  children: DraggableElement;
+  children: ItemElement;
 }
 
 const TAG = Symbol.for("pluto.grid.item");
@@ -206,7 +210,6 @@ export const useInlineResize = (
   };
 };
 
-const HAUL_TYPE = "schematic_grid";
 export const DRAG_HANDLE_CLASS = CSS.B("drag-handle");
 
 const RESIZE_CONTROLS: {
@@ -234,32 +237,31 @@ const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
 const INSET_LEFT = CSS.variable("grid-inset-left");
 const FOOT = CSS.variable("grid-foot");
 
-// WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
-// static and editable forms. Only the node lays out again, not the whole diagram.
-const reflowNode = (nodeKey: string) => triggerReflow(Diagram.selectNode(nodeKey));
-
-/** Slot is where an item draws. */
-export interface Slot {
+/** SlotValue is where an item draws. */
+export interface SlotValue {
   /** side is the side of the screen that the item sits on. */
   side: location.Location;
   /** layout changes when the item can move without a change of size. */
   layout: string;
 }
 
-const SlotContext = createContext<Slot>({ side: "bottom", layout: "" });
+const SlotContext = createContext<SlotValue>({ side: "bottom", layout: "" });
 SlotContext.displayName = "Grid.SlotContext";
 
 /** useSlot returns where the item that holds the caller draws. */
-export const useSlot = (): Slot => use(SlotContext);
+export const useSlot = (): SlotValue => use(SlotContext);
 
 type Side = Places.Side<ItemProps>;
+
+type StartDrag = (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 
 interface SlotProps {
   side: Side;
   layout: string;
-  editable: boolean;
-  nodeKey: string;
-  onMove: (itemKey: string, side: location.Location) => void;
+  /** onDrag starts a drag of an item. Undefined while the items stay in place. */
+  onDrag?: StartDrag;
+  /** held is the key of the item that a person drags. */
+  held?: string;
   style?: CSSProperties;
 }
 
@@ -280,106 +282,81 @@ const flexOf = ({
 const nudgeStyle = (nudge: xy.XY): CSSProperties =>
   xy.equals(nudge, xy.ZERO) ? {} : { translate: `${nudge.x}px ${nudge.y}px` };
 
-interface SlotBoxProps extends Omit<Flex.BoxProps, "direction" | "align" | "justify"> {
-  side: Side;
-  layout: string;
+interface PlacedItemProps
+  extends xy.XY, Pick<ItemProps, "itemKey" | "fixed">, Pick<SlotProps, "onDrag"> {
+  children: ItemElement;
+  held: boolean;
 }
 
-const SlotBox = ({ side, layout, children, ...rest }: SlotBoxProps): ReactElement => (
-  <SlotContext value={{ side: side.side, layout }}>
-    <Flex.Box
-      direction={side.direction}
-      className={CSS.cls(
-        CSS.BE("grid", "item"),
-        CSS.loc(side.side),
-        Places.isLaidOut(side) && CSS.BEM("grid", "item", "laid-out"),
-        side.align !== "center" && CSS.BEM("grid", "item", side.align),
-      )}
-      gap="tiny"
-      {...flexOf(side)}
-      {...rest}
-    >
-      {children}
-    </Flex.Box>
-  </SlotContext>
-);
-
-const EditableSlot = ({ side, layout, nodeKey, onMove, style }: SlotProps) => {
-  const haulType = `${nodeKey}_${HAUL_TYPE}`;
-  const canDrop = Haul.canDropOfType(haulType);
-  const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
-    type: haulType,
-    canDrop,
-    onDrop: ({ items }) => items,
-    onDragOver: (props: Haul.OnDragOverProps) =>
-      props.items.forEach(({ key }) => onMove(String(key), side.side)),
-  });
-  const onDragStart = (event: DragEvent<HTMLElement>, itemKey: string) => {
-    startDrag({
-      event,
-      items: [{ key: itemKey, type: haulType }],
-      preview: <Haul.Copy of={event.currentTarget} />,
-      anchor: "grab",
-    });
+// PlacedItem keeps its element while its props stay the same, so a live value does not
+// draw the item again. The React Compiler skips a component with no JSX, so the
+// fragment stays.
+const PlacedItem = ({
+  x,
+  y,
+  itemKey,
+  fixed = false,
+  held,
+  onDrag,
+  children,
+}: PlacedItemProps): ReactElement => {
+  const props: ElementProps = {
+    style: { ...children.props.style, ...nudgeStyle({ x, y }) },
   };
-  return (
-    <SlotBox side={side} layout={layout} style={style} {...dropProps}>
-      {side.items.map(({ item: { children, itemKey, fixed }, nudge }) => (
-        <Fragment key={itemKey}>
-          {fixed === true
-            ? cloneElement(children, {
-                style: { ...children.props.style, cursor: "default" },
-              })
-            : cloneElement(children, {
-                draggable: true,
-                onDragStart: (e: DragEvent<HTMLElement>) => onDragStart(e, itemKey),
-                onDragEnd,
-                style: {
-                  ...children.props.style,
-                  ...nudgeStyle(nudge),
-                  cursor: "grab",
-                },
-              })}
-        </Fragment>
-      ))}
-    </SlotBox>
-  );
+  if (onDrag != null && !fixed) {
+    props.className = CSS.cls(
+      children.props.className,
+      CSS.BE("grid", "movable"),
+      Cursor.DRAG_CLASS,
+      "nodrag",
+      "nopan",
+      held && CSS.M("held"),
+    );
+    props[ITEM_ATTRIBUTE] = itemKey;
+    props.onPointerDown = (e) => onDrag(e, itemKey);
+  }
+  return <>{cloneElement(children, props)}</>;
 };
 
-interface NudgedProps extends xy.XY {
-  children: DraggableElement;
-}
-
-// Nudged keeps its element while the item and the nudge stay the same, so a live value
-// does not draw the item again. The React Compiler skips a component with no JSX, so
-// the fragment stays.
-const Nudged = ({ x, y, children }: NudgedProps): ReactElement => (
-  <>
-    {cloneElement(children, {
-      style: { ...children.props.style, ...nudgeStyle({ x, y }) },
-    })}
-  </>
-);
-
-const StaticSlot = ({ side, layout, style }: SlotProps) => {
+const Slot = ({
+  side,
+  layout,
+  onDrag,
+  held,
+  style,
+}: SlotProps): ReactElement | null => {
   if (side.items.length === 0) return null;
   return (
-    <SlotBox side={side} layout={layout} style={style}>
-      {side.items.map(({ item: { children, itemKey }, nudge }) => (
-        <Fragment key={itemKey}>
-          {xy.equals(nudge, xy.ZERO) ? (
-            children
-          ) : (
-            <Nudged {...nudge}>{children}</Nudged>
-          )}
-        </Fragment>
-      ))}
-    </SlotBox>
+    <SlotContext value={{ side: side.side, layout }}>
+      <Flex.Box
+        direction={side.direction}
+        className={CSS.cls(
+          CSS.BE("grid", "item"),
+          CSS.loc(side.side),
+          Places.isLaidOut(side) && CSS.BEM("grid", "item", "laid-out"),
+          side.align !== "center" && CSS.BEM("grid", "item", side.align),
+        )}
+        gap="tiny"
+        style={style}
+        {...flexOf(side)}
+      >
+        {side.items.map(({ item: { itemKey, fixed, children }, nudge }) => (
+          <PlacedItem
+            key={itemKey}
+            itemKey={itemKey}
+            fixed={fixed}
+            x={nudge.x}
+            y={nudge.y}
+            held={held === itemKey}
+            onDrag={onDrag}
+          >
+            {children}
+          </PlacedItem>
+        ))}
+      </Flex.Box>
+    </SlotContext>
   );
 };
-
-const Zone = (props: SlotProps) =>
-  props.editable ? <EditableSlot {...props} /> : <StaticSlot {...props} />;
 
 const SIDES: location.Outer[] = ["top", "bottom", "left", "right"];
 const NO_PLACES: schematic.Places = { items: [], sides: [] };
@@ -608,18 +585,7 @@ export const Grid: FC<GridProps> = ({
   const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
   const body = all.filter((child) => !placed.has(child));
   const frame = allowRotate ? { orientation, mirrored } : Places.UPRIGHT;
-  const sides = Places.arrange(items, places, frame, allowCenter);
-  const slots = Places.layoutKey(sides);
-  const handleMove = (itemKey: string, side: location.Location): void => {
-    const item = items.find((i) => i.itemKey === itemKey);
-    const kind = schematic.itemKindZ.safeParse(itemKey);
-    if (item == null || !kind.success) return;
-    if (!Places.canHold(itemKey, side, allowCenter)) return;
-    if (sides[side].items.some((i) => i.item === item)) return;
-    onPlacesChange?.({
-      places: Places.move(places, frame, kind.data, side, item.location),
-    });
-  };
+  const stored = Places.arrange(items, places, frame, allowCenter);
   const placement = place?.(1);
   const inset = placement?.inset;
   const bodyStyle: CSSProperties | undefined =
@@ -639,15 +605,25 @@ export const Grid: FC<GridProps> = ({
   const style = placement?.effects ? undefined : bodyStyle;
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
-  const layout = `${orientation}|${slots}|${insets}|${foot ?? 0}`;
+  const bodyLayout = `${orientation}|${insets}|${foot ?? 0}`;
+  const { sides, hints, held, startDrag } = usePlaceDrag({
+    nodeKey,
+    bodyRef,
+    items,
+    sides: stored,
+    places,
+    frame,
+    allowCenter,
+    inset,
+    foot,
+    onChange: (next) => onPlacesChange?.({ places: next }),
+  });
+  const slots = Places.layoutKey(sides);
+  // Lines keep their way around an item until it lands.
+  const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
-  const prevEditable = useRef(editable);
-  useLayoutEffect(() => {
-    if (editable === prevEditable.current) return;
-    prevEditable.current = editable;
-    reflowNode(nodeKey);
-  }, [editable, nodeKey]);
-  // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
+  // A lock makes a symbol not draggable, so its items stay in place, and its
+  // rotate and resize controls hide.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
@@ -668,16 +644,16 @@ export const Grid: FC<GridProps> = ({
   return (
     <>
       {[...SIDES, ...(allowCenter ? ["center" as const] : [])].map((side) => (
-        <Zone
+        <Slot
           key={side}
           side={sides[side]}
           layout={slots}
-          editable={editable}
-          nodeKey={nodeKey}
-          onMove={handleMove}
+          onDrag={editable && !locked && onPlacesChange != null ? startDrag : undefined}
+          held={held}
           style={style}
         />
       ))}
+      {hints != null && <Hints {...hints} />}
       {editable && !locked && allowRotate && (
         <Button.Button
           className={CSS.BE("grid", "rotate")}

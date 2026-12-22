@@ -52,6 +52,23 @@ const labelEl = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-symbol__label");
 
 describe("Label.Label as GridItem", () => {
+  it("should keep its own class and take the drag classes of the grid", () => {
+    const { container } = render(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div data-id={NODE_KEY}>
+            <Grid.Grid editable nodeKey={NODE_KEY} onPlacesChange={() => {}}>
+              <Label.Label {...props({ name: "OX-PT-01" })} />
+            </Grid.Grid>
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+    );
+    const el = labelEl(container);
+    expect(el?.classList).toContain("pluto-grid__movable");
+    expect(el?.classList).toContain("nodrag");
+  });
+
   describe("conditional rendering", () => {
     it("should draw the name of the node when the label has no text", () => {
       const { container } = render(

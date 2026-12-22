@@ -7,23 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Haul } from "@synnaxlabs/lyra/haul";
-import { dropHighlight, renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
-import { type location, xy } from "@synnaxlabs/x";
+import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
+import type { location } from "@synnaxlabs/x";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
-import {
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useState,
-} from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Grid } from "@/schematic/node/common/grid";
-
-const DRAG = { dataTransfer: new DataTransfer() };
 
 const NODE_KEY = "node-1";
 
@@ -39,30 +30,18 @@ const lockedNode = (key: string): Node => ({
   draggable: false,
 });
 
-// Wraps Grid in a ReactFlowProvider (the lock gate reads the node store) and a
-// Haul.Provider so drag-and-drop has a context, inside `data-id={nodeKey}` so
-// the node lookup that lays a node out again can resolve.
+// Wraps Grid in a ReactFlowProvider (the lock gate reads the node store), inside
+// `data-id={nodeKey}` as React Flow draws a node.
 const GridHost = ({ children, initialNodes, ...rest }: GridHostProps): ReactElement => (
   <ReactFlowProvider initialNodes={initialNodes}>
-    <Haul.Provider>
-      <div data-id={rest.nodeKey}>
-        <Grid.Grid {...rest}>{children}</Grid.Grid>
-      </div>
-    </Haul.Provider>
+    <div data-id={rest.nodeKey}>
+      <Grid.Grid {...rest}>{children}</Grid.Grid>
+    </div>
   </ReactFlowProvider>
 );
 
 const slot = (container: HTMLElement, loc: location.Location): HTMLElement | null =>
   container.querySelector(`.pluto-grid__item.lyra--location-${loc}`);
-
-// Returns the top slot of the grid inside the node with the key.
-const topSlotOf = (nodeKey: string): HTMLElement => {
-  const el = document.querySelector<HTMLElement>(
-    `[data-id="${nodeKey}"] .pluto-grid__item.lyra--location-top`,
-  );
-  if (el == null) throw new Error(`no top slot in ${nodeKey}`);
-  return el;
-};
 
 const dragHandle = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-drag-handle");
@@ -155,20 +134,6 @@ describe("Grid item tagging", () => {
 });
 
 describe("Grid slot layout", () => {
-  it("should render every edge slot in editable mode so they can act as drop targets", () => {
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <div>only body</div>
-      </GridHost>,
-    );
-    // EditableSlot does not bail when empty — each edge must exist as a drop
-    // target so an item dragged from elsewhere can land on it.
-    expect(slot(container, "top")).not.toBeNull();
-    expect(slot(container, "right")).not.toBeNull();
-    expect(slot(container, "bottom")).not.toBeNull();
-    expect(slot(container, "left")).not.toBeNull();
-  });
-
   it("should route each item into the slot that matches its location", () => {
     const { container } = render(
       <GridHost editable={false} nodeKey={NODE_KEY}>
@@ -192,25 +157,6 @@ describe("Grid slot layout", () => {
       slot(container, "bottom")?.querySelector('[data-testid="b"]'),
     ).not.toBeNull();
     expect(slot(container, "left")?.querySelector('[data-testid="l"]')).not.toBeNull();
-  });
-
-  it("should let an edit drag an item but not a fixed one", () => {
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="moved" location="bottom">
-          <div data-testid="moved">M</div>
-        </Grid.Item>
-        <Grid.Item itemKey="fixed" location="bottom" fixed>
-          <div data-testid="fixed">F</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    const moved = container.querySelector<HTMLElement>('[data-testid="moved"]');
-    const fixed = container.querySelector<HTMLElement>('[data-testid="fixed"]');
-    expect(moved?.getAttribute("draggable")).toBe("true");
-    expect(moved?.style.cursor).toBe("grab");
-    expect(fixed?.getAttribute("draggable")).toBeNull();
-    expect(fixed?.style.cursor).toBe("default");
   });
 
   it("should not render the center slot by default", () => {
@@ -333,251 +279,6 @@ describe("Grid rotate control", () => {
   );
 });
 
-describe("Grid editable transitions", () => {
-  // Renders Grid with an internal editable toggle so we can observe the
-  // before/after side effect without the test having to remount the tree.
-  const Toggle = ({ children }: PropsWithChildren) => {
-    const [editable, setEditable] = useState(false);
-    return (
-      <ReactFlowProvider>
-        <Haul.Provider>
-          <div className="react-flow__pane">
-            <div data-id={NODE_KEY}>
-              <button data-testid="toggle" onClick={() => setEditable((v) => !v)}>
-                flip
-              </button>
-              <Grid.Grid editable={editable} nodeKey={NODE_KEY}>
-                {children}
-              </Grid.Grid>
-            </div>
-          </div>
-        </Haul.Provider>
-      </ReactFlowProvider>
-    );
-  };
-
-  it("should make items draggable on enter and not on exit of editable mode", () => {
-    const { getByTestId } = render(
-      <Toggle>
-        <Grid.Item itemKey="x" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-      </Toggle>,
-    );
-    // Initially not editable: the item is rendered through StaticSlot, so
-    // draggable is not set on the inner element.
-    expect(getByTestId("x").getAttribute("draggable")).toBeNull();
-    fireEvent.click(getByTestId("toggle"));
-    // Now editable: cloneElement injects draggable="true".
-    expect(getByTestId("x").getAttribute("draggable")).toBe("true");
-    fireEvent.click(getByTestId("toggle"));
-    expect(getByTestId("x").getAttribute("draggable")).toBeNull();
-  });
-
-  it("should lay out only its own node again when it becomes editable", () => {
-    const { getByTestId, container } = render(
-      <Toggle>
-        <span data-testid="body">body</span>
-      </Toggle>,
-    );
-    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
-    const node = container.querySelector(`[data-id="${NODE_KEY}"]`) as HTMLElement;
-    const observer = new MutationObserver(() => {});
-    observer.observe(pane, {
-      attributes: true,
-      subtree: true,
-      attributeFilter: ["style"],
-    });
-    fireEvent.click(getByTestId("toggle"));
-    const changed = observer.takeRecords().map((r) => r.target);
-    observer.disconnect();
-    expect(changed).toContain(node);
-    expect(changed).not.toContain(pane);
-  });
-});
-
-describe("Grid drag-and-drop", () => {
-  // Helper that gets the draggable inner element (the cloned child) for an
-  // item whose data-testid is `itemTestId`. The cloneElement wraps the inner
-  // div with draggable=true and the onDragStart handler.
-  const draggable = (container: HTMLElement, itemTestId: string): HTMLElement =>
-    container.querySelector(`[data-testid="${itemTestId}"]`) as HTMLElement;
-
-  const placed = (side: location.Location) => ({
-    places: { items: [{ item: "label", side, nudge: xy.ZERO }], sides: [] },
-  });
-
-  // renderWithAnchor renders item x on top, with a spy for its moves, and an anchor on
-  // the right.
-  const renderWithAnchor = (editable = true) => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable={editable} nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
-        <Grid.Item itemKey="label" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    return { container, onMoveX };
-  };
-
-  it("should set draggable=true and a grab cursor on items in editable mode", () => {
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    const el = draggable(container, "x");
-    expect(el.getAttribute("draggable")).toBe("true");
-    expect(el.style.cursor).toBe("grab");
-  });
-
-  it("should place the dragged item on the slot it is dragged over", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
-        <Grid.Item itemKey="label" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="y" location="right">
-          <div data-testid="y">Y</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    fireEvent.dragOver(slot(container, "right") as HTMLElement, {
-      screenX: 100,
-      screenY: 50,
-    });
-    expect(onMoveX).toHaveBeenCalledTimes(1);
-    expect(onMoveX).toHaveBeenCalledWith(placed("right"));
-  });
-
-  it("should track movement across multiple slots in sequence", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
-        <Grid.Item itemKey="label" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor-r" location="right">
-          <div data-testid="anchor-r">R</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor-b" location="bottom">
-          <div data-testid="anchor-b">B</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    fireEvent.dragOver(slot(container, "right") as HTMLElement, {
-      screenX: 1,
-      screenY: 1,
-    });
-    fireEvent.dragOver(slot(container, "bottom") as HTMLElement, {
-      screenX: 2,
-      screenY: 2,
-    });
-    expect(onMoveX.mock.calls).toEqual([[placed("right")], [placed("bottom")]]);
-  });
-
-  it("should place nothing before a drag has started", () => {
-    const { container, onMoveX } = renderWithAnchor();
-    // No dragStart — the haul state is empty, so canDrop returns false and
-    // onDragOver should be a no-op.
-    fireEvent.dragOver(slot(container, "right") as HTMLElement, {
-      screenX: 5,
-      screenY: 5,
-    });
-    expect(onMoveX).not.toHaveBeenCalled();
-  });
-
-  it("should ignore drag-over events that do not move the cursor", () => {
-    const { container, onMoveX } = renderWithAnchor();
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    const right = slot(container, "right") as HTMLElement;
-    fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
-    fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
-    // Same cursor coordinates short-circuit Haul's onDragOver.
-    expect(onMoveX).toHaveBeenCalledTimes(1);
-  });
-
-  it("should reset Haul state on drop so a subsequent drag-over does not re-trigger", () => {
-    const { container, onMoveX } = renderWithAnchor();
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    const right = slot(container, "right") as HTMLElement;
-    fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
-    fireEvent.drop(right);
-    onMoveX.mockClear();
-    // Without another dragStart, the dragging state should be cleared and
-    // nothing more should move.
-    fireEvent.dragOver(right, { screenX: 99, screenY: 99 });
-    expect(onMoveX).not.toHaveBeenCalled();
-  });
-
-  it("should highlight each slot during a drag and strongly the one under it", async () => {
-    await renderThemed(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
-    const top = topSlotOf(NODE_KEY);
-    const right = document.querySelector<HTMLElement>(
-      `[data-id="${NODE_KEY}"] .pluto-grid__item.lyra--location-right`,
-    );
-    if (right == null) throw new Error("no right slot");
-    expect(dropHighlight(right)).toBe("none");
-    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
-    expect(dropHighlight(top)).toBe("light");
-    expect(getComputedStyle(top).position).toBe("absolute");
-    fireEvent.dragEnter(right, DRAG);
-    expect(dropHighlight(right)).toBe("strong");
-    expect(dropHighlight(top)).toBe("light");
-    fireEvent.dragLeave(right, DRAG);
-    expect(dropHighlight(right)).toBe("light");
-  });
-
-  it("should not highlight a slot for a drag from another node's grid", async () => {
-    // A nested provider reuses the outer one, so both grids share one drag.
-    await renderThemed(
-      <Haul.Provider>
-        <GridHost editable nodeKey={NODE_KEY}>
-          <Grid.Item itemKey="x" location="top">
-            <div data-testid="x">X</div>
-          </Grid.Item>
-        </GridHost>
-        <GridHost editable nodeKey="node-2">
-          <Grid.Item itemKey="y" location="top">
-            <div data-testid="y">Y</div>
-          </Grid.Item>
-        </GridHost>
-      </Haul.Provider>,
-    );
-    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
-    expect(dropHighlight(topSlotOf(NODE_KEY))).toBe("light");
-    expect(dropHighlight(topSlotOf("node-2"))).toBe("none");
-  });
-
-  it("should not register dragstart handlers on items in static (non-editable) mode", () => {
-    const { container, onMoveX } = renderWithAnchor(false);
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    fireEvent.dragOver(slot(container, "right") as HTMLElement, {
-      screenX: 10,
-      screenY: 10,
-    });
-    expect(onMoveX).not.toHaveBeenCalled();
-  });
-});
-
 describe("Grid resize controls", () => {
   it("uses the theme's tabular digits for live measurements", async () => {
     const label = "Shaft length · 70 px";
@@ -594,13 +295,11 @@ describe("Grid resize controls", () => {
     initialNodes,
   }: Partial<Grid.GridProps> & { initialNodes?: Node[] }): ReactElement => (
     <ReactFlowProvider initialNodes={initialNodes}>
-      <Haul.Provider>
-        <div data-id={NODE_KEY}>
-          <Grid.Grid editable={editable} nodeKey={NODE_KEY} onResize={onResize}>
-            <div>body</div>
-          </Grid.Grid>
-        </div>
-      </Haul.Provider>
+      <div data-id={NODE_KEY}>
+        <Grid.Grid editable={editable} nodeKey={NODE_KEY} onResize={onResize}>
+          <div>body</div>
+        </Grid.Grid>
+      </div>
     </ReactFlowProvider>
   );
 

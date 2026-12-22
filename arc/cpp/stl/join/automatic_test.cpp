@@ -329,61 +329,6 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
     }
 }
 
-/// @brief it should end a pause of the fast inputs with the frame of an input that only
-/// the samples of the frame make fast: a slow input, or one that never sent. The first
-/// input then leads again once it sends.
-TEST(AutomaticPause, EndsWithTheFrameThatMakesAnInputFast) {
-    constexpr auto STEP = SECOND / 10;
-    for (const bool sent: {true, false}) {
-        SCOPED_TRACE(sent);
-        // Inputs 0 and 1 send each STEP, and input 2 each second or not at all.
-        std::vector<std::int64_t> fast;
-        for (std::int64_t k = 1; k <= 40; k++)
-            fast.push_back(k * STEP);
-        const auto last = fast.back();
-        const auto back = last + 100 * STEP;
-        for (std::int64_t k = 0; k < 20; k++)
-            fast.push_back(back + k * STEP);
-        std::vector<std::int64_t> late;
-        if (sent)
-            for (std::int64_t k = 1; k <= 4; k++)
-                late.push_back(k * SECOND);
-        const auto before = late.size();
-        for (std::int64_t k = 0; k < 20; k++)
-            late.push_back(back + k * STEP + STEP / 2);
-        const auto lead = numbered(1, std::uint64_t{1} << 32, fast);
-        const auto other = numbered(2, std::uint64_t{2} << 32, fast);
-        const auto ends = numbered(3, std::uint64_t{3} << 32, late);
-
-        Fixture f(3);
-        Output out;
-        size_t slow = 0;
-        for (size_t k = 0; k < 40; k++) {
-            f.now = fast[k];
-            f.push(0, lead, k, k + 1);
-            f.push(1, other, k, k + 1);
-            if (slow < before && late[slow] == f.now) {
-                f.push(2, ends, slow, slow + 1);
-                slow++;
-            }
-            f.join->next(FOREVER, out);
-        }
-        const auto now = back + 20 * STEP;
-        f.wake_until(now, out);
-        out.reset();
-        f.now = now;
-        f.push(2, ends, before, late.size());
-        f.join->next(FOREVER, out);
-        EXPECT_EQ(out.count, 0U);
-        f.push(0, lead, 40, 60);
-        f.join->next(FOREVER, out);
-        std::vector<std::int64_t> stamps;
-        for (const auto &o: joined(out))
-            stamps.push_back(o.stamp);
-        EXPECT_EQ(stamps, std::vector(fast.begin() + 40, fast.end()));
-    }
-}
-
 /// @brief it should start a new domain at sample 0 where the numbers of inputs on one
 /// clock pass the last sample index.
 TEST(Automatic, StartsANewDomainPastTheLastSampleIndex) {

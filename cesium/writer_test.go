@@ -2482,7 +2482,7 @@ var _ = Describe("Writer Behavior", func() {
 									index1S := f.Get(index1)
 									g.Expect(index1S.Series).To(HaveLen(1))
 									g.Expect(index1S.Len()).To(Equal(int64(4)))
-									g.Expect(index1S.TimeRange()).
+									g.Expect(TimeRangeOf(index1S)).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
 									g.Expect(DataOf(index1S)).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14).Data))
@@ -2490,14 +2490,14 @@ var _ = Describe("Writer Behavior", func() {
 									basic1S := f.Get(basic1)
 									g.Expect(basic1S.Series).To(HaveLen(1))
 									g.Expect(basic1S.Len()).To(Equal(int64(4)))
-									g.Expect(basic1S.TimeRange()).
+									g.Expect(TimeRangeOf(basic1S)).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
 									g.Expect(DataOf(basic1S)).
 										To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104).Data))
 
 									index2S := f.Get(index2)
 									g.Expect(index2S.Series).To(HaveLen(1))
-									g.Expect(index2S.TimeRange()).
+									g.Expect(TimeRangeOf(index2S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(index2S.Len()).To(Equal(int64(6)))
 									g.Expect(DataOf(index2S)).
@@ -2505,7 +2505,7 @@ var _ = Describe("Writer Behavior", func() {
 
 									basic2S := f.Get(basic2)
 									g.Expect(basic2S.Series).To(HaveLen(1))
-									g.Expect(basic2S.TimeRange()).
+									g.Expect(TimeRangeOf(basic2S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic2S.Len()).To(Equal(int64(6)))
 									g.Expect(DataOf(basic2S)).
@@ -2513,7 +2513,7 @@ var _ = Describe("Writer Behavior", func() {
 
 									basic3S := f.Get(basic3)
 									g.Expect(basic3S.Series).To(HaveLen(1))
-									g.Expect(basic3S.TimeRange()).
+									g.Expect(TimeRangeOf(basic3S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic3S.Len()).To(Equal(int64(6)))
 									g.Expect(DataOf(basic3S)).

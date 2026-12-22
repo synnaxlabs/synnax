@@ -45,11 +45,12 @@ import (
 //
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
-// between arrivals if that is longer. Before the first push of an input, the join also
-// waits where it would pass a loaded sample that a push can still bring. The first
-// stamp that it passes does not wait so. A sample that arrives after the join passed
-// its stamp counts 1 ns after the last passed stamp, or makes no output when the join
-// passed it as a loaded one.
+// between arrivals if that is longer. A time in which every fast input was quiet past
+// its own limit does not count. Before the first push of an input, the join also waits
+// where it would pass a loaded sample that a push can still bring. The first stamp that
+// it passes does not wait so. A sample that arrives after the join passed its stamp
+// counts 1 ns after the last passed stamp, or makes no output when the join passed it
+// as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -114,8 +115,11 @@ type timed struct {
 	// last push, or of the join's start before one.
 	arrivals median
 	arrived  telem.TimeStamp
-	pushed   bool
-	held     sample
+	// quiet is the time from which its stop counts: arrived, moved on by each pause of
+	// the fast inputs.
+	quiet  telem.TimeStamp
+	pushed bool
+	held   sample
 }
 
 // sample is what the number of an output takes from a sample.
@@ -161,6 +165,7 @@ func (j *Join) automate(cfg Config) error {
 		a.bulk = a.bulk && !in.DataType.IsVariable() && !in.ArrivalTimed
 		if cfg.Live {
 			a.inputs[i].arrived = cfg.Now()
+			a.inputs[i].quiet = a.inputs[i].arrived
 		}
 	}
 	if !stamped {
@@ -183,15 +188,58 @@ func (j *Join) Wake() (telem.TimeStamp, bool) {
 }
 
 // arrive records a push of input i.
-func (a *auto) arrive(i int) {
+func (j *Join) arrive(i int) {
+	a := j.auto
 	if a.now == nil {
 		return
 	}
 	in, now := &a.inputs[i], a.now()
+	if !in.pushed || now > in.arrived+telem.TimeStamp(Stop) {
+		j.resume(i, now)
+	}
 	if in.pushed && now > in.arrived {
 		in.arrivals.add(telem.TimeSpan(now - in.arrived))
 	}
 	in.arrived, in.pushed = max(in.arrived, now), true
+	in.quiet = in.arrived
+}
+
+// resume leaves the pause that a push of input i ends out of the stop times. A pause is
+// the time since the last push of a fast input, when i is fast and each fast input that
+// has pushed is past stopsAt. The arrivals in place of stopsAt would count a pause
+// twice, and a dead input would stop later. An input that stopped before the pause
+// stays stopped.
+func (j *Join) resume(i int, now telem.TimeStamp) {
+	if !j.fast(i) {
+		return
+	}
+	last := telem.TimeStampMin
+	for k := range j.auto.inputs {
+		in := &j.auto.inputs[k]
+		if !in.pushed || !j.fast(k) {
+			continue
+		}
+		if now < in.stopsAt() {
+			return
+		}
+		last = max(last, in.arrived)
+	}
+	for k := range j.auto.inputs {
+		in := &j.auto.inputs[k]
+		if in.pushed && last < in.stopsAt() && j.fast(k) {
+			in.quiet += now - last
+		}
+	}
+}
+
+// fast reports whether input i is fast at its newest sample.
+func (j *Join) fast(i int) bool {
+	in := j.inputs[i]
+	if in.arrivalTimed {
+		return false
+	}
+	m, ok := j.auto.inputs[i].samples.at(in, len(in.stamps))
+	return ok && m <= fastest
 }
 
 // stopsAt returns the first time at which t has stopped if no samples of it arrive.
@@ -200,7 +248,7 @@ func (t *timed) stopsAt() telem.TimeStamp {
 	if usual, ok := t.arrivals.low(); ok {
 		limit = max(limit, frames*usual)
 	}
-	return t.arrived + telem.TimeStamp(limit) + 1
+	return t.quiet + telem.TimeStamp(limit) + 1
 }
 
 // nextAutomatic is Next for a join with no primary.

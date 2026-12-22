@@ -53,7 +53,7 @@ func (p *pacer) part(ctx context.Context) error {
 	}
 	for _, o := range p.own {
 		o.bounds, o.positioned, o.onSample = p.bounds, true, p.onSample
-		o.cursor, o.prevStart, o.cutAt = p.cursor, p.prevStart, telem.TimeStampMin
+		o.cursor, o.prevStart = p.cursor, p.prevStart
 		o.pass, o.pending, o.apart, o.floor = pass{}, framer.Frame{}, true, nil
 		o.late = nil
 	}
@@ -162,8 +162,6 @@ type latest struct {
 	// limit is the most samples that latest gives of one calculation, except that
 	// samples with one stamp stay together. It is 0 for no limit.
 	limit int64
-	// end is the stamp from which on the Prev before gave each sample.
-	end telem.TimeStamp
 	// start is the stamp of the first sample that latest gives once it has cut older
 	// ones, or TimeStampMin.
 	start telem.TimeStamp
@@ -205,9 +203,6 @@ func (l *latest) endPass() {
 // cut returns the samples of fr that latest gives, and counts them. A join can give a
 // sample that is older than start after a cut.
 func (l *latest) cut(fr framer.Frame) framer.Frame {
-	if l.end < telem.TimeStampMax {
-		fr, _ = split.At(fr, l.end)
-	}
 	if l.start > telem.TimeStampMin {
 		_, fr = split.At(fr, l.start)
 	}
@@ -250,12 +245,7 @@ func (p *pacer) prevAuto(
 		return false, err
 	}
 	var (
-		l = &latest{
-			keep:  p.keep,
-			limit: p.fill,
-			end:   p.given(),
-			start: telem.TimeStampMin,
-		}
+		l      = &latest{keep: p.keep, limit: p.fill, start: telem.TimeStampMin}
 		fill   = max(1, p.fill)
 		cursor = p.prevStart
 		low    = p.prevStart
@@ -289,20 +279,11 @@ func (p *pacer) prevAuto(
 	if low <= *p.floor {
 		low = p.bounds.Start
 	}
-	p.cursor, p.prevStart, p.cutAt = cursor, max(low, l.start), l.start
+	p.cursor, p.prevStart = cursor, max(low, l.start)
 	if err := p.emit(l.out, &sent, send); err != nil || sent {
 		return sent, err
 	}
 	return false, p.late
-}
-
-// given returns the stamp from which on the last Prev gave each output, when it left
-// out older ones and the read has not moved since, or TimeStampMax.
-func (p *pacer) given() telem.TimeStamp {
-	if p.cutAt > telem.TimeStampMin && p.cutAt == p.prevStart {
-		return p.cutAt
-	}
-	return telem.TimeStampMax
 }
 
 // passBack runs a pass over the last n chunks of the primary inputs before end, and

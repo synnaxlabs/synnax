@@ -128,12 +128,6 @@
       "lyra-tabs__selector--scrollable",
       "lyra-tabs__tab"
     ],
-    "pluto/src/schematic/node/common/orientation/select.css": [
-      "lyra-btn",
-      "lyra-form-section__body",
-      "lyra-form-sections",
-      "lyra-input__item"
-    ],
     "pluto/src/schematic/node/common/primitive/primitive.css": [
       "lyra--disabled",
       "lyra-btn",

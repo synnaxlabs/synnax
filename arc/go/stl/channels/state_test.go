@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -290,6 +291,20 @@ var _ = Describe("ProgramState", func() {
 				Expect(s.MostAdded()).To(Equal(uint64(1)))
 			},
 		)
+
+		It("Should not count the series of a channel that no digest names", func() {
+			fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+			for i := range 5 {
+				fr = fr.Append(
+					9,
+					aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+				)
+			}
+			s.Ingest(fr.KeepKeys(set.New[uint32](9)))
+			Expect(s.MostAdded()).To(BeZero())
+			s.Ingest(fr)
+			Expect(s.MostAdded()).To(Equal(uint64(1)))
+		})
 
 		It("Should handle multiple channels in a single frame", func() {
 			fr := telem.Frame[uint32]{}

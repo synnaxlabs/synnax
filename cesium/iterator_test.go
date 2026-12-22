@@ -264,7 +264,7 @@ var _ = Describe("Iterator Behavior", func() {
 						f.Get(data2Key).Series[0],
 					).To(MatchSeriesDataV[uint16](2, 3))
 					Expect(
-						f.Get(data2Key).TimeRange(),
+						TimeRangeOf(f.Get(data2Key)),
 					).To(Equal((2 * telem.SecondTS).Range(6 * telem.SecondTS)))
 
 					Expect(i.Next(ctx, 20*telem.Second)).To(BeTrue())

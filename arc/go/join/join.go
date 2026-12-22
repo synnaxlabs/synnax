@@ -436,7 +436,7 @@ func (j *Join) PushNumbered(
 	}
 	if j.auto != nil && t.Len() > 0 {
 		in.trim()
-		j.auto.arrive(i)
+		j.arrive(i)
 	}
 	return nil
 }

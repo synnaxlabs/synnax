@@ -898,7 +898,7 @@ var _ = Describe("Delete", func() {
 							basic1S = frame.Get(basic1)
 							Expect(basic1S.Series).To(HaveLen(1))
 							Expect(
-								basic1S.TimeRange().End,
+								TimeRangeOf(basic1S).End,
 							).To(Equal(10*telem.SecondTS + 1))
 							Expect(
 								DataOf(basic1S),
