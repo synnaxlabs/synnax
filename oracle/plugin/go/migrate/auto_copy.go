@@ -449,9 +449,9 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 	case resolution.StructForm:
 		c.funcs = append(c.funcs, c.structFunc(typ, form))
 	case resolution.AliasForm:
-		c.funcs = append(c.funcs, c.aliasFunc(typ, form))
+		c.funcs = append(c.funcs, c.wrapperFunc(typ, form.TypeParams))
 	case resolution.DistinctForm:
-		c.funcs = append(c.funcs, c.distinctFunc(typ, form))
+		c.funcs = append(c.funcs, c.wrapperFunc(typ, form.TypeParams))
 	case resolution.UnionForm:
 		c.funcs = append(c.funcs, c.unionFunc(typ, form))
 	default:
@@ -460,11 +460,8 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 }
 
 func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) funcData {
-	newType, _ := c.newCounterpart(typ)
-	var newSF resolution.StructForm
-	if form, ok := newType.Form.(resolution.StructForm); ok {
-		newSF = form
-	}
+	newTarget, newRef := c.newTarget(typ)
+	newSF, _ := newTarget.Form.(resolution.StructForm)
 	// Substitute defaulted type params (e.g., V extends Variant = Variant) so
 	// fields referencing them resolve to concrete types. The types plugin
 	// performs the same substitution for the struct definition; matching it
@@ -475,7 +472,7 @@ func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) fu
 		c.resolveTypeName(typ, c.oldTable),
 		c.resolveNewTypeName(typ),
 		substituteTypeParams(sf, nil),
-		substituteTypeParams(newSF, nil),
+		substituteTypeParams(newSF, newRef.TypeArgs),
 	), sf.TypeParams)
 }
 
@@ -539,67 +536,74 @@ func flattenParents(
 	return flat
 }
 
-func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) funcData {
+// wrapperFunc converts typ, an alias or distinct type.
+func (c *collector) wrapperFunc(
+	typ resolution.Type,
+	typeParams []resolution.TypeParam,
+) funcData {
+	var fn funcData
+	if elemRef, isArr := arrayBaseRef(typ, c.oldTable); isArr {
+		fn = c.sliceFunc(typ, elemRef)
+	} else if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
+		fn = c.mapFunc(typ, mapRef)
+	} else {
+		fn = c.targetFunc(typ)
+	}
+	return decorateWithTypeParams(fn, typeParams)
+}
+
+// targetFunc converts an alias or distinct type through the fields of the struct or
+// the variants of the union that it wraps, and casts any other type. A type whose new
+// version wraps another declaration needs a hand-written step that the build requires.
+func (c *collector) targetFunc(typ resolution.Type) funcData {
+	ref, _ := wrappedRef(typ)
+	oldTarget, oldRef, _ := underlyingTarget(ref, c.oldTable)
+	newTarget, newRef := c.newTarget(typ)
+	sameTarget := oldTarget.Name == newTarget.Name &&
+		!movedNamespace(oldTarget, newTarget)
 	goName := naming.GetGoName(typ)
 	oldName := c.resolveTypeName(typ, c.oldTable)
 	newName := c.resolveNewTypeName(typ)
-	if elemRef, isArr := arrayBaseRef(typ, c.oldTable); isArr {
-		return decorateWithTypeParams(
-			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
+	switch oldForm := oldTarget.Form.(type) {
+	case resolution.StructForm:
+		newForm, ok := newTarget.Form.(resolution.StructForm)
+		if !ok || !sameTarget {
+			return c.handFunc(typ)
+		}
+		return c.flatStructFunc(
+			goName, oldName, newName,
+			substituteTypeParams(oldForm, oldRef.TypeArgs),
+			substituteTypeParams(newForm, newRef.TypeArgs),
 		)
-	}
-	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
-		return decorateWithTypeParams(
-			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
-		)
-	}
-	return c.targetFunc(
-		typ, goName, oldName, newName,
-		withDefaults(form.Target, form.TypeParams), form.TypeParams,
-	)
-}
-
-// targetFunc converts an alias or distinct type of typ through the fields of the
-// struct or the variants of the union that target names. It casts any other target.
-func (c *collector) targetFunc(
-	typ resolution.Type,
-	goName, oldName, newName string,
-	target resolution.TypeRef,
-	typeParams []resolution.TypeParam,
-) funcData {
-	targetResolved, targetRef, _ := underlyingTarget(target, c.oldTable)
-	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
-		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
-		return decorateWithTypeParams(
-			c.flatStructFunc(goName, oldName, newName, oldSF, c.newStructForm(typ)),
-			typeParams,
-		)
-	}
-	// A Go alias is its target's type, and a distinct type has its target's fields, so
-	// the variants keep the union's names.
-	if uf, isUnion := targetResolved.Form.(resolution.UnionForm); isUnion {
-		fn := c.unionFunc(targetResolved, uf)
+	case resolution.UnionForm:
+		if _, ok := newTarget.Form.(resolution.UnionForm); !ok || !sameTarget {
+			return c.handFunc(typ)
+		}
+		// A Go alias is its target's type, and a distinct type has its target's fields,
+		// so the variants keep the union's names.
+		fn := c.unionFunc(oldTarget, oldForm)
 		fn.GoName, fn.OldTypeName, fn.NewTypeName = goName, oldName, newName
 		fn.ZeroValue = newName + "{}"
 		for i := range fn.Cases {
 			fn.Cases[i].ZeroValue = fn.ZeroValue
 		}
 		return fn
+	default:
+		return c.castFunc(typ)
 	}
-	return decorateWithTypeParams(c.castFunc(typ), typeParams)
 }
 
-// newStructForm returns the form of the struct whose fields the Go type of the new
-// version of typ has, or an empty form when that type is not a struct.
-func (c *collector) newStructForm(typ resolution.Type) resolution.StructForm {
+// newTarget returns the type whose Go shape the new version of typ has, through any
+// chain of aliases and distinct types, with the reference to it.
+func (c *collector) newTarget(
+	typ resolution.Type,
+) (resolution.Type, resolution.TypeRef) {
 	target, _ := c.newCounterpart(typ)
-	var typeArgs []resolution.TypeRef
-	if ref, ok := wrappedRef(target); ok {
+	ref, ok := wrappedRef(target)
+	if ok {
 		target, ref, _ = underlyingTarget(ref, c.newTable)
-		typeArgs = ref.TypeArgs
 	}
-	form, _ := target.Form.(resolution.StructForm)
-	return substituteTypeParams(form, typeArgs)
+	return target, ref
 }
 
 // wrappedRef returns the type that an alias or distinct type names.
@@ -642,49 +646,16 @@ func underlyingTarget(
 	}
 }
 
-func (c *collector) distinctFunc(
-	typ resolution.Type,
-	form resolution.DistinctForm,
-) funcData {
-	goName := naming.GetGoName(typ)
-	oldName := c.resolveTypeName(typ, c.oldTable)
-	newName := c.resolveNewTypeName(typ)
-	if elemRef, isArr := arrayBaseRef(typ, c.oldTable); isArr {
-		return decorateWithTypeParams(
-			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
-		)
-	}
-	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
-		return decorateWithTypeParams(
-			c.mapFunc(typ, goName, oldName, newName, mapRef), form.TypeParams,
-		)
-	}
-	return c.targetFunc(
-		typ, goName, oldName, newName,
-		withDefaults(form.Base, form.TypeParams), form.TypeParams,
-	)
-}
-
 // mapFunc converts each value of the map that an alias or distinct type is. A map
 // whose values no conversion bridges needs a hand-written step that the build
 // requires.
-func (c *collector) mapFunc(
-	typ resolution.Type,
-	goName, oldTypeName, newTypeName string,
-	mapRef resolution.TypeRef,
-) funcData {
-	fd := funcData{
-		GoName:      goName,
-		OldTypeName: oldTypeName,
-		NewTypeName: newTypeName,
-		Kind:        "cast",
-	}
+func (c *collector) mapFunc(typ resolution.Type, mapRef resolution.TypeRef) funcData {
 	cls := c.classifyMap(mapRef.TypeArgs[0], mapRef.TypeArgs[1], "old", "migrated")
-	switch {
-	case cls.omit || !c.sameMapShape(typ, mapRef):
-		call := "migrate" + goName
-		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
-	case cls.needsPreamble:
+	if cls.omit || !c.sameMapShape(typ, mapRef) {
+		return c.handFunc(typ)
+	}
+	fd := c.newFunc(typ, "cast")
+	if cls.needsPreamble {
 		fd.Kind, fd.UsesCtx, fd.ZeroValue, fd.recv = "map", true, "nil", "old"
 		fd.Preamble = []step{cls.step}
 	}
@@ -726,12 +697,35 @@ func (c *collector) heldTypeChanged(oldRef, newRef resolution.TypeRef) bool {
 	return c.declarationMismatch(oldRef, newRef) || c.unionMismatch(oldRef, newRef)
 }
 
+// castFunc converts typ with a Go conversion, or with a hand-written step that the
+// build requires when Go does not convert the primitive of one version to the other.
 func (c *collector) castFunc(typ resolution.Type) funcData {
+	newType, _ := c.newCounterpart(typ)
+	oldRef := resolution.TypeRef{Name: typ.QualifiedName}
+	newRef := resolution.TypeRef{Name: newType.QualifiedName}
+	_, oldOk := leafPrimitive(oldRef, c.oldTable)
+	_, newOk := leafPrimitive(newRef, c.newTable)
+	if oldOk != newOk || c.castMismatch(oldRef, newRef) {
+		return c.handFunc(typ)
+	}
+	return c.newFunc(typ, "cast")
+}
+
+// handFunc converts typ through migrate<Type>, a hand-written step that the build
+// requires.
+func (c *collector) handFunc(typ resolution.Type) funcData {
+	fd := c.newFunc(typ, "hand")
+	fd.HandCall = "migrate" + fd.GoName
+	fd.HandValue = c.valueSteps.Contains(fd.HandCall)
+	return fd
+}
+
+func (c *collector) newFunc(typ resolution.Type, kind string) funcData {
 	return funcData{
 		GoName:      naming.GetGoName(typ),
 		OldTypeName: c.resolveTypeName(typ, c.oldTable),
 		NewTypeName: c.resolveNewTypeName(typ),
-		Kind:        "cast",
+		Kind:        kind,
 	}
 }
 
@@ -1279,8 +1273,9 @@ func (c *collector) castMismatch(oldRef, newRef resolution.TypeRef) bool {
 		!resolution.IsNumberPrimitive(newLeaf)
 }
 
-// leafPrimitive chases distinct bases and alias targets to the primitive a
-// reference bottoms out on. Non-scalar forms report no leaf.
+// leafPrimitive chases distinct bases and alias targets to the primitive a reference
+// bottoms out on, which for an enum is the kind of its values. Non-scalar forms report
+// no leaf.
 func leafPrimitive(ref resolution.TypeRef, table *resolution.Table) (string, bool) {
 	if resolution.IsPrimitive(ref.Name) {
 		return ref.Name, true
@@ -1296,6 +1291,11 @@ func leafPrimitive(ref resolution.TypeRef, table *resolution.Table) (string, boo
 		return leafPrimitive(form.Base, table)
 	case resolution.AliasForm:
 		return leafPrimitive(form.Target, table)
+	case resolution.EnumForm:
+		if form.IsIntEnum {
+			return "int64", true
+		}
+		return "string", true
 	}
 	return "", false
 }
@@ -1351,7 +1351,6 @@ func (c *collector) sameElem(typ resolution.Type, oldElem resolution.TypeRef) bo
 
 func (c *collector) sliceFunc(
 	typ resolution.Type,
-	goName, oldTypeName, newTypeName string,
 	elemRef resolution.TypeRef,
 ) funcData {
 	oldSize := typeArraySize(typ, c.oldTable)
@@ -1363,19 +1362,8 @@ func (c *collector) sliceFunc(
 	// size or to a slice, and a conversion from a slice to an array panics on a short
 	// slice and drops the items of a long one, so a hand-written step that the build
 	// requires carries it.
-	fd := funcData{
-		GoName:      goName,
-		OldTypeName: oldTypeName,
-		NewTypeName: newTypeName,
-		Kind:        "cast",
-	}
-	hand := func() funcData {
-		call := "migrate" + goName
-		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
-		return fd
-	}
 	if !c.sameElem(typ, elemRef) || !equalSize(oldSize, newSize) {
-		return hand()
+		return c.handFunc(typ)
 	}
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
@@ -1384,8 +1372,9 @@ func (c *collector) sliceFunc(
 	// The auto-copy converts only one level, so a nested list or map that holds a
 	// changed type needs a hand-written step too.
 	if ok && isBuiltinGeneric(elemResolved) && !c.keepsGoTypes(elemRef) {
-		return hand()
+		return c.handFunc(typ)
 	}
+	fd := c.newFunc(typ, "cast")
 	if !ok || c.isSameType(elemResolved) {
 		return fd
 	}
