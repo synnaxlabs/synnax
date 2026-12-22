@@ -63,8 +63,10 @@ struct Input {
 ///
 /// The join does not wait for an input that cannot change the lead. An input that can
 /// has stopped when no samples of it arrived for STOP, or for 3 of its usual intervals
-/// between arrivals if that is longer. A sample that arrives after the join passed its
-/// stamp counts 1 ns after the last stamp that the join passed.
+/// between arrivals if that is longer. Before the first push of an input, the join also
+/// waits where it would pass a loaded sample that a push can still bring. A sample that
+/// arrives after the join passed its stamp counts 1 ns after the last stamp that the
+/// join passed.
 constexpr size_t AUTOMATIC = std::numeric_limits<size_t>::max();
 
 /// @brief the longest interval between two samples over which an input leads.
@@ -250,6 +252,9 @@ class Join {
 
     /// @brief the state of a join with no primary.
     struct Auto {
+        /// @brief sets wake to when input i has stopped, unless it is earlier.
+        void wake_for(size_t i);
+
         std::function<std::int64_t()> now;
         std::vector<Timed> inputs;
         /// @brief true when next can join samples of several inputs on one clock in
@@ -321,6 +326,13 @@ class Join {
     [[nodiscard]] size_t together(std::int64_t until);
     void emit_together(size_t n, Output &out);
     [[nodiscard]] Lead lead(std::int64_t stamp);
+    /// @brief reports whether the join waits for samples of input i: the input has not
+    /// stopped, and no input keeps more pushed samples than it may.
+    [[nodiscard]] bool waits(size_t i);
+    /// @brief reports whether an input has a loaded sample between the last passed
+    /// stamp and stamp that its first push can still bring. With no lead, that sample
+    /// makes an output.
+    [[nodiscard]] bool unsent(std::int64_t stamp);
     [[nodiscard]] bool on_one_clock(std::int64_t stamp) const;
     [[nodiscard]] std::uint64_t number(const std::optional<Running> &lead);
     [[nodiscard]] static std::uint64_t number_of(const std::vector<Counted> &counted);

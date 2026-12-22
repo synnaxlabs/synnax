@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <limits>
+#include <optional>
 
 #include "arc/cpp/stl/join/join.h"
 
@@ -127,6 +129,11 @@ std::int64_t Join::Timed::stops_at() {
     // Of two intervals, one long pause does not count.
     const auto usual = this->arrivals.low().value_or(0);
     return this->arrived + std::max(STOP, FRAMES * usual) + 1;
+}
+
+void Join::Auto::wake_for(const size_t i) {
+    const auto at = this->inputs[i].stops_at();
+    if (!this->wake.has_value() || at < *this->wake) this->wake = at;
 }
 
 x::errors::Error Join::automate(const Config &cfg) {
@@ -303,7 +310,8 @@ void Join::emit_together(size_t n, Output &out) {
 }
 
 Join::Lead Join::lead(const std::int64_t stamp) {
-    if (this->on_one_clock(stamp)) return {};
+    if (this->on_one_clock(stamp))
+        return {.input = std::nullopt, .known = !this->unsent(stamp)};
     auto &a = *this->automatic;
     a.running.clear();
     a.unknown.clear();
@@ -333,17 +341,13 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         }
         if (!median.has_value() || *median > FASTEST) continue;
         const Running r{.place = i, .median = *median, .own = last == stamp};
-        if (r.own)
+        if (in.loaded && !in.pushed && this->waits(i))
+            a.unknown.push_back(r);
+        else if (r.own)
             a.running.push_back(r);
         else if (k < in.stamps.size()) {
             if (in.stamps[k] - last <= STOP) a.running.push_back(r);
-        } else if (
-            std::ranges::none_of(
-                this->inputs,
-                [](const In &other) { return other.over(other.first); }
-            ) &&
-            a.now() < a.inputs[i].stops_at()
-        )
+        } else if (this->waits(i))
             a.unknown.push_back(r);
     }
     auto least = std::numeric_limits<std::int64_t>::max() / 7;
@@ -362,10 +366,34 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         const bool beats = lead.input.has_value() && !lead.input->leads(u.median);
         if (!takes && !beats) continue;
         lead.known = false;
-        const auto at = a.inputs[u.place].stops_at();
-        if (!a.wake.has_value() || at < *a.wake) a.wake = at;
+        a.wake_for(u.place);
     }
+    if (lead.known && !lead.input.has_value()) lead.known = !this->unsent(stamp);
     return lead;
+}
+
+bool Join::waits(const size_t i) {
+    auto &a = *this->automatic;
+    return a.now() < a.inputs[i].stops_at() &&
+           std::ranges::none_of(
+               this->inputs,
+               [](const In &in) { return in.pushed && in.over(in.first); }
+           );
+}
+
+bool Join::unsent(const std::int64_t stamp) {
+    auto &a = *this->automatic;
+    if (a.passed == std::numeric_limits<std::int64_t>::min()) return false;
+    bool found = false;
+    for (size_t i = 0; i < this->inputs.size(); i++) {
+        const auto &in = this->inputs[i];
+        if (!in.loaded || in.pushed || in.first == in.stamps.size() ||
+            in.stamps[in.first] >= stamp || !this->waits(i))
+            continue;
+        a.wake_for(i);
+        found = true;
+    }
+    return found;
 }
 
 bool Join::on_one_clock(const std::int64_t stamp) const {
