@@ -10,12 +10,15 @@
 package join
 
 import (
+	"bytes"
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -25,23 +28,14 @@ import (
 // of its samples, and between two that are at most Stop apart. The lead at a stamp is
 // the first of the inputs that are fast and run whose median is at most 1.4 times the
 // least of them. No input leads when the newest samples of all are on one clock. A
-// stamp
-// gets an output when the lead has a sample at it, or when there is no lead.
+// stamp gets an output when the lead has a sample at it, or when there is no lead.
 //
-// The output has a clock of its own. For n inputs, the domain index of its alignment is
-// u * (n + 2) + place:
-//
-//   - With a lead, u is the domain index of its sample, and place its position among the
-//     inputs. The sample index is that of the sample.
-//   - With no lead and all inputs on one clock, u and the sample index are those of the
-//     newest sample, and place is n.
-//   - With no lead and several clocks, u is a hash of each clock and the domain index of
-//     the newest sample on it, and place is n + 1. The sample index is the low bits of
-//     the hash plus the sample index of each of those samples.
-//
-// So one alignment never has two stamps, except for late samples of a live join, and
-// the output stays in one domain while the inputs do. telem.LeadingDomain stays apart:
-// the output has it when a sample that its alignment is from does.
+// The output has a clock of its own. Its alignment counts the sample of the lead, or
+// with no lead the newest sample on each clock. Its domain index is a hash of the clock
+// and the domain index of each counted sample, and its sample index a start from that
+// hash plus each of their sample indexes. So the output stays in one domain while the
+// inputs do, and steps by 1 when one counted sample does. The output is in
+// telem.LeadingDomain when a counted sample is.
 //
 // An arrival-timed input makes no output, never leads, and has no part in the
 // alignment.
@@ -54,6 +48,10 @@ const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
 const Stop = 1500 * telem.Millisecond
+
+// LookBack is the number of samples before its first output that a join with no primary
+// needs of each input: the intervals of a median and the sample that starts them.
+const LookBack = intervals + 1
 
 const (
 	// fastest is the longest median interval of a fast input.
@@ -133,8 +131,8 @@ func (j *Join) automate(cfg Config) error {
 		window: window,
 		to:     cfg.To,
 		now:    cfg.Now,
-		passed: telem.TimeStampMin - 1,
-		until:  telem.TimeStampMin - 1,
+		passed: math.MinInt64,
+		until:  math.MinInt64,
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
@@ -284,7 +282,7 @@ func (j *Join) passAll(stamp telem.TimeStamp) {
 			continue
 		}
 		t := &j.auto.inputs[i]
-		k, _ = t.samples.through(in, stamp)
+		k = t.samples.through(in, stamp)
 		t.held = sample{clock: in.clocks[k-1], alignment: in.alignments[k-1]}
 		in.skip(k - in.first)
 	}
@@ -292,8 +290,8 @@ func (j *Join) passAll(stamp telem.TimeStamp) {
 }
 
 // through adds to m the intervals of in between its held sample and its last sample at
-// or before stamp. It returns the position after that sample, and its stamp.
-func (m *median) through(in *input, stamp telem.TimeStamp) (int, telem.TimeStamp) {
+// or before stamp. It returns the position after that sample.
+func (m *median) through(in *input, stamp telem.TimeStamp) int {
 	k, last, full := in.first, in.heldStamp, in.full
 	for ; k < len(in.stamps) && in.stamps[k] <= stamp; k++ {
 		if full {
@@ -301,7 +299,7 @@ func (m *median) through(in *input, stamp telem.TimeStamp) (int, telem.TimeStamp
 		}
 		last, full = in.stamps[k], true
 	}
-	return k, last
+	return k
 }
 
 // together returns how many of the next samples Next can join in bulk: each input has a
@@ -312,7 +310,7 @@ func (j *Join) together(until telem.TimeStamp) int {
 		return 0
 	}
 	stamps, alignments := first.stamps[first.first:], first.alignments[first.first:]
-	clocks := first.clocks[first.first:]
+	clocks, others := first.clocks[first.first:], j.inputs[1:]
 	if stamps[0] <= a.passed || stamps[0] < j.from {
 		return 0
 	}
@@ -331,15 +329,13 @@ func (j *Join) together(until telem.TimeStamp) int {
 		n = sort.Search(n, func(k int) bool { return stamps[k] > end })
 	}
 	n = contiguous(alignments[:n], 0)
-	for _, in := range j.inputs {
+	if n > 1 {
+		n = 1 + prefix(clocks[1:n], clocks)
+	}
+	for _, in := range others {
 		n = prefix(in.stamps[in.first:in.first+n], stamps)
 		n = prefix(in.alignments[in.first:in.first+n], alignments)
 		n = prefix(in.clocks[in.first:in.first+n], clocks)
-	}
-	for k := 1; k < n; k++ {
-		if clocks[k] != clocks[0] {
-			n = k
-		}
 	}
 	// Of the samples of an input at one stamp only the last counts, so the stretch ends
 	// before a repeat.
@@ -364,8 +360,12 @@ func (j *Join) together(until telem.TimeStamp) int {
 
 // prefix returns how many elements of a, from the first, equal those of b, which is at
 // least as long.
-func prefix[T comparable](a, b []T) int {
-	if slices.Equal(a, b[:len(a)]) {
+func prefix[T types.Sized](a, b []T) int {
+	// A comparison of the bytes is several times as fast as one of the elements.
+	if bytes.Equal(
+		unsafe.CastSlice[T, byte](a),
+		unsafe.CastSlice[T, byte](b[:len(a)]),
+	) {
 		return len(a)
 	}
 	n := 0
@@ -419,25 +419,15 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 		return running{place: -1}, true
 	}
 	a.running, a.unknown = a.running[:0], a.unknown[:0]
-	crowded := false
-	if j.live {
-		for _, in := range j.inputs {
-			crowded = crowded || in.over()
-		}
-	}
 	for i, in := range j.inputs {
 		if in.arrivalTimed {
 			continue
 		}
-		k, last, samples := in.first, in.heldStamp, &a.inputs[i].samples
-		if k < len(in.stamps) && in.stamps[k] <= stamp {
-			// Pushes can still add samples before stamp, so the input keeps its own
-			// intervals until the join passes stamp.
-			next := *samples
-			k, last = next.through(in, stamp)
-			samples = &next
+		k, last := in.first, in.heldStamp
+		for ; k < len(in.stamps) && in.stamps[k] <= stamp; k++ {
+			last = in.stamps[k]
 		}
-		m, ok := samples.of()
+		m, ok := a.inputs[i].samples.at(in, k)
 		if !ok || m > fastest {
 			continue
 		}
@@ -453,7 +443,8 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 			if telem.TimeSpan(a.until-last) < Stop {
 				a.unknown = append(a.unknown, r)
 			}
-		case !crowded && a.now() < a.inputs[i].stopsAt():
+		case !slices.ContainsFunc(j.inputs, (*input).over) &&
+			a.now() < a.inputs[i].stopsAt():
 			a.unknown = append(a.unknown, r)
 		}
 	}
@@ -596,6 +587,10 @@ type median struct {
 // add adds an interval, in place of the oldest one when m is full.
 func (m *median) add(interval telem.TimeSpan) {
 	m.sort()
+	if m.n == intervals && m.last[m.next] == interval {
+		m.next = (m.next + 1) % intervals
+		return
+	}
 	sorted := m.sorted[:m.n]
 	if m.n == intervals {
 		at, _ := slices.BinarySearch(sorted, m.last[m.next])
@@ -653,6 +648,53 @@ func (m *median) of() (telem.TimeSpan, bool) {
 		return 0, false
 	}
 	m.sort()
-	low, high := m.sorted[(m.n-1)/2], m.sorted[m.n/2]
-	return low + (high-low)/2, true
+	return middle(m.sorted[(m.n-1)/2], m.sorted[m.n/2]), true
 }
+
+// at returns what of does once the join passes the samples of in before position k. It
+// adds none of them, as pushes can still add samples before the last of them.
+func (m *median) at(in *input, k int) (telem.TimeSpan, bool) {
+	switch added := k - in.first; {
+	case added == 0 || added == 1 && !in.full:
+		return m.of()
+	case added == 1:
+		return m.with(telem.TimeSpan(in.stamps[in.first] - in.heldStamp))
+	}
+	next := *m
+	next.through(in, in.stamps[k-1])
+	return next.of()
+}
+
+// with returns what of does once interval is added, without a copy of the intervals.
+func (m *median) with(interval telem.TimeSpan) (telem.TimeSpan, bool) {
+	m.sort()
+	n, dropped := m.n+1, m.n
+	if m.n == intervals {
+		n = intervals
+		dropped, _ = slices.BinarySearch(m.sorted[:], m.last[m.next])
+	}
+	if n < 2 {
+		return 0, false
+	}
+	// place is the position of interval among the others that stay.
+	place, _ := slices.BinarySearch(m.sorted[:m.n], interval)
+	if place > dropped {
+		place--
+	}
+	nth := func(k int) telem.TimeSpan {
+		if k == place {
+			return interval
+		}
+		if k > place {
+			k--
+		}
+		if k >= dropped {
+			k++
+		}
+		return m.sorted[k]
+	}
+	return middle(nth((n-1)/2), nth(n/2)), true
+}
+
+// middle returns the mean of low and high, rounded down.
+func middle(low, high telem.TimeSpan) telem.TimeSpan { return low + (high-low)/2 }

@@ -672,6 +672,106 @@ var _ = Describe("Join with no primary", func() {
 		},
 	)
 
+	It("Should give no output to a stored sample that loads after a push", func() {
+		const s = telem.SecondTS
+		j := MustSucceed(join.New(join.Config{
+			Inputs:  floatInputs(2),
+			Primary: join.Automatic,
+			Live:    true,
+			Now:     func() telem.TimeStamp { return 10 * s },
+		}))
+		in := numbered(2, 0, []telem.TimeStamp{5 * s, 7 * s, 10 * s})
+		in.push(j, 1, 2, 3)
+		Expect(j.Load(1, values(0, 1), telem.NewSeries(in.stamps[:2]))).To(Succeed())
+		numbered(1, 0, []telem.TimeStamp{6 * s, 11 * s}).push(j, 0, 0, 2)
+		var out join.Output
+		j.Next(telem.TimeStampMax, &out)
+		outputs := leadOutputs(out)
+		got := make([]leadOutput, 0, len(outputs))
+		for _, o := range outputs {
+			got = append(got, leadOutput{Stamp: o.Stamp, Samples: o.Samples})
+		}
+		Expect(got).To(Equal([]leadOutput{
+			{Stamp: 6 * s, Samples: []int{0, 0}},
+			{Stamp: 10 * s, Samples: []int{0, 2}},
+			{Stamp: 11 * s, Samples: []int{1, 2}},
+		}))
+	})
+
+	It("Should give one output for each stamp of two live inputs of one task", func() {
+		var now telem.TimeStamp
+		j := MustSucceed(join.New(join.Config{
+			Inputs:  floatInputs(2),
+			Primary: join.Automatic,
+			Live:    true,
+			Now:     func() telem.TimeStamp { return now },
+		}))
+		in := numbered(1, 0, make([]telem.TimeStamp, 400))
+		for k := range in.stamps {
+			in.stamps[k] = telem.TimeStamp(1+k) * telem.MillisecondTS
+		}
+		var out join.Output
+		for from := 0; from < len(in.stamps); from += 40 {
+			now = in.stamps[from+39]
+			in.push(j, 0, from, from+40)
+			in.push(j, 1, from, from+40)
+			j.Next(telem.TimeStampMax, &out)
+		}
+		got := leadOutputs(out)
+		Expect(got).To(HaveLen(len(in.stamps)))
+		for k, o := range got {
+			Expect(o.Stamp).To(Equal(in.stamps[k]))
+			Expect(o.Samples).To(Equal([]int{k, k}))
+		}
+	})
+
+	for run := range uint64(20) {
+		It("Should take the median of the last 16 random intervals", func() {
+			// The first input leads while its median is at most 140 ms, 1.4 times that
+			// of the second, and its intervals are on both sides of that.
+			r := rand.New(rand.NewPCG(run, 16))
+			uneven := make([]telem.TimeStamp, 300)
+			even := make([]telem.TimeStamp, 420)
+			t := telem.SecondTS
+			for k := range uneven {
+				uneven[k] = t
+				t += 100*ms + telem.TimeStamp(r.Int64N(int64(80*ms)))
+			}
+			for k := range even {
+				even[k] = telem.SecondTS + 1 + telem.TimeStamp(k)*100*ms
+			}
+			inputs := []leadInput{numbered(1, 0, uneven), numbered(2, 0, even)}
+			want := leadReference(inputs)
+			Expect(want).ToNot(BeEmpty())
+			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(40)), want)
+			expectOutputs(streamLead(inputs), want)
+		})
+	}
+
+	It("Should put parts that load after a push in their order before it", func() {
+		const s = telem.SecondTS
+		j := MustSucceed(join.New(join.Config{
+			Inputs:  floatInputs(2),
+			Primary: join.Automatic,
+			Live:    true,
+			Now:     func() telem.TimeStamp { return 10 * s },
+		}))
+		in := numbered(2, 0, []telem.TimeStamp{s, 3 * s / 2, 2 * s, 5 * s / 2, 3 * s})
+		in.push(j, 1, 4, 5)
+		Expect(j.Load(1, values(0, 1), telem.NewSeries(in.stamps[:2]))).To(Succeed())
+		Expect(j.Load(1, values(2, 3), telem.NewSeries(in.stamps[2:4]))).To(Succeed())
+		numbered(1, 0, []telem.TimeStamp{11 * s / 4}).push(j, 0, 0, 1)
+		var out join.Output
+		j.Next(telem.TimeStampMax, &out)
+		outputs := leadOutputs(out)
+		got := make([]leadOutput, 0, len(outputs))
+		for _, o := range outputs {
+			got = append(got, leadOutput{Stamp: o.Stamp, Samples: o.Samples})
+		}
+		// The intervals of one part are too few for input 1 to lead at 2.75 s.
+		Expect(got).To(Equal([]leadOutput{{Stamp: 3 * s, Samples: []int{0, 4}}}))
+	})
+
 	DescribeTable("Refused configurations", func(cfg join.Config, message string) {
 		cfg.Primary = join.Automatic
 		Expect(join.New(cfg)).Error().To(SatisfyAll(

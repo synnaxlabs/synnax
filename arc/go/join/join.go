@@ -153,10 +153,12 @@ type input struct {
 	last  telem.TimeStamp
 	added bool
 	// loadedTo is the last stamp that Load added, and loaded is false when Load added
-	// none. pushed is true once a push carried samples.
-	loadedTo telem.TimeStamp
-	loaded   bool
-	pushed   bool
+	// none. pushedFrom is the first stamp that a push added, and pushed is false before
+	// it.
+	loadedTo   telem.TimeStamp
+	loaded     bool
+	pushedFrom telem.TimeStamp
+	pushed     bool
 	// held is the last sample at or before the last stamp that Next passed, and full is
 	// false before there is one.
 	held      []byte
@@ -268,33 +270,57 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 	return nil
 }
 
-// loadBefore puts the samples of data before the first pushed sample of input i, which
-// is not the primary. It leaves out those that do not come before it.
+// loadBefore puts the samples of data after the loaded samples of input i, which is not
+// the primary, and before its first pushed one. It leaves out those that do not come
+// between them.
 func (j *Join) loadBefore(i int, data, t telem.Series) error {
 	in := j.inputs[i]
-	if in.full {
+	if in.full && in.heldStamp >= in.pushedFrom {
 		return nil
 	}
-	pushed := *in
-	in.stamps, in.offsets, in.data, in.added = nil, nil, nil, false
-	in.alignments, in.clocks = nil, nil
-	err := j.add(i, data, t, true)
-	n, _ := slices.BinarySearch(in.stamps, pushed.stamps[0])
-	size := n * in.density
+	// The pushed samples wait aside while add appends the loaded ones.
+	at, _ := slices.BinarySearch(in.stamps, in.pushedFrom)
+	cut := in.size(at)
+	last := in.last
+	stamps, bytes := slices.Clone(in.stamps[at:]), slices.Clone(in.data[cut:])
+	in.stamps, in.data = in.stamps[:at], in.data[:cut]
+	var offsets []int
 	if in.density == 0 {
-		size = in.start(n)
+		offsets = slices.Clone(in.offsets[at:])
+		in.offsets = in.offsets[:at]
+	}
+	var (
+		alignments []telem.Alignment
+		clocks     []uint32
+	)
+	if j.auto != nil {
+		alignments = slices.Clone(in.alignments[at:])
+		clocks = slices.Clone(in.clocks[at:])
+		in.alignments, in.clocks = in.alignments[:at], in.clocks[:at]
+	}
+	in.last, in.added = in.heldStamp, in.full
+	if at > in.first {
+		in.last, in.added = in.stamps[at-1], true
+	}
+	err := j.add(i, data, t, true)
+	n, _ := slices.BinarySearch(in.stamps, in.pushedFrom)
+	if n > in.first {
+		in.loadedTo, in.loaded = in.stamps[n-1], true
+	}
+	size := in.size(n)
+	in.stamps = append(in.stamps[:n], stamps...)
+	in.data = append(in.data[:size], bytes...)
+	if in.density == 0 {
 		in.offsets = in.offsets[:n]
-		for _, offset := range pushed.offsets {
-			in.offsets = append(in.offsets, size+offset)
+		for _, offset := range offsets {
+			in.offsets = append(in.offsets, size+offset-cut)
 		}
 	}
-	in.stamps = append(in.stamps[:n], pushed.stamps...)
-	in.data = append(in.data[:size], pushed.data...)
 	if j.auto != nil {
-		in.alignments = append(in.alignments[:n], pushed.alignments...)
-		in.clocks = append(in.clocks[:n], pushed.clocks...)
+		in.alignments = append(in.alignments[:n], alignments...)
+		in.clocks = append(in.clocks[:n], clocks...)
 	}
-	in.last, in.added = pushed.last, pushed.added
+	in.last, in.added = last, true
 	return err
 }
 
@@ -319,14 +345,15 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 		}
 		return nil
 	}
+	from := len(in.stamps)
 	if err := j.add(i, data, t, j.live); err != nil {
 		return err
 	}
-	if t.Len() > 0 {
-		in.pushed = true
-		if j.auto != nil {
-			j.auto.arrive(i)
-		}
+	if !in.pushed && len(in.stamps) > from {
+		in.pushedFrom, in.pushed = in.stamps[from], true
+	}
+	if j.auto != nil && t.Len() > 0 {
+		j.auto.arrive(i)
 	}
 	return nil
 }
@@ -356,8 +383,10 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 			}
 		}
 		if j.auto != nil {
-			for range first {
-				in.clocks = append(in.clocks, uint32(t.Clock))
+			n := len(in.clocks)
+			in.clocks = slices.Grow(in.clocks, first)[:n+first]
+			for k := range first {
+				in.clocks[n+k] = t.Clock
 			}
 		}
 		if first > 0 {
@@ -398,7 +427,7 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 			in.alignments = append(in.alignments, t.Alignment+telem.Alignment(k))
 		}
 		if j.auto != nil {
-			in.clocks = append(in.clocks, uint32(t.Clock))
+			in.clocks = append(in.clocks, t.Clock)
 		}
 		pos = next
 	}
@@ -410,7 +439,7 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 // repeats reports whether a sample of in can repeat its last stamp. A live push cannot
 // repeat one that Load added, as a stream can repeat the loaded samples.
 func (j *Join) repeats(in *input, live bool, last telem.TimeStamp) bool {
-	return j.auto != nil && !(live && in.loaded && last == in.loadedTo)
+	return j.auto != nil && (!live || !in.loaded || last != in.loadedTo)
 }
 
 // ordered returns how many stamps of ts, from the first, each follow the one before
@@ -465,6 +494,14 @@ func (in *input) start(k int) int {
 		return len(in.data)
 	}
 	return in.offsets[k]
+}
+
+// size returns the bytes of in's data that its first n added samples take.
+func (in *input) size(n int) int {
+	if in.density == 0 {
+		return in.start(n)
+	}
+	return n * in.density
 }
 
 // validate returns why the join refuses the samples data of input i with stamps t, or

@@ -197,7 +197,8 @@ var _ = Describe("Variable-density inputs", func() {
 		j := newTextJoin(true, numberAndText(telem.StringT)...)
 		Expect(j.Push(1, texts(telem.StringT, "ccc", "", "e"), stamps(0, 3, 4, 5))).
 			To(Succeed())
-		Expect(j.Load(1, texts(telem.StringT, "a", "bb", "x"), stamps(0, 1, 2, 3))).
+		Expect(j.Load(1, texts(telem.StringT, "a"), stamps(0, 1))).To(Succeed())
+		Expect(j.Load(1, texts(telem.StringT, "bb", "x"), stamps(0, 2, 3))).
 			To(Succeed())
 		Expect(j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5))).
 			To(Succeed())

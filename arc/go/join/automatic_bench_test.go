@@ -39,6 +39,7 @@ func BenchmarkTwoClocks(b *testing.B) {
 }
 
 func benchmark(b *testing.B, primary int, clocks []uint32, rate, size int) {
+	b.Helper()
 	j, err := join.New(join.Config{Inputs: floatInputs(len(clocks)), Primary: primary})
 	if err != nil {
 		b.Fatal(err)
