@@ -97,6 +97,21 @@ describe("RTSP camera queries", async () => {
       expect(cameras.map((s) => s.key)).toEqual([key]);
     });
 
+    it("should move a stored camera to another rack", async () => {
+      const camera = await createCamera(client, rack.key);
+      const other = await createRack(client);
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(
+        () => RTSP.Camera.useForm({ query: { key: camera.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      act(() => result.current.form.set(RTSP.Camera.formPath.rack, other.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
+      expect(stored.rack).toBe(other.key);
+    });
+
     it("should update a camera whose create committed before a lost reply", async () => {
       const camera = await createCamera(client, rack.key);
       const wrapper = await createAsyncSynnaxWrapper({ client });

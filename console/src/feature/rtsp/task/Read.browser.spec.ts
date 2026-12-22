@@ -119,13 +119,7 @@ describe("RTSP read form", async () => {
     const t = await createRead({ device: camera.key, path: "/live" });
     const { container } = await renderRead(t.key);
     expect(await screen.findByText(ch.name)).toBeTruthy();
-    const deployed = await deployAndAwaitTask(
-      client,
-      container,
-      t.key,
-      RTSP.Task.READ_SCHEMAS,
-    );
-    expect(deployed.rack).toBe(rack.key);
+    await deployAndAwaitTask(client, container, t.key, RTSP.Task.READ_SCHEMAS);
     const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(stored.reads).toEqual(reads);
     const { name } = camera;
@@ -164,6 +158,31 @@ describe("RTSP read form", async () => {
     const { reads } = await client.rtsp.cameras.retrieve({ key: camera.key });
     expect(reads.map((r) => r.path)).toEqual([path]);
   });
+
+  it.each([
+    ["no channel", false],
+    ["a channel", true],
+  ])(
+    "should follow a camera with %s for the path to its new rack",
+    async (_, bound) => {
+      const reads = bound
+        ? [{ key: "main", path: "/live", channel: (await createVideoChannel()).key }]
+        : [];
+      const camera = await createCamera(client, rack.key, { reads });
+      const t = await createRead({ device: camera.key, path: "/live" });
+      expect(t.rack).toBe(rack.key);
+      const other = await createRack(client);
+      await client.rtsp.cameras.dispatch(
+        camera.key,
+        rtsp.camera.set({ path: ["rack"], value: other.key }),
+      );
+      const { container } = await renderRead(t.key);
+      await clickDeploy(container);
+      await waitFor(async () =>
+        expect((await client.tasks.retrieve({ key: t.key })).rack).toBe(other.key),
+      );
+    },
+  );
 
   it("should name the device in the redeploy tooltip", async () => {
     const camera = await createCamera(client, rack.key);

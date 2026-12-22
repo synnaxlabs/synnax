@@ -129,6 +129,19 @@ describe("RTSP.Camera.useConnectModal", () => {
     });
   });
 
+  it("should name a new password secret after the camera", async () => {
+    const camera = await createOnRunningRack({
+      auth: { type: "username", username: "viewer" },
+    });
+    cameras.push(camera.key);
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ deviceKey: camera.key }], {
+      client,
+    });
+    fireEvent.click(await findDialogTriggerByText("No secret"));
+    fireEvent.click(await screen.findByText("New secret"));
+    expect(await screen.findByDisplayValue(`${camera.name} password`)).toBeTruthy();
+  });
+
   it("should save an edited name, transport, and login with no password", async () => {
     const camera = await createOnRunningRack({
       auth: { type: "username", username: "viewer" },
