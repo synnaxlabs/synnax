@@ -459,6 +459,11 @@ jobs:
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           exec bazel build "${flags[@]}" --config=opt-unix //driver
 
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
+
       - name: Extract debug symbols (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && inputs.debug &&
