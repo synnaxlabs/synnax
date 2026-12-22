@@ -1227,6 +1227,7 @@ log-file-max-size: 50
 
 		Describe("Without a log file", func() {
 			journalctl := func(script string) {
+				GinkgoHelper()
 				dir := GinkgoT().TempDir()
 				Expect(os.WriteFile(
 					filepath.Join(dir, "journalctl"),

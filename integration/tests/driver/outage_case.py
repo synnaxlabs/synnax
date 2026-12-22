@@ -159,7 +159,11 @@ def check_gap(
     return length
 
 
-def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
+def eventually(
+    check: Callable[[], None],
+    timeout: sy.TimeSpan,
+    interval: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND,
+) -> None:
     """Runs check until it passes, as the Driver delivers the outage data to the Core.
 
     :raises AssertionError: The last failure of check, if it does not pass within
@@ -176,7 +180,7 @@ def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
             return None
         return True
 
-    if sy.poll(passed, timeout=timeout, interval=1) is None:
+    if sy.poll(passed, timeout=timeout, interval=interval) is None:
         assert last is not None
         raise last
 

@@ -434,6 +434,39 @@ const (
 	WallKindScope WallKind = versions.WallKindScope
 )
 
+// ItemKind names an item that sits around a symbol.
+type ItemKind = versions.ItemKind
+
+const (
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = versions.ItemKindLabel
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = versions.ItemKindReadout
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = versions.ItemKindControl
+)
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign = versions.SideAlign
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = versions.SideAlignStart
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = versions.SideAlignCenter
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = versions.SideAlignEnd
+)
+
+// PlacedItem places one item around a symbol.
+type PlacedItem = versions.PlacedItem
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout = versions.SideLayout
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places = versions.Places
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

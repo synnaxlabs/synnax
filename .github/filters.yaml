@@ -27,6 +27,8 @@ bazel: &bazel
   - .gitmodules
   - MODULE.bazel
   - MODULE.bazel.lock
+  - patches/*
+  - vendor/registry/**
 
 cpp: &cpp
   - *bazel
@@ -38,6 +40,9 @@ cpp: &cpp
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/cpp_lint_targets.py
+  - .github/scripts/git.py
+  - .github/scripts/lint_inputs_moved.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -126,6 +131,12 @@ freighter_go: &freighter_go
   - *go
   - *x_go
   - freighter/go/**
+
+openssl_fips:
+  - .github/scripts/build_openssl_fips.*
+  - .github/scripts/check_glibc_floor.py
+  - .github/scripts/check_openssl_fips.sh
+  - .github/workflows/build.openssl-fips.yaml
 
 oracle: &oracle
   - *alamos_go

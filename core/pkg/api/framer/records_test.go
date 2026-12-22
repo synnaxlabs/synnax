@@ -159,6 +159,7 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newColor := func() color.Named {
+		GinkgoHelper()
 		return color.Named{
 			Key:   uuid.New(),
 			Name:  "change-channel",

@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { bounds, dimensions } from "@synnaxlabs/x";
+import type { bounds, dimensions, location } from "@synnaxlabs/x";
 import { type CSSProperties, type FC, memo, type ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -39,10 +39,12 @@ export interface LabelProps extends TextHandlers<Config> {
   config: Config;
   /** The name of the node, which the label draws unless it has its own text. */
   name: string;
+  /** Where the label sits until a person moves it. */
+  location?: location.Location;
 }
 
 interface InternalProps
-  extends LabelProps, Omit<Text.EditableProps, "value" | "onChange"> {
+  extends Omit<LabelProps, "location">, Omit<Text.EditableProps, "value" | "onChange"> {
   style?: CSSProperties;
 }
 
@@ -77,16 +79,11 @@ const Internal = ({
 };
 
 export const Label = Grid.createItem((props: LabelProps) => {
-  const { config, name, onChange } = props;
-  if (drawnText(config, name) === "") return null;
-  const orientation = config.orientation ?? "top";
+  const { location = "top", ...rest } = props;
+  if (drawnText(rest.config, rest.name) === "") return null;
   return (
-    <Grid.Item
-      itemKey="label"
-      location={orientation}
-      onLocationChange={(loc) => onChange({ label: { ...config, orientation: loc } })}
-    >
-      <Internal {...props} />
+    <Grid.Item itemKey="label" location={location}>
+      <Internal {...rest} />
     </Grid.Item>
   );
 });
@@ -117,7 +114,7 @@ export const createLabeled = <C extends LabeledConfig>(
     selected,
     config,
   }: NodeProps<LabeledConfig>): ReactElement => {
-    const { label, orientation = "left", ...rest } = config;
+    const { label, orientation = "left", places, ...rest } = config;
     return (
       <Grid.Grid
         {...grid}
@@ -125,6 +122,8 @@ export const createLabeled = <C extends LabeledConfig>(
         nodeKey={nodeKey}
         orientation={orientation}
         onRotate={onConfigChange}
+        places={places}
+        onPlacesChange={onConfigChange}
         resizeValue={resizeValue(config as C)}
         onResize={(d: dimensions.Dimensions) =>
           onConfigChange(onResize(d, config as C))

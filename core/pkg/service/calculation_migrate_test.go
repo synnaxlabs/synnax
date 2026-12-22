@@ -332,6 +332,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		ctx SpecContext,
 	) {
 		keyOn := func() (channel.Key, calculation.Key) {
+			GinkgoHelper()
 			var plain, doubled, windowed channelv1.Channel
 			n := openUpgraded(ctx, func(n testutil.Node) {
 				createV062Store(ctx, n, &plain, &doubled, &windowed)

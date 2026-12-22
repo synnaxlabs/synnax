@@ -81,6 +81,15 @@ class TestSeverableProxy:
         with _connect(proxy) as conn:
             assert _round_trip(conn, b"ping") == b"ping"
 
+    def test_should_count_the_replies_of_the_target(
+        self, proxy: SeverableProxy
+    ) -> None:
+        assert proxy.replies == 0
+        with _connect(proxy) as conn:
+            for _ in range(2):
+                assert _round_trip(conn, b"ping") == b"ping"
+        assert proxy.replies == 2
+
     def test_should_drop_live_links_and_refuse_new_ones_when_severed(
         self, proxy: SeverableProxy
     ) -> None:

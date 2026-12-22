@@ -63,7 +63,7 @@ export const Frame = ({
   onNameChange,
   onConfigChange,
   selected,
-  config: { label, level, inlineSize, orientation },
+  config: { label, places, level, inlineSize, orientation },
   deleted,
   stale,
   unknown = false,
@@ -85,14 +85,21 @@ export const Frame = ({
     () => reading.current?.offsetWidth ?? inlineSize ?? Primitive.DEFAULT_WIDTH,
   );
   return (
-    <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
+    <Grid.Grid
+      editable={selected}
+      nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
+      allowRotate={false}
+      {...resize}
+    >
       <Label.Label
         config={label}
         name={name}
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={stale} unknown={unknown && !deleted} />
+      <Indicator.Corner stale={stale} unknown={unknown && !deleted} />
       {deleted && <Deleted.Item />}
       <Primitive.Readout
         level={level}
