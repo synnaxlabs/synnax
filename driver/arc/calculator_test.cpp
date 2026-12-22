@@ -829,6 +829,39 @@ synnax::arc::Calculation join_calculation(
     return c;
 }
 
+/// @brief returns the compiled calculation of a formula that reads B for its samples
+/// and, with time.of, for its stamps, each joined at the stamps of A. The result is the
+/// samples in JOINED, or with times the stamps in JOINED_STAMPS. The join takes the
+/// result as its last input.
+synnax::arc::Calculation both_calculation(const bool times) {
+    auto c = join_calculation(B, false, false, times);
+    const auto result = times ? timestamp_param : f64_param;
+    const auto other = times ? f64_param : timestamp_param;
+    auto read_other = on_node("read_other", B);
+    if (!times) read_other.type = "time.of";
+    read_other.outputs = {other(::arc::ir::default_output_param)};
+    c.program.nodes.push_back(read_other);
+    auto &join = *std::ranges::find_if(c.program.nodes, [](const auto &n) {
+        return n.key == "join";
+    });
+    join.inputs[1] = other("in_1");
+    join.inputs.push_back(result("in_2"));
+    join.inputs.push_back(valued_param("arrival_2", ::arc::types::Kind::U8, 0));
+    join.outputs[1] = other("out_1");
+    join.outputs.push_back(result("out_2"));
+    for (auto &e: c.program.edges) {
+        if (e.target.param == "in_1") e.target.param = "in_2";
+        if (e.source.param == "out_1") e.source.param = "out_2";
+    }
+    c.program.edges.emplace_back(
+        ::arc::ir::Handle{"read_other", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"join", "in_1"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    c.program.root.strata.front().push_back(::arc::ir::node_member("read_other"));
+    return c;
+}
+
 /// @brief what the hooks of a join calculator heard.
 struct Heard {
     std::mutex mu;
@@ -1434,6 +1467,74 @@ TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
     ASSERT_EQ(heard->reads.size(), 1U);
     EXPECT_EQ(heard->reads[0].key, B);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should read a channel once for its samples and its stamps, so a sample
+/// that the store takes in the meantime does not pair a value with the stamp of
+/// another.
+TEST(CalculatorJoinTest, ReadsAChannelOnceForItsSamplesAndItsStamps) {
+    for (const auto times: {false, true}) {
+        SCOPED_TRACE(times);
+        auto heard = std::make_shared<Heard>();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        auto calculator = load_joined(
+            {both_calculation(times)},
+            heard,
+            [reads](
+                const ::arc::runtime::state::ChannelDigest &,
+                x::telem::Timestamp,
+                x::telem::Timestamp,
+                size_t
+            ) {
+                x::telem::Frame frame(1);
+                std::vector<double> values{7};
+                if (reads->fetch_add(1) > 0) values.push_back(8);
+                add_stored(frame, x::telem::Series(values), 10, 0);
+                return std::pair{std::move(frame), x::errors::NIL};
+            }
+        );
+        if (times) {
+            EXPECT_EQ(
+                compute_until_stamped(calculator),
+                std::vector<std::int64_t>{secs(10)}
+            );
+        } else {
+            std::uint64_t align = 0;
+            EXPECT_EQ(
+                compute_until_joined(calculator, 18, align),
+                std::vector<double>{7}
+            );
+        }
+        EXPECT_EQ(reads->load(), 1);
+    }
+}
+
+/// @brief it should send one warning for a failed read of a channel that the join reads
+/// for its samples and its stamps.
+TEST(CalculatorJoinTest, SendsOneWarningForAChannelReadForItsSamplesAndItsStamps) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {both_calculation(false)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
+            return std::pair{
+                x::telem::Frame(),
+                x::errors::Error(x::errors::UNEXPECTED, "the Core is away.")
+            };
+        }
+    );
+    for (int i = 0; i < 5000; i++) {
+        auto frame = a_frame({1}, {1 + i * 0.001}, i);
+        calculator.compute(frame);
+        std::lock_guard lock(heard->mu);
+        if (!heard->warnings.empty()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::lock_guard lock(heard->mu);
+    EXPECT_EQ(heard->warnings.size(), 1U);
 }
 
 /// @brief it should load the stamp that the Core loads in each case that the two share.
