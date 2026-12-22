@@ -90,6 +90,9 @@ type impl struct {
 	closer io.Closer
 	// sCtx is the runtime's context. A runtime that fails cancels it.
 	sCtx signal.Context
+	// moved tracks the commands of the last runtime that opened that the Core stored
+	// later than their stamps.
+	moved *moved
 	// scopesMu guards scopes.
 	scopesMu sync.Mutex
 	// scopes is the data of the last scope status of this run, which a warning keeps.
@@ -241,6 +244,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
+	t.moved = newMoved(deps)
 	if err = t.connectWriter(
 		ctx,
 		pipeline,
@@ -258,7 +262,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	var statusWG sync.WaitGroup
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
 	if drt.blocked != nil {
-		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
+		statusWG.Go(func() { t.writeWarnings(statusCtx, drt.blocked, t.moved) })
 	}
 	// Closers run in reverse order. The status writers stop first, since the writer
 	// releases control as it stops, and a stop or delete must write no status. The
@@ -701,7 +705,10 @@ func (t *impl) handleWriterResponse(
 			t.describe(ctx, res.Err),
 		)
 		return res.Err
-	} else if !res.Authorized {
+	}
+	t.moved.add(res.Moved)
+	// A commit without control follows a write that the blocked warning reports.
+	if !res.Authorized && res.Command != framer.WriterCommandCommit {
 		t.factoryCfg.L.Warn("unauthorized writer response",
 			zap.Stringer("task", t.task),
 			zap.Int("seqNum", res.SeqNum),
@@ -759,7 +766,12 @@ func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 		)
 	}
 	return nil, t.status.Send(
-		ctx, cmdKey, status.VariantSuccess, false, "Stopped task", "",
+		ctx,
+		cmdKey,
+		status.VariantSuccess,
+		false,
+		"Stopped task",
+		t.moved.warning().Description,
 	)
 }
 
@@ -799,6 +811,9 @@ func (t *impl) exit(run int, e program.Exit) {
 			variant,
 		)
 		variant = status.VariantError
+	}
+	if moved := t.moved.warning().Description; moved != "" {
+		description += " " + moved
 	}
 	t.setStatus(ctx, variant, false, message, description)
 }
@@ -964,15 +979,30 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
-// writeBlocked shows a warning while writes are blocked, at each change of the blocked
-// channels, until ctx ends. It writes a failed warning again after StatusWindow.
-func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
-	var retry <-chan stdtime.Time
+// writeWarnings shows a warning while writes are blocked, at each change of the blocked
+// channels, and else a warning of new moved samples for movedWindow, until ctx ends. It
+// writes a failed warning again after StatusWindow.
+func (t *impl) writeWarnings(ctx context.Context, b *blocked, m *moved) {
+	var (
+		retry <-chan stdtime.Time
+		// hide fires when the warning of the moved samples has shown for its time, and
+		// is nil while it does not show.
+		hide <-chan stdtime.Time
+		// unseen is true while m holds moved samples that no warning showed.
+		unseen bool
+	)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-b.changed:
+		case <-m.changed:
+			unseen = true
+			if hide != nil {
+				continue
+			}
+		case <-hide:
+			hide = nil
 		case <-retry:
 		}
 		// A run that failed writes no status, so a change that waited for this loop
@@ -981,13 +1011,22 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 			return
 		}
 		retry = nil
+		w := b.warning()
+		showMoved := w.Message == "" && (unseen || hide != nil)
+		if showMoved {
+			w = m.warning()
+		} else if hide != nil {
+			// The blocked writes hide the moved samples, which show again after them.
+			unseen, hide = true, nil
+		}
 		// A stop waits for the write in progress instead of canceling it.
-		if err := t.status.SetBackground(
-			context.WithoutCancel(ctx),
-			b.warning(),
-		); err != nil {
-			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
+		if err := t.status.SetBackground(context.WithoutCancel(ctx), w); err != nil {
+			t.factoryCfg.L.Error("failed to set a background warning", zap.Error(err))
 			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
+			continue
+		}
+		if showMoved && unseen {
+			unseen, hide = false, stdtime.After(movedWindow)
 		}
 	}
 }
@@ -1051,6 +1090,22 @@ type dataRuntime struct {
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
 	errorLogs *errorLogs
+	// uncommitted is true when the runtime sent a write since its last commit. The
+	// writer commits each write itself. The reply to a commit reports moved samples.
+	uncommitted bool
+}
+
+// commitInterval is the time from a write to the commit after it.
+const commitInterval = stdtime.Second
+
+// commit asks the writer for its reply to the writes since the last commit.
+func (d *dataRuntime) commit(ctx context.Context) error {
+	if !d.uncommitted {
+		return nil
+	}
+	d.uncommitted = false
+	req := framer.WriterRequest{Command: framer.WriterCommandCommit}
+	return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 }
 
 func (d *dataRuntime) next(
@@ -1088,6 +1143,7 @@ func (d *dataRuntime) next(
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,
 		}
+		d.uncommitted = true
 		return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 	}
 	return nil
@@ -1182,16 +1238,24 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 		runReason node.RunReason
 		res       framer.StreamerResponse
 		ok        bool
+		// commit fires when a commit is due, and is nil while none waits.
+		commit <-chan stdtime.Time
 	)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-commit:
+			commit = nil
+			if err := r.commit(ctx); err != nil {
+				return err
+			}
+			continue
 		case <-t.C:
 			runReason = node.ReasonTimerTick
 		case res, ok = <-r.In.Outlet():
 			if !ok {
-				return nil
+				return r.commit(ctx)
 			}
 			runReason = node.ReasonChannelInput
 			// A due timer fires on this cycle, not on a later timer wake.
@@ -1205,7 +1269,13 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 			}
 			return err
 		}
+		if commit == nil && r.uncommitted {
+			commit = stdtime.After(commitInterval)
+		}
 		if e, ok := r.state.exit.Requested(); ok {
+			if err := r.commit(ctx); err != nil {
+				return err
+			}
 			r.exit(e)
 			return r.drain(ctx)
 		}

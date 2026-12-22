@@ -295,7 +295,7 @@ func (db *DB) OpenWriter(
 			return nil, err
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
-		w.groups, w.lock, w.order = groups, groups[0].lock, db.writers.Add(1)
+		w.groups, w.lock = groups, groups[0].lock
 		w.due, w.db = groups[0].due, db
 		if err = w.adapt(ctx, cfg); err != nil {
 			return nil, err

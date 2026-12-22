@@ -96,6 +96,19 @@ message WriterResponse {
   // with time_groups, clocks holds the clock of each group instead, in the order of the
   // groups. Groups that share an index share a clock.
   repeated uint32 clocks = 7;
+  // moved holds, in the reply to a commit only, the samples of each channel that the
+  // Core stored later than their stamps since the last reply that held any. A Core
+  // without this field sends no value, and refuses such samples.
+  repeated MovedSamples moved = 8;
+}
+
+// MovedSamples counts the samples of a channel that the Core stored later than their
+// stamps, because another writer held the channel before and its last sample is later.
+message MovedSamples {
+  uint32 key = 1;
+  uint64 count = 2;
+  // largest is the largest move of one sample, in nanoseconds.
+  int64 largest = 3;
 }
 
 message StreamerRequest {

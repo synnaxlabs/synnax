@@ -15,6 +15,7 @@ from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.writer import (
     AsyncWriter,
     CommitResult,
+    MovedSamples,
     Writer,
     WriterClosed,
     WriterMode,
@@ -31,6 +32,7 @@ __all__ = [
     "Deleter",
     "Frame",
     "Iterator",
+    "MovedSamples",
     "Streamer",
     "Writer",
     "WriterClosed",

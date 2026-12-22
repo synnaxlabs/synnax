@@ -424,12 +424,8 @@ func (w *Writer) movePause(
 	err error,
 ) (*logWriter, error) {
 	if err == nil {
-		moving := make([]ChannelKey, len(keys))
-		for i, lk := range keys {
-			moving[i] = lk.ch.Key
-		}
 		var ok bool
-		if ok, err = src.st.MoveTo(ctx, p.st, moving); err == nil && ok {
+		if ok, err = src.st.MoveTo(ctx, p.st, keysOf(keys)); err == nil && ok {
 			return p, w.fail(src.leave(p, keys))
 		}
 	}
@@ -502,6 +498,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		Inheriting: true,
 		Drops:      w.e.state.Drops(),
 		Holder:     w.adapt.holder,
+		Session:    w.lock.order,
 	}
 	for _, lk := range keys {
 		moved := &logKey{ch: lk.ch, code: lk.code}

@@ -2499,6 +2499,64 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Gained", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+		// session opens a writer of keys in session n that inherits.
+		session := func(n uint64, keys ...uint32) *state.Writer {
+			GinkgoHelper()
+			cfg := clockWriter(100, false, keys...)
+			cfg.Inheriting, cfg.Session = true, n
+			return open(cfg)
+		}
+		// store commits samples of key 5 at 100 and 110 on w.
+		store := func(w *state.Writer) {
+			GinkgoHelper()
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(2, n, 0, 100, 110, slot(id, 16))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			durable(create(id, 5, 5), c)
+		}
+
+		It(
+			"Should return zero for a key that the writer claims since its open",
+			func() {
+				Expect(session(1, 5).Gained(5)).To(BeZero())
+			},
+		)
+
+		It("Should return the last end and the session of the writer that handed the "+
+			"key over, until the key moves on", func(ctx SpecContext) {
+			first, second := session(1, 5), session(2, 5)
+			store(first)
+			Expect(second.Gained(5)).To(BeZero())
+			Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
+			Expect(second.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			Expect(first.Gained(5)).To(BeZero())
+			Expect(second.HandTo(ctx, first, []uint32{5})).To(BeTrue())
+			Expect(first.Gained(5).Session).To(BeEquivalentTo(2))
+			Expect(second.Gained(5)).To(BeZero())
+		})
+
+		It("Should return a zero end when the writer before committed nothing", func(
+			ctx SpecContext,
+		) {
+			first, second := session(1, 5), session(2, 5)
+			Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
+			Expect(second.Gained(5)).To(Equal(state.Gain{Session: 1}))
+		})
+
+		It("Should return what a closed writer left to a ClaimFree", func(
+			ctx SpecContext,
+		) {
+			first, second := session(1, 5), session(2, 5)
+			store(first)
+			Expect(first.Close()).To(Succeed())
+			Expect(second.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			Expect(second.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+		})
+	})
+
 	Describe("ClockHeld", func() {
 		It(
 			"Should return the refusal of a take of the clock only while another writer "+

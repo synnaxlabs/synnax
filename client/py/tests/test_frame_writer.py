@@ -853,6 +853,33 @@ class TestWriter:
             assert granted.authorized
             assert granted.end == 2 * sy.TimeSpan.SECOND.nanoseconds + 1
 
+    def test_commit_result_reports_moved_samples(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should report the samples that the Core stored after those of a writer whose
+        timestamps are later, at one commit only."""
+        idx, data = indexed_pair
+        second = sy.TimeSpan.SECOND
+        with client.open_writer(
+            second, indexed_pair, authorities=100, enable_auto_commit=False
+        ) as behind:
+            with client.open_writer(second, indexed_pair, authorities=200) as ahead:
+                ahead.write({idx.key: 5 * second, data.key: 1.0})
+                ahead.commit()
+            behind.write({idx.key: 3 * second, data.key: 2.0})
+            (moved,) = behind.commit_result().moved
+            assert moved.key == data.key
+            assert moved.count == 1
+            assert moved.largest == sy.TimeSpan(2 * second.nanoseconds + 1)
+            behind.write({idx.key: 6 * second, data.key: 3.0})
+            assert behind.commit_result().moved == []
+        stamps = client.read(sy.TimeRange.MAX, idx.key)
+        assert list(stamps) == [
+            5 * second.nanoseconds,
+            5 * second.nanoseconds + 1,
+            6 * second.nanoseconds,
+        ]
+
     def test_commit_result_stream_ended_during_commit(self) -> None:
         transport = _EndableTransport()
         writer = _open_endable(transport)
@@ -1240,6 +1267,7 @@ class TestAsyncWriter:
             result = await w.commit_result()
             assert result.authorized
             assert result.end == stamps[3].nanoseconds + 1
+            assert result.moved == []
         assert list(client.read(sy.TimeRange.MAX, data.key)) == [1, 2, 3, 4]
 
     async def test_set_authority(

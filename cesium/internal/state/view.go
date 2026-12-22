@@ -124,6 +124,8 @@ type keyEntry struct {
 	// left is the end of the last commit of the last writer that released its claim on
 	// the key, or zero when that writer committed none.
 	left telem.TimeStamp
+	// leftBy is the Session of that writer, or zero when it did not list the key.
+	leftBy uint64
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
 	pub   atomic.Pointer[Channel]

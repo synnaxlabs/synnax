@@ -392,6 +392,27 @@ var _ = Describe("Pause moves", func() {
 				Expect(handled.list()).To(BeEmpty())
 			}, SpecTimeout(5*time.Minute))
 
+			It(
+				"Should refuse a stamp that goes back after a move, and not move it",
+				func(
+					ctx SpecContext,
+				) {
+					w := open(ctx, cesium.WriterConfig{}, d1, d2)
+					step(ctx, w, d1, d2)
+					fr := pause(ctx, w, 64, keys(d1), d2)
+					Expect(clockOf(fr, d1)).ToNot(Equal(w.Clocks()[0]))
+					mustCommit(ctx, w)
+					stored := len(all(ctx, d1))
+					Expect(w.Write(ctx, frameAt(w.Clocks()[0], next-10, d1, d2), nil)).
+						Error().To(MatchError(validate.ErrValidation))
+					moved, moving := w.TakeMoved()
+					Expect(moved).To(BeEmpty())
+					Expect(moving).To(BeFalse())
+					Expect(all(ctx, d1)).To(HaveLen(stored))
+					Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+				},
+			)
+
 			DescribeTable(
 				"Should count no pause at a frame that writes no sample of "+
 					"the group",

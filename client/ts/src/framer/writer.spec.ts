@@ -604,6 +604,37 @@ describe("Writer", () => {
       expect(granted.end).toEqual(TimeStamp.seconds(6).add(1));
     });
 
+    test("commitResult reports moved samples at one commit only", async () => {
+      const channels = await newIndexedPair(client);
+      const [index, data] = channels;
+      const start = TimeStamp.seconds(1);
+      const frame = (second: number) => ({
+        [index.key]: secondsLinspace(second, 1),
+        [data.key]: randomSeries(1, data.dataType),
+      });
+      await using behind = await client.openWriter({
+        start,
+        channels,
+        authorities: 10,
+        enableAutoCommit: false,
+      });
+      const ahead = await client.openWriter({ start, channels, authorities: 20 });
+      try {
+        await ahead.write(frame(5));
+        await ahead.commit();
+      } finally {
+        await ahead.close();
+      }
+      await behind.write(frame(3));
+      const { moved } = await behind.commitResult();
+      expect(moved).toHaveLength(1);
+      expect(moved[0].key).toBe(data.key);
+      expect(moved[0].count).toBe(1);
+      expect(moved[0].largest.valueOf()).toBe(TimeSpan.seconds(2).valueOf() + 1n);
+      await behind.write(frame(6));
+      expect((await behind.commitResult()).moved).toEqual([]);
+    });
+
     describe("time options", () => {
       interface TimeOptions {
         timeGroups?: channel.Params[];

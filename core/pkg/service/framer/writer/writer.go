@@ -36,6 +36,9 @@ type (
 	// Response represents a response to a streaming call to a Writer. Re-exported from
 	// [writer.Response].
 	Response = writer.Response
+	// MovedSamples counts the samples of a channel that the Core stored at a later
+	// time.
+	MovedSamples = writer.MovedSamples
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter

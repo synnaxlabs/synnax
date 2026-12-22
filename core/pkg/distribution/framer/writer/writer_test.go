@@ -1495,11 +1495,20 @@ var _ = Describe("Writer", func() {
 					))
 					stamps := SeriesAt(fr, 0).Unmarshal[telem.TimeStamp]()
 					Expect(len(stamps)).To(BeNumerically(">=", 5))
+					// The holder did not write beside, so the Core refuses the samples
+					// of the taker that lie before those of the holder, and moves none.
+					beside := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+						Name:       "shared_beside",
+						DataType:   telem.Int64T,
+						LocalIndex: idx.LocalKey,
+					}}))[0]
+					keys = append(keys, beside.Key())
 					taker := open(ctx, "taker", 200)
 					Expect(taker.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeries(
 							[]telem.TimeStamp{stamps[1], stamps[1] + 1, stamps[1] + 2},
 						),
+						telem.NewSeries([]int64{10, 20, 30}),
 						telem.NewSeries([]int64{10, 20, 30}),
 					}))).To(BeTrue())
 					conflict := SatisfyAll(

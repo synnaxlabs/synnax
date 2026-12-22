@@ -72,6 +72,10 @@ func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, e
 	if c.res.Err == nil {
 		c.res.Err = res.Err
 	}
+	// Only the branch that stores samples moves any.
+	if res.Moved != nil {
+		c.res.Moved = res.Moved
+	}
 	// A commit that fails on one branch has no end, even if the other applied it.
 	if c.res.Err != nil {
 		c.res.End = 0

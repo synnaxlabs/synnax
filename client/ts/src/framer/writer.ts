@@ -151,6 +151,27 @@ const reqZ = z.object({
 
 export interface WriteRequest extends z.input<typeof reqZ> {}
 
+const movedSamplesZ = z.object({
+  key: channel.keyZ,
+  count: z.number(),
+  largest: TimeSpan.z,
+});
+
+/**
+ * Counts the samples of a channel that the Core stored later than their timestamps. A
+ * writer that takes a channel over from another writer, and whose clock is behind the
+ * last sample of that writer, gets each sample stored at the next free nanosecond after
+ * it, until its timestamps pass that sample.
+ */
+export interface MovedSamples {
+  /** The key of the channel. */
+  key: channel.Key;
+  /** The number of moved samples. */
+  count: number;
+  /** The largest move of one of them. */
+  largest: TimeSpan;
+}
+
 const resZ = z.object({
   command: z.enum(WriterCommand),
   end: TimeStamp.z,
@@ -158,6 +179,8 @@ const resZ = z.object({
   authorized: z.boolean(),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  // The samples that the Core moved, in the reply to a commit.
+  moved: movedSamplesZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -173,6 +196,11 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * The samples of each channel that the Core stored later than their timestamps. Each
+   * moved sample is reported at one commit only.
+   */
+  moved: MovedSamples[];
 }
 
 const authorityParamsZ = z
@@ -371,8 +399,8 @@ export class Writer {
       await this.closeInternal(null);
       throw new WriterClosedError();
     }
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const res = await this.execute({ command: WriterCommand.Commit });
+    return { end: res.end, authorized: res.authorized, moved: res.moved ?? [] };
   }
 
   /**
