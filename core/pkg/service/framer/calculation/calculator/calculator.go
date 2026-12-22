@@ -201,8 +201,8 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. Output puts the clock back. In a history read, Restore of the TimeKeys
-	// then puts the alignments back.
+	// closes. Output puts the clock back. In a history read, TimeKeys.Alignments gives
+	// the alignments of the outputs.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys

@@ -910,8 +910,7 @@ func (j *Join) emitHeld(
 }
 
 // record adds the alignments of outputs, which count the samples in counted, to run in
-// a
-// whole join.
+// a whole join.
 func (j *Join) record(run *Run, outputs telem.AlignmentStretch) {
 	if !j.whole {
 		return

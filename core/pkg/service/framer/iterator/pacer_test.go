@@ -2696,8 +2696,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		// lead, and one that multiplies it by an input with the stamps other. The clock
 		// is one of their own when own is true, or else a stored one. With gap, the
 		// inputs have two samples each second, and the first input has none for a
-		// while,
-		// so the clock leaves its stretch and comes back to it.
+		// while, so the clock leaves its stretch and comes back to it.
 		createBoth := func(
 			ctx SpecContext,
 			prefix string,

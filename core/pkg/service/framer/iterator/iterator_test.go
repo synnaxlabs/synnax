@@ -3103,8 +3103,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					// A stamp with a sample of both inputs steps the number by 2, so
 					// the 96 outputs take 115 numbers. A group holds 20 for the 100
 					// samples of one index and 4 for the 20 of the other. The last one
-					// holds 19 of them in
-					// 2 points.
+					// holds 19 of them in 2 points.
 					want := sensor.Series[0].Multiple() + 2
 					if i == len(v.Series)-1 {
 						want = 9

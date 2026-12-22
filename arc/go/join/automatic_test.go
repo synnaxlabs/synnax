@@ -536,8 +536,7 @@ func leadReference(
 // sides of the bounds of the rule, on a grid that makes inputs share stamps, with stops
 // on both sides of join.Stop, repeated stamps, and new domains. The intervals of some
 // inputs are short and long in turn, as those of a calculation of two inputs out of
-// step
-// are.
+// step are.
 func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 	var (
 		in leadInput
