@@ -1095,6 +1095,20 @@ func (p *Plugin) buildMapElementConversion(
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
 	switch resolved.Form.(type) {
+	case resolution.EnumForm:
+		goValType, ok := p.qualifiedDistinctGoName(resolved, data)
+		if !ok {
+			return nil
+		}
+		pbName := p.enumPBName(resolved, data)
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+			PBMapType:         fmt.Sprintf("map[%s]%s", keyType, pbName),
+			ForwardValueExpr:  pbName + "ToPB(v)",
+			BackwardValueExpr: pbName + "FromPB(v)",
+			ForwardHasError:   true,
+			BackwardHasError:  true,
+		}
 	case resolution.UnionForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolveUnionTranslatorName(resolved, data)
