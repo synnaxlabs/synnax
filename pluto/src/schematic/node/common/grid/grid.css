@@ -150,6 +150,47 @@
     }
 }
 
+.pluto-grid__movable {
+    cursor: grab;
+
+    &:hover {
+        outline: 1px solid var(--pluto-gray-l7);
+        outline-offset: 2px;
+        border-radius: 1px;
+    }
+
+    &.pluto--held {
+        cursor: grabbing;
+        outline: none;
+    }
+}
+
+/* Marks where a held item can land, over the symbol and its lines. */
+.pluto-grid__hints {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 3;
+
+    & circle {
+        fill: var(--pluto-primary-z);
+        opacity: 0.8;
+    }
+
+    & rect {
+        fill: var(--pluto-primary-z-20);
+        stroke: var(--pluto-primary-z);
+    }
+
+    & line {
+        stroke: var(--pluto-primary-z);
+    }
+}
+
 .pluto-symbol__label {
     --offset: calc(2rem / 3);
 

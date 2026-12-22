@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { type direction, location, xy } from "@synnaxlabs/x";
 
 import { Handle } from "@/schematic/node/common/handle";
@@ -66,6 +66,14 @@ const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => 
   if (orientation === "top") return { x: y, y: -fx };
   if (orientation === "bottom") return { x: -y, y: fx };
   return { x: fx, y };
+};
+
+const unturnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
+  let from: xy.XY = { x, y };
+  if (orientation === "right") from = { x: -x, y: -y };
+  if (orientation === "top") from = { x: -y, y: x };
+  if (orientation === "bottom") from = { x: y, y: -x };
+  return mirrored ? { x: -from.x, y: from.y } : from;
 };
 
 const SWAPPED: Record<schematic.SideAlign, schematic.SideAlign> = {
@@ -211,4 +219,77 @@ export const move = (
   const items = places.items.filter((i) => i.item !== item);
   if (side !== start) items.push({ item, side: unturn(side, frame), nudge: xy.ZERO });
   return { ...places, items };
+};
+
+/**
+ * write returns the places with sides of the screen stored as they draw, each with
+ * every item on it. An item that a side does not show keeps its place.
+ */
+export const write = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Side[],
+): schematic.Places => {
+  let { items, sides: layouts } = places;
+  const drawn = new Set<string>(
+    sides.flatMap((s) => s.items.map(({ item }) => item.itemKey)),
+  );
+  sides.forEach((s) => {
+    const side = unturn(s.side, frame);
+    const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
+      const kind = schematic.itemKindZ.safeParse(item.itemKey);
+      if (item.fixed === true || !kind.success) return [];
+      return [{ item: kind.data, side, nudge: unturnNudge(nudge, frame) }];
+    });
+    // An item with no drawing goes after the item that it followed.
+    const old = items.filter((i) => i.side === side);
+    old.forEach((item, i) => {
+      if (drawn.has(item.item)) return;
+      const at = next.findIndex((n) => n.item === old[i - 1]?.item);
+      next.splice(at + 1, 0, item);
+    });
+    items = [
+      ...items.filter((i) => i.side !== side && !next.some((n) => n.item === i.item)),
+      ...next,
+    ];
+    layouts = layouts.filter((l) => l.side !== side);
+    if (next.length > 0 && isLaidOut(s)) {
+      const { direction, align } = s;
+      layouts = [...layouts, { side, direction, align: turnAlign(align, side, frame) }];
+    }
+  });
+  return { items, sides: layouts };
+};
+
+/** @returns the side with an item moved off its place, in the pixels of the screen. */
+export const nudge = <I extends Placeable>(
+  side: Side<I>,
+  itemKey: string,
+  offset: xy.XY,
+): Side<I> => ({
+  ...side,
+  items: side.items.map((i) =>
+    i.item.itemKey === itemKey ? { ...i, nudge: xy.translate(i.nudge, offset) } : i,
+  ),
+});
+
+/** @returns the places that draw the same on a body with another frame. */
+export const reframe = (
+  { items, sides }: schematic.Places,
+  from: Frame,
+  to: Frame,
+): schematic.Places => {
+  const move = (side: location.Location) => unturn(turn(side, from), to);
+  return {
+    items: items.map((i) => ({
+      ...i,
+      side: move(i.side),
+      nudge: unturnNudge(turnNudge(i.nudge, from), to),
+    })),
+    sides: sides.map((s) => ({
+      ...s,
+      side: move(s.side),
+      align: turnAlign(turnAlign(s.align, s.side, from), move(s.side), to),
+    })),
+  };
 };
