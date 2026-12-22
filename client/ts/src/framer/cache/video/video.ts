@@ -10,7 +10,7 @@
 import {
   type breaker,
   DataType,
-  decodeVideoSample,
+  isVideoKeyframe,
   MultiSeries,
   type Series,
   Size,
@@ -19,6 +19,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnexpectedError, UnsupportedError } from "@/errors";
+import type { ChannelRetriever } from "@/framer/adapter";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -32,6 +33,7 @@ const MAX_UNREAD = Size.megabytes(16).valueOf();
 
 export interface Props {
   openStreamer: cacheStreamer.HardenedOpener;
+  retrieveChannels: ChannelRetriever;
   /** Retry behavior for a stream that fails. */
   breaker?: breaker.Config;
 }
@@ -41,7 +43,7 @@ const lastKeyframe = (series: Series): number => {
   let last = -1;
   let i = 0;
   for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
-    if (decodeVideoSample(sample).keyframe) last = i;
+    if (isVideoKeyframe(sample)) last = i;
     i++;
   }
   return last;
@@ -54,6 +56,13 @@ const timeOf = (frame: Frame, series: Series): Series | undefined => {
   const stamps = new cacheStamps.Stamps();
   stamps.record(series);
   return stamps.timeOf(series.alignmentBounds);
+};
+
+const checkType = (key: channel.Key, dataType: DataType): void => {
+  if (!dataType.equals(DataType.VIDEO))
+    throw new UnsupportedError(
+      `channel ${key} holds ${dataType.toString()}, not video`,
+    );
 };
 
 /**
@@ -115,6 +124,9 @@ export class Video {
     while (!this.closed)
       try {
         this.abort = new AbortController();
+        const [{ dataType }] = await this.props.retrieveChannels([this.key]);
+        checkType(this.key, dataType);
+        if (this.closed) return;
         using streamer = await this.props.openStreamer(
           { channels: [this.key], untimedKeys: [], throttleRate: 0 },
           {
@@ -144,10 +156,8 @@ export class Video {
   private push(frame: Frame): void {
     for (let series of frame.get(this.key).series) {
       if (series.length === 0) continue;
-      if (!series.dataType.equals(DataType.VIDEO))
-        throw new UnsupportedError(
-          `channel ${this.key} holds ${series.dataType.toString()}, not video`,
-        );
+      // The type of the channel can change while the stream is open.
+      checkType(this.key, series.dataType);
       let time = timeOf(frame, series);
       const keyframe = lastKeyframe(series);
       if (keyframe === -1 && this.waiting) continue;

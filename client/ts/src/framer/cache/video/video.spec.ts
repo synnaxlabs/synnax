@@ -20,6 +20,7 @@ import {
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { addTime } from "@/framer/testutil";
 import { LicenseError, NotFoundError } from "@/index";
@@ -96,6 +97,8 @@ class Harness {
   readonly opened: Opened[] = [];
   // Rejects the next open.
   refusal: Error | null = null;
+  // The type of every channel.
+  dataType = DataType.VIDEO;
   readonly feed: framer.Feed;
 
   constructor() {
@@ -122,8 +125,20 @@ class Harness {
       readLatest: none,
       readEarliest: none,
       // The feed finds no channel of history changes, so it opens only video streams.
-      retrieveChannels: async () =>
-        await Promise.reject(new NotFoundError("no channels")),
+      retrieveChannels: async (lookups) => {
+        if (lookups.some((l) => typeof l === "string"))
+          throw new NotFoundError("no channels");
+        return await Promise.resolve(
+          lookups.map((key) =>
+            channel.payloadZ.parse({
+              key,
+              name: `camera_${key}`,
+              dataType: this.dataType,
+              virtual: true,
+            }),
+          ),
+        );
+      },
     });
   }
 
@@ -306,7 +321,20 @@ describe("video subscriptions", () => {
     });
   });
 
-  it("should report a channel that is not video, and end its stream", async () => {
+  it("should open no stream for a channel that is not video", async () => {
+    const h = create();
+    h.dataType = DataType.FLOAT32;
+    const sub = h.feed.subscribe({ keys: [KEY], limit: { variant: "video" } });
+    await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
+    expect(sub.value(KEY).status.description).toBe(
+      "channel 1 holds float32, not video",
+    );
+    h.dataType = DataType.VIDEO;
+    await h.outlastRetry();
+    expect(h.opens(KEY)).toBe(0);
+  });
+
+  it("should end the stream of a channel that stops being video", async () => {
     const h = create();
     const sub = await h.subscribe();
     h.opened[0].stream.push(
@@ -336,17 +364,16 @@ describe("video subscriptions", () => {
     expect(await next(sub)).toEqual([3]);
   });
 
-  it("should go on from a keyframe after a sample that does not decode", async () => {
+  it("should keep its stream when a sample has an unknown codec", async () => {
     const h = create();
     const sub = await h.subscribe();
-    h.opened[0].stream.push(videoFrame(key(1)));
-    expect(await next(sub)).toEqual([1]);
-    h.opened[0].stream.push(videoFrame(new Uint8Array([1])));
-    await expect.poll(() => h.opened.length, POLL).toBe(2);
-    expect(h.opened[0].closed()).toBe(true);
-    expect(sub.value(KEY).missed).toBe(1);
-    h.opened[1].stream.push(videoFrame(delta(2), key(3)));
-    expect(await next(sub)).toEqual([3]);
+    const [{ stream, closed }] = h.opened;
+    stream.push(videoFrame(new Uint8Array([1, 250, 7])));
+    expect(await next(sub)).toEqual([7]);
+    stream.push(videoFrame(new Uint8Array([]), delta(8)));
+    await expect.poll(() => numbers(sub.value(KEY)), POLL).toEqual([undefined, 8]);
+    expect(closed()).toBe(false);
+    expect(sub.value(KEY)).toMatchObject({ missed: 0, status: { variant: "success" } });
   });
 
   it("should open no stream after it closes while the Core refuses it", async () => {
