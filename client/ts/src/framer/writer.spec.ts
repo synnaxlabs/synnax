@@ -611,8 +611,8 @@ describe("Writer", () => {
         timeOf?: channel.Key | channel.Name;
       }
 
-      // The last name is the text of the key of "source".
-      const channels = ["a", "b", "source", "3"].map((name, i) =>
+      // "3" is the text of the key of "source".
+      const channels = ["a", "b", "source", "3", "2024"].map((name, i) =>
         channel.payloadZ.parse({
           key: i + 1,
           name,
@@ -692,6 +692,14 @@ describe("Writer", () => {
         const writer = await recorder.openWriter({ channels: ["source", "3"] });
         await writer.setAuthority("3", 200);
         expect(sent[1].config).toEqual({ keys: [4], authorities: [200] });
+      });
+
+      it("should fail a one-shot write of digits that are a name and no key", async () => {
+        const { recorder, sent } = createRecorder();
+        await expect(recorder.write(0, { "2024": [1] })).rejects.toThrow(
+          "no channel 2024",
+        );
+        expect(sent).toHaveLength(0);
       });
 
       it("should send the time of each group under the clock that the Core gave it", async () => {
