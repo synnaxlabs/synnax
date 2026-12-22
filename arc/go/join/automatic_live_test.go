@@ -64,8 +64,7 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // there by sending again. It passes a stamp before the first sample of an input at
 // once, with no output. A sample that arrives after the join passed its stamp counts 1
 // ns after the last passed stamp. An input stops by the time it was quiet, without the
-// first time after its last push in which every fast input was quiet past its own
-// limit.
+// first time after its last push in which each fast input was quiet past its limit.
 // Before the first push of an input, a stamp also waits for a loaded sample that the
 // push can still bring, but the first stamp does not.
 type liveReference struct {

@@ -115,9 +115,8 @@ type timed struct {
 	// last push, or of the join's start before one.
 	arrivals median
 	arrived  telem.TimeStamp
-	// quiet is the time from which its stop counts: arrived, moved on by the first
-	// pause
-	// of the fast inputs after it.
+	// quiet is the time from which its stop counts: arrived, moved on by the
+	// first pause of the fast inputs after it.
 	quiet  telem.TimeStamp
 	pushed bool
 	held   sample
