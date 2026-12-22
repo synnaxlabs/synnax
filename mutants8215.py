@@ -21,7 +21,7 @@ M = [
  ("never_waits", J, "return p.first < len(p.stamps)\n", "return false\n"),
  ("node_never_wakes", N, "} else if n.join.Waits() {", "} else if false {"),
  ("inner_not_first", P, "if err = w.migratePrimary(ctx, k, pending); err != nil {", "if false {"),
- ("stale_kept", P, "c.Primary != nil && slices.Contains(result.Deps, *c.Primary)", "c.Primary != nil"),
+ ("stale_kept", P, "if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) {", "if c.Primary != nil {"),
  ("good_picked_again", P, "if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) {", "if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) && false {"),
 ]
 if len(sys.argv) == 1:
