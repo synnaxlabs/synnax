@@ -40,6 +40,7 @@ __lazy_modules__ = [
     "synnax.timing",
     "synnax.transport",
     "synnax.user",
+    "synnax.video",
     "synnax.view",
     "x",
     "x.color",
@@ -71,12 +72,14 @@ from synnax import (
     opcua,
     pagerduty,
     resource,
+    rtsp,
     serial,
     sift,
     status,
     tcp,
     tls,
     udp,
+    video,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -185,6 +188,7 @@ from synnax.timing import Loop, Timer, poll, sleep
 from synnax.transport import PostQuantumTLSWarning
 from synnax.user import User
 from synnax.version import VERSION
+from synnax.video import Video
 from synnax.view import View
 from x import filter as filter
 from x.color import Color
@@ -291,6 +295,7 @@ __all__ = [
     "Unreachable",
     "User",
     "ValidationError",
+    "Video",
     "VideoCodec",
     "VideoSample",
     "View",
@@ -323,6 +328,7 @@ __all__ = [
     "pagerduty",
     "poll",
     "resource",
+    "rtsp",
     "serial",
     "sift",
     "sleep",
@@ -330,5 +336,6 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "video",
     "websocket",
 ]
