@@ -1881,6 +1881,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			d := (*ctx.Diagnostics)[0]
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(d.Message).To(Equal(message))
+			Expect(d.Fixes).To(BeEmpty())
 			if note == "" {
 				Expect(d.Notes).To(BeEmpty())
 				return
@@ -1888,6 +1889,59 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			Expect(d.Notes).To(HaveLen(1))
 			Expect(d.Notes[0].Message).To(Equal(note))
 		},
+		Entry("the name of a top-level stage, in a stage of a sequence", `
+			sequence main() {
+				stage idle {
+					start => abort
+				}
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, declare 'a := abort()' as the last step of the "+
+				"sequence and write '=> a'",
+		),
+		Entry("the name of a top-level stage, as a step of a sequence", `
+			sequence main() {
+				start => abort
+				1.0 -> valve
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort as this step, and the sequence goes on when "+
+				"abort ends. To go to abort, declare 'a := abort()' as the last step "+
+				"of the sequence and write '=> a'",
+		),
+		Entry("the name of a top-level stage, in a top-level stage", `
+			stage main() {
+				start => abort
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, pass a variable of abort to a stage parameter of "+
+				"this stage and go to the parameter",
+		),
+		Entry("the name of a top-level sequence, in a top-level stage", `
+			stage main() {
+				start => fill
+			}
+		`,
+			"invalid transition target: fill needs parentheses",
+			"'=> fill()' runs fill and this stage keeps running. To end the stage "+
+				"and go to fill, pass a variable of fill to a sequence parameter of "+
+				"this stage and go to the parameter",
+		),
+		Entry("the name of a top-level stage, in a stage with no name", `
+			start => stage {
+				pressure > 1.0 => abort
+			}
+		`,
+			"invalid transition target: abort needs parentheses",
+			"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+				"and go to abort, declare this stage with a name and a stage "+
+				"parameter, pass a variable of abort to it, and go to the parameter",
+		),
 		Entry("a top-level variable", `
 			stage main() {
 				start => top
