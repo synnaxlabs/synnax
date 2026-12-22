@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
@@ -434,6 +435,28 @@ var _ = Describe("BareGuard", Ordered, func() {
 			),
 		)
 	})
+
+	DescribeTable("Refuses", func(ctx SpecContext, keepTop, readKept, refused bool) {
+		name := UniqueChannelName()
+		kept, top := create(ctx, name, folder(ctx, "Stand R")), create(ctx, name, nil)
+		keys := []channel.Key{kept}
+		if keepTop {
+			keys = append(keys, top)
+		}
+		read := make(set.Set[channel.Key])
+		if readKept {
+			read.Add(kept)
+		}
+		_, guard := guarded(ctx, nil, false, keys...)
+		Expect(guard.Refuses(name, top, read)).To(Equal(refused))
+		Expect(guard.Refuses(UniqueChannelName(), top, read)).To(BeFalse())
+	},
+		Entry("Should refuse the name of a kept channel in a folder that reads "+
+			"another channel", false, false, true),
+		Entry("Should accept a name that reads a kept channel", true, false, false),
+		Entry("Should accept the name when the text reads the kept channel by its path",
+			false, true, false),
+	)
 
 	Describe("NewBareGuard", func() {
 		It("Should record the paths of the kept channels as lookups", func(

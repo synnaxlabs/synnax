@@ -1082,6 +1082,59 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 	})
 
+	Describe("A change of the top channel that a refused name reads", func() {
+		DescribeTable("Should keep the text, so its compile does not read the top "+
+			"channel", func(
+			ctx SpecContext,
+			src func(name string) string,
+			toFolder bool,
+		) {
+			ch, a := keepText(ctx, src)
+			top := createData(ctx, ch.Name, nil)
+			if toFolder {
+				g := createFolder(ctx, UniqueChannelName(), nil)
+				Expect(move(ctx, []channel.Key{top.Key()}, &g).Entries).To(BeEmpty())
+			} else {
+				name := UniqueChannelName()
+				Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+					return svc.ApplyRename(
+						ctx,
+						tx,
+						top.Key(),
+						name,
+						nil,
+						impact.ApplyOptions{},
+					)
+				})).To(Succeed())
+			}
+			Expect(arcText(ctx, a)).To(Equal(src(ch.Name)))
+			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
+				To(MatchError(ContainSubstring("undefined symbol")))
+		},
+			Entry("a bare name, by a rename", rawFn, false),
+			Entry("a bare name, by a move", rawFn, true),
+			Entry("a name in quotes, by a rename", rawQuoted, false),
+			Entry("a name in quotes, by a move", rawQuoted, true),
+		)
+
+		It("Should edit the name when the text also reads the kept channel by its path",
+			func(ctx SpecContext) {
+				f, g := createFolder(ctx, spaced(), nil),
+					createFolder(ctx, UniqueChannelName(), nil)
+				ch := createIn(ctx, &f)
+				path := "'" + f.Name + "." + ch.Name + "'"
+				a := createArc(ctx, fn32(path))
+				awaitReads(ctx, a, ch.Key())
+				top := createData(ctx, ch.Name, nil)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return setText(ctx, tx, a, fn32(path+" + "+ch.Name))
+				})).To(Succeed())
+				move(ctx, []channel.Key{top.Key()}, &g)
+				Expect(arcText(ctx, a)).
+					To(Equal(fn32(path + " + " + g.Name + "." + ch.Name)))
+			})
+	})
+
 	Describe("Check at apply", func() {
 		It("Should fail the apply when a holder that names the channel is written "+
 			"after the plan", func(ctx SpecContext) {
