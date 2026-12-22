@@ -76,10 +76,11 @@ var _ = Describe("Check: old stamps after another writer gave its channels up", 
 			cesium.ChannelKey(data),
 		))
 		var (
-			stamps []telem.TimeStamp
-			values []int64
+			clock  = fr.Get(cesium.ChannelKey(index))
+			stamps = make([]telem.TimeStamp, 0, clock.Len())
+			values = make([]int64, 0, clock.Len())
 		)
-		for _, s := range fr.Get(cesium.ChannelKey(index)).Series {
+		for _, s := range clock.Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
 		for _, s := range fr.Get(cesium.ChannelKey(data)).Series {
