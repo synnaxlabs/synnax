@@ -135,21 +135,27 @@ class ArcLoopCase(ArcCase):
         """Fails unless the first of flips comes within first_within of start, and no
         round trip, nor the time from the last flip to end, takes longer than
         max_round_trip. Records the round trips in metrics, under names that start with
-        name."""
+        name. The time at which the longest one began counts from start."""
         if len(flips) < _MIN_FLIPS:
             self.fail(f"{self.input_channel} flipped {len(flips)} times for {name}")
         if (late := sy.TimeSpan(int(flips[0]) - start)) > first_within:
             self.fail(f"{self.input_channel} first flipped {late} late for {name}")
         trips = np.diff(flips)
         # A loop that stops leaves a gap after its last flip.
-        worst = sy.TimeSpan(int(max(trips.max(), end - flips[-1])))
+        waits = np.append(trips, end - flips[-1])
+        longest = int(waits.argmax())
+        worst = sy.TimeSpan(int(waits[longest]))
+        since = sy.TimeSpan(int(flips[longest]) - start)
         self.metrics[f"{name}s"] = float(len(trips))
         self.metrics[f"{name}_median_ms"] = float(np.median(trips)) / 1e6
         self.metrics[f"{name}_p99_ms"] = float(np.percentile(trips, 99)) / 1e6
         self.metrics[f"{name}_max_ms"] = worst.milliseconds
+        self.metrics[f"{name}_max_at_ms"] = since.milliseconds
         if worst > self.max_round_trip:
             self.fail(
-                f"A round trip took {worst} for {name}, over {self.max_round_trip}"
+                f"A round trip took {worst} for {name}, over {self.max_round_trip}. "
+                f"It began {since} after the start of the check, as round trip "
+                f"{longest + 1} of {len(waits)}"
             )
 
     def teardown(self) -> None:
