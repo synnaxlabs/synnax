@@ -645,11 +645,11 @@ task watches its channels today, so from Phase 52 the config hash of each Kafka 
 task holds the types of the channels it binds: a type change rehashes the task, a deploy
 rebuilds its bindings, and no status is raised, as for an ICD edit. A rename leaves the
 hash as it is. An Arc automation follows the same rule for each channel that it reads or
-writes. Until its deploy it keeps the types it was compiled for, and it warns once per
-channel when floats arrive for a channel that it reads as an integer. The old Cesium
-layout opens each key with the type in its metadata file (`cesium/open.go:386`), so
-Phase 53 drops that read when the old layout goes; the v0.62 conversion keeps its own. A
-Sparkplug edge tag converts to its birth type
+writes. Until its next deploy, or a restart of its Core or Driver, it keeps the types it
+was compiled for, and it warns once per channel when floats arrive for a channel that it
+reads as an integer. The old Cesium layout opens each key with the type in its metadata
+file (`cesium/open.go:386`), so Phase 53 drops that read when the old layout goes; the
+v0.62 conversion keeps its own. A Sparkplug edge tag converts to its birth type
 (`core/pkg/service/mqtt/edge_task.go:75-80`). A spec sends a command of the old type and
 one of the new type after a type change, and each encodes the right value. A clock move
 is not a channel edit: storage moves a key at continuation, at a handoff, and at a pause

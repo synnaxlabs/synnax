@@ -41,6 +41,7 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
@@ -1590,8 +1591,9 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
     );
 }
 
-/// @brief it should warn, and go on with the old type, when a channel that it reads
-/// changes from an integer to a float.
+/// @brief it should warn, and go on with the old types, when a channel that it reads
+/// changes from an integer to a float. A stop and a start should do the same, and read
+/// no types again.
 TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto io = create_io_channels(
@@ -1670,6 +1672,43 @@ TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
             ") now holds float32 samples, but the automation reads them as int64 and "
             "drops their fractions. Deploy the automation to read the new type."
     );
+
+    task->stop("test_restart", true);
+    auto retyped_in = io.input_ch;
+    retyped_in.data_type = x::telem::FLOAT32_T;
+    auto retyped_out = io.output_ch;
+    retyped_out.data_type = x::telem::FLOAT64_T;
+    const auto res = ASSERT_NIL_P(
+        synnax::channel::RetrieveResponse{
+            .channels = {io.input_idx, retyped_in, io.output_idx, retyped_out}
+        }.to_proto()
+    );
+    client->channels = synnax::channel::Client(
+        std::make_shared<freighter::testutil::UnaryClient<
+            ::grpc::channel::RetrieveRequest,
+            ::api::channel::pb::RetrieveResponse>>(
+            std::vector(8, res),
+            std::vector<x::errors::Error>(8)
+        ),
+        nullptr
+    );
+    mock_writer->writes->clear();
+    ctx->clear();
+    input_frames->clear();
+    input_frames->push_back(stamped(
+        io.input_idx,
+        io.input_ch,
+        now + x::telem::SECOND,
+        2.5f,
+        x::telem::Alignment(2, 0)
+    ));
+    task->start("test_start_again");
+    ASSERT_EVENTUALLY_EQ(written().size(), 1);
+    EXPECT_EQ(written(), (std::vector<std::int64_t>{10}));
+    EXPECT_EQ(mock_writer->config.data_types.at(io.output_ch.key), x::telem::INT64_T);
+    const auto again = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->message, "Channel data type changed");
 }
 
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
