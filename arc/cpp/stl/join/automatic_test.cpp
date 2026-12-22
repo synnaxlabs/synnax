@@ -8,13 +8,16 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <random>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -554,6 +557,221 @@ TEST(Automatic, CountsTheLastSampleAtAStampThatTwoLoadsRepeat) {
     ASSERT_EQ(got.size(), 2);
     EXPECT_EQ(got[0].samples, (std::vector{0, 2}));
     EXPECT_EQ(got[1].samples, (std::vector{0, 3}));
+}
+
+/// @brief the stamp and the samples of each output.
+using Stamped = std::vector<std::pair<std::int64_t, std::vector<int>>>;
+
+/// @brief returns the stamp and the samples of each output.
+Stamped stamped(const Output &out) {
+    Stamped all;
+    for (auto &o: joined(out))
+        all.emplace_back(o.stamp, std::move(o.samples));
+    return all;
+}
+
+/// @brief joins samples at 6, 8, and 12 s with an input that loads the first loaded of
+/// stored, then pushes all but its first. passed is true when the join passes 8 s
+/// before those pushes.
+Stamped repeat_after_load(
+    const std::vector<std::int64_t> &stored,
+    const size_t loaded,
+    const bool passed
+) {
+    Fixture f(2);
+    f.now = 10 * SECOND;
+    const auto first = numbered(1, 0, {6 * SECOND, 8 * SECOND, 12 * SECOND});
+    const auto second = numbered(2, 0, stored);
+    Output out;
+    f.push(0, first, 0, 1);
+    f.push(1, second, 0, loaded, true);
+    f.join->next(FOREVER, out);
+    if (passed) {
+        f.push(0, first, 1, 2);
+        f.join->next(FOREVER, out);
+    }
+    f.push(1, second, 1, 2);
+    f.push(1, second, 2, 4);
+    f.join->next(FOREVER, out);
+    f.push(0, first, 2, 3);
+    f.join->next(FOREVER, out);
+    return stamped(out);
+}
+
+/// @brief it should give an output to each sample that a push repeats after its load,
+/// when the join did not pass it.
+TEST(Automatic, GivesAnOutputToEachSampleThatAPushRepeatsAfterItsLoad) {
+    EXPECT_EQ(
+        repeat_after_load({5 * SECOND, 7 * SECOND, 9 * SECOND, 11 * SECOND}, 3, false),
+        (Stamped{
+            {6 * SECOND, {0, 0}},
+            {7 * SECOND, {0, 1}},
+            {9 * SECOND, {0, 2}},
+            {11 * SECOND, {0, 3}},
+            {12 * SECOND, {2, 3}},
+        })
+    );
+}
+
+/// @brief it should give no output to a repeated sample that an output already held.
+TEST(Automatic, GivesNoOutputToARepeatedSampleThatAnOutputHeld) {
+    EXPECT_EQ(
+        repeat_after_load({5 * SECOND, 7 * SECOND, 9 * SECOND, 11 * SECOND}, 3, true),
+        (Stamped{
+            {6 * SECOND, {0, 0}},
+            {8 * SECOND, {1, 1}},
+            {9 * SECOND, {1, 2}},
+            {11 * SECOND, {1, 3}},
+            {12 * SECOND, {2, 3}},
+        })
+    );
+}
+
+/// @brief it should give one output to two samples at one stamp that pushes repeat
+/// after their load.
+TEST(Automatic, GivesOneOutputToTwoRepeatedSamplesAtOneStamp) {
+    EXPECT_EQ(
+        repeat_after_load({5 * SECOND, 7 * SECOND, 7 * SECOND, 11 * SECOND}, 3, false),
+        (Stamped{
+            {6 * SECOND, {0, 0}},
+            {7 * SECOND, {0, 2}},
+            {11 * SECOND, {0, 3}},
+            {12 * SECOND, {2, 3}},
+        })
+    );
+}
+
+/// @brief it should give one output to a late sample that the load did not have.
+TEST(Automatic, GivesOneOutputToALateSampleThatTheLoadDidNotHave) {
+    EXPECT_EQ(
+        repeat_after_load(
+            {5 * SECOND, 7 * SECOND, 15 * SECOND / 2, 11 * SECOND},
+            2,
+            true
+        ),
+        (Stamped{
+            {6 * SECOND, {0, 0}},
+            {8 * SECOND, {1, 1}},
+            {8 * SECOND + 1, {1, 2}},
+            {11 * SECOND, {1, 3}},
+            {12 * SECOND, {2, 3}},
+        })
+    );
+}
+
+/// @brief it should take the pushed text samples in place of the loaded ones.
+TEST(Automatic, TakesPushedTextInPlaceOfLoadedText) {
+    const Config cfg{
+        .inputs =
+            {
+                {.data_type = x::telem::FLOAT64_T},
+                {.data_type = x::telem::STRING_T},
+            },
+        .primary = AUTOMATIC,
+        .now = [] { return 10 * SECOND; },
+    };
+    const auto j = ASSERT_NIL_P(Join::create(cfg));
+    const auto time = [](const std::uint32_t clock,
+                         const std::uint64_t alignment,
+                         const std::vector<x::telem::Timestamp> &stamps) {
+        x::telem::Series t(stamps);
+        t.clock = clock;
+        t.alignment = x::telem::Alignment(alignment);
+        return t;
+    };
+    const auto at = [](const std::int64_t s) {
+        return x::telem::Timestamp(s * SECOND);
+    };
+    ASSERT_NIL(
+        j->push(0, x::telem::Series(std::vector<double>{1}), time(1, 0, {at(6)}))
+    );
+    ASSERT_NIL(j->load(
+        1,
+        x::telem::Series(std::vector<std::string>{"a", "", "ccc"}),
+        time(2, 0, {at(5), at(7), at(9)})
+    ));
+    Output out;
+    j->next(FOREVER, out);
+    ASSERT_NIL(j->push(
+        1,
+        x::telem::Series(std::vector<std::string>{"bb"}),
+        time(2, 1, {at(7)})
+    ));
+    ASSERT_NIL(j->push(
+        1,
+        x::telem::Series(std::vector<std::string>{"ccc", "d"}),
+        time(2, 2, {at(9), at(11)})
+    ));
+    j->next(FOREVER, out);
+    std::vector<std::int64_t> stamps;
+    std::vector<std::byte> bytes;
+    for (size_t r = 0; r < out.count; r++) {
+        const auto &run = out.runs[r];
+        stamps.insert(stamps.end(), run.stamps.begin(), run.stamps.end());
+        bytes.insert(bytes.end(), run.values[1].begin(), run.values[1].end());
+    }
+    EXPECT_EQ(stamps, (std::vector{6 * SECOND, 7 * SECOND, 9 * SECOND, 11 * SECOND}));
+    const auto text = x::telem::Series::from_bytes(
+        x::telem::STRING_T,
+        bytes.size(),
+        std::span(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size())
+    );
+    EXPECT_EQ(text.strings(), (std::vector<std::string>{"a", "bb", "ccc", "d"}));
+}
+
+/// @brief two inputs of one local task: they load samples on the stored clock, and push
+/// from the third on again on the clock of the task.
+struct LocalFixture : Fixture {
+    Samples stored = numbered(
+        2,
+        0,
+        {5 * SECOND, 6 * SECOND, 7 * SECOND, 8 * SECOND, 9 * SECOND}
+    );
+    Samples live = numbered(9, 0, stored.stamps);
+
+    LocalFixture(): Fixture(2) {
+        this->now = 10 * SECOND;
+        for (const auto i: {size_t{0}, size_t{1}})
+            this->push(i, this->stored, 0, 4, true);
+    }
+};
+
+/// @brief it should pair two inputs that change from the stored clock to the clock of
+/// their task in one pass.
+TEST(Automatic, PairsTwoInputsThatChangeTheirClockTogether) {
+    LocalFixture f;
+    Output out;
+    f.push(0, f.live, 2, 5);
+    f.push(1, f.live, 2, 5);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(
+        stamped(out),
+        (Stamped{
+            {7 * SECOND, {2, 2}},
+            {8 * SECOND, {3, 3}},
+            {9 * SECOND, {4, 4}},
+        })
+    );
+}
+
+/// @brief it should use the loaded samples of an input that did not push yet, and give
+/// each stamp once.
+TEST(Automatic, PairsAPushedInputWithOneThatOnlyLoaded) {
+    LocalFixture f;
+    Output out;
+    f.push(0, f.live, 2, 5);
+    f.join->next(FOREVER, out);
+    f.push(1, f.live, 2, 5);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(
+        stamped(out),
+        (Stamped{
+            {7 * SECOND, {2, 2}},
+            {8 * SECOND, {3, 3}},
+            {9 * SECOND, {4, 3}},
+            {9 * SECOND + 1, {4, 4}},
+        })
+    );
 }
 
 /// @brief it should refuse a join with no primary that has no clock, or only

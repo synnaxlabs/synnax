@@ -161,6 +161,11 @@ class Join {
         std::vector<size_t> offsets;
 
         void hold(size_t k);
+        /// @brief drops the added samples from sample at on, none of which next has
+        /// passed.
+        void truncate(size_t at);
+        /// @brief drops the loaded samples from stamp on that next has not passed.
+        void unload(std::int64_t stamp);
         [[nodiscard]] size_t start(size_t k) const;
         /// @brief reports whether the input holds a sample at or before stamp.
         [[nodiscard]] bool holds(std::int64_t stamp) const;
@@ -334,7 +339,9 @@ public:
     /// last, as a stream can repeat the samples that load added. An arrival-timed input
     /// keeps only its newest sample, and push ignores t. With no primary, a sample can
     /// also repeat the last stamp of a push, and the last of the samples at a stamp
-    /// counts.
+    /// counts. The first push of an input then takes the place of the loaded samples
+    /// from its first stamp on that next has not passed, so each of its samples can get
+    /// an output.
     x::errors::Error
     push(size_t i, const x::telem::Series &data, const x::telem::Series &t);
 

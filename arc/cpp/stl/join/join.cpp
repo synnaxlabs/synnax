@@ -159,6 +159,8 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         }
         return x::errors::NIL;
     }
+    if (this->automatic && in.loaded && !in.pushed && !t.empty())
+        in.unload(*reinterpret_cast<const std::int64_t *>(t.data()));
     const auto from = in.stamps.size();
     this->add(i, data, t, t.size(), false);
     if (!in.pushed && in.stamps.size() > from) {
@@ -202,8 +204,6 @@ void Join::load_before_push(
         const auto from = static_cast<std::ptrdiff_t>(at);
         alignments.assign(in.alignments.begin() + from, in.alignments.end());
         clocks.assign(in.clocks.begin() + from, in.clocks.end());
-        in.alignments.resize(at);
-        in.clocks.resize(at);
     }
     std::vector<size_t> offsets;
     if (in.density == 0)
@@ -211,11 +211,7 @@ void Join::load_before_push(
             in.offsets.begin() + static_cast<std::ptrdiff_t>(at),
             in.offsets.end()
         );
-    in.stamps.resize(at);
-    in.data.resize(cut);
-    in.offsets.resize(in.density == 0 ? at : 0);
-    in.added = in.full || at > in.first;
-    if (in.added) in.last = at > in.first ? in.stamps.back() : in.held_stamp;
+    in.truncate(at);
     this->add(i, data, t, count, true);
     if (in.added) {
         in.loaded_to = in.last;
@@ -327,6 +323,28 @@ void Join::In::hold(const size_t k) {
         this->data.data() + k * this->density,
         this->density
     );
+}
+
+void Join::In::truncate(const size_t at) {
+    this->data.resize(this->density > 0 ? at * this->density : this->start(at));
+    this->stamps.resize(at);
+    if (this->density == 0) this->offsets.resize(at);
+    if (this->aligned) {
+        this->alignments.resize(at);
+        this->clocks.resize(at);
+    }
+    this->added = this->full || at > this->first;
+    if (this->added)
+        this->last = at > this->first ? this->stamps.back() : this->held_stamp;
+}
+
+void Join::In::unload(const std::int64_t stamp) {
+    auto at = this->first;
+    while (at < this->stamps.size() && this->stamps[at] < stamp)
+        at++;
+    this->truncate(at);
+    this->loaded_to = this->last;
+    this->loaded = this->added;
 }
 
 size_t Join::In::start(const size_t k) const {
