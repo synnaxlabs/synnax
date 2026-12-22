@@ -39,9 +39,13 @@ type videoQueue struct {
 	missedRequested bool
 	backlog         int
 	now             func() telem.TimeStamp
-	// at is the time of the last receive or send. The stage reads now once for each.
-	at    telem.TimeStamp
-	queue []queuedResponse
+	// at is the time of the last receive, or of the last send once started is true.
+	at telem.TimeStamp
+	// started is true from the first response with video. Only video needs the time of
+	// a
+	// send.
+	started bool
+	queue   []queuedResponse
 	// counted is the number of queued responses that videoOnly is false for. At
 	// backlog, the stage takes no more, so the relay drops.
 	counted int
@@ -134,7 +138,9 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			case <-ctx.Done():
 				return ctx.Err()
 			case out <- next:
-				q.at = q.now()
+				if q.started {
+					q.at = q.now()
+				}
 				q.pop()
 			case res, ok := <-in:
 				if !ok {
@@ -219,6 +225,7 @@ func (q *videoQueue) receive(res Response) {
 		return
 	}
 	if hasVideo(res.Frame) {
+		q.started = true
 		q.dropLate(res.Frame, true)
 		if res.Frame = q.keepDecodable(res.Frame); res.Frame.Empty() {
 			return

@@ -873,9 +873,10 @@ var _ = Describe("Streamer", Ordered, func() {
 			outlet        confluence.Outlet[streamer.Response]
 			// now is the time of the streamer, and reads counts its reads of the time.
 			now, reads *atomic.Int64
-			// steps counts the frames written and the responses received. The streamer
-			// reads the time once for each.
-			steps *atomic.Int64
+			// steps is the number of reads to expect: one for each frame written and,
+			// once started by a frame with video, one for each response received.
+			steps   *atomic.Int64
+			started *atomic.Bool
 		}
 
 		open := func(ctx SpecContext, cfg streamer.Config) session {
@@ -888,11 +889,12 @@ var _ = Describe("Streamer", Ordered, func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(Succeed())
 			s := session{
-				video:  chs[0].Key(),
-				number: chs[1].Key(),
-				now:    new(atomic.Int64),
-				reads:  new(atomic.Int64),
-				steps:  new(atomic.Int64),
+				video:   chs[0].Key(),
+				number:  chs[1].Key(),
+				now:     new(atomic.Int64),
+				reads:   new(atomic.Int64),
+				steps:   new(atomic.Int64),
+				started: new(atomic.Bool),
 			}
 			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
 				DB:          node.DB,
@@ -915,8 +917,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.inlet, s.outlet = confluencetestutil.Attach(seg)
 			seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(s.outlet.Outlet()).Should(Receive())
-			// The streamer takes the open ack, then sends it.
-			s.steps.Add(2)
+			// The streamer took the open ack.
+			s.steps.Add(1)
 			s.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
 				Keys:           cfg.Keys,
@@ -939,6 +941,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			Expect(s.w.Write(clocked(fr))).To(BeTrue())
 			s.steps.Add(1)
+			if len(fr.Get(s.video).Series) > 0 {
+				s.started.Store(true)
+			}
 		}
 		// Some specs wait for hundreds of responses, one at a time.
 		const polling = 100 * time.Microsecond
@@ -961,7 +966,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(s.outlet.Outlet()).
 				WithPolling(polling).
 				Should(Receive(&res))
-			s.steps.Add(1)
+			if s.started.Load() {
+				s.steps.Add(1)
+			}
 			return res
 		}
 		// samples returns the video samples of the next response.
@@ -1025,17 +1032,17 @@ var _ = Describe("Streamer", Ordered, func() {
 			for range 1000 {
 				write(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](1)))
 			}
-			// Two of the reads are for the open ack.
-			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 2))
+			// The streamer reads the time once for each response that it takes.
+			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 1))
 			Consistently(s.reads.Load, 50*time.Millisecond).
-				Should(BeEquivalentTo(backlog + 2))
+				Should(BeEquivalentTo(backlog + 1))
 			closeStream(s)
 		},
 			Entry("one response by default", streamer.Config{}, 1),
 			Entry("the backlog that it opens with", streamer.Config{Backlog: 20}, 20),
 		)
 
-		It("Should read the time once for each frame it takes or sends", func(
+		It("Should read the time once for each video frame it takes or sends", func(
 			ctx SpecContext,
 		) {
 			s := open(ctx, streamer.Config{})
@@ -1046,7 +1053,21 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
 			Expect(samples(s)).To(Equal([][]byte{key(3), delta(4)}))
 			closeStream(s)
-			Expect(s.reads.Load()).To(Equal(s.steps.Load()))
+			// One read is for the open ack.
+			Expect(s.reads.Load()).To(BeEquivalentTo(1 + 3 + 3))
+		})
+
+		It("Should not read the time to send a frame before any video", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{})
+			for range 3 {
+				queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
+				Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			}
+			closeStream(s)
+			// One read is for the open ack.
+			Expect(s.reads.Load()).To(BeEquivalentTo(1 + 3))
 		})
 
 		It("Should hold more video than the response limit for a slow reader", func(
