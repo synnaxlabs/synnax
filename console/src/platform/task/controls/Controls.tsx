@@ -14,6 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, type TimeStamp } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { Framer } from "@/platform/framer";
 import { Rack } from "@/platform/rack";
 import { Bar } from "@/platform/task/controls/Bar";
@@ -97,6 +98,7 @@ export const Controls = ({
   ...props
 }: ControlsProps) => {
   const taskStatus = useStatus();
+  const knownStatus = Connection.useKnownStatus(taskStatus);
   const configHash = Form.useFieldValue(formPath.configHash);
   const running = useIsRunning();
   const key = useKey();
@@ -124,7 +126,7 @@ export const Controls = ({
     onStop();
   };
 
-  let shownStatus: status.Status | undefined = taskStatus;
+  let shownStatus = knownStatus;
   // The start command goes out only after the config saves, which can take seconds.
   if (configuring)
     shownStatus = status.create({
@@ -132,6 +134,7 @@ export const Controls = ({
       variant: "loading",
       message: "Configuring task",
     });
+  else if (knownStatus !== taskStatus) shownStatus = knownStatus;
   else if (
     failure != null &&
     failure.taskStatusTime?.valueOf() === taskStatus?.time.valueOf() &&

@@ -25,6 +25,7 @@ import {
 import { type color, errors, primitive, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 
@@ -338,6 +339,7 @@ export interface TaskStateProps {
 /**
  * The state of a task: a problem first, as its row shows it, then running or stopped.
  */
-export const TaskState = ({ status: s, running }: TaskStateProps): ReactElement => (
-  <State status={taskState(s, running)} />
-);
+export const TaskState = ({ status: s, running }: TaskStateProps): ReactElement => {
+  const known = Connection.useKnownStatus(s);
+  return <State status={known === s ? taskState(s, running) : known} />;
+};

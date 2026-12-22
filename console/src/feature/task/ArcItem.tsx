@@ -24,6 +24,7 @@ import type { ReactElement } from "react";
 import * as z from "zod";
 
 import { Arc as PlatformArc } from "@/platform/arc";
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 
 const runningStatusZ = z.object({
@@ -67,6 +68,7 @@ export const ArcItem = ({
   } = Arc.useTaskControls(arcKey, arcItem?.name ?? "", {
     afterSuccess: captureDeploy,
   });
+  const knownStatus = Connection.useKnownStatus(status);
   const drifted = Arc.useDrifted({ arcKey });
   const isLoading = status.variant === "loading";
   return (
@@ -79,7 +81,7 @@ export const ArcItem = ({
       <Flex.Box y gap="small" grow className={CSS.BE("arc", "metadata")}>
         <Flex.Box x align="center" gap="small">
           <Status.Indicator
-            variant={status.variant}
+            variant={knownStatus.variant}
             className={CSS.BE("arc-list-item", "status")}
           />
           <Flex.Box x align="center">
@@ -103,7 +105,7 @@ export const ArcItem = ({
           </Flex.Box>
         </Flex.Box>
         <Text.Text level="tiny" color={8} overflow="fade">
-          {scopeText(status) ?? "Arc automation task"}
+          {scopeText(knownStatus) ?? "Arc automation task"}
         </Text.Text>
       </Flex.Box>
       {hasUpdatePermission && (

@@ -10,6 +10,7 @@
 import { type rack, type status, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -27,7 +28,7 @@ import {
   renderInTaskFormWithClient,
   type RenderInTaskFormWithClientOptions,
 } from "@/platform/task/testutil";
-import { findIconButton, queryIconButton } from "@/testutil";
+import { findIconButton, queryIconButton, UNREACHABLE_STATUS } from "@/testutil";
 
 const path = deep.path<{
   config: { dataSavingDisabled: boolean; autoStart: boolean };
@@ -126,6 +127,20 @@ describe("Controls.Controls", () => {
       await screen.findByText(`${taskRack.name} does not have Beta enabled`),
     ).toBeTruthy();
     expect(screen.queryByText(/not handled by factory/)).toBeNull();
+  });
+
+  it("should not call a task running while the Core is unreachable", async () => {
+    const onStop = vi.fn();
+    const { container } = await renderInTaskFormWithClient(
+      <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
+        <Task.Controls.Controls onDeploy={vi.fn()} onStop={onStop} />
+      </Synnax.TestProvider>,
+      { client, values: runningValues() },
+    );
+    expect(await screen.findByText("Status unknown")).toBeTruthy();
+    expect(screen.queryByText("Running smoothly")).toBeNull();
+    fireEvent.click(await findIconButton(container, "stop"));
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it("should keep Stop and the status of a running task no rack can run", async () => {
