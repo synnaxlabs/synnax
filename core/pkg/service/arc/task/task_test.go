@@ -5621,6 +5621,61 @@ var _ = Describe("Task", func() {
 				"100ms").Should(Equal(warned.Time))
 		})
 
+		It("Should keep its data types and warn again after a stop and a start", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "restart_input", telem.Int64T)
+			output := createVirtualCh(ctx, "restart_output", telem.Int64T)
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-retype-restart",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			factory := newTextFactory(ctx, arc.Text{
+				Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+			})
+			t := MustSucceed(factory.ConfigureTask(ctx, svcTask, driver.NoCommand))
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				return errors.Combine(
+					w.ChangeDataType(ctx, input.Key(), telem.Float32T),
+					w.ChangeDataType(ctx, output.Key(), telem.Float64T),
+				)
+			})).To(Succeed())
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			for range 2 {
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					input.Key(), telem.NewSeriesV[float32](2.5),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				Expect(got.Series[0].DataType).To(Equal(telem.Int64T))
+				Expect(got.Series[0].ValueAt[int64](0)).To(BeEquivalentTo(2))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Channel data type changed"))
+				}).Should(Succeed())
+				Expect(w.Close()).To(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+			}
+		})
+
 		It("Should read config param channel value correctly", func(ctx SpecContext) {
 			inputCh := createVirtualCh(ctx, "cfg_read_input", telem.Uint8T)
 			maxCh := createVirtualCh(ctx, "cfg_read_max", telem.Float32T)

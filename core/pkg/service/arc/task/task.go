@@ -18,6 +18,7 @@ import (
 	"sync"
 	stdtime "time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -75,6 +76,9 @@ type impl struct {
 	task       task.Task
 	cfg        Config
 	prog       arc.AutomationArc
+	// dataTypes holds the data type of each channel of prog at configure. Every start
+	// uses these, since prog was compiled for them.
+	dataTypes map[channel.Key]telem.DataType
 	// status is the authority on this instance's current status.
 	status *driver.StatusHandler
 
@@ -305,6 +309,11 @@ func (t *impl) newDataRuntime(
 		return err
 	}); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
+	}
+	for i, d := range deps.ChannelDigests {
+		if dt, ok := t.dataTypes[channel.Key(d.Key)]; ok {
+			deps.ChannelDigests[i].DataType = dt
+		}
 	}
 	drt := dataRuntime{
 		clock: telem.MonoClock{Source: t.factoryCfg.Now},
@@ -636,6 +645,12 @@ func (t *impl) connectWriter(
 		},
 		Keys:        writeKeys,
 		Authorities: authorities,
+		DataTypes: lo.PickBy(
+			t.dataTypes,
+			func(key channel.Key, _ telem.DataType) bool {
+				return writeKeys.Contains(key)
+			},
+		),
 	}
 	wrt, err := t.factoryCfg.Framer.NewStreamWriter(ctx, writerCfg)
 	if err != nil {

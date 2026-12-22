@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Dependencies describes the channels a compiled Arc program reads from and writes to,
@@ -73,6 +74,48 @@ func retrieveChannels(
 	return slices.Concat(channels, indexChannels), nil
 }
 
+// programChannels returns the channels that the nodes of prog read, and those that its
+// nodes and authorities write.
+func programChannels(prog arc.Program) (reads, writes set.Set[channel.Key]) {
+	reads, writes = make(set.Set[channel.Key]), make(set.Set[channel.Key])
+	for _, n := range prog.Nodes {
+		for key := range n.Channels.Read {
+			reads.Add(channel.Key(key))
+		}
+		for key := range n.Channels.Write {
+			writes.Add(channel.Key(key))
+		}
+	}
+	for key := range prog.Authorities.Channels {
+		writes.Add(channel.Key(key))
+	}
+	return reads, writes
+}
+
+// RetrieveDataTypes returns the data type in snap of each channel that prog reads or
+// writes, by key. It leaves out a channel that does not exist.
+func RetrieveDataTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channelSvc *channel.Service,
+	prog arc.Program,
+) (map[channel.Key]telem.DataType, error) {
+	reads, writes := programChannels(prog)
+	var channels []channel.Channel
+	if err := channelSvc.NewRetrieve().
+		Where(channel.MatchKeys(slices.Concat(reads.Slice(), writes.Slice())...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	types := make(map[channel.Key]telem.DataType, len(channels))
+	for _, ch := range channels {
+		types[ch.Key()] = ch.DataType
+	}
+	return types, nil
+}
+
 // NewDependencies derives the read/write channel sets and digests for a compiled
 // program. Non-virtual channels pull in their index channels so the executor can align
 // samples. It looks up channels in snap, and returns an error if any referenced channel
@@ -83,21 +126,7 @@ func NewDependencies(
 	channelSvc *channel.Service,
 	prog arc.Program,
 ) (Dependencies, error) {
-	var (
-		reads  = make(set.Set[channel.Key])
-		writes = make(set.Set[channel.Key])
-	)
-	for _, n := range prog.Nodes {
-		for rawChanKey := range n.Channels.Read {
-			reads.Add(channel.Key(rawChanKey))
-		}
-		for chanKey := range n.Channels.Write {
-			writes.Add(channel.Key(chanKey))
-		}
-	}
-	for key := range prog.Authorities.Channels {
-		writes.Add(channel.Key(key))
-	}
+	reads, writes := programChannels(prog)
 	channels, err := retrieveChannels(
 		ctx,
 		snap,
