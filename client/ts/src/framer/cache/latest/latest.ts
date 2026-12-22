@@ -28,7 +28,6 @@ import { NotFoundError, UnsupportedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store } from "@/framer/cache/store";
@@ -281,10 +280,8 @@ export class Latest {
   // it.
   private get streaming(): boolean {
     if (this.window?.variant !== "static") return true;
-    const now = this.props.now();
-    return resolveWindow(this.window, now).end.after(
-      now.sub(cacheReader.COMMIT_MARGIN),
-    );
+    const { now, store } = this.props;
+    return resolveWindow(this.window, now()).end.after(store.commitPoint(this.key));
   }
 
   // Demands the stream of the channel, and of its clock once time is read, while the

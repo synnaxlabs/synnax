@@ -30,7 +30,7 @@ import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { join } from "@/framer/cache/join";
 import { Neighbor, type Sample } from "@/framer/cache/points/neighbor";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import type { reader as cacheReader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store as cacheStore } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -234,7 +234,7 @@ export class Points {
   // it.
   private get streaming(): boolean {
     if (this.dynamic) return true;
-    return this.home().end.after(this.props.now().sub(cacheReader.COMMIT_MARGIN));
+    return this.home().end.after(this.props.store.commitPoint(this.key));
   }
 
   /**
@@ -426,8 +426,9 @@ export class Points {
   // Returns when the clock next moves the window across a grid edge that changes its
   // raw blocks, its tiles, or the commit point.
   private edgeAfter(now: TimeStamp, home: TimeRange): bigint {
-    const margin = cacheReader.COMMIT_MARGIN.valueOf();
-    const committed = now.sub(cacheReader.COMMIT_MARGIN);
+    const commitMargin = this.props.store.commitMargin(this.key);
+    const margin = commitMargin.valueOf();
+    const committed = now.sub(commitMargin);
     let until = nextEdge(now, cacheBlock.RAW_LEVEL);
     const commit = nextEdge(committed, cacheBlock.RAW_LEVEL) + margin;
     if (commit < until) until = commit;
@@ -625,7 +626,7 @@ export class Points {
   // of a static window once the end commits. Raw samples never start before the floor
   // of the store.
   private rawFrom(home: TimeRange): TimeStamp {
-    const committed = this.props.now().sub(cacheReader.COMMIT_MARGIN);
+    const committed = this.props.store.commitPoint(this.key);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
     const floor = this.floor()?.start ?? TimeStamp.MIN;
     const level = grid.level(home);
@@ -963,7 +964,7 @@ export class Points {
     const stored = new TimeRange(TimeStamp.max(tr.start, kept), tr.end);
     // A waiting join's catch-up read fills the blocks from its first held sample on.
     const joinFrom = this.streaming
-      ? this.props.joins.catchUpFrom(this.key, now.sub(cacheReader.COMMIT_MARGIN))
+      ? this.props.joins.catchUpFrom(this.key, now)
       : Infinity;
     const current = cacheBlock.rawTile(now);
     const blocks: cacheBlock.Raw[] = [];
