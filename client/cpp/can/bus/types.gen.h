@@ -37,6 +37,8 @@ class RetrieveResponse;
 
 namespace service::can_bus::pb {
 class Adapter;
+class AdapterGsUsbPayload;
+class AdapterKvaserPayload;
 class AdapterSocketcanPayload;
 class Bus;
 class FD;
@@ -65,6 +67,8 @@ constexpr const char *STATE_CLOSED = "closed";
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 constexpr const char *BACKEND_SOCKETCAN = "socketcan";
+constexpr const char *BACKEND_KVASER = "kvaser";
+constexpr const char *BACKEND_GS_USB = "gs_usb";
 
 using Key = x::uuid::UUID;
 
@@ -170,8 +174,53 @@ struct SocketcanAdapter {
     from_proto(const ::service::can_bus::pb::AdapterSocketcanPayload &pb);
 };
 
+/// @brief KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows.
+struct KvaserAdapter {
+    std::string backend = BACKEND_KVASER;
+    /// @brief ean is the product number of the adapter, as its label shows it, such as
+    /// 73-30130-01424-4.
+    std::string ean;
+    /// @brief serial is the serial number of the adapter. 0 when the adapter has none,
+    /// as a virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+    std::uint64_t serial = 0;
+    /// @brief interface is the number of the CAN interface on the adapter. The first
+    /// interface is 0.
+    std::uint8_t interface = 0;
+
+    static KvaserAdapter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::AdapterKvaserPayload;
+    [[nodiscard]] std::
+        pair<::service::can_bus::pb::AdapterKvaserPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<KvaserAdapter, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::AdapterKvaserPayload &pb);
+};
+
+/// @brief GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware,
+/// such as the CANable 2, on Windows.
+struct GsUSBAdapter {
+    std::string backend = BACKEND_GS_USB;
+    /// @brief serial is the serial number that the adapter reports over USB.
+    std::string serial;
+    /// @brief interface is the number of the CAN interface on the adapter. The first
+    /// interface is 0.
+    std::uint8_t interface = 0;
+
+    static GsUSBAdapter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::AdapterGsUsbPayload;
+    [[nodiscard]] std::
+        pair<::service::can_bus::pb::AdapterGsUsbPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<GsUSBAdapter, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::AdapterGsUsbPayload &pb);
+};
+
 /// @brief Adapter is the CAN adapter that the Driver opens to reach a bus.
-using Adapter = std::variant<SocketcanAdapter>;
+using Adapter = std::variant<SocketcanAdapter, KvaserAdapter, GsUSBAdapter>;
 
 Adapter parse_adapter(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Adapter &value);
@@ -204,11 +253,15 @@ struct StatusDetails {
     /// state of the controller is not an error frame.
     std::uint64_t error_frames = 0;
     /// @brief dropped is the number of frames that the host lost since the first task
-    /// on the bus started.
+    /// on the bus started. An adapter that reports a loss with no count adds 1.
     std::uint64_t dropped = 0;
     /// @brief overruns is the number of frames that the adapter lost since the first
     /// task on the bus started. An adapter that reports a loss with no count adds 1.
     std::uint64_t overruns = 0;
+    /// @brief bus_load is the part of the bus time that frames use, in percent, as the
+    /// adapter last measured it. It is unset while the adapter is closed, and when the
+    /// adapter does not report it.
+    std::optional<std::uint8_t> bus_load;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

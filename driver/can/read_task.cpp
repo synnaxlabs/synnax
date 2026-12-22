@@ -54,15 +54,13 @@ common::Warning dropped(const Drops &drops) {
 }
 
 Source::Source(
-    Acquire acquire,
-    std::vector<Selector> selected,
+    Subscribe subscribe,
     icd::Reader reader,
     Requester requester,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
-    acquire(std::move(acquire)),
-    selected(std::move(selected)),
+    subscribe(std::move(subscribe)),
     reader(std::move(reader)),
     requester(std::move(requester)),
     bound(std::move(bound)),
@@ -83,17 +81,15 @@ std::vector<synnax::channel::Channel> Source::channels() const {
 }
 
 x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
-    auto [session, err] = this->acquire();
+    auto [sub, err] = this->subscribe();
     if (err) return err;
-    this->sub = session->subscribe(this->selected);
-    this->session = std::move(session);
+    this->sub = std::move(sub);
     this->requester.reset();
     return x::errors::NIL;
 }
 
 x::errors::Error Source::stop() {
     this->sub = nullptr;
-    this->session = nullptr;
     return x::errors::NIL;
 }
 
@@ -142,7 +138,7 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                                        "message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
-    this->requester.send(*this->session);
+    this->requester.send(this->sub->session());
     if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
@@ -222,10 +218,13 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [sessions, props = dev.props, report = report_status(ctx)] {
-                        return sessions->acquire(props, report);
+                    [sessions,
+                     props = dev.props,
+                     report = report_status(ctx),
+                     selected = std::move(selected)]()
+                        -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                        return sessions->subscribe(props, report, selected);
                     },
-                    std::move(selected),
                     std::move(reader),
                     std::move(requester),
                     std::move(bound),

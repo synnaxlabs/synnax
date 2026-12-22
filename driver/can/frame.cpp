@@ -20,10 +20,6 @@
 
 namespace driver::can {
 namespace {
-/// @brief FD_LENGTHS are the payload lengths above MAX_CLASSIC_LENGTH that a CAN FD
-/// frame can hold.
-constexpr std::array<std::size_t, 7> FD_LENGTHS = {12, 16, 20, 24, 32, 48, 64};
-
 /// @returns the smallest payload length of a CAN FD frame that holds n bytes.
 std::size_t fd_length(const std::size_t n) {
     if (n <= MAX_CLASSIC_LENGTH) return n;
@@ -190,6 +186,12 @@ bool Filter::matches(const Frame &f) const {
 
 bool Filter::matches(const std::uint32_t extended_id) const {
     return ((extended_id | EXTENDED_FLAG) & this->mask) == (this->id & this->mask);
+}
+
+bool selects(const std::vector<Filter> &filters, const Frame &f) {
+    return std::ranges::any_of(filters, [&f](const Filter &filter) {
+        return filter.matches(f);
+    });
 }
 
 Filter filter(const synnax::icd::CANIdentifier &can) {

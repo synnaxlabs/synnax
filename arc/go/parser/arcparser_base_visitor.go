@@ -80,6 +80,10 @@ func (v *BaseArcParserVisitor) VisitInput(ctx *InputContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 
+func (v *BaseArcParserVisitor) VisitBodyType(ctx *BodyTypeContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *BaseArcParserVisitor) VisitSequenceDeclaration(ctx *SequenceDeclarationContext) interface{} {
 	return v.VisitChildren(ctx)
 }

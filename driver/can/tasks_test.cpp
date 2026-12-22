@@ -120,8 +120,9 @@ struct Fixture {
         );
         const auto s = ASSERT_NIL_P(selector(this->ic, this->ic.messages[0]));
         return std::make_unique<Source>(
-            [sessions] { return sessions->acquire(props(), testutil::NO_REPORT); },
-            std::vector{s},
+            [sessions, s] {
+                return sessions->subscribe(props(), testutil::NO_REPORT, {s});
+            },
             std::move(reader),
             std::move(requester),
             std::vector{this->channels.at(2)},
