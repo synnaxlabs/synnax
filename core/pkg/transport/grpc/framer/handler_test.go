@@ -424,7 +424,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Samples: 2,
 					Stamp:   7,
 					Last:    9,
-					Outcome: svcframer.WriterLateOutcomeHeld,
+					Outcome: svcframer.WriterLateOutcomeStored,
 				}},
 			})
 			res := exchange(

@@ -709,7 +709,7 @@ func (s *session) relay(
 		return nil
 	}
 	if s.skipsLate {
-		written = s.holdOld(written)
+		written = s.removeOld(written)
 	}
 	s.recordCommands(written)
 	fr := frame.NewFromStorage(written)

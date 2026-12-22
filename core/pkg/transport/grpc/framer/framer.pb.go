@@ -223,8 +223,10 @@ type WriterConfig struct {
 	// channel with no entry takes its data type at the open.
 	DataTypes map[uint32]string `protobuf:"bytes,13,rep,name=data_types,json=dataTypes,proto3" json:"data_types,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// skips_late keeps the writer open when the time of a write does not fit. The Core
-	// then leaves out the samples that do not fit, stores and streams the rest, and names
-	// them in late.
+	// then leaves out the samples that do not fit, and stores and streams the rest. It
+	// also stores and does not stream each sample that is more than 1 s older than the
+	// last one of another control subject on its channel. The response names both in
+	// late.
 	SkipsLate     bool `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

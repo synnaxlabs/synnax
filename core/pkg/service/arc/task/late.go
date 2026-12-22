@@ -24,19 +24,19 @@ import (
 // lateSamples counts the samples that the writer of a task did not stream for their
 // time.
 type lateSamples struct {
-	// leftOut counts those that are not stored, and held those that are.
-	leftOut, held *lateCounts
+	// leftOut counts those that are not stored, and old those that are.
+	leftOut, old *lateCounts
 }
 
 func newLateSamples(names map[channel.Key]string) *lateSamples {
-	return &lateSamples{leftOut: newLateCounts(names), held: newLateCounts(names)}
+	return &lateSamples{leftOut: newLateCounts(names), old: newLateCounts(names)}
 }
 
 // add counts the samples of writes.
 func (l *lateSamples) add(writes []framer.WriterLate) {
 	for _, w := range writes {
-		if w.Outcome == framer.WriterLateOutcomeHeld {
-			l.held.add(w)
+		if w.Outcome == framer.WriterLateOutcomeStored {
+			l.old.add(w)
 		} else {
 			l.leftOut.add(w)
 		}
@@ -107,9 +107,9 @@ func (l *lateSamples) warnLeftOut() (message, description string) {
 	)
 }
 
-// warnHeld returns the warning for the commands that the Core stored and did not send.
-func (l *lateSamples) warnHeld() (message, description string) {
-	counts, newest := l.held.read()
+// warnOld returns the warning for the commands that the Core stored and did not send.
+func (l *lateSamples) warnOld() (message, description string) {
+	counts, newest := l.old.read()
 	return "Old commands stored, not sent on", fmt.Sprintf(
 		"The Core stored old commands to these channels since the start, but did not "+
 			"send them on: %s. Each one was more than 1 s older than a command from "+
@@ -119,7 +119,7 @@ func (l *lateSamples) warnHeld() (message, description string) {
 			"automation can have acted on them already. The automation still runs.",
 		counts,
 		newest.Stamp,
-		l.held.names[newest.Clock],
+		l.old.names[newest.Clock],
 		telem.TimeSpan(newest.Last-newest.Stamp),
 		newest.Last,
 	)

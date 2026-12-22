@@ -103,13 +103,13 @@ func (cs *controls) openCommands(
 	return times
 }
 
-// holdOld returns written, a frame that the session stored, without the samples that
+// removeOld returns written, a frame that the session stored, without the samples that
 // are more than maxCommandAge older than the last command of another subject on their
 // channel, and adds those to the late samples that the response names. The stamps of a
 // write rise, so on each channel they are the first samples. A stamp stays while a
 // channel of its clock sends its sample.
-func (s *session) holdOld(written cesium.Frame) cesium.Frame {
-	var held map[cesium.ChannelKey]int64
+func (s *session) removeOld(written cesium.Frame) cesium.Frame {
+	var old map[cesium.ChannelKey]int64
 	for _, c := range s.ws {
 		if c.unindexed != nil {
 			continue
@@ -127,30 +127,30 @@ func (s *session) holdOld(written cesium.Frame) cesium.Frame {
 			if n == 0 {
 				continue
 			}
-			if held == nil {
-				held = make(map[cesium.ChannelKey]int64)
+			if old == nil {
+				old = make(map[cesium.ChannelKey]int64)
 			}
-			held[key] = n
-			s.addHeld(Late{
+			old[key] = n
+			s.addOld(Late{
 				Clock:   channel.Key(c.clock),
 				Keys:    channel.Keys{channel.Key(key)},
 				Samples: n,
 				Stamp:   stampAt(stamps, n-1),
 				Last:    last,
-				Outcome: LateOutcomeHeld,
+				Outcome: LateOutcomeStored,
 			})
 		}
 		if sent && first > 0 {
-			held[c.clock] = first
+			old[c.clock] = first
 		}
 	}
-	if held == nil {
+	if old == nil {
 		return written
 	}
 	var out cesium.Frame
 	for key, series := range written.Entries() {
-		n := min(held[key], series.Len())
-		held[key] -= n
+		n := min(old[key], series.Len())
+		old[key] -= n
 		if n < series.Len() {
 			_, tail := series.SplitAt(n)
 			out = out.Append(key, tail)
@@ -159,9 +159,9 @@ func (s *session) holdOld(written cesium.Frame) cesium.Frame {
 	return out
 }
 
-// addHeld adds l to the late samples that the response names, with the channels of the
-// clock that hold back the same samples in one entry.
-func (s *session) addHeld(l Late) {
+// addOld adds l to the late samples that the response names, with the channels of the
+// clock that lose the same samples in one entry.
+func (s *session) addOld(l Late) {
 	for i := range s.late {
 		o := &s.late[i]
 		if o.Outcome == l.Outcome && o.Clock == l.Clock && o.Samples == l.Samples &&

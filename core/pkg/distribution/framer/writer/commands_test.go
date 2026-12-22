@@ -123,14 +123,14 @@ var _ = Describe("Old commands", func() {
 			return sent, res.Late
 		}
 	}
-	held := func(samples int64, stamp, last telem.TimeStamp) writer.Late {
+	old := func(samples int64, stamp, last telem.TimeStamp) writer.Late {
 		return writer.Late{
 			Clock:   index,
 			Keys:    channel.Keys{valve},
 			Samples: samples,
 			Stamp:   stamp,
 			Last:    last,
-			Outcome: writer.LateOutcomeHeld,
+			Outcome: writer.LateOutcomeStored,
 		}
 	}
 	stored := func(ctx SpecContext) (stamps []telem.TimeStamp) {
@@ -155,7 +155,7 @@ var _ = Describe("Old commands", func() {
 			sent, late = write(commands(stamp))
 			Expect(stampsIn(sent)).To(BeEmpty())
 			Expect(sent.Get(valve).Len()).To(BeZero())
-			Expect(late).To(Equal([]writer.Late{held(1, stamp, 13*s)}))
+			Expect(late).To(Equal([]writer.Late{old(1, stamp, 13*s)}))
 		}
 		for _, stamp := range []telem.TimeStamp{12 * s, 14 * s} {
 			sent, late = write(commands(stamp))
@@ -179,7 +179,7 @@ var _ = Describe("Old commands", func() {
 			values = append(values, series.Unmarshal[uint8]()...)
 		}
 		Expect(values).To(Equal([]uint8{2, 3}))
-		Expect(late).To(Equal([]writer.Late{held(2, 11*s, 13*s)}))
+		Expect(late).To(Equal([]writer.Late{old(2, 11*s, 13*s)}))
 		Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
 			10 * s, 11 * s, 12500 * ms, 13 * s, 14 * s,
 		}))
@@ -218,7 +218,7 @@ var _ = Describe("Old commands", func() {
 		Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{11 * s, 14 * s}))
 		Expect(sent.Get(valve).Len()).To(Equal(int64(1)))
 		Expect(sent.Get(other).Len()).To(Equal(int64(2)))
-		Expect(late).To(Equal([]writer.Late{held(1, 11*s, 13*s)}))
+		Expect(late).To(Equal([]writer.Late{old(1, 11*s, 13*s)}))
 		// The alignment ties the one value of valve to the second stamp.
 		stamps, values := sent.Get(index).Series, sent.Get(valve).Series
 		Expect(values[len(values)-1].Alignment).
@@ -279,7 +279,7 @@ var _ = Describe("Old commands", func() {
 		write := openAs(ctx, automation, index, valve)
 		sent, late := write(commands(10*s - 1))
 		Expect(stampsIn(sent)).To(BeEmpty())
-		Expect(late).To(Equal([]writer.Late{held(1, 10*s-1, 11*s)}))
+		Expect(late).To(Equal([]writer.Late{old(1, 10*s-1, 11*s)}))
 		sent, late = write(commands(10*s + 1))
 		Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{10*s + 1}))
 		Expect(late).To(BeEmpty())
@@ -312,7 +312,7 @@ var _ = Describe("Old commands", func() {
 		command(ctx, person, 14*s)
 		sent, late = write(commands(11 * s))
 		Expect(stampsIn(sent)).To(BeEmpty())
-		Expect(late).To(Equal([]writer.Late{held(1, 11*s, 14*s)}))
+		Expect(late).To(Equal([]writer.Late{old(1, 11*s, 14*s)}))
 	})
 
 	It("Should send an old command of a writer without the option", func(

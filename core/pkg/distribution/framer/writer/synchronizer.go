@@ -61,8 +61,7 @@ func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, e
 	c, ok := s.cycles[res.SeqNum]
 	if !ok {
 		c.res = res
-	}
-	if ok && len(res.Late) > 0 {
+	} else {
 		c.res.Late = append(c.res.Late, res.Late...)
 	}
 	c.counter++

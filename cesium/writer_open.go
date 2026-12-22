@@ -170,9 +170,10 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	Streamed bool
 	// SkipsLate makes the writer refuse a write whose time does not fit with a
-	// LateError and stay open: a write out of order, or one that reaches stored samples
-	// as the first write after the open or after a handoff. Without SkipsLate, such a
-	// write breaks the writer.
+	// LateError and stay open: a write out of order, or one whose time holds stored
+	// samples or the claim of a bounded writer. It also lets the writer go on past
+	// stored samples in front of it. Without SkipsLate, each of these breaks the
+	// writer.
 	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate bool

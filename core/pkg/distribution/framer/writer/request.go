@@ -100,9 +100,9 @@ const (
 	// LateOutcomeLeftOut is for samples that are neither stored nor streamed, since
 	// their time does not fit.
 	LateOutcomeLeftOut LateOutcome = iota
-	// LateOutcomeHeld is for samples that are stored and not streamed, since each is
+	// LateOutcomeStored is for samples that are stored and not streamed, since each is
 	// more than 1 s older than the last command of another subject on its channel.
-	LateOutcomeHeld
+	LateOutcomeStored
 )
 
 // Late describes samples of one clock that a write did not stream for their time.
@@ -116,7 +116,7 @@ type Late struct {
 	// Stamp is the last late stamp.
 	Stamp telem.TimeStamp `json:"stamp"`
 	// Last is the stamp that Stamp had to come after, or the time of the last command
-	// of another subject when Outcome is LateOutcomeHeld.
+	// of another subject when Outcome is LateOutcomeStored.
 	Last telem.TimeStamp `json:"last"`
 	// Outcome is what the write did with the samples.
 	Outcome LateOutcome `json:"outcome"`

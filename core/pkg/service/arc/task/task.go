@@ -672,8 +672,11 @@ func (t *impl) connectWriter(
 	pipeline.MustConnect[framer.WriterRequest](runtimeAddr, writerAddr, 10)
 	pipeline.SetSink(writerResponsesAddr, &confluence.UnarySink[framer.WriterResponse]{
 		Sink: func(ctx context.Context, res framer.WriterResponse) error {
+			if err := t.handleWriterResponse(ctx, res); err != nil {
+				return err
+			}
 			late.add(res.Late)
-			return t.handleWriterResponse(ctx, res)
+			return nil
 		},
 	})
 	pipeline.MustConnect[framer.WriterResponse](writerAddr, writerResponsesAddr, 10)
@@ -1011,8 +1014,12 @@ func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 			return
 		case <-l.leftOut.changed:
 			message, description = l.warnLeftOut()
-		case <-l.held.changed:
-			message, description = l.warnHeld()
+		case <-l.old.changed:
+			message, description = l.warnOld()
+		}
+		// As in writeBlocked, a run that failed must not write.
+		if ctx.Err() != nil {
+			return
 		}
 		// A stop waits for the write in progress instead of canceling it.
 		t.warn(context.WithoutCancel(ctx), message, description)
