@@ -2235,8 +2235,8 @@ TEST(HTTPReadTask, BuildEndpointsRejectsMissingRequest) {
 }
 
 /// @brief it should reject a request message with no HTTP request, a request that the
-/// request config refuses, and a body that its encoder refuses, which names the
-/// endpoint by its filled path.
+/// request config refuses, and a body that its encoder refuses. The error of the body
+/// names the endpoint by its filled path.
 TEST(HTTPReadTask, BuildEndpointsRejectsRequestThatRefuses) {
     auto no_http = local_endpoint("/a");
     no_http.ic.messages[0].http.reset();
