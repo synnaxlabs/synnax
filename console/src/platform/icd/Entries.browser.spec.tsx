@@ -599,7 +599,7 @@ describe("ICD.Entries", () => {
     await screen.findByDisplayValue(renamed[1]);
   });
 
-  it("should preview the stored channel of a time field that is turned off and on again", async () => {
+  it("should preview the stored channel of a time field that a message reads alone", async () => {
     const device = uniqueName("port");
     const time = icd.jsonFieldZ.parse({
       key: uuid.create(),
@@ -608,13 +608,7 @@ describe("ICD.Entries", () => {
       type: "timestamp",
       timeFormat: "unix_ms",
     });
-    const value = icd.jsonFieldZ.parse({
-      key: uuid.create(),
-      name: "value",
-      pointer: "/value",
-      type: "float",
-    });
-    const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time, value] });
+    const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time] });
     const entry = await createEntry(client, payload);
     entry.messages[0].time = time.key;
     const stored: Task.StoredChannels["read"] = {};
