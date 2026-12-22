@@ -9,6 +9,10 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-channel__description-modal {
+.console-channel__edit-modal {
+    /* The name and data type fields take height, so the text area scrolls sooner in a
+       short window, and an error under it stays in view. */
+    --pluto-description-window-cap: 24vh;
+
     width: 110rem;
 }

@@ -9,13 +9,12 @@
 
 import dataclasses
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH as Executable
+from scripts_common import FakeGH as Executable, stub_env, write_stubs
 
 from review import (
     Finding,
@@ -742,12 +741,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text(
-            "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
-        )
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "HTTP 422: Unprocessable Entity" in capfd.readouterr().err
@@ -758,10 +753,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text('#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n')
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = '#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n'
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "Line invalid" in capfd.readouterr().err
@@ -770,7 +763,7 @@ class TestGH:
     def fake(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Executable:
         fake = Executable(tmp_path)
         fake.serve("api *", {"ok": 1})
-        monkeypatch.setenv("PATH", f"{fake.bin_dir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(fake.bin_dir)["PATH"])
         monkeypatch.setenv("GH_API_RETRY_DELAY", "0")
         return fake
 
