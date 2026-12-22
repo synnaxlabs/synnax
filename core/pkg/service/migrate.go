@@ -330,8 +330,7 @@ func storedTexts(t arc.Type, src arc.Source) []channelv1.Source {
 // newRenameReport returns a migration that writes a warning status for each rename that
 // the name and clash passes staged and for each channel name that the text passes left
 // as it was, and then deletes the staged renames. newPathMigration reads and deletes
-// the
-// staged text sites.
+// the staged text sites.
 func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
