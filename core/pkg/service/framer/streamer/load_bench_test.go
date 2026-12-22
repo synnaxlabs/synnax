@@ -12,6 +12,7 @@ package streamer_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -62,6 +63,37 @@ func (e *benchStreamerEnv) store(
 	return data[0]
 }
 
+// writeFirst writes fr and waits for the first output of the calculation at key, which
+// must be want.
+func (p *benchPipeline) writeFirst(
+	b *testing.B,
+	fr frame.Frame,
+	key channel.Key,
+	want float32,
+) {
+	b.Helper()
+	if _, err := p.w.Write(fr); err != nil {
+		b.Fatalf("failed to write: %v", err)
+	}
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case res := <-p.outlet.Outlet():
+			for _, s := range res.Frame.Get(key).Series {
+				if s.Len() == 0 {
+					continue
+				}
+				if got := s.ValueAt[float32](0); got != want {
+					b.Fatalf("got a first output of %v, want %v", got, want)
+				}
+				return
+			}
+		case <-timeout:
+			b.Fatal("got no output")
+		}
+	}
+}
+
 // BenchmarkStreamerCalc_FirstOutput measures the time from the first live frame of a
 // calculation to its first output. The other input of the calculation sends no live
 // sample, so the output waits for the load of its stored ones. The input is a stored
@@ -96,6 +128,13 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 							b, "outer", "return "+name+" - "+second.Name,
 						).Name
 					}
+					// The two stored channels hold equal values at each stamp: the
+					// number of the sample.
+					last := float32(min(rate.count-behind, rate.count-1))
+					want := 1 + last
+					if input == "computed" {
+						want = 1 + 2*last
+					}
 					at := telem.SecondTS.Add(
 						telem.TimeSpan(rate.count-behind)*rate.step + rate.step/2,
 					)
@@ -126,7 +165,7 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 							telem.NewSeriesV[float32](1),
 						})
 						b.StartTimer()
-						p.writeAndAwait(b, fr, i)
+						p.writeFirst(b, fr, out.Key(), want)
 						b.StopTimer()
 						p.inlet.Close()
 						p.close(b)
