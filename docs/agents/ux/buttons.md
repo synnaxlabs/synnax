@@ -16,7 +16,8 @@
   hairline, 11 px glyphs at gray step 9, and 3 px between keys. Inside a tooltip, the
   fill is one step darker. On a filled button, the chip mixes the label color.
 - Menus and the list of the palette show a shortcut as plain glyph text at gray step 8
-  ("⌘E"), with no chip.
+  ("⌘E"), with no chip. Keys that Windows and Linux spell out keep the 3 px between them
+  ("Alt S").
 - The pane of the search palette shows its actions as text buttons in one line, each
   with its keys in the chip of a button. The labels are short and never name the result
   ("Add to plot", "Open beside"). The Enter action is gray step 11, and the others are

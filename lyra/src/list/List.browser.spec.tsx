@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
+import { Shortcut } from "@/shortcut";
 import { computed, dropHighlight, renderThemed, resolve } from "@/styletest";
 
 const SELECTED = new Set(["2", "3"]);
@@ -60,6 +62,35 @@ describe("List", () => {
     expect(computed(row("1"), "background-color")).toBe(
       resolve("var(--pluto-fill-hover)"),
     );
+  });
+
+  describe("shortcut keys", () => {
+    const keyGap = async (os: runtime.OS): Promise<string> => {
+      await renderThemed(
+        <List.Frame data={["save"]}>
+          <List.Scroll>
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest}>
+                  <Shortcut.Text binding={Shortcut.parse("Alt+S")} os={os} />
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>,
+      );
+      const keys = document.querySelector(".lyra-shortcut__keys");
+      if (keys == null) throw new Error("the row shows no keys");
+      return computed(keys, "column-gap");
+    };
+
+    it("should keep spelled out keys apart on Windows", async () => {
+      expect(await keyGap("Windows")).toBe(resolve("0.5rem", "column-gap"));
+    });
+
+    it("should show glyphs as one unit on macOS", async () => {
+      expect(await keyGap("macOS")).toBe("0px");
+    });
   });
 
   it("should merge contiguous selected rows into one box", async () => {

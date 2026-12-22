@@ -58,9 +58,13 @@
         --pluto-keycap-border-color: transparent;
         --pluto-keycap-color: var(--pluto-gray-l8);
 
-        gap: 0;
         height: auto;
         padding: 0;
+    }
+
+    /* Glyphs read as one unit. Spelled out keys, such as Alt, keep their gap. */
+    & .lyra-shortcut__keys.lyra-text:not(.lyra-shortcut__keys--spelled) {
+        gap: 0;
     }
 
     & .lyra-text.lyra-text--keyboard {

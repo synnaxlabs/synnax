@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { type Locator, page, server, userEvent } from "vitest/browser";
@@ -241,6 +242,31 @@ describe("Menu", () => {
     const { getByRole } = await renderThemed(<div style={{ width: 300 }}>{ITEMS}</div>);
     const item = getByRole("menuitem", { name: "Rename" }).element();
     expect(item.getBoundingClientRect().width).toBe(300);
+  });
+
+  describe("shortcut keys", () => {
+    const keyGap = async (os: runtime.OS): Promise<string> => {
+      await renderThemed(
+        <Shortcut.Provider bindings={{ save: ["Alt+S"] }} os={os}>
+          <Menu.Menu>
+            <Menu.Item itemKey="save" shortcut="save">
+              Save
+            </Menu.Item>
+          </Menu.Menu>
+        </Shortcut.Provider>,
+      );
+      const keys = document.querySelector(".lyra-shortcut__keys");
+      if (keys == null) throw new Error("the item shows no keys");
+      return computed(keys, "column-gap");
+    };
+
+    it("should keep spelled out keys apart on Windows", async () => {
+      expect(await keyGap("Windows")).toBe(resolve("0.5rem", "column-gap"));
+    });
+
+    it("should show glyphs as one unit on macOS", async () => {
+      expect(await keyGap("macOS")).toBe("0px");
+    });
   });
 
   describe("context menu", () => {
