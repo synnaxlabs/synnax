@@ -7,8 +7,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Builds the OpenSSL FIPS module for each system, and checks that the openssl tool accepts
-# it.
+# Builds the OpenSSL FIPS module for each system, and checks that the openssl tool
+# accepts it.
 name: Build - OpenSSL FIPS
 
 on:
