@@ -22,21 +22,31 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// lateSamples counts the samples that the writer of a task did not stream for their
-// time.
+// lateOutcomes are the outcomes in the order of the warning. Commands that did not act
+// come first.
+var lateOutcomes = [...]framer.WriterLateOutcome{
+	framer.WriterLateOutcomeOld,
+	framer.WriterLateOutcomeLeftOut,
+	framer.WriterLateOutcomeDataOnClock,
+	framer.WriterLateOutcomeFutureStored,
+	framer.WriterLateOutcomeNotCommand,
+}
+
+// lateSamples counts the samples that the writer of a task did not both store and
+// stream for their time.
 type lateSamples struct {
-	// leftOut counts those that are not stored, and old those that are.
-	leftOut, old *lateCounts
+	// counts holds the samples with each outcome.
+	counts [len(lateOutcomes)]*lateCounts
 	// changed holds a signal while a change of the counts waits for the reader.
 	changed chan struct{}
 }
 
 func newLateSamples(names map[channel.Key]string) *lateSamples {
-	return &lateSamples{
-		leftOut: newLateCounts(names),
-		old:     newLateCounts(names),
-		changed: make(chan struct{}, 1),
+	l := &lateSamples{changed: make(chan struct{}, 1)}
+	for i := range l.counts {
+		l.counts[i] = newLateCounts(names)
 	}
+	return l
 }
 
 // add counts the samples of writes.
@@ -45,11 +55,7 @@ func (l *lateSamples) add(writes []framer.WriterLate) {
 		return
 	}
 	for _, w := range writes {
-		if w.Outcome == framer.WriterLateOutcomeOld {
-			l.old.add(w)
-		} else {
-			l.leftOut.add(w)
-		}
+		l.counts[w.Outcome].add(w)
 	}
 	select {
 	case l.changed <- struct{}{}:
@@ -98,57 +104,72 @@ func (l *lateCounts) read() (counts string, newest framer.WriterLate) {
 	return strings.Join(late, ", "), l.newest
 }
 
-// warning returns the warning for the samples since the start. One status holds both
-// outcomes, so that neither hides the other. The old commands come first, since
-// hardware can have acted on them.
+// warning returns the warning for the samples since the start. One status holds every
+// outcome, so that none hides another.
 func (l *lateSamples) warning() (message, description string) {
 	var parts []string
-	if old := l.describeOld(); old != "" {
-		message = "Old commands stored, not sent on"
-		parts = append(parts, old)
-	}
-	if leftOut := l.describeLeftOut(); leftOut != "" {
-		message = cmp.Or(message, "Core left out samples")
-		parts = append(parts, leftOut)
+	for _, outcome := range lateOutcomes {
+		c := l.counts[outcome]
+		counts, newest := c.read()
+		if counts == "" {
+			continue
+		}
+		title, part := c.describe(outcome, counts, newest)
+		message = cmp.Or(message, title)
+		parts = append(parts, part)
 	}
 	return message, strings.Join(append(parts, "The automation still runs."), " ")
 }
 
-// describeLeftOut describes the samples that the Core did not store. It returns an
-// empty string when there are none.
-func (l *lateSamples) describeLeftOut() string {
-	counts, newest := l.leftOut.read()
-	if counts == "" {
-		return ""
+// describe returns the message and the description of the warning for counts samples
+// with outcome, of which newest is the last write.
+func (l *lateCounts) describe(
+	outcome framer.WriterLateOutcome,
+	counts string,
+	newest framer.WriterLate,
+) (message, description string) {
+	var cause string
+	switch outcome {
+	case framer.WriterLateOutcomeOld:
+		return "Old commands stored, not sent on", fmt.Sprintf(
+			"The Core stored old commands to these channels since the start, but did not "+
+				"send them on: %s. Each one was more than 1 s older than a command from "+
+				"another source. The last one has the time %s on the clock `%s`, %s "+
+				"before the other command (%s). If it was not old, that clock is behind: "+
+				"check the clocks of the Driver and its devices. Hardware on the same "+
+				"Driver as the automation can have acted on them already.",
+			counts,
+			newest.Stamp,
+			l.names[newest.Clock],
+			telem.TimeSpan(newest.Last-newest.Stamp),
+			newest.Last,
+		)
+	case framer.WriterLateOutcomeDataOnClock:
+		cause = "Their index also times data, and Synnax never changes the time of data. " +
+			"Give each command channel an index of its own."
+	case framer.WriterLateOutcomeFutureStored:
+		cause = fmt.Sprintf(
+			"A sample from the future (%s) is stored on the channel already. Check the "+
+				"clocks of the Driver and its devices.",
+			newest.Last,
+		)
+	case framer.WriterLateOutcomeNotCommand:
+		cause = "The Core does not know this channel as a command, so it did not change " +
+			"the time. To store late samples, command it from a schematic or a hardware " +
+			"write task, then restart the automation."
+	case framer.WriterLateOutcomeLeftOut:
+		return "Core left out samples", fmt.Sprintf(
+			"The Core left out samples of these channels since the start: %s. A sample "+
+				"must have a later time than the one stored before it. The last one left "+
+				"out has the time %s, and the stored one %s.",
+			counts,
+			newest.Stamp,
+			newest.Last,
+		)
 	}
-	return fmt.Sprintf(
-		"The Core left out samples of these channels since the start: %s. A sample must "+
-			"have a later time than the one stored before it. The last one left out has "+
-			"the time %s, and the stored one %s.",
+	return "Samples not in the history", fmt.Sprintf(
+		"The Core sent these samples live, but they are not in the history: %s. %s",
 		counts,
-		newest.Stamp,
-		newest.Last,
-	)
-}
-
-// describeOld describes the commands that the Core stored and did not send. It returns
-// an empty string when there are none.
-func (l *lateSamples) describeOld() string {
-	counts, newest := l.old.read()
-	if counts == "" {
-		return ""
-	}
-	return fmt.Sprintf(
-		"The Core stored old commands to these channels since the start, but did not "+
-			"send them on: %s. Each one was more than 1 s older than a command from "+
-			"another source. The last one has the time %s on the clock `%s`, %s before "+
-			"the other command (%s). If it was not old, that clock is behind: check the "+
-			"clocks of the Driver and its devices. Hardware on the same Driver as the "+
-			"automation can have acted on them already.",
-		counts,
-		newest.Stamp,
-		l.old.names[newest.Clock],
-		telem.TimeSpan(newest.Last-newest.Stamp),
-		newest.Last,
+		cause,
 	)
 }

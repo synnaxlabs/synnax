@@ -132,8 +132,8 @@ type engine struct {
 	// the pass cuts. Delete waits for it before it logs its intents, and
 	// DeleteTimeRange before it logs a Tombstone.
 	ready chan struct{}
-	// unstored gives out the alignment numbers of unstored writers, from the
-	// telem.LeadingDomainAt of the time of the open.
+	// unstored gives out the alignment numbers of unstored writers and of
+	// NewUnstoredAlignment, from the telem.LeadingDomainAt of the time of the open.
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]
@@ -224,6 +224,13 @@ func openEngine(
 	// Readers see the recovered state before Run.
 	e.orphanHead = e.state.EndReplay()
 	return e, e.orphanHead, nil
+}
+
+// NewUnstoredAlignment returns the alignment of the first sample in a new stretch of
+// samples that are streamed and not stored. No stored sample, and no writer with
+// WriterConfig.Unstored, has an alignment in that stretch.
+func (db *DB) NewUnstoredAlignment() (telem.Alignment, error) {
+	return db.engine.unstored.Next()
 }
 
 // newEngine returns an engine of o with no state.

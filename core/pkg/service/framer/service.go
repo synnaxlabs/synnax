@@ -48,6 +48,7 @@ type (
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
 	WriterLate              = writer.Late
+	WriterLateOutcome       = writer.LateOutcome
 	StreamWriter            = writer.StreamWriter
 	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
@@ -80,7 +81,11 @@ const (
 	WriterCommandEndDomain         = writer.CommandEndDomain
 	WriterModePersistStream        = writer.ModePersistStream
 	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterLateOutcomeLeftOut       = writer.LateOutcomeLeftOut
 	WriterLateOutcomeOld           = writer.LateOutcomeOld
+	WriterLateOutcomeDataOnClock   = writer.LateOutcomeDataOnClock
+	WriterLateOutcomeFutureStored  = writer.LateOutcomeFutureStored
+	WriterLateOutcomeNotCommand    = writer.LateOutcomeNotCommand
 	WriterModeStreamOnly           = writer.ModeStreamOnly
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )

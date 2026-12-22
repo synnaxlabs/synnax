@@ -11,6 +11,7 @@ package writer
 
 import (
 	"context"
+	"math"
 	"slices"
 
 	"github.com/synnaxlabs/cesium"
@@ -29,20 +30,27 @@ const (
 	maxCommandLead = 5 * telem.Second
 )
 
-// onlyCommands reports whether c writes data channels, and each of them is one of
-// commands.
-func onlyCommands(c *clockWriter, commands channel.Keys) bool {
-	var some bool
+// movesLate reports whether each data channel that c writes is one of commands, so
+// that a late sample on its clock can take another time, or else why it cannot.
+func movesLate(c *clockWriter, commands channel.Keys) (bool, LateOutcome) {
+	var known, data int
 	for _, key := range c.member.keys {
 		if key == c.clock {
 			continue
 		}
-		if !slices.Contains(commands, channel.Key(key)) {
-			return false
+		data++
+		if slices.Contains(commands, channel.Key(key)) {
+			known++
 		}
-		some = true
 	}
-	return some && c.unindexed == nil
+	switch {
+	case known == 0 || c.unindexed != nil:
+		return false, LateOutcomeNotCommand
+	case known < data:
+		return false, LateOutcomeDataOnClock
+	default:
+		return true, 0
+	}
 }
 
 // movedTime returns the time at which a command with the time own is stored once the
@@ -66,11 +74,14 @@ func (s *session) byAge(
 	stamps := in.Get(w.clock)
 	last := stampAt(stamps, stamps.Len()-1)
 	for key := range in.Entries() {
-		switch {
-		case key == w.clock || w.lackedAtRead(key) || slices.Contains(w.left, key):
-		case last < s.commands[key].besides(s.subject)-telem.TimeStamp(maxCommandAge):
+		if key == w.clock || w.lackedAtRead(key) || slices.Contains(w.left, key) {
+			continue
+		}
+		times := s.commands[key]
+		if times != nil &&
+			last < times.besides(s.subject)-telem.TimeStamp(maxCommandAge) {
 			old = append(old, key)
-		default:
+		} else {
 			fresh = append(fresh, key)
 		}
 	}
@@ -162,7 +173,7 @@ func (s *session) move(
 		at, ok := movedTime(own, late.Last, telem.NewTimeStamp(s.clock.Now()))
 		if !ok {
 			late.Stamp = own
-			return cesium.Frame{}, s.leaveOut(w, in, late), nil
+			return s.placeUnstored(w, in, late, LateOutcomeFutureStored)
 		}
 		var moved cesium.Frame
 		for key, series := range in.Entries() {
@@ -180,4 +191,75 @@ func (s *session) move(
 			return out, false, err
 		}
 	}
+}
+
+// placeUnstored returns in, one sample of the clock of w that late refused, for the
+// relay to stream at its own time, without the channels that lack control and those
+// with an old command. The response names it with outcome, and the old commands as left
+// out. placeUnstored returns true when the session lacks control of a channel of in.
+// The response does not name such a channel, since a write with a time that fits skips
+// it too.
+func (s *session) placeUnstored(
+	w *clockWriter,
+	in cesium.Frame,
+	late cesium.LateError,
+	outcome LateOutcome,
+) (cesium.Frame, bool, error) {
+	if in.Get(w.clock).Len() == 0 {
+		s.addLate(late, nil, LateOutcomeLeftOut)
+		return cesium.Frame{}, false, nil
+	}
+	old, fresh := s.byAge(w, in)
+	var refused bool
+	for key := range in.Entries() {
+		refused = refused || w.lackedAtRead(key)
+	}
+	if len(old) > 0 {
+		s.addLate(late, old, LateOutcomeLeftOut)
+	}
+	if len(fresh) == 0 && (refused || len(old) > 0) {
+		return cesium.Frame{}, refused, nil
+	}
+	s.addLate(late, fresh, outcome)
+	if s.unstored == 0 || s.unstored.SampleIndex() == math.MaxUint32 {
+		var err error
+		if s.unstored, err = s.ts.NewUnstoredAlignment(); err != nil {
+			return cesium.Frame{}, false, err
+		}
+	}
+	var out cesium.Frame
+	for key, series := range in.Entries() {
+		if key == w.clock || slices.Contains(fresh, key) {
+			series.Alignment = s.unstored
+			out = out.Append(key, series)
+		}
+	}
+	s.unstored = s.unstored.AddSamples(1)
+	s.pieces = append(s.pieces, piece{c: w, fr: out})
+	return out, refused, nil
+}
+
+// addLate adds one sample of keys that err refused to the late samples that the
+// response names with outcome.
+func (s *session) addLate(
+	err cesium.LateError,
+	keys []cesium.ChannelKey,
+	outcome LateOutcome,
+) {
+	clock := channel.Key(err.Clock)
+	i := slices.IndexFunc(s.late, func(l Late) bool {
+		return l.Clock == clock && l.Outcome == outcome
+	})
+	if i < 0 {
+		i = len(s.late)
+		s.late = append(s.late, Late{Clock: clock, Outcome: outcome})
+	}
+	late := &s.late[i]
+	for _, key := range keys {
+		if k := channel.Key(key); !slices.Contains(late.Keys, k) {
+			late.Keys = append(late.Keys, k)
+		}
+	}
+	late.Samples++
+	late.Stamp, late.Last = err.Stamp, err.Last
 }

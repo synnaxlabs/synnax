@@ -4382,7 +4382,7 @@ var _ = Describe("Task", func() {
 			)
 
 			It(
-				"Should leave out a stamp that falls below the last one, with a warning",
+				"Should not store a stamp that falls below the last one, with a warning",
 				func(ctx SpecContext) {
 					stamp := telem.Now()
 					t, svcTask, idx, out := forward(
@@ -4402,9 +4402,15 @@ var _ = Describe("Task", func() {
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Details.Running).To(BeTrue())
-						g.Expect(stat.Message).To(Equal("Core left out samples"))
-						g.Expect(stat.Description).
-							To(ContainSubstring(out.Name + " (1)"))
+						g.Expect(stat.Message).To(Equal("Samples not in the history"))
+						g.Expect(stat.Description).To(Equal(
+							"The Core sent these samples live, but they are not in the " +
+								"history: " + out.Name + " (1). The Core does not know " +
+								"this channel as a command, so it did not change the " +
+								"time. To store late samples, command it from a " +
+								"schematic or a hardware write task, then restart the " +
+								"automation. The automation still runs.",
+						))
 					}).Should(Succeed())
 					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
@@ -4719,6 +4725,7 @@ var _ = Describe("Task", func() {
 					receive(valves[1], 1)
 					writeAll(sample{stamp, 2}, sample{older, 3}, sample{stamp, 4})
 					receive(valves[0], 2)
+					receive(valves[1], 3)
 					Eventually(matchWarning(ctx, t)).Should(Succeed())
 					Eventually(func(g Gomega) {
 						for i, want := range []uint8{2, 1, 4} {
@@ -4785,14 +4792,16 @@ var _ = Describe("Task", func() {
 					// a lower one is late.
 					below := next - 1
 					openSensors(ctx, below, repeat)(sample{below, 4})
+					receive(valve, 4)
 					Eventually(func(g Gomega) {
 						matchWarning(ctx, t)(g)
 						stat := retrieveStatus(ctx, t)
 						g.Expect(stat.Message).
 							To(Equal("Old commands stored, not sent on"))
 						g.Expect(stat.Description).To(MatchRegexp(
-							`did not send them on: %[1]s \(1\)\..* The Core left out `+
-								`samples of these channels since the start: %[1]s \(1\)\.`,
+							`did not send them on: %[1]s \(1\)\..* The Core sent these `+
+								`samples live, but they are not in the history: `+
+								`%[1]s \(1\)\.`,
 							valve.Name,
 						))
 					}).Should(Succeed())

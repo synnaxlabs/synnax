@@ -82,8 +82,8 @@ var _ = Describe("Late samples", func() {
 		return MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
 	}
 
-	DescribeTable("Should store and stream the other clocks of a write, and name the "+
-		"late one in the response",
+	DescribeTable("Should store the other clocks of a write, and stream the late one "+
+		"at its own time",
 		func(ctx SpecContext, sync bool) {
 			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
 				ControlSubject: testSubject,
@@ -104,12 +104,14 @@ var _ = Describe("Late samples", func() {
 				var rel relay.Response
 				Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
 				for j, valve := range valves {
-					want := 1
+					stamp := telem.TimeStamp(10+i) * s
 					if i == 1 && j == 1 {
-						want = 0
+						stamp = 9 * s
 					}
-					Expect(rel.Frame.Get(valve).Series).To(HaveLen(want))
-					Expect(rel.Frame.Get(clocks[j]).Series).To(HaveLen(want))
+					Expect(rel.Frame.Get(valve).Series).
+						To(HaveExactElements(MatchSeriesDataV(uint8(stamp / s))))
+					Expect(rel.Frame.Get(clocks[j]).Series).
+						To(HaveExactElements(MatchSeriesDataV(stamp)))
 				}
 			}
 			for seq := 1; seq <= 3; seq++ {
@@ -131,6 +133,7 @@ var _ = Describe("Late samples", func() {
 					Samples: 1,
 					Stamp:   9 * s,
 					Last:    10 * s,
+					Outcome: writer.LateOutcomeNotCommand,
 				}}))
 			}
 			in.Close()
@@ -166,11 +169,12 @@ var _ = Describe("Late samples", func() {
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 20, 21}))
 	})
 
-	DescribeTable("Should leave out only the samples of a write that do not fit",
+	DescribeTable(
+		"Should store only the samples of a write that fit, and stream each one",
 		func(
 			ctx SpecContext,
 			write []telem.TimeStamp,
-			fit, want []uint8,
+			want []uint8,
 			late ...writer.Late,
 		) {
 			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
@@ -212,9 +216,10 @@ var _ = Describe("Late samples", func() {
 					telem.NewSeriesV(write...), telem.NewSeriesV(values...),
 				}),
 			}
-			Expect(streamed()).To(Equal(fit))
+			Expect(streamed()).To(Equal(values))
 			for _, l := range late {
 				l.Clock, l.Keys = clocks[0], channel.Keys{valves[0]}
+				l.Outcome = writer.LateOutcomeNotCommand
 				var res writer.Response
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Err).ToNot(HaveOccurred())
@@ -227,22 +232,22 @@ var _ = Describe("Late samples", func() {
 		},
 		Entry("when one is older than the one before it",
 			[]telem.TimeStamp{12 * s, 11 * s, 14 * s},
-			[]uint8{12, 14}, []uint8{7, 10, 12, 14},
+			[]uint8{7, 10, 12, 14},
 			writer.Late{Samples: 1, Stamp: 11 * s, Last: 12 * s}),
 		Entry("when one is at a stored stamp",
 			[]telem.TimeStamp{8 * s, 9 * s, 10 * s, 11 * s},
-			[]uint8{8, 9, 11}, []uint8{7, 8, 9, 10, 11},
+			[]uint8{7, 8, 9, 10, 11},
 			writer.Late{Samples: 1, Stamp: 10 * s, Last: 10 * s}),
 		Entry("when the first ones are late",
 			[]telem.TimeStamp{7 * s, 10 * s, 11 * s},
-			[]uint8{11}, []uint8{7, 10, 11},
+			[]uint8{7, 10, 11},
 			writer.Late{Samples: 2, Stamp: 10 * s, Last: 10 * s}),
 		Entry("when all fit on both sides of a stored one",
 			[]telem.TimeStamp{8 * s, 9 * s, 11 * s},
-			[]uint8{8, 9, 11}, []uint8{7, 8, 9, 10, 11}),
+			[]uint8{7, 8, 9, 10, 11}),
 	)
 
-	It("Should leave out the late sample of each clock of a write", func(
+	It("Should stream and not store the late sample of each clock of a write", func(
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
@@ -266,7 +271,7 @@ var _ = Describe("Late samples", func() {
 		var rel relay.Response
 		Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
 		want := [][]uint8{{12, 14}, {22, 24}}
-		for i, values := range want {
+		for i, values := range [][]uint8{{12, 11, 14}, {22, 24, 23}} {
 			var (
 				sent   []uint8
 				stamps []telem.TimeStamp
@@ -291,10 +296,12 @@ var _ = Describe("Late samples", func() {
 			writer.Late{
 				Clock: clocks[0], Keys: valves[:1],
 				Samples: 1, Stamp: 11 * s, Last: 12 * s,
+				Outcome: writer.LateOutcomeNotCommand,
 			},
 			writer.Late{
 				Clock: clocks[1], Keys: valves[1:2],
 				Samples: 1, Stamp: 23 * s, Last: 24 * s,
+				Outcome: writer.LateOutcomeNotCommand,
 			},
 		))
 		in.Close()
@@ -346,6 +353,7 @@ var _ = Describe("Late samples", func() {
 		Expect(res.Authorized).To(BeTrue())
 		Expect(res.Late).To(Equal([]writer.Late{{
 			Clock: clocks[0], Keys: valves[:1], Samples: 1, Stamp: 11 * s, Last: 11 * s,
+			Outcome: writer.LateOutcomeNotCommand,
 		}}))
 		in.Close()
 		Expect(sCtx.Wait()).To(Succeed())

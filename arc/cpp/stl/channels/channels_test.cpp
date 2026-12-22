@@ -2811,6 +2811,25 @@ TEST(OnStretchTest, FiresOnLiveDataAfterABackfillWithAHigherStretch) {
     t.expect_fire(3);
 }
 
+/// @brief it should fire on each sample of a writer of which only some are stored. The
+/// others have a stretch of their own, and can have earlier times.
+TEST(OnStretchTest, FiresOnEachSampleWhenOnlySomeAreStored) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    const std::vector<std::pair<int64_t, ::x::telem::Alignment>> samples{
+        {1000, {LEADING + 100, 0}},
+        {2000, {5, 0}},
+        {900, {LEADING + 100, 1}},
+        {2001, {5, 1}},
+        {901, {LEADING + 100, 2}},
+    };
+    float value = 0;
+    for (const auto &[stamp, alignment]: samples) {
+        t.clear_reads();
+        t.write(30, 31, ++value, stamp, alignment);
+        t.expect_fire(value);
+    }
+}
+
 /// @brief it should fire on unstored data of a lower stretch, which a Core whose clock
 /// went back gives after it starts again, but not twice on one place.
 TEST(OnStretchTest, FiresOnUnstoredDataOfALowerStretchOnce) {

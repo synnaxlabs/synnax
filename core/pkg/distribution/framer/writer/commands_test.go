@@ -517,15 +517,23 @@ var _ = Describe("Commands", func() {
 			Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
 			return res
 		}
-		leftOut := func(stamp, last telem.TimeStamp, keys ...channel.Key) writer.Late {
+		// one returns the late sample at stamp with outcome that last refused.
+		one := func(
+			outcome writer.LateOutcome,
+			stamp, last telem.TimeStamp,
+			keys ...channel.Key,
+		) writer.Late {
 			return writer.Late{
 				Clock:   index,
 				Keys:    keys,
 				Samples: 1,
 				Stamp:   stamp,
 				Last:    last,
-				Outcome: writer.LateOutcomeLeftOut,
+				Outcome: outcome,
 			}
+		}
+		leftOut := func(stamp, last telem.TimeStamp, keys ...channel.Key) writer.Late {
+			return one(writer.LateOutcomeLeftOut, stamp, last, keys...)
 		}
 		BeforeEach(func() { known = channel.Keys{valve, other} })
 
@@ -569,16 +577,20 @@ var _ = Describe("Commands", func() {
 			Entry("up to 5 s ahead of the clock", last+1-5*s, last+1),
 		)
 
-		It("Should not store a command that would go more than 5 s ahead of the clock",
+		It("Should only send a command that would go more than 5 s ahead of the clock",
 			func(ctx SpecContext) {
 				storeOther(ctx, script, last)
 				clock.set(last - 5*s)
 				write := openAs(ctx, automation, index, valve)
-				_, late := write(commands(last - s - 1))
-				Expect(late).To(Equal([]writer.Late{leftOut(last-s-1, last, valve)}))
+				sent, late := write(commands(last - s - 1))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last - s - 1}))
+				Expect(valuesIn(sent)).To(Equal([]uint8{0}))
+				Expect(late).To(Equal([]writer.Late{
+					one(writer.LateOutcomeFutureStored, last-s-1, last, valve),
+				}))
 				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last}))
 				// A command up to 1 s late needs no clock.
-				sent, late := write(commands(last - s))
+				sent, late = write(commands(last - s))
 				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
 				Expect(late).To(BeEmpty())
 			})
@@ -625,14 +637,78 @@ var _ = Describe("Commands", func() {
 			sent, late := write(both(12500 * ms))
 			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{12500 * ms}))
 			Expect(late).To(BeEmpty())
-			_, late = write(both(12500 * ms))
-			Expect(late).To(HaveLen(1))
-			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeLeftOut))
+			sent, late = write(both(12500 * ms))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{12500 * ms}))
+			Expect(sent.Get(valve).Len()).To(Equal(int64(1)))
+			Expect(sent.Get(other).Len()).To(Equal(int64(1)))
+			Expect(late).To(Equal([]writer.Late{one(
+				writer.LateOutcomeDataOnClock, 12500*ms, 12500*ms, valve, other,
+			)}))
 			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 12500 * ms, last}))
 		})
 
+		It("Should number the samples that it does not store in one stretch", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			known = nil
+			write := openAs(ctx, automation, index, valve)
+			var unstored, taken []telem.Alignment
+			for _, stamp := range []telem.TimeStamp{
+				last, 14 * s, last, 15 * s, last,
+			} {
+				sent, late := write(commands(stamp))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{stamp}))
+				at := sent.Get(valve).Series[0].Alignment
+				Expect(sent.Get(index).Series[0].Alignment).To(Equal(at))
+				if stamp != last {
+					Expect(late).To(BeEmpty())
+					taken = append(taken, at)
+					continue
+				}
+				Expect(late).To(HaveLen(1))
+				Expect(late[0].Outcome).To(Equal(writer.LateOutcomeNotCommand))
+				unstored = append(unstored, at)
+			}
+			Expect(unstored[0].DomainIndex()).
+				To(BeNumerically(">=", telem.LeadingDomain))
+			Expect(unstored).To(Equal([]telem.Alignment{
+				unstored[0], unstored[0] + 1, unstored[0] + 2,
+			}))
+			for _, at := range taken {
+				Expect(at.DomainIndex()).ToNot(Equal(unstored[0].DomainIndex()))
+			}
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last, 14 * s, 15 * s}))
+		})
+
+		It("Should not send a late sample older than a command of another subject",
+			func(ctx SpecContext) {
+				command(ctx, person, last)
+				storeOther(ctx, script, 11*s)
+				known = nil
+				sent, late := openAs(ctx, automation, index, valve)(commands(11 * s))
+				Expect(stampsIn(sent)).To(BeEmpty())
+				Expect(sent.Get(valve).Len()).To(BeZero())
+				Expect(late).To(Equal([]writer.Late{leftOut(11*s, 11*s, valve)}))
+			})
+
+		It("Should count a command that it does not store as the last one", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			known = nil
+			Expect(stampsIn(send(ctx, automation, last).Frame)).
+				To(Equal([]telem.TimeStamp{last}))
+			sent, late := openAs(ctx, person, index, valve)(commands(10 * s))
+			Expect(sent.Get(valve).Len()).To(BeZero())
+			Expect(late).To(Equal([]writer.Late{old(1, 10*s, last)}))
+		})
+
 		DescribeTable("Should not send or store a late command without control",
-			func(ctx SpecContext, held ...*channel.Key) {
+			func(ctx SpecContext, commandsKnown bool, held ...*channel.Key) {
+				if !commandsKnown {
+					known = nil
+				}
 				storeOther(ctx, script, last)
 				keys := make(channel.Keys, len(held))
 				for i, key := range held {
@@ -652,8 +728,10 @@ var _ = Describe("Commands", func() {
 				Expect(fr.Get(key).Len()).To(BeZero())
 				Expect(holder.Close()).To(Succeed())
 			},
-			Entry("of its channel and the index", &index, &valve),
-			Entry("of its channel", &valve),
+			Entry("of its channel and the index", true, &index, &valve),
+			Entry("of its channel", true, &valve),
+			Entry("of an unknown channel and the index", false, &index, &valve),
+			Entry("of an unknown channel", false, &valve),
 		)
 
 		It("Should go after a sample that another writer stores in between", func(

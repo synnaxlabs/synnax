@@ -548,6 +548,9 @@ type clockWriter struct {
 	unindexed *unindexedGroup
 	// moves is true when a late command on the clock is stored at another time.
 	moves bool
+	// unmoved is why the session stores no late sample of the clock when moves is
+	// false.
+	unmoved LateOutcome
 	// left holds the keys of member that the running call leaves out for the age of
 	// their command.
 	left []cesium.ChannelKey

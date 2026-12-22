@@ -47,6 +47,9 @@ type session struct {
 	route map[cesium.ChannelKey]*clockWriter
 	// skipLacked reports from lackedAtRead, bound once so a write does not allocate it.
 	skipLacked func(cesium.ChannelKey) bool
+	// unstored is the alignment of the next sample that the session streams and does
+	// not store for its time, or zero before the first one.
+	unstored telem.Alignment
 	// clocks splits each written frame by handle. It is nil with one handle.
 	clocks *clocks
 	ts     *cesium.DB
@@ -166,7 +169,7 @@ func (s *Service) newSession(
 	}
 	if ses.skipsLate && shared != nil {
 		for _, c := range ws {
-			c.moves = onlyCommands(c, cfg.Commands)
+			c.moves, c.unmoved = movesLate(c, cfg.Commands)
 			if c.moves {
 				shared.SetNewestOnly(c.clock, true)
 			}
@@ -442,14 +445,14 @@ func (s *session) writeFitting(
 	n := in.Get(late.Clock).Len()
 	if w.moves && n > 0 {
 		old, fresh := s.byAge(w, in)
-		if len(fresh) == 0 {
+		if len(fresh) == 0 && len(old) > 0 {
 			return s.keepTime(ctx, w, in, nil, write)
 		}
 		if n <= 1 {
 			return s.placeCommand(ctx, w, in, old, fresh, late, write)
 		}
 	} else if n <= 1 {
-		return cesium.Frame{}, s.leaveOut(w, in, late), nil
+		return s.placeUnstored(w, in, late, w.unmoved)
 	}
 	var older, newer cesium.Frame
 	for key, series := range in.Entries() {
@@ -462,49 +465,6 @@ func (s *session) writeFitting(
 	}
 	rest, restRefused, err := s.writeFitting(ctx, w, newer, write)
 	return out.Extend(rest), refused || restRefused, err
-}
-
-// leaveOut adds in, one sample of the clock of w that err refused, to the late samples
-// that the response names. It returns true when the session lacks control of a channel
-// of in. The response does not name such a channel, since a write with a time that fits
-// skips it too.
-func (s *session) leaveOut(
-	w *clockWriter,
-	in cesium.Frame,
-	err cesium.LateError,
-) bool {
-	var (
-		keys   channel.Keys
-		lacked bool
-	)
-	for key := range in.Entries() {
-		if slices.Contains(w.left, key) {
-			continue
-		}
-		if w.lackedAtRead(key) {
-			lacked = true
-		} else if key != err.Clock {
-			keys = append(keys, channel.Key(key))
-		}
-	}
-	if lacked && len(keys) == 0 {
-		return true
-	}
-	clock := channel.Key(err.Clock)
-	i := slices.IndexFunc(s.late, func(l Late) bool { return l.Clock == clock })
-	if i < 0 {
-		i = len(s.late)
-		s.late = append(s.late, Late{Clock: clock})
-	}
-	late := &s.late[i]
-	for _, key := range keys {
-		if !slices.Contains(late.Keys, key) {
-			late.Keys = append(late.Keys, key)
-		}
-	}
-	late.Samples++
-	late.Stamp, late.Last = err.Stamp, err.Last
-	return lacked
 }
 
 // writeClock writes fr through w, and returns fr without the series that w skipped.

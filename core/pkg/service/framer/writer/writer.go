@@ -65,9 +65,25 @@ const (
 	// ModePersistOnly persists written frames and does not stream them. Re-exported
 	// from [writer.ModePersistOnly].
 	ModePersistOnly = writer.ModePersistOnly
+	// LateOutcomeLeftOut is for samples that are neither stored nor streamed, since
+	// their time does not fit and a newer command of another subject came before them.
+	// Re-exported from [writer.LateOutcomeLeftOut].
+	LateOutcomeLeftOut = writer.LateOutcomeLeftOut
 	// LateOutcomeOld is for samples that are not streamed, since they are older than a
 	// command of another subject. Re-exported from [writer.LateOutcomeOld].
 	LateOutcomeOld = writer.LateOutcomeOld
+	// LateOutcomeDataOnClock is for samples that are streamed and not stored, since the
+	// writer also writes data on their clock. Re-exported from
+	// [writer.LateOutcomeDataOnClock].
+	LateOutcomeDataOnClock = writer.LateOutcomeDataOnClock
+	// LateOutcomeFutureStored is for commands that are streamed and not stored, since a
+	// stored sample is too far in the future. Re-exported from
+	// [writer.LateOutcomeFutureStored].
+	LateOutcomeFutureStored = writer.LateOutcomeFutureStored
+	// LateOutcomeNotCommand is for samples that are streamed and not stored, since the
+	// Core does not know their channel as a command. Re-exported from
+	// [writer.LateOutcomeNotCommand].
+	LateOutcomeNotCommand = writer.LateOutcomeNotCommand
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly

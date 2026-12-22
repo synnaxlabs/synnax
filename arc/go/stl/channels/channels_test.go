@@ -1765,6 +1765,28 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should fire on each sample when only some are stored",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					unstored := telem.LeadingDomain + 100
+					for i, sample := range []struct {
+						stamp telem.TimeStamp
+						at    telem.Alignment
+					}{
+						{1000, st(unstored, 0)},
+						{2000, st(5, 0)},
+						{900, st(unstored, 1)},
+						{2001, st(5, 1)},
+						{901, st(unstored, 2)},
+					} {
+						channelState.ClearReads()
+						writeData(30, 31, float32(i), sample.stamp, sample.at)
+						expectFire(ctx, src, float32(i))
+					}
+				},
+			)
+
+			It(
 				"Should fire on unstored data of a lower stretch, but not twice on one place",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)

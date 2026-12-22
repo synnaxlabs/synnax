@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -476,5 +477,40 @@ var _ = Describe("NewAlignmentCounter", func() {
 		c := telem.NewAlignmentCounter(telem.LeadingDomain)
 		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
+	})
+})
+
+var _ = Describe("NewUnstoredAlignment", func() {
+	It("Should start a stretch that no writer gives its samples", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, testutil.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		// write returns the alignment of a sample at stamp in a new writer.
+		write := func(unstored bool, stamp telem.TimeStamp) telem.Alignment {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Start:    stamp,
+				Unstored: unstored,
+			}))
+			out, _ := MustSucceed2(w.Write(
+				ctx, telem.UnaryFrame(key, telem.NewSeriesV(stamp)), nil,
+			))
+			Expect(w.Close(ctx)).To(Succeed())
+			return out.Get(key).Series[0].Alignment
+		}
+		first := MustSucceed(db.NewUnstoredAlignment())
+		before := write(true, 10*telem.SecondTS)
+		second := MustSucceed(db.NewUnstoredAlignment())
+		stored := write(false, 20*telem.SecondTS)
+		Expect(first.SampleIndex()).To(BeZero())
+		Expect(first.DomainIndex()).To(BeNumerically(">", telem.LeadingDomain))
+		Expect(before.DomainIndex()).To(Equal(first.DomainIndex() + 1))
+		Expect(second).To(Equal(telem.NewAlignment(first.DomainIndex()+2, 0)))
+		Expect(stored.DomainIndex()).To(BeNumerically("<", telem.LeadingDomain))
 	})
 })

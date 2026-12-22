@@ -143,6 +143,7 @@ var _ = Describe("Synchronizer", func() {
 					Samples: 1,
 					Stamp:   10 * telem.SecondTS,
 					Last:    10 * telem.SecondTS,
+					Outcome: writer.LateOutcomeNotCommand,
 				}}))
 			}
 			requests.Close()

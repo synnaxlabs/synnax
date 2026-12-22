@@ -98,15 +98,28 @@ type LateOutcome uint8
 
 const (
 	// LateOutcomeLeftOut is for samples that are neither stored nor streamed, since
-	// their time does not fit.
+	// their time does not fit and each is as old as those with LateOutcomeOld.
 	LateOutcomeLeftOut LateOutcome = iota
 	// LateOutcomeOld is for samples that are not streamed, since each is more than 1 s
 	// older than the last command of another subject on its channel. They are stored
 	// when the writer persists.
 	LateOutcomeOld
+	// LateOutcomeDataOnClock is for samples that are streamed at their own time and not
+	// stored, since the writer also writes data on their clock, and the time of data
+	// never changes.
+	LateOutcomeDataOnClock
+	// LateOutcomeFutureStored is for commands that are streamed at their own time and
+	// not stored, since a stored sample is too far ahead of the time of the Core to
+	// store them after it.
+	LateOutcomeFutureStored
+	// LateOutcomeNotCommand is for samples that are streamed at their own time and not
+	// stored, since the Core knows no channel that the writer writes on their clock as
+	// a command.
+	LateOutcomeNotCommand
 )
 
-// Late describes samples of one clock that a write did not stream for their time.
+// Late describes samples of one clock that a write did not both store and stream for
+// their time.
 type Late struct {
 	// Clock is the clock of the samples.
 	Clock channel.Key `json:"clock"`
