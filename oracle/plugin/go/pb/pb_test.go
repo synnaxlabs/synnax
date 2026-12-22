@@ -2512,7 +2512,7 @@ var _ = Describe("Go PB Plugin", func() {
 					ToBeValidGoSource().
 					ToContain(
 						"Key: uint32(r.Key),",
-						"r.Key, err = xpb.Narrow[test.Key](pb.Key)",
+						"r.Key, err = xpb.Narrow[uint16](pb.Key)",
 					)
 			})
 		})
@@ -3524,30 +3524,27 @@ var _ = Describe("Go PB Plugin", func() {
 				},
 			)
 
-			It(
-				"Should cast a bare numeric primitive @key field through the parent package alias",
-				func() {
-					source := `
+			DescribeTable(
+				"Should convert a bare numeric @key field as its primitive",
+				func(keyType string, expected ...string) {
+					resp := MustGenerate(`
 					@go output "core/node"
 					@pb
 
 					Node struct {
-						id uint32 {
+						id `+keyType+` {
 							@key
 						}
 						name string
 					}
-				`
-					resp := MustGenerate(source, "node", loader, pbPlugin)
-
+				`, "node", loader, pbPlugin)
 					ExpectContent(resp, "translator.gen.go").
-						ToContain(
-							// isNumericPrimitive branch: forward is protoType(goField),
-							// backward casts the pb value through <pkg>.Key(...).
-							"uint32(r.ID)",
-							"node.Key(pb.Id)",
-						)
+						ToBeValidGoSource().
+						ToContain(expected...).
+						ToNotContain("node.Key")
 				},
+				Entry("a wide integer", "uint32", "Id: r.ID,", "r.ID = pb.Id"),
+				Entry("a wide signed integer", "int64", "Id: r.ID,", "r.ID = pb.Id"),
 			)
 		})
 
