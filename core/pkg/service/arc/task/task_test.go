@@ -4596,7 +4596,7 @@ var _ = Describe("Task", func() {
 					}, 10*time.Second, 5*time.Millisecond).
 						Should(ContainSubstring(valve.Name + " (50)"))
 					most := int(time.Since(start)/time.Second) + 2
-					Expect(warned).To(HaveLen(BeNumerically("<=", most)))
+					Expect(len(warned)).To(BeNumerically("<=", most))
 				},
 			)
 
