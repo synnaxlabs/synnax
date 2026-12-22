@@ -154,7 +154,6 @@
       "lyra-list__scroll"
     ],
     "site/common/src/article/article.css": [
-      "lyra-breadcrumb",
       "lyra-btn",
       "lyra-divider",
       "lyra-icon",
