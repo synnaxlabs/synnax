@@ -161,6 +161,20 @@ class TestWriteTime:
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
         assert list(idx.read(sy.TimeRange.MAX)) == stamps
 
+    def test_channel_with_no_index(self, client: sy.Synnax) -> None:
+        """Should store and read back the time of a data channel that has no index
+        channel."""
+        data = client.channels.create(name=random_name(), data_type=sy.DataType.FLOAT64)
+        assert not data.virtual
+        assert data.index == 0
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(stamps[0], data.key) as w:
+            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        frame = client.read(sy.TimeRange.MAX, [data.key])
+        assert list(frame[data.key]) == [1.0, 2.0, 3.0]
+        assert list(frame.time(data.key)) == stamps
+
 
 def _times(client: sy.Synnax, ch: sy.Channel) -> list[int]:
     """Returns the time of each stored sample of ch."""

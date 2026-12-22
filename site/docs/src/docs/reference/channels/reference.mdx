@@ -60,10 +60,10 @@ return.
 </Field.Item>
 
 <Field.Item label="Index" field="index" type="number" changeable={false}>
-  The key of the index channel that holds the timestamps of this channel. Each data
-  channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index and virtual channels. A calculated channel has no index. Its
-  samples have the timestamps of its [primary
+  The key of the index channel that holds the timestamps of this channel. The index must
+  exist before you create the data channel. Leave it unset for a data channel that keeps
+  its own timestamps, and for index and virtual channels. A calculated channel has no
+  index. Its samples have the timestamps of its [primary
   input](/reference/channels/calculated#primary-input).
 </Field.Item>
 
@@ -269,11 +269,6 @@ that differ only in their Unicode form are the same name.
 ### Indexes
 
 <Problem.List>
-
-<Problem.Item message={"non-indexed channel must have an index"}>
-  <Problem.Cause>A data channel has no index.</Problem.Cause>
-  <Problem.Fix>Set its index, or make it virtual.</Problem.Fix>
-</Problem.Item>
 
 <Problem.Item
   message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
