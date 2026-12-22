@@ -10,7 +10,6 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { mqtt } from "@/mqtt";
 import { query } from "@/query";
@@ -18,6 +17,7 @@ import { resource } from "@/resource";
 import {
   CERTIFICATE,
   createTestClient,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -426,24 +426,14 @@ describe("MQTT broker", async () => {
 
   describe("group", () => {
     it("should move a broker into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = mqtt.broker.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.mqtt.brokers.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.mqtt.brokers.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.mqtt.brokers,
+        key,
+        id: mqtt.broker.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.mqtt.brokers.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.mqtt.brokers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

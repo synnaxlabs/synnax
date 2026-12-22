@@ -10,7 +10,6 @@
 import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { opcua } from "@/opcua";
 import { query } from "@/query";
@@ -18,6 +17,7 @@ import { resource } from "@/resource";
 import {
   createTestClient,
   describeNameOrder,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -384,24 +384,14 @@ describe("OPC UA server", async () => {
 
   describe("group", () => {
     it("should move a server into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = opcua.server.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.opcua.servers.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.opcua.servers.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.opcua.servers,
+        key,
+        id: opcua.server.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.opcua.servers.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.opcua.servers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

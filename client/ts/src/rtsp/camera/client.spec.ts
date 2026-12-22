@@ -10,7 +10,6 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -18,6 +17,7 @@ import { rtsp } from "@/rtsp";
 import {
   CERTIFICATE,
   createTestClient,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -458,24 +458,14 @@ describe("RTSP camera", async () => {
 
   describe("group", () => {
     it("should move a camera into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Test bay", parent: rackID });
       const { key } = await create();
-      const id = rtsp.camera.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.rtsp.cameras.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.rtsp.cameras.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.rtsp.cameras,
+        key,
+        id: rtsp.camera.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.rtsp.cameras.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.rtsp.cameras.retrieve({ key })).group).toBeUndefined();
     });
   });
 });
