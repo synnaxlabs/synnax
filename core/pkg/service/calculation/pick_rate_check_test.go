@@ -98,7 +98,7 @@ var _ = Describe("Pick rate checks", func() {
 	// on its v0.62 index moves to. Neither the save nor the upgrade stores a primary.
 	clockOf := func(ctx SpecContext, expression string) channel.Key {
 		GinkgoHelper()
-		out, c := upgrade.create(ctx, "out", expression)
+		out, c := upgrade.create(ctx, expression)
 		Expect(upgrade.primary(ctx, c.Key)).To(BeNil())
 		holder := upgrade.hold(ctx, out)
 		Expect(upgrade.run(ctx)).To(Succeed())

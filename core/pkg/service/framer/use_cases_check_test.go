@@ -41,14 +41,12 @@ const useOrigin = 100_000 * telem.SecondTS
 
 func useStamp(s float64) telem.TimeStamp {
 	return useOrigin + telem.TimeStamp(
-		math.Round(s*1e6),
-	)*telem.TimeStamp(
-		telem.Microsecond,
+		math.Round(s*1e9),
 	)
 }
 
 func useSeconds(t telem.TimeStamp) float64 {
-	return math.Round(float64(t-useOrigin)/float64(telem.Microsecond)) / 1e6
+	return float64(t-useOrigin) / 1e9
 }
 
 // useEvery returns the seconds from from to to, step apart.
@@ -154,12 +152,18 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 		for _, t := range fr.Get(clock).Series {
 			held := t.AlignmentBounds()
 			if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
-				from := int(bounds.Lower - held.Lower)
+				from := int(bounds.Lower-held.Lower) / int(d.Multiple())
+				Expect(t.Multiple()).To(Equal(d.Multiple()), "%v and its time %v", d, t)
+				Expect(from+int(d.Len())).To(
+					BeNumerically("<=", int(t.Len())), "%v and its time %v", d, t,
+				)
 				stamps = t.Unmarshal[telem.TimeStamp]()[from : from+int(d.Len())]
 				break
 			}
 		}
-		Expect(stamps).To(HaveLen(int(d.Len())))
+		Expect(stamps).To(
+			HaveLen(int(d.Len())), "%v and its times %v", d, fr.Get(clock).Series,
+		)
 		for k, v := range d.Unmarshal[float64]() {
 			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
 		}
@@ -643,6 +647,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 
 	// The window of a stream that opens inside it holds only the samples from the open
 	// on, so its average differs from history until the next multiple of the window.
+	// Live gives the average of each frame, and history that of each whole window, so
+	// they are
+	// equal from the last sample of a window to its end.
 	DescribeTable("Should load an average with a window at the open", func(
 		ctx SpecContext,
 		quietFrom, equalFrom float64,
@@ -686,17 +693,24 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		}
 		MustSucceed2(w.Commit())
 		Expect(got[0].stamp).To(Equal(205.5))
-		want := c.history(ctx, output, 205.5, last+0.5)
-		Expect(got).To(HaveLen(len(want)))
-		firstEqual := last
-		for i := len(got) - 1; i >= 0 && got[i] == want[i]; i-- {
-			firstEqual = got[i].stamp
+		history := make(map[float64]float64)
+		for _, o := range c.history(ctx, output, 205.5, last+0.5) {
+			history[o.stamp] = o.value
 		}
-		AddReportEntry("live equals history from", firstEqual)
-		Expect(firstEqual).To(BeNumerically("<=", equalFrom))
-		for i := range got {
-			Expect(got[i].stamp).To(Equal(want[i].stamp))
+		equal := 0
+		for _, o := range got {
+			value, ok := history[o.stamp]
+			// Only the outputs at the samples of pressure are in both.
+			if math.Mod(o.stamp, 1) == 0.5 {
+				Expect(ok).To(BeTrue(), "history at %v s", o.stamp)
+			}
+			whole := quietFrom <= 205 || math.Mod(o.stamp, 60) >= 50
+			if ok && whole && o.stamp >= equalFrom {
+				Expect(o.value).To(Equal(value), "at %v s", o.stamp)
+				equal++
+			}
 		}
+		Expect(equal).To(BeNumerically(">=", 20))
 		Expect(w.Close()).To(Succeed())
 		s.close()
 	},

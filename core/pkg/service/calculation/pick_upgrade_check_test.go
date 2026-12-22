@@ -84,10 +84,10 @@ func openPickUpgrade(
 }
 
 // create creates a calculation of expression with no primary input, whose output has
-// the name name and no index.
+// the name "out" and no index.
 func (u pickUpgrade) create(
 	ctx context.Context,
-	name, expression string,
+	expression string,
 ) (out channel.Channel, c calculation.Calculation) {
 	GinkgoHelper()
 	c.Expression = expression
@@ -95,7 +95,7 @@ func (u pickUpgrade) create(
 		outs, err := u.svc.NewWriter(tx).CreateOutput(
 			ctx,
 			&c,
-			channel.Channel{Name: name},
+			channel.Channel{Name: "out"},
 		)
 		if err != nil {
 			return err
