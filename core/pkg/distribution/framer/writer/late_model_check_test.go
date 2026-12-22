@@ -244,6 +244,14 @@ var _ = Describe("Late samples against a model", func() {
 		Entry("first keys", uint64(4000)),
 		Entry("more keys", uint64(5000)),
 	)
+
+	It("Should cut only old samples from a frame that lost control halfway", func(
+		ctx SpecContext,
+	) {
+		for key := uint64(6000); key < 6400; key++ {
+			lateMoveCase(ctx, key)
+		}
+	})
 })
 
 // lateMoveCase writes frames with late samples from the writer of an Arc while other
