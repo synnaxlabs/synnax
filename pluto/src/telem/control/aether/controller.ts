@@ -354,7 +354,7 @@ export class Controller
   }
 
   async releaseAuthority(keys: channel.Key[]): Promise<void> {
-    // With no writer, no channel is under control, and a release never takes it.
+    // With no writer, this controller holds no control, so a release opens none.
     if (this.writer == null && this.acquirePromise == null) return;
     await this.withRetry(
       async () =>

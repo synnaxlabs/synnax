@@ -115,7 +115,8 @@ already holds data at the new times. It refuses new samples until the clock pass
 newest time that it holds:
 
 - **Tasks** -> they keep running. The task status shows "The Core refused frames", then
-  "Dropped frames" with a count.
+  "Dropped frames" with a count. If the clock steps back again within a minute, a task
+  can stop. Start it again.
 - **Samples at times that the Core holds** -> the Core does not store them, and they are
   lost.
 - **Live values** -> they stand still for about as long as the step, then go on by
