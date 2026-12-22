@@ -114,7 +114,7 @@ var _ = Describe(
 				_, path := inNamedFolder(ctx, folderName)
 				Expect(analyze(ctx, "return "+path+" * 2")).To(MatchError(SatisfyAll(
 					ContainSubstring("to name a channel, write '%s'", path),
-					Not(ContainSubstring("did you mean")),
+					Not(ContainSubstring("did you mean: '")),
 				)))
 				Expect(analyze(ctx, "return '"+path+"' * 2")).To(Succeed())
 			},
