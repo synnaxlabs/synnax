@@ -125,8 +125,7 @@ type logWriter struct {
 	step  telem.TimeSpan
 	known bool
 	// floor is the first stamp that the next sample of w may take after a handoff gave
-	// w
-	// its keys, or zero with no floor. raise moves the stamps before it. sent is the
+	// w its keys, or zero with no floor. raise moves the stamps before it. sent is the
 	// last stamp that the caller of Write sent, which raise can have moved.
 	floor, sent telem.TimeStamp
 	// raised is true when a commit stored a moved sample since the last takeMoved.

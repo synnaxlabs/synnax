@@ -134,9 +134,8 @@ func sharedKey(a, b *logWriter, keys []ChannelKey) (ChannelKey, bool) {
 // takeover moves keys from old, a group of from, to next, a group of to on another
 // clock, with the locks of both writers held, and returns the moved keys. It returns an
 // error that wraps state.ErrStampsNotDurable, or a flightError, and moves nothing,
-// while
-// the move has to wait for stamps or a sync. old seals the open segment of each moved
-// key, whose samples are durable by then, so a key that moves back starts a new
+// while the move has to wait for stamps or a sync. old seals the open segment of each
+// moved key, whose samples are durable by then, so a key that moves back starts a new
 // segment. A failed seal fails from, and the keys stay with to.
 func (db *DB) takeover(
 	ctx context.Context,

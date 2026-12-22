@@ -159,9 +159,11 @@ var _ = Describe(
 			if err == nil {
 				_, _, err = w.Commit(ctx, nil)
 			}
-			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(
+				err,
+			).To(MatchError(validate.ErrValidation), "the write or the commit")
 			Expect(movedOf(w)).To(BeEmpty())
-			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation), "the close")
 		}
 
 		It(
@@ -307,11 +309,11 @@ var _ = Describe(
 				"did not",
 			func(ctx SpecContext) {
 				ahead, behind := open(ctx, clock, data), open(ctx, clock, data, beside)
-				put(ctx, ahead, clock, at(10*s), data)
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
 				Expect(db.Handoff(ctx, clock, ahead, behind)).To(Succeed())
 				Expect(ahead.Close(ctx)).To(Succeed())
 				expectRefused(ctx, behind, frame(clock, at(8*s), data, beside))
-				Expect(stampsOf(ctx, clock)).To(Equal(at(10 * s)))
+				Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
 			},
 		)
 
@@ -320,14 +322,14 @@ var _ = Describe(
 			first := open(ctx, clock, data, beside)
 			carrier := open(ctx, clock, data)
 			behind := open(ctx, clock, data, beside)
-			put(ctx, first, clock, at(9*s), data, beside)
+			put(ctx, first, clock, at(7*s, 9*s), data, beside)
 			Expect(db.Handoff(ctx, clock, first, carrier)).To(Succeed())
 			put(ctx, carrier, clock, at(10*s), data)
 			Expect(db.Handoff(ctx, clock, carrier, behind)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
 			Expect(carrier.Close(ctx)).To(Succeed())
 			expectRefused(ctx, behind, frame(clock, at(8*s), data, beside))
-			Expect(stampsOf(ctx, clock)).To(Equal(at(9*s, 10*s)))
+			Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 9*s, 10*s)))
 		})
 
 		It("Should refuse to open inside stored data, with no writer to take over from",
@@ -432,7 +434,7 @@ var _ = Describe(
 					ctx SpecContext,
 				) {
 					a, b := openPicked(ctx, data), openPicked(ctx, data, beside)
-					put(ctx, a, a.Clocks()[0], at(10*s), data)
+					put(ctx, a, a.Clocks()[0], at(7*s, 10*s), data)
 					Expect(db.Takeover(ctx, a, b, data)).To(Succeed())
 					expectRefused(ctx, b, frame(b.Clocks()[0], at(8*s), data, beside))
 					Expect(a.Close(ctx)).To(Succeed())
@@ -450,10 +452,53 @@ var _ = Describe(
 					Expect(db.Takeover(ctx, a, b, data, beside)).To(Succeed())
 					put(ctx, b, b.Clocks()[0], at(7*s), data, beside)
 					Expect(db.Takeover(ctx, b, c, data)).To(Succeed())
-					put(ctx, b, b.Clocks()[0], at(8*s), beside)
+					MustSucceed2(b.Write(
+						ctx,
+						frame(b.Clocks()[0], at(8*s), data, beside),
+						func(k cesium.ChannelKey) bool { return k == data },
+					))
+					mustCommit(ctx, b)
+					Expect(valuesOf(ctx, beside)).To(Equal([]int64{10000, 7000, 8000}))
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 7000}))
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(c.Close(ctx)).To(Succeed())
+					Expect(b.Close(ctx)).To(Succeed())
+				},
+			)
+
+			It(
+				"Should go on moving the samples when a channel comes back with no new "+
+					"sample",
+				func(ctx SpecContext) {
+					a := openPicked(ctx, data, beside)
+					b, c := openPicked(ctx, data, beside), openPicked(ctx, data)
+					put(ctx, a, a.Clocks()[0], at(10*s), data, beside)
+					Expect(db.Takeover(ctx, a, b, data, beside)).To(Succeed())
+					put(ctx, b, b.Clocks()[0], at(7*s), data, beside)
+					Expect(db.Takeover(ctx, b, c, data)).To(Succeed())
+					Expect(db.Takeover(ctx, c, b, data)).To(Succeed())
+					put(ctx, b, b.Clocks()[0], at(8*s), data, beside)
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 7000, 8000}))
 					Expect(valuesOf(ctx, beside)).To(Equal([]int64{10000, 7000, 8000}))
 					Expect(a.Close(ctx)).To(Succeed())
 					Expect(c.Close(ctx)).To(Succeed())
+					Expect(b.Close(ctx)).To(Succeed())
+				},
+			)
+
+			It(
+				"Should move the samples past those of the writer before one that wrote "+
+					"nothing",
+				func(ctx SpecContext) {
+					a, idle := openPicked(ctx, data), openPicked(ctx, data)
+					b := openPicked(ctx, data)
+					put(ctx, a, a.Clocks()[0], at(7*s, 10*s), data)
+					Expect(db.Takeover(ctx, a, idle, data)).To(Succeed())
+					Expect(db.Takeover(ctx, idle, b, data)).To(Succeed())
+					put(ctx, b, b.Clocks()[0], at(8*s), data)
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{7000, 10000, 8000}))
+					Expect(a.Close(ctx)).To(Succeed())
+					Expect(idle.Close(ctx)).To(Succeed())
 					Expect(b.Close(ctx)).To(Succeed())
 				},
 			)

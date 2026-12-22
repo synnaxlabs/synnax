@@ -93,11 +93,24 @@ func keysOf(lks []*logKey) []ChannelKey {
 // gained, the keys that one handoff, or one claim of free keys, moved to w. It gives
 // none unless that session wrote every data key of w, since the floor moves the samples
 // of all of them. A writer of data against stored stamps and an adaptive group get
-// none.
+// none. With no new floor, w keeps the one that it has until a gained key holds a
+// sample past it: a move would then store samples before that one.
 func (w *logWriter) setFloor(gained []ChannelKey) {
 	if w.stamps != nil || w.adapt != nil || w.unstored {
 		return
 	}
+	if end := w.gainedEnd(gained); end != 0 {
+		w.floor = max(w.floor, end)
+	} else if slices.ContainsFunc(gained, func(k ChannelKey) bool {
+		return w.st.Gained(k).End > w.floor
+	}) {
+		w.floor = 0
+	}
+}
+
+// gainedEnd returns the end of the last commit of the session that gave w gained, or
+// zero unless it wrote every data key of w.
+func (w *logWriter) gainedEnd(gained []ChannelKey) telem.TimeStamp {
 	var from state.Gain
 	for _, lk := range w.keys {
 		k := lk.ch.Key
@@ -106,15 +119,15 @@ func (w *logWriter) setFloor(gained []ChannelKey) {
 			if k == w.clock {
 				continue
 			}
-			return
+			return 0
 		}
 		g := w.st.Gained(k)
 		if g.Session == 0 || (from.Session != 0 && g.Session != from.Session) {
-			return
+			return 0
 		}
 		from.Session, from.End = g.Session, max(from.End, g.End)
 	}
-	w.floor = from.End
+	return from.End
 }
 
 // raise moves each stamp of fr, the checked frame, that lies before the floor of w to
