@@ -31,16 +31,10 @@ var _ = Describe("Check: the end by a writer of the clock that lacks its data ch
 						"another writer controls the data channel",
 					func(
 						ctx SpecContext,
-						pointerLog bool,
 						pending bool,
 						clock []telem.TimeStamp,
 					) {
-						var db *testDB
-						if pointerLog {
-							db = mustOpenLogDBOnFS(ctx, openFS())
-						} else {
-							db = mustOpenDBOnFS(ctx, openFS())
-						}
+						db := mustOpenLogDBOnFS(ctx, openFS())
 						idx, data := db.createIndexed(ctx, telem.Int64T)
 						open := func(
 							subject string,
@@ -119,26 +113,12 @@ var _ = Describe("Check: the end by a writer of the clock that lacks its data ch
 							To(Equal(telem.NewSeriesSecondsTSV(clock...).Data))
 					},
 					Entry(
-						"old layout, nothing pending",
-						false,
-						false,
-						[]telem.TimeStamp{10, 11, 13, 14},
-					),
-					Entry(
-						"old layout, samples pending",
-						false,
-						true,
-						[]telem.TimeStamp{10, 11, 12, 13, 14},
-					),
-					Entry(
-						"pointer log, nothing pending",
-						true,
+						"nothing pending",
 						false,
 						[]telem.TimeStamp{10, 11, 13, 14},
 					),
 					Entry(
-						"pointer log, samples pending",
-						true,
+						"samples pending",
 						true,
 						[]telem.TimeStamp{10, 11, 12, 13, 14},
 					),

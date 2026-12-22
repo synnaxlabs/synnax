@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
+var _ = Describe("Service", func() {
 	var (
 		db        *testDB
 		idx, data cesium.ChannelKey
@@ -39,7 +39,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem(), pointerLog)
+		db = openTestDB(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -124,13 +124,9 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				refused := SatisfyAll(
 					MatchError(validate.ErrValidation), holds, ofChannel(idx),
 				)
-				if pointerLog {
-					// The log refuses the commit of the write.
-					MustSucceed(w.Write(ctx, frame(20)))
-					Expect(w.Commit(ctx)).Error().To(refused)
-				} else {
-					Expect(w.Write(ctx, frame(20))).Error().To(refused)
-				}
+				// The log refuses the commit of the write.
+				MustSucceed(w.Write(ctx, frame(20)))
+				Expect(w.Commit(ctx)).Error().To(refused)
 				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
 			},
@@ -161,10 +157,8 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, frame(100, 101)))
-				if pointerLog {
-					// The log moves the claim of a live writer at a commit.
-					MustSucceed(l.Commit(ctx))
-				}
+				// The log moves the claim of a live writer at a commit.
+				MustSucceed(l.Commit(ctx))
 				b := open(
 					ctx,
 					backfill,
@@ -319,9 +313,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			Eventually(ctx, closed).Should(Receive(BeNil()))
 		}
 	})
-},
-	Entry("on the pointer log layout", true),
-)
+})
 
 var _ = Describe("Service on a skipped directory", func() {
 	var (

@@ -140,12 +140,6 @@ func (s *Service) checkTime(
 	if !cfg.declaresTime() {
 		return nil
 	}
-	if !*s.cfg.PointerLogEnabled {
-		return validate.PathedError(
-			invalid("the Core's storage layout does not take declared time"),
-			cfg.timeField(),
-		)
-	}
 	if (cfg.TimeOf != 0 || cfg.arrivalTimed()) && len(stored) == 0 {
 		return validate.PathedError(
 			invalid("no channel of the writer has stored time"),

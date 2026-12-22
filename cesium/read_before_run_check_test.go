@@ -43,7 +43,6 @@ var _ = Describe("Check: a read before Run", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))

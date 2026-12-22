@@ -1204,8 +1204,7 @@ var _ = Describe("Framer", func() {
 						st = DeferClose(storagetestutil.OpenLayer(
 							GinkgoT().Context(),
 							storage.LayerConfig{
-								PointerLogEnabled: new(true),
-								TSFS:              openFS(),
+								TSFS: openFS(),
 							},
 						))
 						node := testutil.NewNode(

@@ -33,11 +33,7 @@ var _ = Describe(
 		DescribeTable("Should keep the committed samples of the session",
 			func(ctx SpecContext, sourceCloses bool) {
 				var (
-					db = mustOpenDBOnFS(
-						ctx,
-						xfs.NewMem(),
-						cesium.WithPointerLog(),
-					)
+					db          = mustOpenDBOnFS(ctx, xfs.NewMem())
 					clock, data = GenerateChannelKey(), GenerateChannelKey()
 					other, held = GenerateChannelKey(), GenerateChannelKey()
 				)

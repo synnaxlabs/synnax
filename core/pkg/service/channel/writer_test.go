@@ -967,10 +967,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					slowSvc := openService(ctx, slow)
@@ -1024,10 +1023,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)

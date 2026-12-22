@@ -120,8 +120,7 @@ var _ = Describe(
 				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(Succeed())
 			},
-			Entry("in the domain layout"),
-			Entry("in the pointer log", cesium.WithPointerLog()),
+			Entry("in the pointer log"),
 		)
 	},
 )

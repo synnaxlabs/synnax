@@ -135,7 +135,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -159,7 +158,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				ctx,
 				"",
 				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -333,7 +331,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				return MustSucceed(cesium.Open(
 					ctx, "",
 					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
-					cesium.WithPointerLog(),
 					cesium.WithClock(timer),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithLogFileSize(2*size),
