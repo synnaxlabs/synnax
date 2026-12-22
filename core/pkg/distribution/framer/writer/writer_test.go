@@ -1512,7 +1512,7 @@ var _ = Describe("Writer", func() {
 					))
 					read := telem.Series{
 						DataType: telem.Int64T,
-						Data:     values.Get(cesium.ChannelKey(data.Key())).Data(),
+						Data:     DataOf(values.Get(cesium.ChannelKey(data.Key()))),
 					}
 					Expect(
 						read.Unmarshal[int64](),
@@ -2215,7 +2215,7 @@ var _ = Describe("Writer", func() {
 				}))
 				var out []byte
 				for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
-					out = append(out, iter.Value().Get(data).Data()...)
+					out = append(out, DataOf(iter.Value().Get(data))...)
 				}
 				Expect(iter.Close()).To(Succeed())
 				return out

@@ -659,10 +659,10 @@ func (c *Calculator) Next(
 	return frame.NewFromStorage(ofr), true, nil
 }
 
-// Wait returns the time until c has a step to do with no new input, and false when it
+// wait returns the time until c has a step to do with no new input, and false when it
 // has none: a join with no primary passes the samples that wait for an input once that
 // input has stopped.
-func (c *Calculator) Wait() (telem.TimeSpan, bool) {
+func (c *Calculator) wait() (telem.TimeSpan, bool) {
 	at := c.scheduler.NextDeadline()
 	if at == telem.TimeSpanMax {
 		return 0, false

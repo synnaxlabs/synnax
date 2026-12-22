@@ -901,7 +901,7 @@ var _ = Describe("Delete", func() {
 								basic1S.TimeRange().End,
 							).To(Equal(10*telem.SecondTS + 1))
 							Expect(
-								basic1S.Data(),
+								DataOf(basic1S),
 							).To(Equal(telem.NewSeriesV[int64](100).Data))
 
 							By("Asserting that writes are still successful")

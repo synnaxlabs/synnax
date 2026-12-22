@@ -1017,7 +1017,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]telem.TimeStamp{1, 2, 3},
 				[]int64{11, 22, 33},
 			)
-			_, waits := c.Wait()
+			_, waits := calculator.Group{c}.Wait()
 			Expect(waits).To(BeFalse())
 		})
 

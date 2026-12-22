@@ -71,3 +71,16 @@ var _ = Describe("SeriesAt", func() {
 		Entry("before the start of a filtered frame", filtered, -3),
 	)
 })
+
+var _ = Describe("DataOf", func() {
+	It("Should return the data of each series in order", func() {
+		Expect(DataOf(telem.NewMultiSeriesV(
+			telem.NewSeriesV[uint8](1, 2, 3),
+			telem.NewSeriesV[uint8](4, 5),
+		))).To(Equal([]byte{1, 2, 3, 4, 5}))
+	})
+
+	It("Should return no data for no series", func() {
+		Expect(DataOf(telem.MultiSeries{})).To(BeEmpty())
+	})
+})

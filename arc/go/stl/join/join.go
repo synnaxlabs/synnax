@@ -341,11 +341,13 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 				time.Clock = n.cfg.ClockOf(data.Clock)
 			}
 		}
-		var numbers telem.Alignments
+		var err error
 		if n.cfg.Give != nil && n.primary == join.Automatic {
-			numbers = n.cfg.Given(time)
+			err = n.join.PushNumbered(i, data, time, n.cfg.Given(time))
+		} else {
+			err = n.join.Push(i, data, time)
 		}
-		if err := n.join.PushNumbered(i, data, time, numbers); err != nil {
+		if err != nil {
 			ctx.ReportError(err)
 			continue
 		}

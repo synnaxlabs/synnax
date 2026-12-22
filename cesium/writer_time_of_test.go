@@ -497,7 +497,7 @@ var _ = Describe("Writers timed by a source", func() {
 				a: {5, 6}, c: {1, 2}, src: seconds(10, 11),
 			} {
 				Expect(
-					MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data(),
+					DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)),
 				).
 					To(Equal(telem.NewSeries(want).Data))
 			}
@@ -573,7 +573,7 @@ var _ = Describe("Writers timed by a source", func() {
 				a: {5, 6}, c: {1, 2}, src: {10, 11},
 			} {
 				Expect(
-					MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data(),
+					DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)),
 				).To(Equal(telem.NewSeries(want).Data))
 			}
 		})
@@ -846,7 +846,9 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
 			Expect(w.Close(ctx)).To(Succeed())
 			stored := telem.NewMultiSeries(read(ctx, a))
-			Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
+			Expect(
+				DataOf(stored),
+			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
 			Expect(stored.TimeRange()).To(Equal(sec(10).Range(sec(14) + 1)))
 			Expect(reports).ToNot(Receive())
 		})
@@ -1021,7 +1023,7 @@ var _ = Describe("Writers timed by a source", func() {
 		source := read(ctx, src)
 		Expect(source).To(HaveLen(1))
 		stored := telem.NewMultiSeries(read(ctx, a))
-		Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(stored.TimeRange()).To(Equal(sec(7).Range(sec(10) + 1)))
 		Expect(
 			stored.AlignmentBounds().Lower,

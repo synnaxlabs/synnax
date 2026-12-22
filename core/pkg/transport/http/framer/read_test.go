@@ -208,7 +208,7 @@ func encodeSamples(
 	c := codec.NewStatic(svcchannel.Keys{ch.Key()}, []telem.DataType{ch.DataType})
 	samples := make([][]byte, len(data))
 	for i, record := range data {
-		samples[i] = MustSucceed(c.Decode(record)).Get(ch.Key()).Data()
+		samples[i] = DataOf(MustSucceed(c.Decode(record)).Get(ch.Key()))
 	}
 	return slices.Concat(samples...)
 }

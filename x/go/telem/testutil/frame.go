@@ -38,3 +38,12 @@ func SeriesAt(fr frame, i int) telem.Series {
 	}
 	panic("index out of range")
 }
+
+// DataOf returns the data of each series of m, one after the other.
+func DataOf(m telem.MultiSeries) []byte {
+	var data []byte
+	for _, s := range m.Series {
+		data = append(data, s.Data...)
+	}
+	return data
+}

@@ -1590,9 +1590,9 @@ var _ = Describe("Framer", func() {
 					stored := func(ctx SpecContext, ch channel.Channel) []byte {
 						GinkgoHelper()
 						key := cesium.ChannelKey(ch.Key())
-						return MustSucceed(
+						return DataOf(MustSucceed(
 							st.TS.Read(ctx, telem.TimeRangeMax, key),
-						).Get(key).Data()
+						).Get(key))
 					}
 
 					Context("For a subject that may create only the channel", func() {

@@ -2484,7 +2484,7 @@ var _ = Describe("Writer Behavior", func() {
 									g.Expect(index1S.Len()).To(Equal(int64(4)))
 									g.Expect(index1S.TimeRange()).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
-									g.Expect(index1S.Data()).
+									g.Expect(DataOf(index1S)).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14).Data))
 
 									basic1S := f.Get(basic1)
@@ -2492,7 +2492,7 @@ var _ = Describe("Writer Behavior", func() {
 									g.Expect(basic1S.Len()).To(Equal(int64(4)))
 									g.Expect(basic1S.TimeRange()).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
-									g.Expect(basic1S.Data()).
+									g.Expect(DataOf(basic1S)).
 										To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104).Data))
 
 									index2S := f.Get(index2)
@@ -2500,7 +2500,7 @@ var _ = Describe("Writer Behavior", func() {
 									g.Expect(index2S.TimeRange()).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(index2S.Len()).To(Equal(int64(6)))
-									g.Expect(index2S.Data()).
+									g.Expect(DataOf(index2S)).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15).Data))
 
 									basic2S := f.Get(basic2)
@@ -2508,7 +2508,7 @@ var _ = Describe("Writer Behavior", func() {
 									g.Expect(basic2S.TimeRange()).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic2S.Len()).To(Equal(int64(6)))
-									g.Expect(basic2S.Data()).
+									g.Expect(DataOf(basic2S)).
 										To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105).Data))
 
 									basic3S := f.Get(basic3)
@@ -2516,7 +2516,7 @@ var _ = Describe("Writer Behavior", func() {
 									g.Expect(basic3S.TimeRange()).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic3S.Len()).To(Equal(int64(6)))
-									g.Expect(basic3S.Data()).
+									g.Expect(DataOf(basic3S)).
 										To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105).Data))
 								}).Should(Succeed())
 
@@ -2573,15 +2573,15 @@ var _ = Describe("Writer Behavior", func() {
 											basic3,
 										),
 									)
-									g.Expect(f.Get(index1).Data()).
+									g.Expect(DataOf(f.Get(index1))).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14, 20, 22, 23, 24).Data))
-									g.Expect(f.Get(basic1).Data()).
+									g.Expect(DataOf(f.Get(basic1))).
 										To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104, 200, 202, 203, 204).Data))
-									g.Expect(f.Get(index2).Data()).
+									g.Expect(DataOf(f.Get(index2))).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25).Data))
-									g.Expect(f.Get(basic2).Data()).
+									g.Expect(DataOf(f.Get(basic2))).
 										To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105, 200, 201, 202, 203, 204, 205).Data))
-									g.Expect(f.Get(basic3).Data()).
+									g.Expect(DataOf(f.Get(basic3))).
 										To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105, 200, 201, 202, 203, 204, 205).Data))
 								}).Should(Succeed())
 
@@ -2687,19 +2687,19 @@ var _ = Describe("Writer Behavior", func() {
 								)
 
 								Expect(
-									f.Get(index1).Data(),
+									DataOf(f.Get(index1)),
 								).To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14).Data))
 								Expect(
-									f.Get(basic1).Data(),
+									DataOf(f.Get(basic1)),
 								).To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104).Data))
 								Expect(
-									f.Get(index2).Data(),
+									DataOf(f.Get(index2)),
 								).To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15).Data))
 								Expect(
-									f.Get(basic2).Data(),
+									DataOf(f.Get(basic2)),
 								).To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105).Data))
 								Expect(
-									f.Get(basic3).Data(),
+									DataOf(f.Get(basic3)),
 								).To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105).Data))
 
 								By("Closing the writer")
