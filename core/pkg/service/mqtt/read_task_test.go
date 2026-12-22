@@ -402,7 +402,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should stream a channel with no index when data saving is disabled",
 			func(ctx SpecContext) {
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				cfg := readConfig(ctx, dev, plainEntry(
 					"plant/bare3", field("temperature", bare, ""),
 				))
@@ -561,7 +561,7 @@ var _ = Describe("Read task", func() {
 		It("Should store a channel with no index beside a channel with an index",
 			func(ctx SpecContext) {
 				_, data := createIndexed(ctx, telem.Float64T)
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				before := telem.Now()
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/bare1", field("v", data[0], "/v"), field("w", bare, "/w"),
@@ -582,7 +582,7 @@ var _ = Describe("Read task", func() {
 		It("Should keep the payload time of a channel with no index, and skip a "+
 			"retained message that its stored data holds",
 			func(ctx SpecContext) {
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				stamp := createVirtual(ctx, telem.TimestampT)
 				time := field("time", stamp, "/ts")
 				time["time_format"] = "unix_sec"
@@ -614,8 +614,8 @@ var _ = Describe("Read task", func() {
 		It("Should skip a retained message that only a later channel of a group with "+
 			"no index holds",
 			func(ctx SpecContext) {
-				kept := createBare(ctx, telem.Float64T)
-				added := createBare(ctx, telem.Float64T)
+				kept := createBare(ctx)
+				added := createBare(ctx)
 				stamp := createVirtual(ctx, telem.TimestampT)
 				config := func(fields ...map[string]any) msgpack.EncodedJSON {
 					GinkgoHelper()

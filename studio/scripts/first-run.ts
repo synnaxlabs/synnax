@@ -79,7 +79,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(300);
   await type(session, "float64");
   await selectItem(session, "float64");
-  await session.click(modal.getByText("None", { exact: true }).first(), { text: true });
+  await session.click(modal.getByText("No index", { exact: true }).first(), {
+    text: true,
+  });
   await selectItem(session, "ramp_time");
   await session.hold(400);
   await capture.clickButton(session, "Create");

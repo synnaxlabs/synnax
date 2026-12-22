@@ -774,9 +774,12 @@ var _ = Describe("Writer", func() {
 				LocalIndex: index.LocalKey,
 			})
 		}
-		// clearPrimary stores the calculation of key with no primary, as before the
-		// upgrade.
-		clearPrimary := func(ctx SpecContext, key calculation.Key) {
+		// storePrimary stores the calculation of key with primary, unchecked.
+		storePrimary := func(
+			ctx SpecContext,
+			key calculation.Key,
+			primary *channel.Key,
+		) {
 			GinkgoHelper()
 			Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
 				Where(gorp.MatchKeys[calculation.Key, *calculation.Calculation](key)).
@@ -784,10 +787,16 @@ var _ = Describe("Writer", func() {
 					_ gorp.Context,
 					c *calculation.Calculation,
 				) *calculation.Calculation {
-					c.Primary = nil
+					c.Primary = primary
 					return c
 				}).
 				Exec(ctx, node.DB)).To(Succeed())
+		}
+		// clearPrimary stores the calculation of key with no primary, as before the
+		// upgrade.
+		clearPrimary := func(ctx SpecContext, key calculation.Key) {
+			GinkgoHelper()
+			storePrimary(ctx, key, nil)
 		}
 		// every returns n stamps, span apart, from start.
 		every := func(
@@ -935,7 +944,7 @@ var _ = Describe("Writer", func() {
 					}))
 					for _, stamps := range stretches {
 						Expect(w.Write(frame.NewMulti(
-							channel.Keys{w.Clocks()[moved.Key()], moved.Key()},
+							channel.Keys{w.Clocks[moved.Key()], moved.Key()},
 							[]telem.Series{
 								telem.NewSeriesV(stamps...),
 								telem.NewSeries(make([]float32, len(stamps))),
@@ -1159,6 +1168,82 @@ var _ = Describe("Writer", func() {
 						node.DB,
 						channel.Keys{out.Key()},
 					))).To(Equal(map[channel.Key]channel.Key{out.Key(): index.Key()}))
+				},
+			)
+
+			It(
+				"Should give a chain of calculations that reads no stored channel the "+
+					"virtual index of its primary",
+				func(ctx SpecContext) {
+					index := createChannel(ctx, channel.Channel{
+						Name:        "live_time",
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+					})
+					createChannel(ctx, channel.Channel{
+						Name:        "live",
+						DataType:    telem.Float32T,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+						LocalIndex:  index.LocalKey,
+					})
+					inner := calculated(ctx, "inner", "return live * 2")
+					outer := calculated(ctx, "outer", "return inner * 2")
+					Expect(MustSucceed(svc.Clocks(
+						ctx,
+						node.DB,
+						channel.Keys{inner.Key(), outer.Key()},
+					))).To(Equal(map[channel.Key]channel.Key{
+						inner.Key(): index.Key(),
+						outer.Key(): index.Key(),
+					}))
+				},
+			)
+
+			It(
+				"Should give a calculation with no primary the clock of its one read",
+				func(ctx SpecContext) {
+					empty := stored(ctx, "empty")
+					inner := calculated(ctx, "inner", "return empty * 2")
+					outer := calculated(ctx, "outer", "return inner * 2")
+					for _, ch := range []channel.Channel{inner, outer} {
+						clearPrimary(ctx, retrieve(ctx, ch.Key())[0].Key)
+					}
+					Expect(MustSucceed(svc.Clocks(
+						ctx,
+						node.DB,
+						channel.Keys{inner.Key(), outer.Key()},
+					))).To(Equal(map[channel.Key]channel.Key{
+						inner.Key(): empty.Index(),
+						outer.Key(): empty.Index(),
+					}))
+				},
+			)
+
+			It(
+				"Should give a calculation whose primary it does not read the clock of "+
+					"its one read",
+				func(ctx SpecContext) {
+					empty := stored(ctx, "empty")
+					other := stored(ctx, "other")
+					live := createVirtual(ctx, "live")
+					out := calculated(ctx, "out", "return empty * 2")
+					for _, primary := range []channel.Channel{other, live} {
+						storePrimary(
+							ctx,
+							retrieve(ctx, out.Key())[0].Key,
+							new(primary.Key()),
+						)
+						Expect(MustSucceed(svc.Clocks(
+							ctx,
+							node.DB,
+							channel.Keys{out.Key()},
+						))).To(Equal(map[channel.Key]channel.Key{
+							out.Key(): empty.Index(),
+						}))
+					}
 				},
 			)
 

@@ -190,8 +190,8 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
-	// last holds the last pointer of the segment of each key that w sealed last. A
-	// commit in the next segment of the key can go on with it.
+	// last holds the last pointer of the segment of each key that w claims and sealed
+	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
 	// sealing holds each segment that w sealed in view and whose Seal may not be
 	// durable yet, in the order of the seals. A take back takes them back too.
@@ -1290,9 +1290,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
-	if p, ok := seg.vis.Pointers.Last(); ok {
-		w.last[seg.key] = p
-	}
+	w.keepLast(seg)
 	w.sealing = slices.DeleteFunc(w.sealing, func(o *segEntry) bool {
 		return !s.sealPending(o)
 	})
@@ -1531,6 +1529,16 @@ func (s *State) takeBackSealed(
 // segment of w.
 func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
 	ch.reseal(seg)
+	w.keepLast(seg)
+}
+
+// keepLast keeps the last pointer of seg, which w sealed, for the next segment of its
+// key. It keeps none for a key that w gave to another writer, which can store samples
+// after that pointer before w claims the key again.
+func (w *Writer) keepLast(seg *segEntry) {
+	if _, claims := w.claims[seg.key]; !claims {
+		return
+	}
 	if p, ok := seg.vis.Pointers.Last(); ok {
 		w.last[seg.key] = p
 	}

@@ -114,7 +114,7 @@ class ChannelClient(ResourceClient):
         )
         if index:
             modal = self.layout.locator(self.layout.MODAL_SELECTOR)
-            modal.get_by_text("None", exact=True).click()
+            modal.get_by_text("No index", exact=True).click()
             self.layout.select_from_dropdown(index, placeholder="Search Channels")
 
     def create(

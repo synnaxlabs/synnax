@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -2450,6 +2451,35 @@ var _ = Describe("Framer", func() {
 				Entry("in a streamer", streamRoute),
 			)
 
+			DescribeTable(
+				"Should stream the time of a calculation with no primary only to a "+
+					"subject that may read its clock",
+				func(ctx SpecContext, withIndex bool) {
+					c := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+					Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+						Where(gorp.MatchKeys[
+							calculation.Key,
+							*calculation.Calculation,
+						](c.Key)).
+						Change(func(
+							_ gorp.Context,
+							c *calculation.Calculation,
+						) *calculation.Calculation {
+							c.Primary = nil
+							return c
+						}).
+						Exec(ctx, db)).To(Succeed())
+					want := channel.Keys{calc.Key()}
+					if withIndex {
+						want = append(want, index.Key())
+					}
+					fr := stream(granted(ctx, withIndex, calc), ctx, calc)
+					Expect(fr.KeysSlice()).To(ConsistOf(want))
+				},
+				Entry("for a subject that may", true),
+				Entry("for a subject that may not", false),
+			)
+
 			It("Should refuse a read that includes timestamps when the subject may "+
 				"not read the clock of a calculation", func(ctx SpecContext) {
 				Expect(apiSvc.Read(granted(ctx, false, calc), apiframer.ReadRequest{
@@ -2473,6 +2503,110 @@ var _ = Describe("Framer", func() {
 						apiSvc.Read(granted(ctx, true, calc), req),
 					).UntimedKeys).To(BeEmpty())
 				},
+			)
+		})
+
+		Describe("Calculations of a channel with no index", func() {
+			var calc channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				data = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				calc = createCalculated(ctx, data)
+				w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{data.Key()},
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[data.Key()], data.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2),
+						telem.NewSeriesV[float32](1, 2),
+					},
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			})
+			reader := func(ctx SpecContext) freighter.Context {
+				GinkgoHelper()
+				return readerCtx(ctx, data, calc)
+			}
+
+			It("Should read the time of the calculation for a subject that may read "+
+				"only it and its input", func(ctx SpecContext) {
+				fr := read(reader(ctx), apiframer.ReadRequest{
+					Keys: channel.Keys{calc.Key()},
+				})
+				stamps := fr.TimeOf(calc.Key())
+				Expect(stamps.Series).To(HaveLen(1))
+				Expect(stamps.Series[0]).To(
+					MatchSeriesDataV(telem.SecondTS, 2*telem.SecondTS),
+				)
+			})
+
+			It("Should accept a read of the calculation that includes timestamps", func(
+				ctx SpecContext,
+			) {
+				Expect(MustSucceed(apiSvc.Read(reader(ctx), apiframer.ReadRequest{
+					Keys:               channel.Keys{calc.Key()},
+					TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
+					TimestampsIncluded: true,
+				})).UntimedKeys).To(BeEmpty())
+			})
+		})
+
+		Describe("Calculations of a virtual channel with an index", func() {
+			var calc, nested channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				index = channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Virtual:     true,
+					Leaseholder: node.KeyFree,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := svc.Channel.NewWriter(tx)
+					if err := w.Create(ctx, &index); err != nil {
+						return err
+					}
+					data = channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    telem.Float32T,
+						Virtual:     true,
+						Leaseholder: node.KeyFree,
+						LocalIndex:  index.LocalKey,
+					}
+					return w.Create(ctx, &data)
+				})).To(Succeed())
+				calc = createCalculated(ctx, data)
+				nested = createCalculated(ctx, calc)
+			})
+
+			DescribeTable(
+				"Should stream the time only to a subject that may read the index",
+				func(ctx SpecContext, withIndex, ofNested bool) {
+					ch := calc
+					if ofNested {
+						ch = nested
+					}
+					want := channel.Keys{ch.Key()}
+					if withIndex {
+						want = append(want, index.Key())
+					}
+					fr := stream(granted(ctx, withIndex, calc, nested), ctx, ch)
+					Expect(fr.KeysSlice()).To(ConsistOf(want))
+				},
+				Entry("for a subject that may", true, false),
+				Entry("for a subject that may not", false, false),
+				Entry("of a nested calculation, for a subject that may", true, true),
+				Entry(
+					"of a nested calculation, for a subject that may not", false, true,
+				),
 			)
 		})
 
