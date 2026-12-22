@@ -567,25 +567,11 @@ func (c *collector) targetFunc(
 	target resolution.TypeRef,
 	typeParams []resolution.TypeParam,
 ) funcData {
-	targetResolved, targetRef, ok := underlyingTarget(target, c.oldTable)
-	if !ok {
-		targetRef = target
-		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, target.Name)
-	}
-	if !ok {
-		return decorateWithTypeParams(c.castFunc(typ), typeParams)
-	}
+	targetResolved, targetRef, _ := underlyingTarget(target, c.oldTable)
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
-		newTarget, _ := c.newCounterpart(targetResolved)
-		var newSF resolution.StructForm
-		if form, ok := newTarget.Form.(resolution.StructForm); ok {
-			newSF = form
-		}
 		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
 		return decorateWithTypeParams(
-			c.flatStructFunc(
-				goName, oldName, newName, oldSF, c.newTargetForm(typ, newSF),
-			),
+			c.flatStructFunc(goName, oldName, newName, oldSF, c.newStructForm(typ)),
 			typeParams,
 		)
 	}
@@ -603,28 +589,29 @@ func (c *collector) targetFunc(
 	return decorateWithTypeParams(c.castFunc(typ), typeParams)
 }
 
-// newTargetForm returns newSF with the type arguments of the target of the new alias or
-// distinct type of typ, or newSF itself when the new type has none to apply.
-func (c *collector) newTargetForm(
-	typ resolution.Type, newSF resolution.StructForm,
-) resolution.StructForm {
-	newType, ok := c.newCounterpart(typ)
-	if !ok {
-		return newSF
+// newStructForm returns the form of the struct whose fields the Go type of the new
+// version of typ has, or an empty form when that type is not a struct.
+func (c *collector) newStructForm(typ resolution.Type) resolution.StructForm {
+	target, _ := c.newCounterpart(typ)
+	var typeArgs []resolution.TypeRef
+	if ref, ok := wrappedRef(target); ok {
+		target, ref, _ = underlyingTarget(ref, c.newTable)
+		typeArgs = ref.TypeArgs
 	}
-	var target resolution.TypeRef
-	switch form := newType.Form.(type) {
+	form, _ := target.Form.(resolution.StructForm)
+	return substituteTypeParams(form, typeArgs)
+}
+
+// wrappedRef returns the type that an alias or distinct type names.
+func wrappedRef(typ resolution.Type) (resolution.TypeRef, bool) {
+	switch form := typ.Form.(type) {
 	case resolution.AliasForm:
-		target = withDefaults(form.Target, form.TypeParams)
+		return withDefaults(form.Target, form.TypeParams), true
 	case resolution.DistinctForm:
-		target = withDefaults(form.Base, form.TypeParams)
+		return withDefaults(form.Base, form.TypeParams), true
 	default:
-		return newSF
+		return resolution.TypeRef{}, false
 	}
-	if _, newTargetRef, ok := underlyingTarget(target, c.newTable); ok {
-		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
-	}
-	return newSF
 }
 
 // withDefaults fills each defaulted type parameter of tparams in ref with its default,
@@ -644,12 +631,9 @@ func underlyingTarget(
 	visited := make(set.Set[string])
 	for {
 		resolved, resolvedRef, ok := resolution.Dealias(ref, table)
-		if !ok {
-			return resolution.Type{}, resolution.TypeRef{}, false
-		}
 		form, isDistinct := resolved.Form.(resolution.DistinctForm)
 		if !isDistinct || visited.Contains(resolved.QualifiedName) {
-			return resolved, resolvedRef, true
+			return resolved, resolvedRef, ok
 		}
 		visited.Add(resolved.QualifiedName)
 		ref = resolution.SubstituteTypeRef(
@@ -712,26 +696,17 @@ func (c *collector) mapFunc(
 // oldMap. Go converts neither a map with another key type nor a map to another kind of
 // type, and the per-value conversion yields only the new version of the old value.
 func (c *collector) sameMapShape(typ resolution.Type, oldMap resolution.TypeRef) bool {
-	newT, ok := c.newCounterpart(typ)
-	if !ok {
-		return true
-	}
+	newT, _ := c.newCounterpart(typ)
 	newMap, isMap := mapBaseRef(newT, c.newTable)
 	if !isMap || c.heldTypeChanged(oldMap.TypeArgs[1], newMap.TypeArgs[1]) {
 		return false
 	}
 	oldKey, newKey := oldMap.TypeArgs[0], newMap.TypeArgs[0]
-	oldGo, oldOk := typemap.PrimitiveGoType(oldKey.Name)
-	newGo, newOk := typemap.PrimitiveGoType(newKey.Name)
-	if oldOk || newOk {
-		return oldOk && newOk && oldGo == newGo
-	}
-	oldResolved, ok := c.resolveRef(oldKey)
-	return ok && oldKey.Name == newKey.Name && c.isSameType(oldResolved)
+	return !c.heldTypeChanged(oldKey, newKey) && c.keepsGoTypes(oldKey)
 }
 
-// heldTypeChanged reports whether newRef, the value of a map or the element of a list,
-// is not the new version of oldRef: another primitive Go type, another declaration,
+// heldTypeChanged reports whether newRef, a type that a map or list holds, is not the
+// new version of oldRef: another primitive Go type, another declaration,
 // a union in place of a struct or the reverse, or another kind or size of list or map.
 func (c *collector) heldTypeChanged(oldRef, newRef resolution.TypeRef) bool {
 	oldGo, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
@@ -1369,10 +1344,7 @@ func builtinKind(ref resolution.TypeRef) string {
 // sameElem reports whether the new version of typ is an array whose element is the new
 // version of oldElem.
 func (c *collector) sameElem(typ resolution.Type, oldElem resolution.TypeRef) bool {
-	newT, ok := c.newCounterpart(typ)
-	if !ok {
-		return true
-	}
+	newT, _ := c.newCounterpart(typ)
 	newElem, isArr := arrayBaseRef(newT, c.newTable)
 	return isArr && !c.heldTypeChanged(oldElem, newElem)
 }
@@ -1928,23 +1900,12 @@ func genericBaseRef(
 	name string,
 	minArgs int,
 ) (resolution.TypeRef, bool) {
-	var base resolution.TypeRef
-	switch form := typ.Form.(type) {
-	case resolution.AliasForm:
-		base = form.Target
-	case resolution.DistinctForm:
-		base = form.Base
-	default:
-		return resolution.TypeRef{}, false
-	}
-	target, targetRef, ok := resolution.Dealias(base, table)
+	base, ok := wrappedRef(typ)
 	if !ok {
 		return resolution.TypeRef{}, false
 	}
-	if targetRef.Name == name && len(targetRef.TypeArgs) >= minArgs {
-		return targetRef, true
-	}
-	return genericBaseRef(target, table, name, minArgs)
+	_, ref, ok := underlyingTarget(base, table)
+	return ref, ok && ref.Name == name && len(ref.TypeArgs) >= minArgs
 }
 
 // typeArraySize returns the size of the fixed-size array an alias or distinct type

@@ -591,7 +591,8 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Base:\s+baseValVal,`))
 	})
 
-	DescribeTable("auto-copy scenarios",
+	DescribeTable(
+		"auto-copy scenarios",
 		func(
 			resource, v0, v1, live string,
 			wantFile bool,
@@ -1138,6 +1139,249 @@ Board struct {
 				"(Entries, error) {\n\tif old == nil {\n\t\treturn nil, nil\n\t}",
 			},
 			[]string{"*old.Entries", "*old.Changed", "*old.List", "*Entries", "*List"},
+		),
+		Entry("casts a map only when its named key keeps its Go type",
+			"board",
+			`Kept string {}
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept = v0.Kept
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+	name string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept string {}
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+	name string
+}
+`,
+			true,
+			[]string{
+				"return ByKept(old), nil",
+				"return migrateByCode(ctx, old)",
+			},
+			[]string{
+				"migrateByKept(ctx",
+				"ByCode(old)",
+			},
+		),
+		Entry("copies the fields of a distinct struct that becomes a struct of its own",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	color string
+
+	@go marshal
+}
+
+Wrapped struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	item Item
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	color string
+}
+
+Wrapped struct {
+	name string
+}
+
+Board struct {
+	key uuid @key
+	item Item
+	wrapped Wrapped
+}
+`,
+			true,
+			[]string{
+				"return Wrapped{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{
+				"Wrapped(old)",
+			},
+		),
+		Entry(
+			"routes a map or list whose type parameter default changes to a hand-written step",
+			"board",
+			`Values<T = int32> = map<string, T>
+Items<T = int32> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Values<T = float64> = map<string, T>
+Items<T = float64> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Values<T = float64> = map<string, T>
+Items<T = float64> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+}
+`,
+			true,
+			[]string{
+				"return migrateValues(ctx, old)",
+				"return migrateItems(ctx, old)",
+			},
+			[]string{
+				"Values(old)",
+				"Items(old)",
+			},
+		),
+		Entry("routes a map of lists whose element type changes to a hand-written step",
+			"board",
+			`Series = map<string, int32[]>
+
+Board struct {
+	key uuid @key
+	series Series
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Series = map<string, int64[]>
+
+Board struct {
+	key uuid @key
+	series Series
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Series = map<string, int64[]>
+
+Board struct {
+	key uuid @key
+	series Series
+}
+`,
+			true,
+			[]string{
+				"return migrateSeries(ctx, old)",
+			},
+			[]string{
+				"Series(old)",
+			},
+		),
+		Entry("casts each distinct primitive that a map holds",
+			"board",
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	name string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	name string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigrateCode(ctx, v)",
+				"return Code(old), nil",
+			},
+			[]string{
+				"Codes: old.Codes",
+			},
 		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",
