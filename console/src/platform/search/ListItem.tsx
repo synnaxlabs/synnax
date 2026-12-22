@@ -146,7 +146,8 @@ export interface TaskSummaryProps {
  */
 export const TaskSummary = ({ status: s }: TaskSummaryProps): ReactElement | null => {
   const known = Connection.useKnownStatus(s ?? undefined);
-  const summary = known == null || known === s ? summaryOf(s) : known;
+  const last = summaryOf(s);
+  const summary = last == null || known == null || known === s ? last : known;
   if (summary == null) return null;
   return (
     <Status.Summary level="small" variant={summary.variant} message={summary.message} />

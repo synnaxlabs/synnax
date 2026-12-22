@@ -53,6 +53,14 @@ describe("Search.TaskSummary", () => {
     expect(screen.queryByText("Running")).toBeNull();
   });
 
+  it("should show nothing for a stopped task while the Core is unreachable", async () => {
+    await renderWithStatus(
+      <Search.TaskSummary status={taskStatus("success", false)} />,
+      { client: null, status: UNREACHABLE_STATUS },
+    );
+    expect(screen.queryByText("Status unknown")).toBeNull();
+  });
+
   it("should show nothing for a stopped task, or one with no status", () => {
     expect(summaryOf(taskStatus("success", false))).toEqual("");
     expect(summaryOf(taskStatus("disabled", false))).toEqual("");

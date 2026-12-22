@@ -134,13 +134,13 @@ export const Controls = ({
       variant: "loading",
       message: "Configuring task",
     });
-  else if (knownStatus !== taskStatus) shownStatus = knownStatus;
   else if (
     failure != null &&
     failure.taskStatusTime?.valueOf() === taskStatus?.time.valueOf() &&
     failure.configHash === configHash
   )
     shownStatus = failure.status;
+  else if (knownStatus !== taskStatus) shownStatus = knownStatus;
   else if (warning != null && !running)
     shownStatus = status.create({
       name: taskStatus?.name ?? "",

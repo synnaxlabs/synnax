@@ -143,6 +143,29 @@ describe("Controls.Controls", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("should show a failed deploy while the Core is unreachable", async () => {
+    const values = runningValues();
+    await renderInTaskFormWithClient(
+      <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
+        <Task.Controls.Controls
+          failure={{
+            status: createTaskStatus({
+              variant: "error",
+              message: "Failed to deploy changes",
+            }),
+            taskStatusTime: values.status.time,
+            configHash: CONFIG_HASH,
+          }}
+          onDeploy={vi.fn()}
+          onStop={vi.fn()}
+        />
+      </Synnax.TestProvider>,
+      { client, values },
+    );
+    expect(await screen.findByText("Failed to deploy changes")).toBeTruthy();
+    expect(screen.queryByText("Status unknown")).toBeNull();
+  });
+
   it("should keep Stop and the status of a running task no rack can run", async () => {
     const { container, onStop } = await renderControls({
       values: { ...runningValues(), type: "modbus_read" },

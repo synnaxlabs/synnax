@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { connection, status } from "@synnaxlabs/client";
+import { Synnax } from "@synnaxlabs/pluto";
 import { screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -58,6 +59,20 @@ describe("useKnownStatus", () => {
     expect(screen.getByText(UNKNOWN)).toBeTruthy();
     setStatus(CONNECTED);
     expect(screen.getByText("success|Running|")).toBeTruthy();
+  });
+
+  it("should be unknown to a reader that mounts during a retry", async () => {
+    const MountDuringRetry = (): ReactElement | null =>
+      Synnax.useConnectionStatus().variant === "loading" ? (
+        <Probe last={RUNNING} />
+      ) : null;
+    const { setStatus } = await renderWithStatus(<MountDuringRetry />, {
+      client: null,
+      status: UNREACHABLE_STATUS,
+    });
+    expect(screen.queryByText(UNKNOWN)).toBeNull();
+    setStatus(LOADING);
+    expect(screen.getByText(UNKNOWN)).toBeTruthy();
   });
 
   it("should keep the status when a Core that answers refuses the client", async () => {
