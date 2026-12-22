@@ -552,10 +552,13 @@ x::telem::Frame core_stamps(const std::vector<std::int64_t> &stamps, const bool 
     return frame;
 }
 
-/// @brief gives a streamer of INDEX and NOTE the stamps 11 to 15 of INDEX from the bus,
+/// @brief gives a streamer of INDEX and NOTE the stamps from_bus of INDEX from the bus,
 /// and then core from the Core.
 /// @returns the frames of the Core that the streamer gives.
-std::vector<x::telem::Frame> after_local_stamps(std::vector<x::telem::Frame> core) {
+std::vector<x::telem::Frame> after_local_stamps(
+    std::vector<x::telem::Frame> core,
+    const std::vector<std::int64_t> &from_bus = {11, 12, 13, 14, 15}
+) {
     const auto bus = std::make_shared<Bus>();
     synnax::channel::Channel index, note;
     index.key = index.index = INDEX;
@@ -584,10 +587,7 @@ std::vector<x::telem::Frame> after_local_stamps(std::vector<x::telem::Frame> cor
         factory.open_streamer({.channels = {INDEX, NOTE}}, nullptr)
     );
     x::telem::Frame local;
-    local.emplace(
-        INDEX,
-        x::telem::Series(std::vector<std::int64_t>{11, 12, 13, 14, 15})
-    );
+    local.emplace(INDEX, x::telem::Series(from_bus));
     bus->publish(local);
     const auto first = ASSERT_NIL_P(streamer->read());
     EXPECT_GE(first.series->at(0).alignment.domain_index(), FIRST_STRETCH);
@@ -637,6 +637,25 @@ TEST(StreamerTest, GivesTheStampsOfTheCoreThatTheBusDidNotGive) {
     ASSERT_EQ(given.size(), 2);
     EXPECT_EQ(given[0].size(), 2);
     EXPECT_EQ(given[1].size(), 2);
+}
+
+/// @brief it should give the stamps of an index from the Core that lie in a gap between
+/// two stamps of the bus, since the bus did not give them.
+TEST(StreamerTest, GivesTheStampsOfTheCoreInAGapOfTheBus) {
+    std::vector<x::telem::Frame> core;
+    core.push_back(core_stamps({15, 16}, true));
+    core.push_back(core_stamps({17, 18}, false));
+    const auto given = after_local_stamps(std::move(core), {11, 12, 21, 22});
+    ASSERT_EQ(given.size(), 2);
+    ASSERT_EQ(given[0].size(), 2);
+    EXPECT_EQ(
+        given[0].series->at(0).values<std::int64_t>(),
+        (std::vector<std::int64_t>{15, 16})
+    );
+    EXPECT_EQ(
+        given[1].series->at(0).values<std::int64_t>(),
+        (std::vector<std::int64_t>{17, 18})
+    );
 }
 
 /// @brief it should return a non-outage Core error from close.
