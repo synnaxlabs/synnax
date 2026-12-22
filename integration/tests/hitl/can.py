@@ -35,6 +35,8 @@ _BITRATE = 500_000
 _SLOW_BITRATE = 250_000
 _RATE = 100 * sy.Rate.HZ
 _STATUSES = "sy_status_set"
+_MAX_GAPS = 100
+"""The most gaps that a failed case logs."""
 
 
 def find_adapters(
@@ -69,6 +71,15 @@ def find_adapters(
             f"The Driver did not list an adapter for each of {BACKENDS}: {answer}"
         )
     return adapters
+
+
+def find_gaps(lost: np.ndarray) -> list[tuple[int, int]]:
+    """Returns the first value and the length of each run of consecutive values in
+    lost, which is sorted."""
+    if len(lost) == 0:
+        return []
+    runs = np.split(lost, np.flatnonzero(np.diff(lost) != 1) + 1)
+    return [(int(run[0]), len(run)) for run in runs]
 
 
 @dataclass(frozen=True)
@@ -208,6 +219,14 @@ class StationCase(HardwareCase):
     def expect(self, counter: Counter, values: np.ndarray, since: sy.Timestamp) -> None:
         """Checks that counter received each of values once, in order. Ignores smaller
         values, which an earlier send left."""
+        self.check(self.receive(counter, values, since), values)
+
+    def receive(
+        self, counter: Counter, values: np.ndarray, since: sy.Timestamp
+    ) -> np.ndarray:
+        """Waits up to _READ_TIMEOUT for as many frames of counter as values has.
+
+        :returns: What counter received, without the values smaller than the first."""
 
         def received() -> np.ndarray:
             got = self.client.read(
@@ -220,8 +239,16 @@ class StationCase(HardwareCase):
         while len(got) < len(values) and timer.elapsed() < _READ_TIMEOUT:
             hold(0.5, reason="the frames are still on the way to the Core")
             got = received()
+        return got
+
+    def check(self, got: np.ndarray, values: np.ndarray) -> None:
+        """Checks that got is values, and logs the gaps in it before it fails."""
         if not np.array_equal(got, values):
             lost = np.setdiff1d(values, got)
+            gaps = find_gaps(lost)
+            self.log(
+                f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}"
+            )
             self.fail(
                 f"Expected {len(values)} frames in order, but read {len(got)} and lost "
                 f"{len(lost)}, the first at {lost[:5].tolist()}"

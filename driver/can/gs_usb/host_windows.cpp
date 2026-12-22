@@ -223,6 +223,12 @@ public:
     /// @returns the oldest operation, or one that never started.
     Operation &front() { return this->operations.at(this->next); }
 
+    /// @returns true when the newest operation ended, and so did each one before it.
+    [[nodiscard]] bool used_up() const {
+        const auto &newest = this->operations.at((this->next + N - 1) % N);
+        return HasOverlappedIoCompleted(&newest.overlapped);
+    }
+
     void advance() { this->next = (this->next + 1) % N; }
 
     /// @brief starts the front operation with call, WinUsb_ReadPipe or
@@ -474,14 +480,15 @@ public:
         return this->control(FROM_INTERFACE, request, value, out);
     }
 
-    std::pair<std::size_t, x::errors::Error>
+    std::pair<Read, x::errors::Error>
     read(const std::span<std::uint8_t> out, const x::telem::TimeSpan timeout) override {
         std::shared_lock lock(this->mu);
-        if (this->closing) return {0, removed()};
+        if (this->closing) return {{}, removed()};
         const auto &op = this->reads.front();
         const auto [size, err] = this->reads.finish(this->usb, timeout);
-        if (this->closing) return {0, removed()};
-        if (err || !size.has_value()) return {0, err};
+        if (this->closing) return {{}, removed()};
+        if (err || !size.has_value()) return {{}, err};
+        const bool starved = this->reads.used_up();
         std::copy_n(op.buffer.begin(), *size, out.begin());
         const auto start_err = this->reads.start(
             WinUsb_ReadPipe,
@@ -489,7 +496,7 @@ public:
             this->in,
             MAX_TRANSFER
         );
-        return {*size, start_err};
+        return {{.size = *size, .starved = starved}, start_err};
     }
 
     void
