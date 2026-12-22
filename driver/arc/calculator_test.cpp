@@ -1051,7 +1051,8 @@ x::telem::Frame b_history() {
 }
 
 /// @brief computes frames of A, one sample a millisecond from 18 s, until one gives
-/// JOINED_STAMPS or 5 s pass, and returns its samples.
+/// JOINED_STAMPS or 5 s pass, and returns its first sample, as compute_until_joined
+/// does.
 std::vector<std::int64_t> compute_until_stamped(Calculator &calculator) {
     for (int i = 0; i < 5000; i++) {
         const auto s = 18 + i * 0.001;
@@ -1060,7 +1061,7 @@ std::vector<std::int64_t> compute_until_stamped(Calculator &calculator) {
         for (const auto &[key, series]: frame)
             if (key == JOINED_STAMPS) {
                 EXPECT_EQ(series.data_type(), x::telem::TIMESTAMP_T);
-                return series.values<std::int64_t>();
+                return {series.values<std::int64_t>().front()};
             }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
