@@ -711,13 +711,15 @@ describe("Diagram", () => {
     const shrinkAndSettle = async (): Promise<void> => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       onTestFinished(() => void vi.useRealTimers());
-      shrink();
-      await new Promise<void>((resolve) => {
-        const observer = new ResizeObserver(() => {
-          observer.disconnect();
-          resolve();
+      await act(async () => {
+        shrink();
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(container());
         });
-        observer.observe(container());
       });
       await act(async () => void vi.runAllTimers());
     };

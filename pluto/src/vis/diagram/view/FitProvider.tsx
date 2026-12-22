@@ -26,6 +26,6 @@ export { useFittedContext };
 
 /** Shares the view that the last whole fit made between the hooks of one diagram. */
 export const FitProvider = ({ children }: PropsWithChildren): ReactElement => {
-  const fitted = useRef<Viewport | null>(null);
-  return <FittedContext value={fitted}>{children}</FittedContext>;
+  const fittedRef = useRef<Viewport | null>(null);
+  return <FittedContext value={fittedRef}>{children}</FittedContext>;
 };
