@@ -9,7 +9,7 @@
 
 import { render } from "@testing-library/react";
 import type { ReactElement, UIEvent } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Portal } from "@/portal";
 
@@ -49,7 +49,21 @@ const Harness = ({ slot, sizeB = HOST_SIZE, onScroll }: HarnessProps): ReactElem
   );
 };
 
+const onNestedScroll = vi.fn();
+
+// As a panel that holds a mosaic of tabs.
+const Nested = ({ outer, inner }: Record<"outer" | "inner", boolean>): ReactElement => (
+  <Portal.Context>
+    <Portal.In itemKey="panel">
+      <Harness slot={inner ? "a" : undefined} onScroll={onNestedScroll} />
+    </Portal.In>
+    {outer && <Portal.Out itemKey="panel" />}
+  </Portal.Context>
+);
+
 describe("Portal scroll offsets", () => {
+  beforeEach(() => onNestedScroll.mockClear());
+
   const renderScrolled = async () => {
     const onScroll = vi.fn();
     const c = render(<Harness slot="a" onScroll={onScroll} />);
@@ -90,21 +104,57 @@ describe("Portal scroll offsets", () => {
     expect([el.scrollLeft, el.scrollTop]).toEqual([300, 200]);
   });
 
-  it("should keep the offsets of content hosted while its outer portal is detached", async () => {
+  it("should keep the offsets when the Out renders before the In", async () => {
     const onScroll = vi.fn();
-    // As a panel that holds a mosaic of tabs.
-    const Nested = ({ outer, inner }: Record<"outer" | "inner", boolean>) => (
+    const Reversed = ({ hosted }: { hosted: boolean }): ReactElement => (
       <Portal.Context>
-        <Portal.In itemKey="panel">
-          <Harness slot={inner ? "a" : undefined} onScroll={onScroll} />
+        {hosted && <Portal.Out itemKey="tab" style={{ width: HOST_SIZE }} />}
+        <Portal.In itemKey="tab">
+          <div
+            role="region"
+            aria-label="scroller"
+            style={{ overflow: "auto" }}
+            onScroll={(e) => onScroll(e.currentTarget.scrollLeft)}
+          >
+            <div style={{ width: CONTENT_SIZE, height: 10 }} />
+          </div>
         </Portal.In>
-        {outer && <Portal.Out itemKey="panel" />}
       </Portal.Context>
     );
-    const { getByRole, rerender } = render(<Nested outer inner />);
+    const { getByRole, rerender } = render(<Reversed hosted />);
     const el = getByRole("region", { name: "scroller" });
+    el.scrollTo({ left: 300, behavior: "instant" });
+    await expect.poll(() => onScroll.mock.lastCall).toEqual([300]);
+    rerender(<Reversed hosted={false} />);
+    rerender(<Reversed hosted />);
+    expect(el.scrollLeft).toBe(300);
+  });
+
+  const renderNested = async () => {
+    const c = render(<Nested outer inner />);
+    const el = c.getByRole("region", { name: "scroller" });
     el.scrollTo({ left: 300, top: 200, behavior: "instant" });
-    await expect.poll(() => onScroll.mock.lastCall).toEqual([300, 200]);
+    await expect.poll(() => onNestedScroll.mock.lastCall).toEqual([300, 200]);
+    return { ...c, el };
+  };
+
+  it("should keep the offsets of content whose outer portal hides and shows", async () => {
+    const { el, rerender } = await renderNested();
+    rerender(<Nested outer={false} inner />);
+    expect(el.isConnected).toBe(false);
+    rerender(<Nested outer inner />);
+    expect([el.scrollLeft, el.scrollTop]).toEqual([300, 200]);
+  });
+
+  it("should keep the offsets when both portals show in one commit", async () => {
+    const { el, rerender } = await renderNested();
+    rerender(<Nested outer={false} inner={false} />);
+    rerender(<Nested outer inner />);
+    expect([el.scrollLeft, el.scrollTop]).toEqual([300, 200]);
+  });
+
+  it("should keep the offsets of content hosted while its outer portal is detached", async () => {
+    const { el, rerender } = await renderNested();
     rerender(<Nested outer inner={false} />);
     // The outer portal shows once without the inner content.
     rerender(<Nested outer={false} inner={false} />);

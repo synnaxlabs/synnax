@@ -236,6 +236,30 @@ describe("Portal", () => {
       rerender();
       expect(result.current).toBe(false);
     });
+
+    it("should follow an outer portal that detaches and comes back", () => {
+      const outer = { current: true };
+      const { result, rerender } = renderHook(Portal.useAttached, {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <Portal.Context>
+            <Portal.In itemKey="panel">
+              <Portal.Context>
+                <Portal.In itemKey="tab">{children}</Portal.In>
+                <Portal.Out itemKey="tab" />
+              </Portal.Context>
+            </Portal.In>
+            {outer.current && <Portal.Out itemKey="panel" />}
+          </Portal.Context>
+        ),
+      });
+      expect(result.current).toBe(true);
+      outer.current = false;
+      rerender();
+      expect(result.current).toBe(false);
+      outer.current = true;
+      rerender();
+      expect(result.current).toBe(true);
+    });
   });
 
   describe("onClick", () => {
