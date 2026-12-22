@@ -1196,7 +1196,8 @@ describe("Task", async () => {
       }
     });
     it("should timeout on a synchronously executed command", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: "test",
         config: {},
         type: "pagerduty_alert",
