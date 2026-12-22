@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -126,10 +128,27 @@ func mustOpenRelayDB(ctx context.Context, r *testRelay) *testDB {
 	return openTestDBOn(ctx, fs.NewMem(), r)
 }
 
+// mustOpenClockDB opens a test DB in memory whose writers read clock.
+func mustOpenClockDB(ctx context.Context, clock xtime.Clock) *testDB {
+	GinkgoHelper()
+	return openTestDBWith(ctx, fs.NewMem(), newTestRelay(10_000), clock)
+}
+
 func openTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
 	r *testRelay,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	return openTestDBWith(ctx, fsys, r, xtime.Real, extra...)
+}
+
+func openTestDBWith(
+	ctx context.Context,
+	fsys fs.FS,
+	r *testRelay,
+	clock xtime.Clock,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
@@ -149,7 +168,7 @@ func openTestDBOn(
 		TS:           db,
 		Writes:       r,
 		RelayStopped: r.stopped,
-		Clock:        xtime.Real,
+		Clock:        clock,
 	}))
 	tdb := &testDB{
 		DB:      db,
@@ -159,6 +178,32 @@ func openTestDBOn(
 	}
 	svc.SetChannelResolver(tdb)
 	return tdb
+}
+
+// setClock is a clock at the time of now that fires no timer. Once armed, it runs hook
+// in its next Now.
+type setClock struct {
+	*timetestutil.Clock
+	hook  func()
+	now   atomic.Int64
+	armed atomic.Bool
+}
+
+// newSetClock returns a clock at the time now.
+func newSetClock(now telem.TimeStamp) *setClock {
+	c := &setClock{Clock: timetestutil.NewClock(time.Unix(0, 0))}
+	c.set(now)
+	return c
+}
+
+func (c *setClock) set(now telem.TimeStamp) { c.now.Store(int64(now)) }
+
+// Now implements xtime.Clock.
+func (c *setClock) Now() time.Time {
+	if c.armed.CompareAndSwap(true, false) {
+		c.hook()
+	}
+	return telem.TimeStamp(c.now.Load()).Time()
 }
 
 // testRelay is the writes inlet of a test DB. Once armed, it runs a hook in the next

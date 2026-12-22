@@ -546,6 +546,11 @@ type clockWriter struct {
 	took bool
 	// unindexed is the group of a handle whose keys have no index, or nil.
 	unindexed *unindexedGroup
+	// moves is true when a late command on the clock is stored at another time.
+	moves bool
+	// left holds the keys of member that the running call leaves out for the age of
+	// their command.
+	left []cesium.ChannelKey
 }
 
 // lock locks the entry of an own writer in the entry's own to read.

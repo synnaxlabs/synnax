@@ -180,6 +180,16 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate *bool
+	// Commands are the channels of Keys whose samples are commands to hardware. When a
+	// writer with SkipsLate that persists and streams writes only commands on a clock,
+	// their record holds them in the order in which the writer streamed them. A command
+	// with a stored sample at or after its time then takes the time 1 ns after the
+	// newest stored one, or 1 s before the time of the Core when that is later and the
+	// command is more than 1 s older than the newest one. The service writer sets
+	// Commands.
+	//
+	// [OPTIONAL] - Defaults to no channels.
+	Commands channel.Keys
 }
 
 var _ config.Config[Config] = Config{}
@@ -329,6 +339,7 @@ func (c Config) Override(other Config) Config {
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	c.SkipsLate = override.Nil(c.SkipsLate, other.SkipsLate)
+	c.Commands = override.Slice(c.Commands, other.Commands)
 	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	return c
 }

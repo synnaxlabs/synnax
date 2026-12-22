@@ -24,20 +24,22 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-var _ = Describe("Old commands", func() {
+var _ = Describe("Commands", func() {
 	const (
 		s  = telem.SecondTS
 		ms = telem.MillisecondTS
 	)
 	var (
-		db *testDB
+		db    *testDB
+		clock *setClock
+		// known are the channels that openIn gives as the commands of its writer.
+		known channel.Keys
 		// index times valve and other.
 		index, valve, other channel.Key
 		automation          = control.Subject{Key: "automation", Name: "automation"}
@@ -45,7 +47,8 @@ var _ = Describe("Old commands", func() {
 		script              = control.Subject{Key: "script", Name: "script"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
+		clock, known = newSetClock(100*s), nil
+		db = mustOpenClockDB(ctx, clock)
 		i, v := db.createIndexed(ctx, telem.Uint8T)
 		o := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
@@ -113,6 +116,7 @@ var _ = Describe("Old commands", func() {
 			Authorities:    []control.Authority{100},
 			Sync:           new(true),
 			SkipsLate:      new(true),
+			Commands:       known,
 		}))
 		sCtx, cancel := signal.Isolated()
 		in, out := confluencetestutil.Attach(w, 1)
@@ -453,5 +457,301 @@ var _ = Describe("Old commands", func() {
 	) {
 		command(ctx, person, 13*s)
 		command(ctx, automation, 11*s)
+	})
+
+	Describe("In the order of their record", func() {
+		// last is the time of the newest stored sample of each spec that calls start.
+		const last = 13 * s
+		// otherAt returns a frame with one sample of other at each of stamps.
+		otherAt := func(stamps ...telem.TimeStamp) frame.Frame {
+			return frame.NewMulti(channel.Keys{index, other}, []telem.Series{
+				telem.NewSeriesV(
+					stamps...,
+				),
+				telem.NewSeries(make([]uint8, len(stamps))),
+			})
+		}
+		// storeOther stores and sends one sample of other at each of stamps as subject.
+		storeOther := func(
+			ctx SpecContext, subject control.Subject, stamps ...telem.TimeStamp,
+		) {
+			GinkgoHelper()
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: subject,
+				Keys:           channel.Keys{index, other},
+				Start:          stamps[0],
+			}))
+			Expect(w.Write(otherAt(stamps...))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Expect(stampsIn(streamed(ctx))).To(Equal(stamps))
+		}
+		leftOut := func(stamp, last telem.TimeStamp, keys ...channel.Key) writer.Late {
+			return writer.Late{
+				Clock:   index,
+				Keys:    keys,
+				Samples: 1,
+				Stamp:   stamp,
+				Last:    last,
+				Outcome: writer.LateOutcomeLeftOut,
+			}
+		}
+		BeforeEach(func() { known = channel.Keys{valve, other} })
+
+		DescribeTable("Should store and send a late command after the newest sample",
+			func(ctx SpecContext, own telem.TimeStamp) {
+				storeOther(ctx, script, 10*s, last)
+				sent, late := openAs(ctx, automation, index, valve)(commands(own))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
+				Expect(valuesIn(sent)).To(Equal([]uint8{0}))
+				Expect(late).To(BeEmpty())
+				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, last, last + 1}))
+			},
+			Entry("5 ms late", last-5*ms),
+			Entry("at the same time", last),
+			Entry("1 s late, with room at its own time", last-s),
+		)
+
+		It("Should keep the time of a command with nothing stored after it", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			sent, late := openAs(ctx, automation, index, valve)(commands(last + 1))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
+			Expect(late).To(BeEmpty())
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last, last + 1}))
+		})
+
+		DescribeTable("Should store a command more than 1 s late near the Core's clock",
+			func(ctx SpecContext, now, want telem.TimeStamp) {
+				storeOther(ctx, script, last)
+				clock.set(now)
+				write := openAs(ctx, automation, index, valve)
+				sent, late := write(commands(last - s - 1))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{want}))
+				Expect(late).To(BeEmpty())
+				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last, want}))
+			},
+			Entry("1 s behind the clock", 100*s, 99*s),
+			Entry("after the newest sample when that is later", last+s, last+1),
+			Entry("up to 5 s ahead of the clock", last+1-5*s, last+1),
+		)
+
+		It("Should not store a command that would go more than 5 s ahead of the clock",
+			func(ctx SpecContext) {
+				storeOther(ctx, script, last)
+				clock.set(last - 5*s)
+				write := openAs(ctx, automation, index, valve)
+				_, late := write(commands(last - s - 1))
+				Expect(late).To(Equal([]writer.Late{leftOut(last-s-1, last, valve)}))
+				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last}))
+				// A command up to 1 s late needs no clock.
+				sent, late := write(commands(last - s))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
+				Expect(late).To(BeEmpty())
+			})
+
+		It("Should store the commands of one write in their order", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			sent, late := openAs(ctx, automation, index, valve)(
+				commands(last-2*ms, last-ms, last+1, 14*s, 15*s),
+			)
+			want := []telem.TimeStamp{last + 1, last + 2, last + 3, 14 * s, 15 * s}
+			Expect(stampsIn(sent)).To(Equal(want))
+			Expect(valuesIn(sent)).To(Equal([]uint8{0, 1, 2, 3, 4}))
+			Expect(late).To(BeEmpty())
+			Expect(stored(ctx)).To(Equal(append([]telem.TimeStamp{last}, want...)))
+		})
+
+		It("Should keep the times of a writer that only persists", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, 40*s)
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: automation,
+				Keys:           channel.Keys{index, valve},
+				Start:          11 * s,
+				Mode:           writer.ModePersistOnly,
+				SkipsLate:      new(true),
+				Commands:       known,
+			}))
+			Expect(w.Write(commands(11*s, 25*s, 39*s))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Expect(stored(ctx)).
+				To(Equal([]telem.TimeStamp{11 * s, 25 * s, 39 * s, 40 * s}))
+		})
+
+		It("Should not move a time that also times data", func(ctx SpecContext) {
+			storeOther(ctx, script, 10*s, last)
+			known = channel.Keys{valve}
+			write := openAs(ctx, automation, index, valve, other)
+			both := func(stamp telem.TimeStamp) frame.Frame {
+				return commands(stamp).Append(other, telem.NewSeriesV[uint8](7))
+			}
+			sent, late := write(both(12500 * ms))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{12500 * ms}))
+			Expect(late).To(BeEmpty())
+			_, late = write(both(12500 * ms))
+			Expect(late).To(HaveLen(1))
+			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeLeftOut))
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 12500 * ms, last}))
+		})
+
+		DescribeTable("Should not send or store a late command without control",
+			func(ctx SpecContext, held ...*channel.Key) {
+				storeOther(ctx, script, last)
+				keys := make(channel.Keys, len(held))
+				for i, key := range held {
+					keys[i] = *key
+				}
+				holder := MustSucceed(db.svc.Open(ctx, writer.Config{
+					ControlSubject: person,
+					Keys:           keys,
+					Start:          last + s,
+					Authorities:    []control.Authority{200},
+				}))
+				sent, late := openAs(ctx, automation, index, valve)(commands(last - ms))
+				Expect(sent.Get(valve).Len()).To(BeZero())
+				Expect(late).To(BeEmpty())
+				key := cesium.ChannelKey(valve)
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+				Expect(fr.Get(key).Len()).To(BeZero())
+				Expect(holder.Close()).To(Succeed())
+			},
+			Entry("of its channel and the index", &index, &valve),
+			Entry("of its channel", &valve),
+		)
+
+		It("Should go after a sample that another writer stores in between", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			write := openAs(ctx, automation, index, valve)
+			// The write reads the clock after the refusal and before its next try.
+			tries := 0
+			clock.hook = func() {
+				defer GinkgoRecover()
+				tries++
+				storeOther(ctx, script, last+telem.TimeStamp(tries)*ms)
+				clock.armed.Store(tries < 3)
+			}
+			clock.armed.Store(true)
+			sent, late := write(commands(last - ms))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 3*ms + 1}))
+			Expect(late).To(BeEmpty())
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
+				last, last + ms, last + 2*ms, last + 3*ms, last + 3*ms + 1,
+			}))
+		})
+
+		DescribeTable("Should move only the command that is not old",
+			func(ctx SpecContext, room bool) {
+				command(ctx, person, last)
+				if !room {
+					storeOther(ctx, script, 11*s)
+				}
+				clock.set(last)
+				write := openAs(ctx, automation, index, valve, other)
+				both := func(stamp telem.TimeStamp) frame.Frame {
+					return commands(stamp).Append(other, telem.NewSeriesV[uint8](7))
+				}
+				sent, late := write(both(11 * s))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
+				Expect(sent.Get(valve).Len()).To(BeZero())
+				Expect(sent.Get(other).Len()).To(Equal(int64(1)))
+				want := old(1, 11*s, last)
+				if !room {
+					want = leftOut(11*s, 11*s, valve)
+				}
+				Expect(late).To(Equal([]writer.Late{want}))
+				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{11 * s, last, last + 1}))
+				// The next write is on time for both.
+				sent, late = write(both(14 * s))
+				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{14 * s}))
+				Expect(sent.Get(valve).Len()).To(Equal(int64(1)))
+				Expect(late).To(BeEmpty())
+			},
+			Entry("with room for the old one", true),
+			Entry("with no room for the old one", false),
+		)
+
+		It("Should store the old commands of a write at their own times", func(
+			ctx SpecContext,
+		) {
+			command(ctx, person, last)
+			clock.set(last)
+			sent, late := openAs(ctx, automation, index, valve)(
+				commands(10*s, 11*s, 12500*ms),
+			)
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
+			Expect(valuesIn(sent)).To(Equal([]uint8{2}))
+			Expect(late).To(Equal([]writer.Late{old(2, 11*s, last)}))
+			Expect(stored(ctx)).
+				To(Equal([]telem.TimeStamp{10 * s, 11 * s, last, last + 1}))
+		})
+
+		It("Should judge a later command by the own time of a moved one", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			sent, _ := openAs(ctx, automation, index, valve)(commands(last - s - 1))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{99 * s}))
+			sent, late := openAs(ctx, person, index, valve)(commands(14 * s))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{99*s + 1}))
+			Expect(late).To(BeEmpty())
+		})
+
+		It("Should send a moved command with the group of its writer", func(
+			ctx SpecContext,
+		) {
+			storeOther(ctx, script, last)
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: control.Subject{Key: "automation", Group: 7},
+				Keys:           channel.Keys{index, valve},
+				Start:          last,
+				SkipsLate:      new(true),
+				Commands:       known,
+			}))
+			Expect(w.Write(commands(last - ms))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			var res relay.Response
+			Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+			Expect(res.Group).To(Equal(uint32(7)))
+			Expect(stampsIn(res.Frame)).To(Equal([]telem.TimeStamp{last + 1}))
+		})
+
+		It("Should stop when the context of the write ends", func(ctx SpecContext) {
+			storeOther(ctx, script, last)
+			sCtx, cancel := signal.Isolated()
+			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+				ControlSubject: automation,
+				Keys:           channel.Keys{index, valve},
+				SkipsLate:      new(true),
+				Commands:       known,
+			}))
+			in, _ := confluencetestutil.Attach(w, 1)
+			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			tries := 0
+			clock.hook = func() {
+				defer GinkgoRecover()
+				tries++
+				storeOther(ctx, script, last+telem.TimeStamp(tries)*ms)
+				if tries == 2 {
+					cancel()
+				}
+				clock.armed.Store(true)
+			}
+			clock.armed.Store(true)
+			in.Inlet() <- writer.Request{
+				Command: writer.CommandWrite, Frame: commands(last - ms),
+			}
+			Eventually(ctx, sCtx.Stopped()).Should(BeClosed())
+			clock.armed.Store(false)
+			Expect(sCtx.Wait()).To(MatchError(context.Canceled))
+			in.Close()
+			Expect(stored(ctx)).
+				To(Equal([]telem.TimeStamp{last, last + ms, last + 2*ms}))
+		})
 	})
 })

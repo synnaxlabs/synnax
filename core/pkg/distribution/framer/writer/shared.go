@@ -67,10 +67,10 @@ func (s *session) writeShared(
 }
 
 // lackedAtRead reports whether the session lacked control of key when the running call
-// read control of the key's clock.
+// read control of the key's clock, or whether the running call leaves key out.
 func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 	c, ok := s.route[key]
-	return ok && c.lackedAtRead(key)
+	return ok && (c.lackedAtRead(key) || slices.Contains(c.left, key))
 }
 
 // wrote records written, the frame that a write of st through the shared writer

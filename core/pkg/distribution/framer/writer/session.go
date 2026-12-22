@@ -164,6 +164,14 @@ func (s *Service) newSession(
 	if cfg.Mode.stream() {
 		ses.commands = s.controls.openCommands(ws)
 	}
+	if ses.skipsLate && shared != nil {
+		for _, c := range ws {
+			c.moves = onlyCommands(c, cfg.Commands)
+			if c.moves {
+				shared.SetNewestOnly(c.clock, true)
+			}
+		}
+	}
 	ses.skipLacked = ses.lackedAtRead
 	return ses
 }
@@ -404,17 +412,21 @@ func (s *session) waitStamps(
 	return nil
 }
 
+// clockWrite writes the series of one clock, as writeClock and writeShared do.
+type clockWrite func(
+	context.Context,
+	*clockWriter,
+	cesium.Frame,
+) (cesium.Frame, bool, error)
+
 // writeFitting writes in, the series of one clock, with write. When a sample of in is
-// late, it writes each half of in apart, so the write leaves out only the late samples.
+// late, it writes each half of in apart, so the write leaves out or moves only the late
+// samples.
 func (s *session) writeFitting(
 	ctx context.Context,
 	w *clockWriter,
 	in cesium.Frame,
-	write func(
-		context.Context,
-		*clockWriter,
-		cesium.Frame,
-	) (cesium.Frame, bool, error),
+	write clockWrite,
 ) (cesium.Frame, bool, error) {
 	out, refused, err := write(ctx, w, in)
 	if err == nil {
@@ -428,7 +440,15 @@ func (s *session) writeFitting(
 		return out, false, err
 	}
 	n := in.Get(late.Clock).Len()
-	if n <= 1 {
+	if w.moves && n > 0 {
+		old, fresh := s.byAge(w, in)
+		if len(fresh) == 0 {
+			return s.keepTime(ctx, w, in, nil, write)
+		}
+		if n <= 1 {
+			return s.placeCommand(ctx, w, in, old, fresh, late, write)
+		}
+	} else if n <= 1 {
 		return cesium.Frame{}, s.leaveOut(w, in, late), nil
 	}
 	var older, newer cesium.Frame
@@ -458,6 +478,9 @@ func (s *session) leaveOut(
 		lacked bool
 	)
 	for key := range in.Entries() {
+		if slices.Contains(w.left, key) {
+			continue
+		}
 		if w.lackedAtRead(key) {
 			lacked = true
 		} else if key != err.Clock {

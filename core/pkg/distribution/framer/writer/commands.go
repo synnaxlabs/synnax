@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 
@@ -110,6 +111,9 @@ func (cs *controls) openCommands(
 type piece struct {
 	c  *clockWriter
 	fr cesium.Frame
+	// own is the time that the command of the piece had before the session moved it, or
+	// zero.
+	own telem.TimeStamp
 }
 
 // sendCommands returns written, the frame that the pieces of the running write make,
@@ -211,15 +215,15 @@ func (s *session) addOld(l Late) {
 	s.late = append(s.late, l)
 }
 
-// recordCommands records the last sample of each channel of p at its stamp, or at
-// arrival when its stamp is later.
+// recordCommands records the last sample of each channel of p at its own time, or at
+// arrival when its own time is later.
 func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
 	stamps := p.fr.Get(p.c.clock)
 	n := stamps.Len()
 	if p.c.unindexed != nil || n == 0 {
 		return
 	}
-	at := min(stampAt(stamps, n-1), arrival)
+	at := min(cmp.Or(p.own, stampAt(stamps, n-1)), arrival)
 	for key, series := range p.fr.Entries() {
 		if t := s.commands[key]; t != nil && series.Len() > 0 {
 			t.add(s.subject, at)
