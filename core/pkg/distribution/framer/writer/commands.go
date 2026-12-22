@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/cesium"
@@ -103,60 +104,97 @@ func (cs *controls) openCommands(
 	return times
 }
 
-// removeOld returns written, a frame that the session stored, without the samples that
-// are more than maxCommandAge older than the last command of another subject on their
-// channel, and adds those to the late samples that the response names. The stamps of a
-// write rise, so on each channel they are the first samples. A stamp stays while a
-// channel of its clock sends its sample.
-func (s *session) removeOld(written cesium.Frame) cesium.Frame {
-	var old map[cesium.ChannelKey]int64
-	for _, c := range s.ws {
-		if c.unindexed != nil {
+// piece is what one Cesium call of the running write stored on the clock of c. Its
+// channels hold one sample each for each stamp. Two pieces of a clock can hold other
+// channels, since each call reads control.
+type piece struct {
+	c  *clockWriter
+	fr cesium.Frame
+}
+
+// sendCommands returns written, the frame that the pieces of the running write make,
+// without its old commands when the session skips late samples. It records the last
+// command of each channel of the rest.
+func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
+	var (
+		old     []Late
+		arrival = telem.NewTimeStamp(s.clock.Now())
+	)
+	for i := range s.pieces {
+		p := &s.pieces[i]
+		if s.skipsLate {
+			old = s.removeOld(p, old)
+		}
+		s.recordCommands(*p, arrival)
+	}
+	if len(old) > 0 {
+		written = cesium.Frame{}
+		for _, p := range s.pieces {
+			written = written.Extend(p.fr)
+		}
+		for _, l := range old {
+			s.addOld(l)
+		}
+	}
+	return written
+}
+
+// removeOld takes out of p the samples that are more than maxCommandAge older than the
+// last command of another subject on their channel, and returns old, which holds one
+// entry per channel, with those added. The stamps of a write rise, so on each channel
+// they are the first samples. A stamp stays while a channel sends its sample.
+func (s *session) removeOld(p *piece, old []Late) []Late {
+	if p.c.unindexed != nil {
+		return old
+	}
+	var (
+		stamps = p.fr.Get(p.c.clock)
+		cuts   map[cesium.ChannelKey]int64
+		first  = stamps.Len()
+	)
+	for _, key := range p.c.member.keys {
+		if key == p.c.clock || !holdsSamples(p.fr, key) {
 			continue
 		}
-		stamps := written.Get(c.clock)
-		first, sent := stamps.Len(), false
-		for _, key := range c.member.keys {
-			if key == c.clock || !holdsSamples(written, key) {
-				continue
-			}
-			sent = true
-			last := s.commands[key].besides(s.subject)
-			n := samplesBefore(stamps, last-telem.TimeStamp(maxCommandAge))
-			first = min(first, n)
-			if n == 0 {
-				continue
-			}
-			if old == nil {
-				old = make(map[cesium.ChannelKey]int64)
-			}
-			old[key] = n
-			s.addOld(Late{
-				Clock:   channel.Key(c.clock),
+		last := s.commands[key].besides(s.subject)
+		n := samplesBefore(stamps, last-telem.TimeStamp(maxCommandAge))
+		first = min(first, n)
+		if n == 0 {
+			continue
+		}
+		if cuts == nil {
+			cuts = make(map[cesium.ChannelKey]int64)
+		}
+		cuts[key] = n
+		i := slices.IndexFunc(old, func(l Late) bool {
+			return l.Keys[0] == channel.Key(key)
+		})
+		if i < 0 {
+			i = len(old)
+			old = append(old, Late{
+				Clock:   channel.Key(p.c.clock),
 				Keys:    channel.Keys{channel.Key(key)},
-				Samples: n,
-				Stamp:   stampAt(stamps, n-1),
-				Last:    last,
 				Outcome: LateOutcomeOld,
 			})
 		}
-		if sent && first > 0 {
-			old[c.clock] = first
-		}
+		old[i].Samples += n
+		old[i].Stamp, old[i].Last = stampAt(stamps, n-1), last
 	}
-	if old == nil {
-		return written
+	if cuts == nil {
+		return old
 	}
+	cuts[p.c.clock] = first
 	var out cesium.Frame
-	for key, series := range written.Entries() {
-		n := min(old[key], series.Len())
-		old[key] -= n
+	for key, series := range p.fr.Entries() {
+		n := min(cuts[key], series.Len())
+		cuts[key] -= n
 		if n < series.Len() {
 			_, tail := series.SplitAt(n)
 			out = out.Append(key, tail)
 		}
 	}
-	return out
+	p.fr = out
+	return old
 }
 
 // addOld adds l to the late samples that the response names, with the channels of the
@@ -165,7 +203,7 @@ func (s *session) addOld(l Late) {
 	for i := range s.late {
 		o := &s.late[i]
 		if o.Outcome == l.Outcome && o.Clock == l.Clock && o.Samples == l.Samples &&
-			o.Last == l.Last {
+			o.Stamp == l.Stamp && o.Last == l.Last {
 			o.Keys = append(o.Keys, l.Keys...)
 			return
 		}
@@ -173,18 +211,18 @@ func (s *session) addOld(l Late) {
 	s.late = append(s.late, l)
 }
 
-// recordCommands records the last sample of each channel of sent, the frame that the
-// session streams, at its stamp, or at its arrival when its stamp is later.
-func (s *session) recordCommands(sent cesium.Frame) {
-	arrival := telem.NewTimeStamp(s.clock.Now())
-	for key, series := range sent.Entries() {
-		if c := s.route[key]; c != nil && c.clock == key && series.Len() > 0 {
-			c.sentAt = min(series.ValueAt[telem.TimeStamp](-1), arrival)
-		}
+// recordCommands records the last sample of each channel of p at its stamp, or at
+// arrival when its stamp is later.
+func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
+	stamps := p.fr.Get(p.c.clock)
+	n := stamps.Len()
+	if p.c.unindexed != nil || n == 0 {
+		return
 	}
-	for key, series := range sent.Entries() {
+	at := min(stampAt(stamps, n-1), arrival)
+	for key, series := range p.fr.Entries() {
 		if t := s.commands[key]; t != nil && series.Len() > 0 {
-			t.add(s.subject, s.route[key].sentAt)
+			t.add(s.subject, at)
 		}
 	}
 }

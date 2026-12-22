@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -235,6 +236,87 @@ var _ = Describe("Old commands", func() {
 		Expect(values[len(values)-1].Alignment).
 			To(Equal(stamps[len(stamps)-1].AlignmentBounds().Upper - 1))
 	})
+
+	It(
+		"Should send the commands of a channel that the session gains in the middle of a "+
+			"write with a late sample",
+		func(ctx SpecContext) {
+			i, v, o := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+			fsys := newWriteHoldFS(strconv.Itoa(int(o)))
+			DeferCleanup(fsys.free)
+			db = mustOpenLogDBOnFS(ctx, fsys)
+			Expect(db.CreateChannel(
+				ctx,
+				cesiumtestutil.Channel{
+					Key:      i,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: v, Index: i, DataType: telem.Uint8T},
+				cesiumtestutil.Channel{Key: o, Index: i, DataType: telem.Uint8T},
+			)).To(Succeed())
+			index, valve, other = channel.Key(i), channel.Key(v), channel.Key(o)
+			click := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject: person,
+				Keys:           channel.Keys{index, valve},
+				Start:          5 * s,
+				Mode:           writer.ModeStreamOnly,
+			}))
+			Expect(click.Write(commands(12500 * ms))).To(BeTrue())
+			Expect(click.Close()).To(Succeed())
+			Expect(streamed(ctx).Get(valve).Len()).To(Equal(int64(1)))
+			holder := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject: script,
+				Keys:           channel.Keys{valve},
+				Start:          5 * s,
+				Authorities:    []control.Authority{200},
+			}))
+			write := openAs(ctx, automation, index, valve, other)
+			all := func(stamps ...telem.TimeStamp) frame.Frame {
+				return commands(stamps...).
+					Append(other, telem.NewSeries(make([]uint8, len(stamps))))
+			}
+			write(all(10 * s))
+			fsys.armed.Store(true)
+			var (
+				sent frame.Frame
+				late []writer.Late
+				done = make(chan struct{})
+			)
+			// The writer leaves out the first sample, writes the second alone, and then
+			// the
+			// last two.
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				sent, late = write(all(10*s, 11*s, 12*s, 13*s))
+			}()
+			Eventually(fsys.entered).Should(BeClosed())
+			// The change of authority waits for the write in progress, and the write of
+			// the
+			// last two samples waits for the change.
+			lowered := make(chan error, 1)
+			go func() {
+				lowered <- holder.SetAuthority(writer.Config{
+					Keys:        channel.Keys{valve},
+					Authorities: []control.Authority{1},
+				})
+			}()
+			Eventually(waitsToLock(".(*session).exec(")).Should(BeTrue())
+			fsys.free()
+			Eventually(done).Should(BeClosed())
+			Eventually(lowered).Should(Receive(Succeed()))
+			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{11 * s, 12 * s, 13 * s}))
+			var values []uint8
+			for _, series := range sent.Get(valve).Series {
+				values = append(values, series.Unmarshal[uint8]()...)
+			}
+			Expect(values).To(Equal([]uint8{2, 3}))
+			Expect(late).To(HaveLen(1))
+			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeLeftOut))
+			Expect(holder.Close()).To(Succeed())
+		},
+	)
 
 	It("Should not send an old command of a writer that only streams", func(
 		ctx SpecContext,
