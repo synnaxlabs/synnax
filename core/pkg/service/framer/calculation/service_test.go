@@ -724,6 +724,50 @@ var _ = Describe("Calculation", Ordered, func() {
 	})
 
 	Describe("Quiet inputs", func() {
+		It(
+			"Should give outputs once the primary reaches the oldest loaded sample of an "+
+				"input far ahead of it",
+			func(ctx SpecContext) {
+				slowKeys, slow := createStored(ctx, telem.Float64T)
+				denseKeys, dense := createStored(ctx, telem.Float64T)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: fmt.Sprintf("return %s + %s", slow.Name, dense.Name),
+				}))
+				flushChanges(ctx)
+				// A load reads back at most 65,536 samples, which here start after 5 s.
+				values := make([]float64, 70_000)
+				for i := range values {
+					values[i] = float64(i)
+				}
+				store(
+					ctx,
+					denseKeys,
+					telem.NewSeries(values),
+					telem.SecondTS,
+					telem.Millisecond,
+				)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				push := func(at telem.TimeStamp) {
+					GinkgoHelper()
+					store(ctx, slowKeys, telem.NewSeriesV(0.5), at, telem.Second)
+				}
+				push(2 * telem.SecondTS)
+				for _, second := range []int{51, 61} {
+					push(telem.TimeStamp(second) * telem.SecondTS)
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet(), 10*time.Second).Should(Receive(&res))
+					Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+						MatchSeriesDataV(float64((second-1)*1000) + 0.5),
+					))
+				}
+				Expect(requests.Close()).To(Succeed())
+			},
+		)
+
 		It("Should hold an offset that two writers set, for a stream opened later and "+
 			"after a restart too", func(ctx SpecContext) {
 			fastKeys, fast := createStored(ctx, telem.Float64T)
