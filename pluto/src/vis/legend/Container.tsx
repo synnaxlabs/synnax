@@ -11,11 +11,11 @@ import "@/vis/legend/Container.css";
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { state } from "@synnaxlabs/lyra/state";
 import { box, location, scale, sticky, xy } from "@synnaxlabs/x";
-import { type CSSProperties, type ReactElement, useRef } from "react";
+import { type CSSProperties, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 
@@ -25,15 +25,16 @@ export interface ContainerProps
   initial?: sticky.XY;
   /**
    * The least distance to the left edge of the parent, as a CSS length. A position from
-   * the left that is nearer to the edge draws at this distance and keeps its value.
+   * the left that is nearer to the edge draws at this distance and keeps its value. A
+   * legend that does not fit beside this distance draws nearer to the edge, in view.
    */
   minLeft?: string;
 }
 
-const toCSS = (position: sticky.XY, minLeft?: string): CSSProperties => {
+const toCSS = (position: sticky.XY, width: number, minLeft?: string): CSSProperties => {
   const css = sticky.toCSS(position);
   if (minLeft == null || css.left == null) return css;
-  return { ...css, left: `max(${css.left}, ${minLeft})` };
+  return { ...css, left: `max(${css.left}, min(${minLeft}, 100% - ${width}px))` };
 };
 
 const TOP_LEFT_DECIMAL = box.reRoot(box.DECIMAL, location.TOP_LEFT);
@@ -64,9 +65,15 @@ export const Container = ({
   const latestRef = useSyncedRef(position);
   const disabledRef = useSyncedRef(draggable === false);
   const ref = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const resizeRef = useResize((b) => setWidth(box.width(b)), {
+    enabled: minLeft != null,
+    triggers: ["x"],
+  });
+  const refs = useCombinedRefs(ref, resizeRef);
 
   const mergedStyle =
-    position !== null ? { ...style, ...toCSS(position, minLeft) } : style;
+    position !== null ? { ...style, ...toCSS(position, width, minLeft) } : style;
 
   const calculatePosition = (drag: box.Box): sticky.XY | null => {
     if (ref.current?.parentElement == null) return positionRef.current;
@@ -135,7 +142,7 @@ export const Container = ({
       style={mergedStyle}
       onPointerDown={draggable ? handleCursorDragStart : undefined}
       borderColor={5}
-      ref={ref}
+      ref={refs}
       background={1}
       {...rest}
     />

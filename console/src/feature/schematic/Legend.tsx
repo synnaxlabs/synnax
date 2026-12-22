@@ -14,10 +14,9 @@ import type { ReactElement } from "react";
 import { Session } from "@/session";
 
 // The layers button and the panel stand in the top left corner of the canvas. Each
-// distance leaves 1rem beside them. In a narrow pane the legend starts at half, so it
-// stays in view and a wide panel can lie under it.
+// distance leaves 1rem beside them.
 const BESIDE_BUTTON = "7rem";
-const besidePanel = (width: number): string => `min(2rem + ${width}px, 50%)`;
+const besidePanel = (width: number): string => `2rem + ${width}px`;
 
 export const Legend = (): ReactElement | null => {
   const key = Schematic.useKey();
