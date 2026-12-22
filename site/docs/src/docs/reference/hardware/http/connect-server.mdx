@@ -150,6 +150,10 @@ With **Transport** set to **TLS**, the Driver connects over HTTPS. Set **Server 
 - **No validation** -> the Driver accepts any certificate, such as a self-signed one.
   Use this only to troubleshoot.
 
+Unless you select **No validation**, the certificate of the server must list the host
+name or IP address of its URL as a subject alternative name. The Driver ignores the
+Common Name of the certificate.
+
 When the server requires a client certificate, turn on **Client certificate** and select
 a certificate that has a private key.
 
