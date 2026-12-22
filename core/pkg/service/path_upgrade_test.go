@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
@@ -488,6 +489,56 @@ var _ = Describe("Path upgrade", func() {
 			HaveField("Channels.Read", HaveKey(uint32(stored[2].Key()))),
 		))
 	})
+
+	DescribeTable(
+		"Should keep a variable of a stage that v0.62 stored, with the name of a "+
+			"channel, at the upgrade and at a rename of the channel",
+		func(ctx SpecContext, place string) {
+			n := testutil.NewNode(ctx)
+			plant := folder("plant")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"out", "trig", "pt"},
+				func(cs []channelv1.Channel) {
+					if place != "" {
+						cs[2].Group = &plant.Key
+					}
+				},
+				plant,
+			)
+			const body = " {\n\tstage a {\n\t\tpt := 2.0\n\t\tpt -> out\n\t}\n}\n" +
+				"trig => main"
+			key := storeArcV062(ctx, n, "sequence main"+body)
+			l := MustOpenContext(layer.Open(ctx, n))
+			want := "main := sequence" + body
+			Expect(sourceOf(ctx, n, key)).To(Equal(want))
+			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+			planned := MustSucceed(l.Tree.PlanRename(
+				ctx,
+				n.DB,
+				stored[2].Key(),
+				"renamed",
+				nil,
+				impact.PlanOptions{},
+			))
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := l.Tree.ApplyRename(
+					ctx,
+					tx,
+					stored[2].Key(),
+					"renamed",
+					nil,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				return err
+			})).To(Succeed())
+			Expect(sourceOf(ctx, n, key)).To(Equal(want))
+		},
+		Entry("at the top level", ""),
+		Entry("in a folder", "plant"),
+	)
 
 	// v0.62 compiled these texts and never read or wrote the channel either.
 	DescribeTable(

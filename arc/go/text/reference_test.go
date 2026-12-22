@@ -384,6 +384,13 @@ var _ = Describe("Bind", func() {
 			11,
 		),
 		Entry("a parameter", "func a(pt f64) f64 {\n    return pt\n}", 2, 11),
+		Entry(
+			"a variable in a stage of a sequence that a variable declares",
+			"main := sequence {\n    stage a {\n        pt := 1.0\n"+
+				"        x := pt\n    }\n}",
+			4,
+			13,
+		),
 	)
 
 	It("Should not bind a name at which Arc reports another error", func(
