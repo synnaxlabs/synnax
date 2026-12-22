@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -68,6 +69,58 @@ func (f createFS) Open(name string, flag int) (xfs.File, error) {
 		f.onCreate(path.Base(name))
 	}
 	return f.FS.Open(name, flag)
+}
+
+// errCall is the error of the call that a callFailFS fails.
+var errCall = errors.New("the call failed")
+
+// callFailFS fails each call for which fails returns true. fails takes the method of
+// the call and its path from the root.
+type callFailFS struct {
+	xfs.FS
+	dir   string
+	fails func(method, name string) bool
+}
+
+func (f callFailFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	f.FS, f.dir = sub, path.Join(f.dir, name)
+	return f, err
+}
+
+func (f callFailFS) Open(name string, flag int) (xfs.File, error) {
+	if f.fails("Open", path.Join(f.dir, name)) {
+		return nil, errCall
+	}
+	return f.FS.Open(name, flag)
+}
+
+func (f callFailFS) List(name string) ([]xfs.FileInfo, error) {
+	if f.fails("List", path.Join(f.dir, name)) {
+		return nil, errCall
+	}
+	return f.FS.List(name)
+}
+
+func (f callFailFS) Exists(name string) (bool, error) {
+	if f.fails("Exists", path.Join(f.dir, name)) {
+		return false, errCall
+	}
+	return f.FS.Exists(name)
+}
+
+func (f callFailFS) Remove(name string) error {
+	if f.fails("Remove", path.Join(f.dir, name)) {
+		return errCall
+	}
+	return f.FS.Remove(name)
+}
+
+func (f callFailFS) SyncDir(name string) error {
+	if f.fails("SyncDir", path.Join(f.dir, name)) {
+		return errCall
+	}
+	return f.FS.SyncDir(name)
 }
 
 var _ = Describe("A crash during the delete of a converted channel", func() {
@@ -268,6 +321,98 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 		Expect(namesOf(disk, data)).To(ConsistOf(mark))
 		closeDB()
 		Expect(checkGone(ctx, disk, []cesium.ChannelKey{data}, nil)).To(BeTrue())
+	})
+
+	DescribeTable("Should report a failed call of the removal and finish at the next "+
+		"open", func(ctx SpecContext, method, file string, nth int32, kept []string) {
+		dir := channelKeyToPath(data)
+		for _, name := range kept {
+			writeInPlace(disk, path.Join(dir, name), []byte{1})
+		}
+		syncAll(disk, "")
+		var (
+			armed atomic.Bool
+			calls atomic.Int32
+			errs  = make(chan error, 10)
+		)
+		db, closeDB := openConverted(ctx, callFailFS{
+			FS: disk,
+			fails: func(m, name string) bool {
+				return armed.Load() && m == method && name == path.Join(dir, file) &&
+					calls.Add(1) == nth
+			},
+		}, cesium.WithErrorHandler(func(err error) { errs <- err }))
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		armed.Store(true)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(errCall),
+			beMarked(cesium.ErrRemoveFailed),
+		)))
+		armed.Store(false)
+		closeDB()
+		Expect(checkGone(ctx, disk, []cesium.ChannelKey{data}, kept)).To(BeTrue())
+	},
+		Entry("when the list before the mark fails", "List", "", int32(1), nil),
+		Entry("when the create of the mark fails", "Open", mark, int32(1), nil),
+		Entry("when the removal of the mark fails", "Remove", mark, int32(1),
+			[]string{undone}),
+		Entry("when the sync after the mark goes fails", "SyncDir", "", int32(3),
+			[]string{undone}),
+	)
+
+	It("Should remove a leftover directory at the next open after each failed read of "+
+		"it in an open", func(ctx SpecContext) {
+		const cut = "999"
+		image := markedImage(ctx)
+		writeInPlace(image, path.Join(cut, "00000000000003e7.seg"), []byte{1})
+		syncAll(image, "")
+		dirs := []string{cut, channelKeyToPath(data)}
+		for _, method := range []string{"List", "Exists"} {
+			failed := 0
+			for nth := 1; ; nth++ {
+				calls := 0
+				fs := MustSucceed(image.Crash(fault.CrashConfig{}))
+				db, err := cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(callFailFS{
+						FS: fs,
+						fails: func(m, name string) bool {
+							if m != method || !slices.ContainsFunc(
+								dirs,
+								func(dir string) bool {
+									return name == dir || path.Dir(name) == dir
+								},
+							) {
+								return false
+							}
+							calls++
+							return calls == nth
+						},
+					}),
+					cesium.WithLogFileSize(minLogFileSize),
+					heldIdentity(fs),
+				)
+				if err != nil {
+					Expect(err).To(MatchError(errCall))
+					failed++
+				} else {
+					Expect(db.Close(ctx)).To(Succeed())
+				}
+				// A failed removal fails no Open, and leaves the directory too.
+				if calls >= nth {
+					Expect(openDBOnFS(ctx, fs).Close(ctx)).To(Succeed())
+				}
+				for _, dir := range dirs {
+					Expect(fs.Exists(dir)).To(BeFalse())
+				}
+				if calls < nth {
+					break
+				}
+			}
+			Expect(failed).To(BeNumerically(">", 0))
+		}
 	})
 
 	It("Should set the mark aside in an undo, so that a new conversion keeps the "+
