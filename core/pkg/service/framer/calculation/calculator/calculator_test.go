@@ -529,13 +529,15 @@ var _ = Describe("Calculator", Ordered, func() {
 
 	Describe("No primary", func() {
 		var (
-			now     telem.TimeStamp
+			now telem.TimeStamp
+			// unit is the time between the samples of an input.
+			unit    telem.TimeSpan
 			indexes []channel.Channel
 			bases   []channel.Channel
 			graph   calculator.Config
 		)
 		BeforeEach(func() {
-			now = 0
+			now, unit = 0, telem.Second
 			graph = calculator.Config{
 				TimeKeys: new(calculator.TimeKeys),
 				Now:      func() telem.TimeStamp { return now },
@@ -568,28 +570,29 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
 			}, graph)
 		}
-		// samples returns the series of base i with a sample for each of seconds, which
-		// is scale times its second, and its time.
-		samples := func(i int, scale int64, seconds ...telem.TimeStamp) frame.Frame {
-			values := make([]int64, len(seconds))
-			for k, sec := range seconds {
-				values[k] = int64(sec) * scale
+		// samples returns the series of base i with a sample at each of units, which is
+		// scale times its unit, and its time.
+		samples := func(i int, scale int64, units ...int64) frame.Frame {
+			values := make([]int64, len(units))
+			stamps := make([]telem.TimeStamp, len(units))
+			for k, at := range units {
+				values[k] = at * scale
+				stamps[k] = telem.TimeStamp(at) * telem.TimeStamp(unit)
 			}
-			time := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
-			data := telem.NewSeries(values)
-			time.Alignment = telem.NewAlignment(1, uint32(seconds[0]))
+			time, data := telem.NewSeries(stamps), telem.NewSeries(values)
+			time.Alignment = telem.NewAlignment(1, uint32(units[0]))
 			data.Alignment = time.Alignment
 			return frame.NewMulti(
 				[]channel.Key{indexes[min(i, len(indexes)-1)].Key(), bases[i].Key()},
 				[]telem.Series{time, data},
 			)
 		}
-		// expectOutput asserts that fr holds only values of calc at seconds, on the
+		// expectOutput asserts that fr holds only values of calc at units, on the
 		// clock of the calculation of clock.
 		expectOutput := func(
 			fr frame.Frame,
 			calc, clock channel.Channel,
-			seconds []telem.TimeStamp,
+			units []telem.TimeStamp,
 			values []int64,
 		) {
 			GinkgoHelper()
@@ -604,11 +607,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 			for _, s := range fr.Get(own).Series {
 				for _, stamp := range s.Unmarshal[telem.TimeStamp]() {
-					gotStamps = append(gotStamps, stamp/telem.SecondTS)
+					gotStamps = append(gotStamps, stamp/telem.TimeStamp(unit))
 				}
 			}
 			Expect(gotValues).To(Equal(values))
-			Expect(gotStamps).To(Equal(seconds))
+			Expect(gotStamps).To(Equal(units))
 			Expect(fr.Count()).To(Equal(
 				len(fr.Get(calc.Key()).Series) + len(fr.Get(own).Series),
 			))
@@ -638,6 +641,8 @@ var _ = Describe("Calculator", Ordered, func() {
 
 		It("Should give the samples that wait for an input once Wait passes with no "+
 			"sample of it", func(ctx SpecContext) {
+			// Only an input that can lead makes the join wait, so both are fast.
+			unit = 500 * telem.Millisecond
 			c, calc := openSum(ctx, 2)
 			g := calculator.Group{c}
 			now = 5 * telem.SecondTS
@@ -704,12 +709,13 @@ var _ = Describe("Calculator", Ordered, func() {
 	Describe("Strings", func() {
 		var indexes, bases []channel.Channel
 		// openStrings opens a calculator of expr over a number channel and a string
-		// channel on two clocks. expr names the number, the primary, with %[1]s and the
-		// string with %[2]s.
+		// channel on two clocks. expr names the number with %[1]s and the string with
+		// %[2]s, and primary is the position of the primary, 0 or 1.
 		openStrings := func(
 			ctx context.Context,
 			dataType telem.DataType,
 			expr string,
+			primary int,
 			history bool,
 		) (*calculator.Calculator, channel.Channel) {
 			GinkgoHelper()
@@ -735,7 +741,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   dataType,
 				Expression: fmt.Sprintf(expr, bases[0].Name, bases[1].Name),
-				Primary:    new(bases[0].Key()),
+				Primary:    new(bases[primary].Key()),
 			}, cfg)
 		}
 		// frameOf returns a frame of the number channel at numberTime, holding 1, 2, 3,
@@ -764,11 +770,12 @@ var _ = Describe("Calculator", Ordered, func() {
 			history bool,
 			dataType telem.DataType,
 			expr string,
+			primary int,
 			alignment telem.Alignment,
 			stamps telem.Series,
 			expected telem.Series,
 		) {
-			c, calc := openStrings(ctx, dataType, expr, history)
+			c, calc := openStrings(ctx, dataType, expr, primary, history)
 			of, changed := MustSucceed2(c.Next(ctx, clocked(frameOf(
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesSecondsTSV(1, 3, 5),
@@ -785,36 +792,42 @@ var _ = Describe("Calculator", Ordered, func() {
 		},
 			Entry("live, with a number output",
 				false, telem.Float32T, "return %[1]s + f32(len(%[2]s))",
+				0,
 				telem.NewAlignment(1, 0),
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesV[float32](2, 3, 6, 7, 10),
 			),
 			Entry("history, with a number output",
 				true, telem.Float32T, "return %[1]s + f32(len(%[2]s))",
+				0,
 				telem.NewAlignment(1, 0),
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesV[float32](2, 3, 6, 7, 10),
 			),
 			Entry("live, with a string output",
 				false, telem.StringT, "return str(%[1]s) + %[2]s",
+				0,
 				telem.NewAlignment(1, 0),
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesV("1a", "2a", "3bbb", "4bbb", "5ccccc"),
 			),
 			Entry("history, with a string output",
 				true, telem.StringT, "return str(%[1]s) + %[2]s",
+				0,
 				telem.NewAlignment(1, 0),
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesV("1a", "2a", "3bbb", "4bbb", "5ccccc"),
 			),
 			Entry("live, with the string input as the primary",
 				false, telem.StringT, "return %[2]s + str(%[1]s)",
+				1,
 				telem.NewAlignment(2, 0),
 				telem.NewSeriesSecondsTSV(1, 3, 5),
 				telem.NewSeriesV("a1", "bbb3", "ccccc5"),
 			),
 			Entry("history, with the string input as the primary",
 				true, telem.StringT, "return %[2]s + str(%[1]s)",
+				1,
 				telem.NewAlignment(2, 0),
 				telem.NewSeriesSecondsTSV(1, 3, 5),
 				telem.NewSeriesV("a1", "bbb3", "ccccc5"),
@@ -827,6 +840,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				ctx,
 				telem.Float32T,
 				"return %[1]s + f32(len(%[2]s))",
+				0,
 				true,
 			)
 			const n = 32768
@@ -857,7 +871,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		) (*calculator.Calculator, channel.Channel, frame.Frame) {
 			GinkgoHelper()
 			c, calc := openStrings(ctx, telem.StringT, "if %[1]s >= 0.0 {\n"+
-				"return \""+literal+"\"\n}\nreturn \"\"", true)
+				"return \""+literal+"\"\n}\nreturn \"\"", 0, true)
 			stamps := make([]telem.TimeStamp, 32768)
 			for i := range stamps {
 				stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS

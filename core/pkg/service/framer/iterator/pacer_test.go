@@ -1472,9 +1472,12 @@ var _ = Describe("Pacer", Ordered, func() {
 			for i, o := range got {
 				at[i], values[i] = o.stamp, o.value
 			}
-			Expect(at).To(Equal(stampsAt(every(1.25, 0.25, 12)...)))
-			want := make([]float32, 12)
-			for i, s := range every(1.25, 0.25, 12) {
+			// The fast input leads from its third sample on. Before it, each sample of
+			// both makes an output.
+			stamps := append([]float64{1.1}, every(1.25, 0.25, 12)...)
+			Expect(at).To(Equal(stampsAt(stamps...)))
+			want := make([]float32, len(stamps))
+			for i, s := range stamps {
 				held := 11.0
 				if s >= 2.1 {
 					held = 21
@@ -1482,7 +1485,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				if s >= 3.1 {
 					held = 31
 				}
-				want[i] = float32(s + held)
+				want[i] = float32(math.Floor(s*4)/4 + held)
 			}
 			Expect(values).To(Equal(want))
 		})
@@ -1566,6 +1569,47 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(outputsOf(calc, frames...)).
 				To(Equal(outputs(ctx, calc, telem.TimeRangeMax, 0)))
 		})
+
+		DescribeTable("Should reduce the values and the stamps of its clock alike",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation) {
+				// Each input moves alone, so no input leads and each sample of both
+				// makes an output.
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{{1, 11, 21}},
+					[][]float64{{6, 16, 26}},
+				)
+				Expect(outputs(ctx, calc, telem.TimeRangeMax, 0)).To(HaveLen(5))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: agg,
+						PointLimit:  2,
+					}},
+				}))
+				own := compiler.OwnClock(calc.Key())
+				points := 0
+				for ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan); ok; {
+					fr := iter.Value()
+					data, time := fr.Get(calc.Key()).Series, fr.Get(own).Series
+					Expect(time).To(HaveLen(len(data)))
+					for i, d := range data {
+						Expect(d.Multiple()).To(BeNumerically(">", 1))
+						Expect(time[i].Multiple()).To(Equal(d.Multiple()))
+						Expect(time[i].Alignment).To(Equal(d.Alignment))
+						Expect(time[i].Len()).To(Equal(d.Len()))
+						points += int(d.Len())
+					}
+					ok = iter.Next(iterator.AutoSpan)
+				}
+				Expect(points).To(BeNumerically(">", 0))
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("with min and max", "alike_minmax", telem.AggregationMinMax),
+			Entry("with averages", "alike_average", telem.AggregationAverage),
+		)
 
 		It(
 			"Should give one output for the samples of one stamp, in chunks of each size",

@@ -320,7 +320,7 @@ var _ = Describe("Writer", func() {
 			}
 		}
 
-		It("Should store the result and return a set of its new reads and primary",
+		It("Should store the result and return a set of its new reads",
 			func(ctx SpecContext) {
 				createVirtual(ctx, "first")
 				second := createVirtual(ctx, "second")
@@ -347,10 +347,6 @@ var _ = Describe("Writer", func() {
 					calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"reads"},
 						Value: []channel.Key{second.Key()},
-					}),
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"primary"},
-						Value: second.Key(),
 					}),
 				}))
 			},
