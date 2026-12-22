@@ -66,6 +66,7 @@ import {
   Schematic,
   Table,
   Task,
+  Video,
 } from "@/icon/registry";
 import { Tank } from "@/icon/Tank";
 import { Units } from "@/icon/Units";
@@ -125,6 +126,12 @@ export const PICKABLE: readonly Pickable[] = [
     name: "Log",
     tags: ["stream", "messages", "events", "text"],
     icon: Log,
+  },
+  {
+    key: "video",
+    name: "Video",
+    tags: ["camera", "stream", "picture", "footage"],
+    icon: Video,
   },
   {
     key: "library",

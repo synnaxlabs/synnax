@@ -17,6 +17,7 @@ import {
   schematic,
   table,
   task,
+  video,
 } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { uuid } from "@synnaxlabs/x";
@@ -36,6 +37,7 @@ const CASES: Case[] = [
   { id: schematic.TYPE_RESOURCE_ID, icon: "schematic" },
   { id: table.TYPE_RESOURCE_ID, icon: "table" },
   { id: log.TYPE_RESOURCE_ID, icon: "log" },
+  { id: video.TYPE_RESOURCE_ID, icon: "video" },
   { id: task.TYPE_RESOURCE_ID, icon: "task" },
   { id: arc.TYPE_RESOURCE_ID, icon: "arc" },
   { id: ranger.TYPE_RESOURCE_ID, icon: "range" },
