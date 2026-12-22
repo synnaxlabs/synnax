@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, log, panel, type resource } from "@synnaxlabs/client";
+import { type channel, DataType, log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
 
@@ -18,16 +18,15 @@ import { Session } from "@/session";
 
 /**
  * Returns whether a channel opens in a log instead of a plot. A log shows the samples
- * of a virtual channel that no calculation writes, an index, and a channel whose data
- * type a plot cannot draw. A calculated channel plots like a stored one.
+ * of a virtual channel that no calculation writes, a timestamp channel, and a channel
+ * whose data type a plot cannot draw. A calculated channel plots like a stored one.
  */
 export const opensInLog = ({
   virtual,
   calculated,
-  isIndex,
   dataType,
-}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex" | "dataType">): boolean =>
-  isIndex ||
+}: Pick<channel.Payload, "virtual" | "calculated" | "dataType">): boolean =>
+  dataType.equals(DataType.TIMESTAMP) ||
   (virtual && !calculated) ||
   PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
 

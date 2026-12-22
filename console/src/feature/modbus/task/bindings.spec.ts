@@ -115,7 +115,7 @@ describe("Modbus task bindings", () => {
   });
 
   describe("bind", () => {
-    it("should keep the read of another index at the same value", async () => {
+    it("should keep the read of another channel at the same value", async () => {
       const server = await createModbusServer(client);
       const fast = await createChannels(1);
       const slow = await createChannels(1);

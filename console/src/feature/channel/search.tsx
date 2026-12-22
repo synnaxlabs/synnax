@@ -105,9 +105,6 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
 
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const ch = useChannel(item);
-  const index = PChannel.useResult(
-    ch == null || ch.index === 0 || ch.isIndex ? null : { key: ch.index },
-  ).data;
   const calculationKey = ch?.payload.calculation;
   const calculation = Calculation.useResult(
     calculationKey == null ? null : { key: calculationKey },
@@ -131,7 +128,6 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
                     <Search.Description>{ch.description}</Search.Description>
                   ),
               },
-              { value: index == null ? null : `Indexed by ${index.name}` },
               {
                 value:
                   calculation == null ? null : (
