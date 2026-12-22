@@ -3626,7 +3626,7 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
     ASSERT_EVENTUALLY_GE(streamed.size(), stamps.size());
-    EXPECT_EQ(streamed.snapshot(), stamps);
+    EXPECT_TRUE(std::ranges::equal(streamed.snapshot(), stamps));
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
