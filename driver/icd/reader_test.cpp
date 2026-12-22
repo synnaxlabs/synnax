@@ -485,23 +485,27 @@ TEST(Reader, ReadsMultiplexedMessageAsTheCoreDoes) {
         auto r = ASSERT_NIL_P(e.create());
         const auto groups = r.time_groups();
         ASSERT_EQ(groups, c["groups"].get<std::vector<std::vector<std::uint32_t>>>());
+        // One frame takes each payload at a time of its own, so a group that took the
+        // time of a payload that does not select it would hold one too many.
+        x::telem::Frame all(e.channels.size());
+        std::vector<std::vector<std::int64_t>> expected(groups.size());
+        auto at = RECEIVED;
         for (const auto &p: c["payloads"]) {
             SCOPED_TRACE(p["hex"].get<std::string>());
+            const auto payload = codec::testutil::bytes_at(p.dump(), "/hex");
             x::telem::Frame fr(e.channels.size());
-            ASSERT_NIL_P(
-                r.read(codec::testutil::bytes_at(p.dump(), "/hex"), RECEIVED, fr)
-            );
+            ASSERT_NIL_P(r.read(payload, at, fr));
             auto written = *fr.channels;
             std::ranges::sort(written);
             ASSERT_EQ(written, p["channels"].get<std::vector<std::uint32_t>>());
+            ASSERT_NIL_P(r.read(payload, at, all, c["payloads"].size()));
             for (std::size_t g = 0; g < groups.size(); g++)
-                ASSERT_EQ(
-                    times(fr, static_cast<std::uint32_t>(g)),
-                    std::ranges::contains(written, groups[g][0])
-                        ? std::vector{RECEIVED.nanoseconds()}
-                        : std::vector<std::int64_t>{}
-                );
+                if (std::ranges::contains(written, groups[g][0]))
+                    expected[g].push_back(at.nanoseconds());
+            at = at + x::telem::SECOND;
         }
+        for (std::size_t g = 0; g < groups.size(); g++)
+            ASSERT_EQ(times(all, static_cast<std::uint32_t>(g)), expected[g]);
     }
 }
 

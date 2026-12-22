@@ -68,6 +68,20 @@
           "bit_length": 8,
           "byte_order": "little_endian",
           "kind": "unsigned"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000006",
+          "name": "fallback",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "multiplexor": "00000000-0000-4000-8000-000000000001",
+          "multiplex_values": [1],
+          "start_bit": 40,
+          "bit_length": 8,
+          "byte_order": "little_endian",
+          "kind": "unsigned",
+          "default": 7
         }
       ]
     }
@@ -138,6 +152,40 @@
         {
           "hex": "0105060708",
           "channels": [11, 15]
+        }
+      ]
+    },
+    {
+      "name": "each payload holds a multiplexed field with a default",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000006",
+          "channel": 16,
+          "index": 0,
+          "virtual": false
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 14,
+          "index": 0,
+          "virtual": false
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "channel": 15,
+          "index": 0,
+          "virtual": false
+        }
+      ],
+      "groups": [[16, 15], [14]],
+      "payloads": [
+        {
+          "hex": "000506070809",
+          "channels": [15, 16]
+        },
+        {
+          "hex": "010506070809",
+          "channels": [14, 15, 16]
         }
       ]
     },

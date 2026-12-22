@@ -591,6 +591,78 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should give each selection of a multiplexed record its own time",
+			func(ctx SpecContext) {
+				byteField := func(
+					name string,
+					bit uint16,
+					mux *icd.FieldKey,
+					values ...int32,
+				) icd.BinaryField {
+					return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+						BinaryBaseField: icd.BinaryBaseField{
+							BaseField: icd.BaseField{
+								Key: uuid.New(), Name: name, Scale: 1,
+							},
+							StartBit:        bit,
+							BitLength:       8,
+							ByteOrder:       icd.ByteOrderLittleEndian,
+							Multiplexor:     mux,
+							MultiplexValues: values,
+						},
+					}}
+				}
+				mode := byteField("mode", 0, nil)
+				a := byteField("a", 8, new(mode.Base().Key), 1)
+				b := byteField("b", 8, new(mode.Base().Key), 2)
+				plain := byteField("plain", 16, nil)
+				fields := []icd.BinaryField{mode, a, b, plain}
+				m := icd.Message{
+					Key:     uuid.New(),
+					Name:    "Muxed",
+					Payload: icd.Payload{Variant: icd.BinaryPayload{Fields: fields}},
+				}
+				aCh := createBare(ctx, telem.Float64T)
+				bCh := createBare(ctx, telem.Float64T)
+				plainCh := createBare(ctx, telem.Float64T)
+				rm := icd.ReadMessage{Message: m.Key, Bindings: []icd.ReadBinding{
+					{Field: a.Base().Key, Channel: aCh.Key()},
+					{Field: b.Base().Key, Channel: bCh.Key()},
+					{Field: plain.Base().Key, Channel: plainCh.Key()},
+				}}
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, []kafka.ReadRecord{
+						record("", createICD(ctx, m), rm),
+					}),
+				})
+				start(ctx, dt, t)
+				for i, value := range [][]byte{{1, 5, 50}, {2, 6, 60}, {1, 7, 70}} {
+					rec := &kgo.Record{
+						Topic:     topic,
+						Value:     value,
+						Timestamp: time.Unix(int64(10+i), 0),
+					}
+					Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
+				}
+				Expect(floats(expectStored(ctx, plainCh.Key(), 3))).
+					To(Equal([]float64{50, 60, 70}))
+				Expect(floats(stored(ctx, aCh.Key()))).To(Equal([]float64{5, 7}))
+				Expect(floats(stored(ctx, bCh.Key()))).To(Equal([]float64{6}))
+				Expect(storedTimes(ctx, plainCh.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(storedTimes(ctx, aCh.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(storedTimes(ctx, bCh.Key())).
+					To(Equal([]telem.TimeStamp{11 * telem.SecondTS}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should skip a replay that only a later channel of the group holds",
 			func(ctx SpecContext) {
 				m := jsonMessage("Reading", nil,
