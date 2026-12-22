@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -272,15 +273,17 @@ var _ = Describe("Path upgrade", func() {
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
-				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
-					SatisfyAll(
+				// The calculation graph writes this status after the open, on a
+				// goroutine of its own.
+				Eventually(statusDescriptions).WithArguments(ctx, n, failed).
+					WithTimeout(10 * time.Second).
+					Should(ConsistOf(SatisfyAll(
 						ContainSubstring(
 							`"pt" now reads a channel that is not in a folder, `+
 								`but it read a channel in a folder before`,
 						),
 						Not(ContainSubstring("plant")),
-					),
-				))
+					)))
 			})
 
 			It("Should take an edit that writes the path, and read the channel by its "+

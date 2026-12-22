@@ -125,8 +125,8 @@ public:
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
     /// @brief looks up the channel at the given path in the Core. A path with no '.' is
-    /// the channel of that name at the top level, and a path that holds only digits is
-    /// a key.
+    /// the channel of that name at the top level, digits included. To look up a key,
+    /// pass a Key.
     /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
     /// @returns the channel, and an error that matches NOT_FOUND when no channel is at

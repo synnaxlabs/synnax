@@ -611,19 +611,27 @@ describe("Writer", () => {
         timeOf?: channel.Key | channel.Name;
       }
 
-      const channels = ["a", "b", "source"].map((name, i) =>
-        channel.payloadZ.parse({
+      // "3" is the text of the key of "source". "1048580" is the key of "keyed", and
+      // "1048581" is the key of no channel.
+      const channels = [
+        ...["a", "b", "source", "3", "2024", "1048580", "1048581"].map((name, i) => ({
           key: i + 1,
           name,
-          dataType: DataType.FLOAT64,
-          index: 9,
-        }),
+        })),
+        { key: 1048580, name: "keyed" },
+        { key: 1048590, name: "1048590" },
+        { key: 1048600, name: "only_key" },
+        { key: 1048610, name: "0" },
+      ].map((ch) =>
+        channel.payloadZ.parse({ ...ch, dataType: DataType.FLOAT64, index: 9 }),
       );
 
       // A client over a transport that keeps what each writer sends. It replies to each
       // command that is not a write, as the Core does.
       const createRecorder = () => {
         const sent: Array<Record<string, any>> = [];
+        // The names of each request for the channels in no group.
+        const topLevel: string[][] = [];
         const openStream = () => {
           let pending = 0;
           return {
@@ -655,8 +663,12 @@ describe("Writer", () => {
               if (ch == null) throw new NotFoundError(`no channel ${lookup}`);
               return ch;
             }),
+          retrieveTopLevel: async (names) => {
+            topLevel.push(names);
+            return channels.filter(({ name }) => names.includes(name));
+          },
         });
-        return { recorder, sent };
+        return { recorder, sent, topLevel };
       };
 
       it.each<[string, TimeOptions, object]>([
@@ -673,12 +685,82 @@ describe("Writer", () => {
         ],
         ["a source name", { timeOf: "source" }, { arrivalTimed: false, timeOf: 3 }],
         ["a source key", { timeOf: 3 }, { arrivalTimed: false, timeOf: 3 }],
+        [
+          "a source name of digits",
+          { timeOf: "3" },
+          { arrivalTimed: false, timeOf: 4 },
+        ],
       ])("should open with %s", async (_, options, expected) => {
         const { recorder, sent } = createRecorder();
         await recorder.openWriter({ channels: ["a", "b"], ...options });
         const { keys, timeGroups, arrivalTimed, timeOf } = sent[0].config;
         expect(keys).toEqual([1, 2]);
         expect({ timeGroups, arrivalTimed, timeOf }).toEqual(expected);
+      });
+
+      it("should read digits as a name when it sets the authority of one channel", async () => {
+        const { recorder, sent } = createRecorder();
+        const writer = await recorder.openWriter({ channels: ["source", "3"] });
+        await writer.setAuthority("3", 200);
+        expect(sent[1].config).toEqual({ keys: [4], authorities: [200] });
+      });
+
+      it("should reach a key by a map or a number when a name holds its digits", async () => {
+        const { recorder, sent } = createRecorder();
+        const writer = await recorder.openWriter({ channels: [6, 1048580] });
+        await writer.setAuthority(
+          new Map([
+            [1048580, 200],
+            [6, 100],
+          ]),
+        );
+        expect(sent[1].config).toEqual({ keys: [1048580, 6], authorities: [200, 100] });
+        await writer.write(1048580, [1]);
+        expect(sent[2].frame.keys).toEqual([1048580]);
+        await expect(writer.setAuthority({ 1048580: 200 })).rejects.toThrow(
+          "1048580 is the name of channel 6",
+        );
+        expect(sent).toHaveLength(3);
+      });
+
+      it("should read a property of digits below every key as a name in a one-shot write", async () => {
+        const { recorder, sent, topLevel } = createRecorder();
+        await recorder.write(0, { "2024": [1] });
+        expect(sent[0].config.keys).toEqual([5]);
+        expect(topLevel).toEqual([]);
+      });
+
+      it("should not write a property of 0 to a channel with the name 0", async () => {
+        const { recorder, sent } = createRecorder();
+        await expect(recorder.write(0, { 0: [1] })).rejects.toThrow("no channel 0");
+        expect(sent).toHaveLength(0);
+      });
+
+      it.each([
+        ["the key of another channel", "1048580", 6],
+        ["the key of no channel", "1048581", 7],
+      ])(
+        "should refuse a one-shot write of a property that is a name and %s",
+        async (_, label, key) => {
+          const { recorder, sent } = createRecorder();
+          await expect(recorder.write(0, { [label]: [1] })).rejects.toThrow(
+            `${label} is the name of channel ${key}, and a record reads it as the key ${label}`,
+          );
+          expect(sent).toHaveLength(0);
+        },
+      );
+
+      it("should write one shot to a key, or to a name of digits in a list", async () => {
+        const { recorder, sent, topLevel } = createRecorder();
+        await recorder.write(0, [1048580], [[1]]);
+        await recorder.write(0, ["1048580"], [[1]]);
+        await recorder.write(0, { a: [1], 3: [1] });
+        expect(topLevel).toEqual([]);
+        await recorder.write(0, { 1048590: [1], 1048600: [1], 3: [1] });
+        expect(topLevel).toEqual([["1048590", "1048600"]]);
+        expect(
+          sent.filter(({ config }) => config != null).map(({ config }) => config.keys),
+        ).toEqual([[1048580], [6], [4, 1], [4, 1048590, 1048600]]);
       });
 
       it("should send the time of each group under the clock that the Core gave it", async () => {
