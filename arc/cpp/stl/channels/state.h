@@ -111,6 +111,8 @@ class State {
         /// @brief the stamps of the arrival of data when it has no clock and no group
         /// time, made on the first ask, else null.
         Series arrival;
+        /// @brief the stamp of the cycle that ingested data, once that cycle ends.
+        std::optional<x::telem::Timestamp> arrived;
     };
 
     /// @brief where the stamps of a buffered series are: the index of the stamp of its
@@ -191,8 +193,9 @@ class State {
 
     /// @brief returns the stamps of b, a buffered series: the time series of its clock
     /// that holds its alignments, else the time that its writer gave its group, else
-    /// the stamps of its arrival, made with reserve on the first ask. A time series of
-    /// the clock with the alignments of b comes first, so that a result that holds
+    /// the stamps of its arrival, made on the first ask: with reserve in the cycle that
+    /// ingested b, or else so that the last is the stamp of that cycle. A time series
+    /// of the clock with the alignments of b comes first, so that a result that holds
     /// fewer samples than its input, such as an average, takes its own time.
     Stamps find_stamps(Buffered &b, const ReserveStamps &reserve);
 
@@ -206,8 +209,9 @@ class State {
 
     /// @brief drops each buffered series but the newest of its channel and those that
     /// time the newest series of another channel. It drops a clock that the program
-    /// does not name once it times no such series.
-    void clear_reads();
+    /// does not name once it times no such series. now is the stamp of the cycle, which
+    /// each series it keeps takes as its arrival when it has none.
+    void clear_reads(x::telem::Timestamp now);
 
     /// @brief the number of a group that no key is in.
     static constexpr auto NO_GROUP = std::numeric_limits<size_t>::max();

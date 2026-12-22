@@ -112,6 +112,10 @@ type buffer struct {
 	arrival []telem.Series
 	// ingested counts every series ingested for the channel.
 	ingested uint64
+	// arrived is the stamp of the cycle that ingested the series before number
+	// arrivedTo, for a read of its arrival stamps in a later cycle.
+	arrived   telem.TimeStamp
+	arrivedTo uint64
 }
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
@@ -176,6 +180,8 @@ type ProgramState struct {
 	dataTypes map[uint32]telem.DataType
 	// reserved is the last timestamp that the clock of this cycle gave to a node.
 	reserved telem.TimeStamp
+	// arrivals holds the buffer of each series with no clock that this cycle ingested.
+	arrivals []*buffer
 	// reserve takes timestamps from the clock of the cycle for the arrival stamps that
 	// a function body reads.
 	reserve func(n int) telem.TimeStamp
@@ -247,11 +253,15 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b = &buffer{}
 			ps.reads[key] = b
 		}
-		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
+		ser := fr.RawSeriesAt(rawI)
+		b.MultiSeries = b.Append(ser)
 		if b.arrival != nil {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
+		if ser.Clock == 0 {
+			ps.arrivals = append(ps.arrivals, b)
+		}
 	}
 }
 
@@ -294,8 +304,9 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 }
 
 // arrivalStamps returns the arrival stamps of the series at index i of b, which has no
-// clock. The first ask takes them from reserve, and later asks get the same stamps
-// until the state drops the series.
+// clock. The first ask makes them, and later asks get the same stamps until the state
+// drops the series. In the cycle that ingested the series they come from reserve. In a
+// later cycle, the last one is the stamp of the cycle that ingested it.
 func (ps *ProgramState) arrivalStamps(
 	b *buffer,
 	i int,
@@ -312,10 +323,26 @@ func (ps *ProgramState) arrivalStamps(
 	if n == 0 {
 		return telem.Series{}
 	}
-	stamps := telem.Arrange(reserve(n), n, 1*telem.NanosecondTS)
+	var first telem.TimeStamp
+	if b.arrivedTo == b.first()+uint64(i)+1 {
+		first = b.arrived - telem.TimeStamp(n-1)
+	} else {
+		first = reserve(n)
+	}
+	stamps := telem.Arrange(first, n, 1*telem.NanosecondTS)
 	stamps.Alignment = ser.Alignment
 	b.arrival[i] = stamps
 	return stamps
+}
+
+// stampArrivals keeps now, the stamp of the cycle, for the newest series of each
+// channel that got one with no clock this cycle.
+func (ps *ProgramState) stampArrivals(now telem.TimeStamp) {
+	for _, b := range ps.arrivals {
+		b.arrived, b.arrivedTo = now, b.ingested
+	}
+	clear(ps.arrivals)
+	ps.arrivals = ps.arrivals[:0]
 }
 
 // timesOf returns the timestamps of ser, whose alignment bounds are ab, from the series
@@ -381,6 +408,7 @@ func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
 ) (telem.Frame[uint32], telem.TimeStamp, bool) {
+	ps.stampArrivals(now)
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}

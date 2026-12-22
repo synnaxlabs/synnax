@@ -456,9 +456,11 @@ State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
         return {.series = b.time.get()};
     }
     if (b.arrival == nullptr) {
-        if (!reserve) return {};
+        if (!b.arrived.has_value() && !reserve) return {};
         const auto n = data.size();
-        const auto first = reserve(n);
+        const auto first = b.arrived.has_value()
+                             ? *b.arrived - (static_cast<int64_t>(n) - 1)
+                             : reserve(n);
         b.arrival = x::mem::make_local_shared<x::telem::Series>(
             x::telem::TIMESTAMP_T,
             n
@@ -749,7 +751,7 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
     return false;
 }
 
-void State::clear_reads() {
+void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
     for (const auto &[key, buf]: this->reads) {
         if (buf.series.empty()) continue;
@@ -763,7 +765,9 @@ void State::clear_reads() {
     });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
-        if (series.size() <= 1) continue;
+        if (series.empty()) continue;
+        if (!series.back().arrived.has_value()) series.back().arrived = now;
+        if (series.size() == 1) continue;
         size_t kept = 0;
         for (size_t i = 0; i < series.size(); i++) {
             if (i + 1 < series.size() && !this->times_kept(key, series[i].data))
@@ -777,7 +781,7 @@ void State::clear_reads() {
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    this->clear_reads();
+    this->clear_reads(now);
     this->stamp_named();
     const auto highest = this->stamp_indexes(now);
     for (const auto key: this->active_write_keys)

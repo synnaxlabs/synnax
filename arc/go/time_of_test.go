@@ -112,6 +112,63 @@ var _ = Describe("time.of", func() {
 			To(Equal(read))
 	})
 
+	It("Should give a body that a timer starts the stamp of the arrival", func(
+		ctx SpecContext,
+	) {
+		h := newRuntimeHarness(ctx, `
+		import time
+		func stamp() i64 ns {
+			return time.of(virtual)
+		}
+		time.interval{period=100ms} -> stamp() -> stamp_out`, syms, digests...)
+		defer h.Close(ctx)
+		h.Tick(ctx, telem.Millisecond)
+		h.channelState.ClearReads()
+		out, _ := h.Flush()
+		Expect(lastI64(out, 300)).To(BeZero())
+
+		h.Step(ctx, 400, telem.NewSeriesV[float32](1, 2))
+		arrival := h.cycleNow
+		_, changed := h.Flush()
+		Expect(changed).To(BeFalse())
+
+		for _, elapsed := range []telem.TimeSpan{101, 201} {
+			h.Tick(ctx, elapsed*telem.Millisecond)
+			h.channelState.ClearReads()
+			out, _ = h.Flush()
+			Expect(h.cycleNow).To(BeNumerically(">", arrival))
+			Expect(lastI64(out, 300)).To(Equal(int64(arrival)))
+		}
+	})
+
+	It("Should give a stage that starts later the stamp of the arrival", func(
+		ctx SpecContext,
+	) {
+		h := newRuntimeHarness(ctx, `
+		import time
+		func stamp() i64 ns {
+			return time.of(virtual)
+		}
+		sequence main() {
+			stage check {
+				time.interval{period=1ms} -> stamp() -> stamp_out
+			}
+		}
+		trig => main()`, syms, digests...)
+		defer h.Close(ctx)
+		h.Step(ctx, 400, telem.NewSeriesV[float32](1))
+		arrival := h.cycleNow
+		_, changed := h.Flush()
+		Expect(changed).To(BeFalse())
+
+		h.Step(ctx, 100, telem.NewSeriesV[uint8](1))
+		h.Flush()
+		h.Tick(ctx, 10*telem.Millisecond)
+		h.channelState.ClearReads()
+		out, _ := h.Flush()
+		Expect(lastI64(out, 300)).To(Equal(int64(arrival)))
+	})
+
 	It("Should emit the stamps of each new series as a flow source", func(
 		ctx SpecContext,
 	) {
