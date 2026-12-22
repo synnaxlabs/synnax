@@ -25,6 +25,8 @@ type transform struct {
 	calculators      calculator.Group
 	// opened closes on the source streamer's open ack, the first response.
 	opened chan struct{}
+	// start closes when the calculators can run.
+	start <-chan struct{}
 }
 
 var _ confluence.Segment[framer.StreamerResponse, framer.WriterRequest] = (*transform)(
@@ -32,9 +34,6 @@ var _ confluence.Segment[framer.StreamerResponse, framer.WriterRequest] = (*tran
 )
 
 func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
-	opts = append(opts, confluence.DeferErr(func() error {
-		return g.calculators.Close(sCtx)
-	}))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(g.Out)
 	sCtx.Go(func(ctx context.Context) error {
@@ -49,6 +48,11 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 				if g.opened != nil {
 					close(g.opened)
 					g.opened = nil
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-g.start:
+					}
 					continue
 				}
 				output, changed := g.calculators.Next(ctx, req.Frame, g.report)
