@@ -4516,8 +4516,8 @@ var _ = Describe("Task", func() {
 						key: key, typ: typ, cfg: map[string]any{"channel": ch.Key()},
 					}
 				}
-				edge := func(source, target string) ir.Edge {
-					return ir.Edge{
+				edge := func(source, target string) graph.Edge {
+					return graph.Edge{
 						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
 						Target: ir.Handle{Node: target, Param: ir.DefaultInputParam},
 					}
