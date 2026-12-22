@@ -178,17 +178,18 @@ const MIN_INLINE_SIZE = 40;
 
 // useInlineResize returns Grid resize props that change a symbol's inline size by the
 // change in dragged width, so parts outside the inline size keep their own width.
+// measure returns the inline size that the symbol draws, when its content can widen it.
 export const useInlineResize = (
   inlineSize: number,
   onChange: (inlineSize: number) => void,
-  drawnWidth = inlineSize,
+  measure?: () => number,
 ): Pick<GridProps, "resizeHandles" | "onResizeStart" | "onResize" | "resizeValue"> => {
   const start = useRef({ width: 0, inlineSize });
   return {
     resizeHandles: INLINE_RESIZE_HANDLES,
     resizeValue: { label: "Width", value: inlineSize },
     onResizeStart: ({ width }) => {
-      start.current = { width, inlineSize: drawnWidth };
+      start.current = { width, inlineSize: measure?.() ?? inlineSize };
     },
     onResize: ({ width }) =>
       onChange(

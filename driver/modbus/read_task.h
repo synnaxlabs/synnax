@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/synnax.h"
 
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -42,8 +43,9 @@ struct Reader {
         size_t &offset
     ) = 0;
 
-    /// @brief return the list of Synnax channels that this reader is responsible for.
-    [[nodiscard]] virtual std::vector<synnax::channel::Channel> sy_channels() const = 0;
+    /// @returns the channels of the reader, in the order that read fills the frame.
+    /// They live as long as the reader.
+    [[nodiscard]] virtual std::vector<const channel::Input *> inputs() const = 0;
 };
 
 /// @brief base reader class for all reader types.
@@ -56,11 +58,11 @@ struct BaseReader : Reader {
         channel::sort_by_address(this->channels);
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const override {
-        std::vector<synnax::channel::Channel> result;
-        result.reserve(channels.size());
-        for (const auto &channel: channels)
-            result.push_back(channel.ch);
+    [[nodiscard]] std::vector<const channel::Input *> inputs() const override {
+        std::vector<const channel::Input *> result;
+        result.reserve(this->channels.size());
+        for (const auto &channel: this->channels)
+            result.push_back(&channel);
         return result;
     }
 
@@ -203,9 +205,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     size_t data_channel_count{0};
     /// @brief the key of the device to read from.
     std::string device_key;
-    /// @brief the indexes of all data channels in the task.
-    /// Dynamically populated by querying the Core.
-    std::set<synnax::channel::Key> indexes;
     /// @brief the list of readers to use for reading data from the device.
     std::vector<std::unique_ptr<Reader>> readers;
     /// @brief the properties of the device. Dynamically populated at configure.
@@ -217,7 +216,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         BaseReadTaskConfig(std::move(other)),
         data_channel_count(other.data_channel_count),
         device_key(std::move(other.device_key)),
-        indexes(std::move(other.indexes)),
         readers(std::move(other.readers)),
         props(std::move(other.props)),
         samples_per_chan(other.samples_per_chan) {}
@@ -343,10 +341,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
-        for (const auto &ch: synnax_channels) {
+        for (const auto &ch: synnax_channels)
             by_key.emplace(ch.key, ch);
-            if (ch.index != 0) this->indexes.insert(ch.index);
-        }
         for (auto &[ch, key]: bindings)
             if (const auto &dt = by_key.at(key).data_type;
                 !channel::is_register_type(dt))
@@ -412,29 +408,32 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return {std::move(cfg), parser.error()};
     }
 
-    /// @brief all synnax channels that the task will write to, excluding indexes.
-    [[nodiscard]] std::vector<synnax::channel::Channel> data_channels() const {
-        std::vector<synnax::channel::Channel> result;
+    /// @returns the channels of the task, in the order that a read fills the frame.
+    [[nodiscard]] std::vector<const channel::Input *> inputs() const {
+        std::vector<const channel::Input *> result;
         result.reserve(this->data_channel_count);
         for (const auto &op: this->readers)
-            for (const auto &ch: op->sy_channels())
-                result.push_back(ch);
+            for (const auto *in: op->inputs())
+                result.push_back(in);
         return result;
     }
 
-    /// @brief configuration for opening a synnax writer for the task.
+    /// @brief all synnax channels that the task will write to.
+    [[nodiscard]] std::vector<synnax::channel::Channel> data_channels() const {
+        std::vector<synnax::channel::Channel> result;
+        result.reserve(this->data_channel_count);
+        for (const auto *in: this->inputs())
+            result.push_back(in->ch);
+        return result;
+    }
+
+    /// @brief configuration for opening a synnax writer for the task. One read times
+    /// every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys;
-        const auto data_channels = this->data_channels();
-        keys.reserve(data_channels.size() + this->indexes.size());
-        for (const auto &ch: data_channels)
-            keys.push_back(ch.key);
-        for (const auto &idx: this->indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
+        return common::one_group_writer_config(
+            this->data_channels(),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 };
 
@@ -448,13 +447,22 @@ class ReadTaskSource final : public common::Source {
     std::shared_ptr<device::Device> dev;
     /// @brief the sample clock to regulate the read rate.
     common::SoftwareTimedSampleClock sample_clock;
+    /// @brief the channels of the task, in the order that a read fills the frame.
+    const std::vector<const channel::Input *> inputs;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
 
 public:
     explicit ReadTaskSource(
         const std::shared_ptr<device::Manager> &devs,
         ReadTaskConfig cfg
     ):
-        config(std::move(cfg)), devs(devs), sample_clock(this->config.sample_rate) {}
+        config(std::move(cfg)),
+        devs(devs),
+        sample_clock(this->config.sample_rate),
+        inputs(this->config.inputs()),
+        groups(this->config.writer_config().time_groups.size()) {}
 
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         auto [d, err] = this->devs->acquire(
@@ -478,18 +486,13 @@ public:
     common::ReadResult
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
-        const auto n_channels = this->config.data_channel_count;
         const auto n_samples = this->config.samples_per_chan;
-        auto total_channel_count = n_channels + this->config.indexes.size();
-        if (fr.size() != total_channel_count) {
-            fr.reserve(total_channel_count);
-            for (const auto &ch: this->config.data_channels())
-                fr.emplace(ch.key, x::telem::Series(ch.data_type, n_samples));
-            for (const auto &idx: this->config.indexes)
-                fr.emplace(idx, x::telem::Series(x::telem::TIMESTAMP_T, n_samples));
-        }
+        common::initialize_frame(fr, this->inputs, this->groups, n_samples);
         for (auto &ser: *fr.series)
             ser.clear();
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.clear();
         for (size_t i = 0; i < n_samples; ++i) {
             size_t offset = 0;
             const auto start = this->sample_clock.wait(breaker);
@@ -501,8 +504,9 @@ public:
                     return res;
                 }
             const auto end = this->sample_clock.end();
-            for (size_t j = offset; j < this->config.indexes.size() + offset; ++j)
-                fr.series->at(j).write(x::telem::Timestamp(end - (end - start) / 2));
+            if (fr.times != nullptr)
+                for (auto &t: *fr.times)
+                    t.series.write(x::telem::Timestamp(end - (end - start) / 2));
         }
         return res;
     }

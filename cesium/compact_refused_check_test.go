@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -77,7 +78,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					ctx,
 					"",
 					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
+					heldIdentity(fs),
 					cesium.WithClock(fake),
 					cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
 				))
@@ -87,15 +88,14 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			}
 			db := open(fs)
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
+			types := testutil.Types(
+				testutil.Channel{
 					Key: idx, IsIndex: true, DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key: data, Index: idx, DataType: telem.Int64T,
 				},
-			)).To(Succeed())
+			)
 			write := func(first int, values []int64) {
 				GinkgoHelper()
 				stamps := make([]telem.TimeStamp, len(values))
@@ -109,6 +109,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 						Clock:    idx,
 						Channels: keys,
 						Start:    stamp(first),
+						Types:    types,
 					},
 				))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -125,6 +126,19 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			// The second write seals the segment of the first.
 			write(0, values)
 			write(1<<22, []int64{-1})
+			// The compactor first encodes the sealed clock, a second of the clock for
+			// each MiB it reads. The delete waits until the encode replaces the file of
+			// the clock, so that the Replace the log refuses is the one of data.
+			sealed := ""
+			for _, e := range MustSucceed(mem.List("1")) {
+				if sealed == "" && strings.HasSuffix(e.Name(), ".seg") {
+					sealed = "1/" + e.Name()
+				}
+			}
+			Eventually(func() bool {
+				fake.Advance(time.Second)
+				return MustSucceed(mem.Exists(sealed))
+			}).Should(BeFalse())
 			// The switch timer is the one timer before the delete. The delete leaves
 			// the
 			// segment above the dead share, and its rewrite takes three jobs of 1 MiB,
@@ -133,6 +147,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				stamp(0).Range(stamp(1<<17)),
 			)).To(Succeed())
 			Eventually(fake.Pending).Should(Equal(2))

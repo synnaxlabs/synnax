@@ -10,8 +10,8 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An operator starts a sequence with a button on a schematic. The button writes `1` to a
-channel, and the sequence starts when the channel gets the value. A state indicator on
-the same schematic shows which stage runs.
+channel, and the sequence starts when the channel gets the value. A readout on the same
+schematic shows which stage runs.
 
 Before you start, you need:
 
@@ -37,7 +37,7 @@ Before you start, you need:
 ## Add a start button
 
 1. Turn on editing for the schematic, and add a **Button** symbol.
-2. In the **Style** tab of the symbol, set **Label** to `Start`.
+2. In the **Label** tab of the symbol, set **Name** to `Start`.
 3. In the **Control** tab, under **Command**, set **Channel** to `start_cmd`. Leave
    **Mode** at **Fire**, which writes `1` each time you click.
 
@@ -86,11 +86,11 @@ If your sequence has an abort stage, write a number for it too, such as
 
 ## Show the stage on the schematic
 
-1. Add a **State indicator** symbol to the schematic.
-2. In the **Telemetry** tab, under **State**, set **Channel** to `press_stage`. Under
+1. Add a **Readout** symbol to the schematic.
+2. In the **Telemetry** tab, under **Source**, set **Channel** to `press_stage`. Under
    **Staleness**, set **Timeout** to a value longer than your longest stage, such as
-   `60` seconds. The indicator changes the color of its label when no new value arrives
-   for that time.
+   `60` seconds. The readout shows a clock indicator when no new value arrives for that
+   time.
 3. Under **Enumeration**, click **New enumeration**. Add an entry for each stage, with a
    name and a value, then click **Create**:
 
@@ -101,15 +101,15 @@ If your sequence has an abort stage, write a number for it too, such as
    | Holding      | 2     |
    | Venting      | 3     |
 
-The indicator shows the name of the entry whose value equals the channel value. It shows
-**Unknown** for a value with no entry.
+The readout shows the name of the entry whose value equals the channel value. It shows
+the number for a value with no entry.
 
 <Divider.Divider x />
 
 ## Start the test
 
 Turn off editing, then click **Start** on the schematic. The schematic takes control,
-then writes to `start_cmd`. The indicator shows **Pressurizing**, and the press valve
+then writes to `start_cmd`. The readout shows **Pressurizing**, and the press valve
 opens.
 
 <Video
@@ -119,9 +119,9 @@ opens.
 
 The schematic writes at authority 1 by default, and the automation at 255, so the
 automation keeps control of the valves. If you give the automation a lower authority
-than the schematic, a click on the button also takes control of the valves. The
-indicator then shows **Pressurizing**, but Synnax drops the commands from the sequence,
-and the valves do not move. See [control authority](/reference/control/authority).
+than the schematic, a click on the button also takes control of the valves. The readout
+then shows **Pressurizing**, but Synnax drops the commands from the sequence, and the
+valves do not move. See [control authority](/reference/control/authority).
 
 To add an abort button, repeat these steps with an `abort_cmd` channel. See
 [write a test sequence](/reference/control/arc/test-sequences).

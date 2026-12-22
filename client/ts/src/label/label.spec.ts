@@ -227,7 +227,9 @@ describe("Label", () => {
         color: { type: "fixed", value: "#E774D0" },
       });
       await client.labels.delete(v.key);
-      await expect(async () => await client.labels.retrieve(v.key)).rejects.toThrow();
+      await expect(async () => await client.labels.retrieve(v.key)).rejects.toThrow(
+        new NotFoundError(`label with key ${v.key} not found`),
+      );
     });
   });
 

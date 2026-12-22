@@ -115,8 +115,6 @@ export const Rule = ({
     },
   });
 
-  const ref = useRef<HTMLDivElement>(null);
-
   const topStyle = { top: `calc(${drag ?? pixelPosition}px - 0.5rem)` };
 
   const borderColor = color.cssString(colorVal);
@@ -133,9 +131,10 @@ export const Rule = ({
 
   const textColor = color.pickByContrast(colorVal, "black", "white");
   const draggable = onPositionChange != null;
+  const shownPosition = (value ?? propsPosition).toFixed(2);
 
   const content = (
-    <div ref={ref} className={CSS.B("rule")} style={topStyle}>
+    <div className={CSS.B("rule")} style={topStyle}>
       <div
         className={CSS.cls(
           CSS.BE("rule", "drag-handle"),
@@ -164,14 +163,17 @@ export const Rule = ({
         <Divider.Divider y style={colorStyles.divider} />
         <Flex.Box x align="center" className={CSS.BE("rule", "value")}>
           <Text.MaybeEditable
-            value={(value ?? propsPosition).toFixed(2)}
+            value={shownPosition}
             onChange={
               onPositionChange == null
                 ? undefined
                 : (v) => {
                     const num = Number(v);
-                    if (!isFinite(num)) return;
+                    if (!isFinite(num)) return false;
                     onPositionChange(num);
+                    // A text that formats to the shown value would stay on screen,
+                    // as the value it waits for never changes.
+                    return num.toFixed(2) !== shownPosition;
                   }
             }
             level="small"

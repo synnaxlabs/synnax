@@ -47,6 +47,7 @@ type (
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
 	StreamWriter            = writer.StreamWriter
+	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
@@ -109,11 +110,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
-	// PointerLogEnabled is true when the time-series engine is on its pointer log
-	// layout.
-	//
-	// [OPTIONAL] - Defaults to false.
-	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -142,7 +138,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
 	c.Reserved = override.Nil(c.Reserved, other.Reserved)
-	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -169,12 +164,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation:   cfg.Child("writer"),
-		Framer:            cfg.Framer,
-		Channel:           cfg.Channel,
-		DB:                cfg.DB,
-		Reserved:          cfg.Reserved,
-		PointerLogEnabled: cfg.PointerLogEnabled,
+		Instrumentation: cfg.Child("writer"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		DB:              cfg.DB,
+		Reserved:        cfg.Reserved,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -191,6 +185,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
+		DB:              cfg.DB,
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,
@@ -225,6 +220,15 @@ func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
 	return s.writer.NewStream(ctx, cfg)
+}
+
+// NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
+// the clock that storage picked for each stored channel in cfg.Keys with no index
+// channel.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context, cfg WriterConfig,
+) (StreamWriter, PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg

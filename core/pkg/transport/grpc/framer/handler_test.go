@@ -321,6 +321,61 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 		})
 
+		It("Should translate the time fields of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:         keys.Uint32(),
+						AutoIndex:    true,
+						ArrivalTimed: true,
+						TimeOf:       7,
+						TimeGroups: []*grpcframer.TimeGroup{
+							{Keys: []uint32{3, 4}},
+							{Keys: []uint32{5}},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.AutoIndex).To(BeTrue())
+			Expect(open.Config.ArrivalTimed).To(BeTrue())
+			Expect(open.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(open.Config.TimeGroups).To(Equal(
+				[]channel.Keys{{3, 4}, {5}},
+			))
+		})
+
+		It("Should translate the data types of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:      keys.Uint32(),
+						DataTypes: map[uint32]string{uint32(keys[0]): "float32"},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{keys[0]: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should send the command, end, and authorization of a response",
 			func(ctx SpecContext, authorized bool) {
@@ -343,6 +398,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("authorized", true),
 			Entry("unauthorized", false),
 		)
+
+		It("Should send the clocks of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandOpen,
+				Clocks:  channel.Keys{3, 7},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
 	})
 
 	Describe("Iterator", func() {

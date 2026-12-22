@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -53,6 +54,10 @@ func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation
 // entry in fs synced. When a write or the sync fails, it removes the file, so a full
 // disk keeps no part of it.
 func Prepare(fs xfs.FS, generation uint64, size int64) error {
+	return errors.Wrap(prepare(fs, generation, size), "log create failed")
+}
+
+func prepare(fs xfs.FS, generation uint64, size int64) error {
 	name := Name(generation)
 	f, err := fs.Open(name, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
@@ -88,9 +93,10 @@ type Config struct {
 	// [REQUIRED]
 	FS xfs.FS
 	// Executor runs each step of the log owner: one batch of entries, or a mark. It
-	// must run every function it gets.
+	// must run every function it gets. When it is nil, the owner runs each step on its
+	// own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
@@ -187,7 +193,6 @@ func (c Config) withDefaults() Config {
 func (c Config) validate() error {
 	v := validate.New()
 	v.NotNil("fs", c.FS)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
 	v.NotNil("on_refused", c.OnRefused)
 	v.NotNil("prepare", c.Prepare)
@@ -222,7 +227,6 @@ type Log struct {
 	size int64
 	gen  uint64
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		queue   []pending
@@ -240,6 +244,9 @@ type Log struct {
 		switchAsked bool
 		// sealRefused is true once the log refused an entry that holds a Seal.
 		sealRefused bool
+		// held is true while the queue holds entries that wait for the file of the
+		// next log.
+		held bool
 	}
 	// The fields below belong to the steps of the owner.
 	step    func()
@@ -252,6 +259,11 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// idleAtAck is true when no entry was queued as write acked its last frame or
+	// refused its last entry. An appender that appends again on its answer then still
+	// gets the idle mark, so the layout of the log does not depend on which goroutine
+	// runs first.
+	idleAtAck bool
 	// written is true once a frame with entries went to the live log.
 	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
@@ -315,7 +327,6 @@ func newLog(cfg Config) (*Log, error) {
 		cfg:     cfg,
 		gen:     cfg.Generation,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
@@ -422,13 +433,13 @@ func (l *Log) refuse(p pending, err error) {
 // refused reports records, which the log refuses with err, to OnRefused, and notes a
 // refused Seal for the last mark.
 func (l *Log) refused(records []Record, err error) {
-	for _, r := range records {
-		if _, ok := r.(*Seal); ok {
-			l.mu.Lock()
-			l.mu.sealRefused = true
-			l.mu.Unlock()
-			break
-		}
+	if slices.ContainsFunc(records, func(r Record) bool {
+		_, ok := r.(*Seal)
+		return ok
+	}) {
+		l.mu.Lock()
+		l.mu.sealRefused = true
+		l.mu.Unlock()
 	}
 	l.cfg.OnRefused(records, err)
 }
@@ -469,8 +480,8 @@ func (l *Log) signal() {
 	}
 }
 
-// Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued. Once ctx is done, it goes on until
+// Run asks for the file of the next log, then runs one step of the owner each time
+// entries are queued. Once ctx is done, it goes on until
 // After closes, then refuses new entries, writes the queued ones and a last mark, and
 // closes the file. The mark is clean unless the log refused an entry that holds a Seal:
 // the caller then holds that Seal in memory, so the next start's Restart must seal the
@@ -478,7 +489,6 @@ func (l *Log) signal() {
 // close of the file. A failed sync fails the log, whose queued and later entries fail
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
-	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
 	var after <-chan struct{}
 	done := ctx.Done()
@@ -493,15 +503,16 @@ func (l *Log) Run(ctx context.Context) error {
 			l.mu.Unlock()
 		case <-l.wake:
 		}
-		l.cfg.Executor(l.step)
+		if l.cfg.Executor == nil {
+			l.step()
+		} else {
+			l.cfg.Executor(l.step)
+		}
 		if closing := <-l.stepped; closing {
 			return errors.Join(l.failure(), l.file.Close())
 		}
 	}
 }
-
-// Done returns a channel that closes once Run returns.
-func (l *Log) Done() <-chan struct{} { return l.exit }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark.
@@ -512,7 +523,7 @@ func (l *Log) run() {
 		l.mark(l.clean())
 	} else {
 		l.switchIfAsked()
-		if l.markDue && l.idle() {
+		if l.markDue && l.markable() {
 			l.mark(false)
 		}
 	}
@@ -540,13 +551,28 @@ func (l *Log) idle() bool {
 	return len(l.mu.queue) == 0 && !l.mu.closing
 }
 
+// markable reports whether the step may write the idle mark: the log was idle as it
+// acked its last frame or refused its last entry, holds no entry for the next log, and
+// is not closing.
+func (l *Log) markable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.idleAtAck && !l.mu.held && !l.mu.closing
+}
+
 // write writes queue as frames of at most MaxFrame bytes, one sync each, and acks each
-// entry after the sync of its frame.
+// entry after the sync of its frame. When an entry does not fit while the file of the
+// next log is not ready and no Prepare of it failed, write puts that entry and each
+// later one back at the head of the queue, unanswered, for the step after Prepared.
 func (l *Log) write(queue []pending) {
 	var (
 		batch  []pending
 		failed error
 	)
+	l.mu.Lock()
+	l.mu.held = false
+	closing := l.mu.closing
+	l.mu.Unlock()
 	l.buf = l.buf[:0]
 	start := l.nextStart()
 	flush := func() {
@@ -563,6 +589,7 @@ func (l *Log) write(queue []pending) {
 			for i, p := range batch {
 				l.cfg.OnDurable(l.frame.Sequence+uint64(i), p.records)
 			}
+			l.idleAtAck = l.idle()
 			for i, p := range batch {
 				p.done <- result{sequence: l.frame.Sequence + uint64(i)}
 			}
@@ -571,7 +598,7 @@ func (l *Log) write(queue []pending) {
 		batch, l.buf = batch[:0], l.buf[:0]
 		start = l.nextStart()
 	}
-	for _, p := range queue {
+	for i, p := range queue {
 		if failed != nil {
 			l.refuse(p, failed)
 			continue
@@ -598,6 +625,28 @@ func (l *Log) write(queue []pending) {
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.
 			flush()
+			empty := int64(FrameHeaderSize + len(p.entry))
+			if failed == nil && !closing && (!p.fenced || !l.fencedFull) &&
+				l.inside(p, FramesStart, empty) {
+				l.mu.Lock()
+				held := l.mu.prepareErr == nil
+				if held {
+					l.mu.held = true
+					l.mu.queue = append(queue[i:len(queue):len(queue)], l.mu.queue...)
+				}
+				// A Prepared after the switch above saw no held entries.
+				ready := l.mu.prepared > l.gen
+				l.mu.Unlock()
+				if held {
+					if ready {
+						l.signal()
+					}
+					return
+				}
+			}
+			// A full log writes no frame after the refusal, so only the idle mark
+			// covers the frames before it.
+			l.idleAtAck = l.idle()
 			l.refuseFit(p, err, failed)
 			continue
 		}
@@ -661,7 +710,7 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		return err
+		return errors.Wrap(err, "log append failed")
 	}
 	if err := l.file.Sync(); err != nil {
 		l.fail(errors.Join(ErrSyncFailed, err))
@@ -683,10 +732,14 @@ func (l *Log) writeFrame(start int64) error {
 }
 
 // mark writes and syncs a frame with no entry at the next block boundary, which
-// confirms every frame before it.
+// confirms every frame before it. It writes nothing when a recovery entry took the last
+// block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.seq, PrevCRC: l.prevCRC, Clean: clean}
 	start := (l.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	if start+int64(l.frame.Size()) > l.size {
+		return
+	}
 	if err := l.writeFrame(start); err == nil {
 		l.markDue = false
 	}
@@ -701,14 +754,6 @@ func (l *Log) failure() error {
 // fail fails the log and every queued entry with err, a fault of its storage. The first
 // failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
-	if l.stop(err) && l.cfg.OnFailed != nil {
-		l.cfg.OnFailed(l.failure())
-	}
-}
-
-// stop fails the log and every queued entry with err, and reports whether err is the
-// first failure of the log.
-func (l *Log) stop(err error) bool {
 	l.mu.Lock()
 	first := l.mu.err == nil
 	if first {
@@ -724,5 +769,7 @@ func (l *Log) stop(err error) bool {
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
-	return first
+	if first && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(failed)
+	}
 }

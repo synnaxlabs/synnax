@@ -50,7 +50,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, two writes to one node, a
+// field path, two reads on one node and field, two writes to one node, a
 // binding whose key is not its channel key, two unresolved bindings with one key, and
 // an unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
@@ -81,10 +81,7 @@ func validIPv6Host(endpoint string) bool {
 	return ok && ip != nil && strings.Contains(host, ":")
 }
 
-type readKey struct {
-	node, field string
-	index       channel.Key
-}
+type readKey struct{ node, field string }
 
 func prepareReads(v *validate.Validator, reads []Read) {
 	keys := make(set.Set[readKey], len(reads))
@@ -99,7 +96,7 @@ func prepareReads(v *validate.Validator, reads []Read) {
 			continue
 		}
 		r.Node = node
-		k := readKey{node: node, field: r.Field, index: r.Index}
+		k := readKey{node: node, field: r.Field}
 		v.Ternaryf(path, keys.Contains(k), "duplicates the read of %s", node)
 		keys.Add(k)
 	}
@@ -155,7 +152,7 @@ func prepareUnresolved(v *validate.Validator, s *Server) {
 				v.Exec(func() error { return validate.PathedError(err, path+".node") })
 				continue
 			}
-			k := readKey{node: node, field: b.Field, index: b.Index}
+			k := readKey{node: node, field: b.Field}
 			v.Ternaryf(path, reads.Contains(k), "duplicates the read of %s", b.Node)
 			v.Ternary(
 				path+".channel",
@@ -351,7 +348,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

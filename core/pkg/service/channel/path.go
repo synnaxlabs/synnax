@@ -12,11 +12,9 @@ package channel
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -25,47 +23,20 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// MatchPaths returns a filter for the channels at paths. A path that holds only digits
-// is the key of a channel in any folder. Any other path is the names of the folders
-// from the top, then the name of the channel, joined by '.', in any normal form. A path
-// that no channel is at, or that passes a folder that Retrieve.AllowFolders refuses,
-// matches nothing. Each folder and channel of a path matches as storage holds it, also
-// while a commit is in flight: each segment reads the folder that holds its name, and
-// the filter checks the folder and the name of each channel that it decodes.
-func MatchPaths(paths ...string) Filter {
-	var (
-		keys  []Key
-		named []string
-	)
-	for _, p := range paths {
-		if key, ok := pathKey(p); ok {
-			keys = append(keys, key)
-		} else {
-			named = append(named, p)
-		}
-	}
-	byPath := matchNamedPaths(nil, named...)
-	return func(r Retrieve) gorp.Filter[Key, *Channel] {
-		if len(keys) == 0 {
-			return byPath(r)
-		}
-		byKey := gorp.MatchKeysFunc[Key, *Channel](func(gorp.Context) ([]Key, error) {
-			return keys, nil
-		})
-		if len(named) == 0 {
-			return byKey
-		}
-		return gorp.Or(byKey, byPath(r))
-	}
-}
+// MatchPaths returns a filter for the channels at paths. A path is the names of the
+// folders from the top, then the name of the channel, joined by '.', in any normal
+// form. A path that no channel is at, or that passes a folder that
+// Retrieve.AllowFolders refuses, matches nothing. Each folder and channel of a path
+// matches as storage holds it, also while a commit is in flight: each segment reads the
+// folder that holds its name, and the filter checks the folder and the name of each
+// channel that it decodes.
+func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
-// matchNamedPaths returns a filter for the channels at paths, as MatchPaths matches a
-// path that is not a key. It reads every path as names, also one of digits only. When
-// known is not nil, it holds the key of each folder found on a path, by the path of the
-// folder, so the paths of one folder read the folder once. A folder in known skips its
-// read and its access check, so one map serves only one snapshot and one
-// Retrieve.AllowFolders.
-func matchNamedPaths(known map[string]group.Key, paths ...string) Filter {
+// matchPaths returns the filter of MatchPaths. When known is not nil, it holds the key
+// of each folder found on a path, by the path of the folder, so the paths of one folder
+// read the folder once. A folder in known skips its read and its access check, so one
+// map serves only one snapshot and one Retrieve.AllowFolders.
+func matchPaths(known map[string]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
@@ -114,12 +85,6 @@ func MatchWithin(keys ...group.Key) Filter {
 			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
 		})
 	}
-}
-
-// pathKey returns the key that path names when path holds only digits.
-func pathKey(path string) (Key, bool) {
-	key, err := strconv.ParseUint(path, 10, 32)
-	return Key(key), err == nil
 }
 
 // siblingAt returns the folder of the last segment of path and that segment, as seen by
@@ -240,13 +205,12 @@ func Paths(
 }
 
 // PathRename returns how text that a Core wrote while a bare name read a channel in any
-// folder reads each channel name, read with cfg (channelv1.PathRename). channels holds
-// each channel that snap holds.
+// folder reads each channel name (channelv1.PathRename). channels holds each channel
+// that snap holds.
 func PathRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels []Channel,
-	cfg parser.Config,
 ) (*channelv1.Renames, error) {
 	texts := make(map[Key]channelv1.TextChannel, len(channels))
 	var folded []Channel
@@ -264,21 +228,20 @@ func PathRename(
 	for i, path := range PathTexts(paths) {
 		byKey[folded[i].Key()] = path
 	}
-	return channelv1.PathRename(texts, byKey, cfg), nil
+	return channelv1.PathRename(texts, byKey), nil
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
-// channel in any folder reads each channel name of channels, read with cfg. channels
-// holds each channel that snap holds, in key order. The keys of such a file are another
-// Core's, so they cannot pick between channels of one name. A name that one channel
-// holds reads it, and a rewrite writes its path as PathRename does. A name that several
-// channels hold keeps its text: it binds the top-level channel of the name, or else
-// one of its channels in folders only so that the text analyzes, and gets no path.
+// channel in any folder reads each channel name of channels. channels holds each
+// channel that snap holds, in key order. The keys of such a file are another Core's, so
+// they cannot pick between channels of one name. A name that one channel holds reads
+// it, and a rewrite writes its path as PathRename does. A name that several channels
+// hold keeps its text: it binds the top-level channel of the name, or else one of its
+// channels in folders only so that the text analyzes, and gets no path.
 func ImportRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels []Channel,
-	cfg parser.Config,
 ) (*channelv1.Renames, error) {
 	holders := make(map[string][]Channel)
 	for _, c := range channels {
@@ -304,7 +267,7 @@ func ImportRename(
 	for i, path := range PathTexts(paths) {
 		byKey[folded[i].Key()] = path
 	}
-	return channelv1.PathRename(texts, byKey, cfg), nil
+	return channelv1.PathRename(texts, byKey), nil
 }
 
 // Visible reports whether a subject that allowed accepts can see each folder of p.
@@ -315,12 +278,11 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 }
 
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
-// allowed accepts sees snap, or as anyone sees it when allowed is nil. A path that
-// holds only digits is a key. Any other path is the names of the folders from the top
-// level down and the name of the channel, joined by '.', so a path with no '.' is a
-// channel at the top level. Names compare in NFC. A channel that allowed refuses is
-// missing, and so is a path through a folder that it refuses. A key finds a channel in
-// any folder. The first missing path returns a query.ErrNotFound error that names the
+// allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
+// names of the folders from the top level down and the name of the channel, joined by
+// '.', so a path with no '.' is a channel at the top level. Names compare in NFC. A
+// channel that allowed refuses is missing, and so is a path through a folder that it
+// refuses. The first missing path returns a query.ErrNotFound error that names the
 // paths of the channels of its last name that the subject can see.
 func (s *Service) KeysByPaths(
 	ctx context.Context,
@@ -328,9 +290,7 @@ func (s *Service) KeysByPaths(
 	allowed func(resource.ID) bool,
 	paths []string,
 ) (Keys, error) {
-	if allowed == nil {
-		allowed = func(resource.ID) bool { return true }
-	}
+	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
 		var found []Channel

@@ -2,7 +2,7 @@
 title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
-  writers, auto-commit, writer modes, auto-index, and the rules of writes."
+  writers, auto-commit, writer modes, arrival times, and the rules of writes."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -171,6 +171,15 @@ writer mode sets which of the two the Core does:
   ]}
 />
 
+### The time of a write
+
+In a write, `time` holds the time of the samples, whatever the index channels are named.
+The client sends it to the index channel of each channel in the write. A write that also
+names an index channel keeps the samples given for that index channel.
+
+To write to a channel named `time`, use its key, or name it in the channels that the
+writer opens. A write fails when its `time` is the time of no channel.
+
 ### Write formats
 
 `write` takes the samples in several shapes. When a write holds samples for one channel
@@ -206,6 +215,9 @@ writer.write(["time", "temperature"], [[now], [22.5]])
 # A DataFrame, with one column for each channel. A blank or NaN cell raises a
 # ValueError. To store NaN, use a dictionary.
 writer.write(pd.DataFrame({"time": [now], "temperature": [22.5]}))
+
+# With no time column, a DatetimeIndex is the time. One with no time zone is UTC.
+writer.write(pd.DataFrame({"temperature": [22.5]}, index=pd.to_datetime([now])))
 
 # A frame.
 writer.write(sy.Frame({"time": [now], "temperature": [22.5]}))
@@ -246,9 +258,9 @@ await writer.write(
 ```
 
 An array holds many samples, one for each item. An object that you write to a `json`
-channel is one sample, and so is a `Uint8Array` that you write to a `bytes` channel. To
-write one `json` sample that is an array, wrap it in a list. A `json` value that `at` or
-`latest` returns can be an array, so write it back as `[value]`.
+channel is one sample, and so is a `Uint8Array` that you write to a `bytes` or `video`
+channel. To write one `json` sample that is an array, wrap it in a list. A `json` value
+that `at` or `latest` returns can be an array, so write it back as `[value]`.
 
 In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
 Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the
@@ -460,10 +472,10 @@ const writer = await client.openWriter({
 
 ## Write without timestamps
 
-With <Client.Var py="auto_index" ts="autoIndex" /> on, the Core makes the timestamps.
-Each write that leaves out the index channel gets the time at which the Core receives
-it. The samples in one write are 1 nanosecond apart. When the writer is also open on the
-index channel, a write that includes it uses your timestamps.
+With <Client.Var py="arrival_timed" ts="arrivalTimed" /> on, the Core makes the
+timestamps. Each write gets the time at which the Core receives it. The samples in one
+write are 1 nanosecond apart. A write that includes the index channel fails. To write
+some data with your own timestamps, close this writer and open one without this option.
 
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
@@ -479,7 +491,7 @@ holds many samples taken over time.
 ```python
 with client.open_writer(
     channels=["temperature"],
-    auto_index=True,
+    arrival_timed=True,
 ) as writer:
     writer.write({"temperature": 22.5})
 ```
@@ -493,7 +505,7 @@ With no `start`, the Core uses the current time.
 ```typescript
 await using writer = await client.openWriter({
   channels: ["temperature"],
-  autoIndex: true,
+  arrivalTimed: true,
 });
 await writer.write("temperature", 22.5);
 ```
@@ -556,9 +568,20 @@ read each sample.
   With auto-commit on, how often the Core saves its index of the samples to disk.
 </Field.Item>
 
-<Field.Item name="auto_index" id="python-auto-index" type="bool" default="False">
+<Field.Item name="arrival_timed" id="python-arrival-timed" type="bool" default="False">
   The Core makes the timestamps. See [write without
   timestamps](#write-without-timestamps).
+</Field.Item>
+
+<Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
+  The channels that share their times, as a list of groups. Each data channel is in one
+  group, and a write holds all or none of the channels of a group. Without
+  `time_groups`, the channels of one index channel are a group.
+</Field.Item>
+
+<Field.Item name="time_of" id="python-time-of" type="str | int">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
 </Field.Item>
 
 <Field.Item
@@ -654,9 +677,25 @@ read each sample.
   With auto-commit on, how often the Core saves its index of the samples to disk.
 </Field.Item>
 
-<Field.Item name="autoIndex" id="typescript-auto-index" type="boolean" default="false">
+<Field.Item
+  name="arrivalTimed"
+  id="typescript-arrival-timed"
+  type="boolean"
+  default="false"
+>
   The Core makes the timestamps. See [write without
   timestamps](#write-without-timestamps).
+</Field.Item>
+
+<Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
+  The channels that share their times, as a list of groups. Each data channel is in one
+  group, and a write holds all or none of the channels of a group. Without `timeGroups`,
+  the channels of one index channel are a group.
+</Field.Item>
+
+<Field.Item name="timeOf" id="typescript-time-of" type="string | number">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
 </Field.Item>
 
 <Field.Item
@@ -738,9 +777,10 @@ These writes are not valid:
 Write to an index channel before or together with its data channels.
 
 A writer that is open on `time` and `temperature` must write `time` in each write,
-unless auto-index is on. To write only `temperature`, open a writer on `temperature`
-alone after the timestamps are in `time`, with `start` at the first of those timestamps.
-Use this to calculate a new channel from stored data with the same index.
+unless the Core makes the timestamps. To write only `temperature` after the timestamps
+are in `time`, open a writer on `temperature` with <Client.Var py="time_of" ts="timeOf"
+/> set to `time`. Its samples take the stored timestamps in order. Use this to calculate
+a new channel from stored data with the same index.
 
 ### What the rules mean for your channels
 

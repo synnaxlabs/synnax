@@ -124,6 +124,18 @@ describe("ContactForm", () => {
       expect(fetch).toHaveBeenCalledOnce();
     });
 
+    it("should keep the page when clicked again in flight", async () => {
+      setup(() => new Promise(() => {}));
+      fill();
+      await send();
+      let submitted: Event | undefined;
+      document.querySelector("form")!.addEventListener("submit", (e) => {
+        submitted = e;
+      });
+      await send();
+      expect(submitted?.defaultPrevented).toBe(true);
+    });
+
     it("should thank the visitor after a success", async () => {
       setup();
       fill();

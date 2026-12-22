@@ -44,7 +44,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
@@ -298,47 +297,6 @@ var _ = Describe("NewLSP", func() {
 			DiagnosticMessage,
 			ContainSubstring("lsp_stand.lsp_pt does not exist"),
 		)))
-	})
-
-	It("Should warn at a bare name while a channel of that name is in a folder that "+
-		"Arc cannot read", func(ctx SpecContext) {
-		folder := group.Group{Name: "LSP Stand", Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &folder)
-		})).To(Succeed())
-		for _, g := range []*group.Key{nil, &folder.Key} {
-			ch := channel.Channel{
-				Name:     "lsp_namesake",
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    g,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-		}
-		server := MustSucceed(svc.NewLSP(lspConfig))
-		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
-		client := &MockClient{}
-		server.SetClient(client)
-		OpenArcDocument(
-			server,
-			ctx,
-			"file:///namesake.arc",
-			"func test() {\n\tx := lsp_namesake\n}",
-		)
-		Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
-			HaveField("Severity", protocol.DiagnosticSeverityWarning),
-			WithTransform(DiagnosticMessage, ContainSubstring(
-				`'lsp_namesake' reads the channel that is not in a folder, not `+
-					`"LSP Stand.lsp_namesake"`,
-			)),
-		)))
-
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Rename(ctx, folder.Key, "lsp_stand_b")
-		})).To(Succeed())
-		Eventually(client.Diagnostics).Should(BeEmpty())
 	})
 
 	Context("Read access", func() {
@@ -773,13 +731,12 @@ var _ = Describe("Build", func() {
 		ctx context.Context,
 		a arc.AutomationArc,
 		root *symbol.Symbol,
-		opts ...arclang.Option,
 	) (arclang.Program, error) {
 		src, ok := a.Source.Variant.(arc.TextSource)
 		if !ok {
 			return arclang.Program{}, errors.Newf("source is a %T", a.Source.Variant)
 		}
-		return arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
+		return arclang.CompileText(ctx, src.Text.Materialize(), root)
 	}
 	createAutomation := func(ctx SpecContext, s *arc.Service) arc.Arc {
 		GinkgoHelper()
@@ -821,18 +778,6 @@ var _ = Describe("Build", func() {
 		compiled := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		return MustSucceed(arc.HashProgram(*compiled.Program))
 	}
-	configHash := func(ctx SpecContext, key task.Key) func() string {
-		return func() string {
-			var tsk task.Task
-			if err := taskSvc.NewRetrieve().
-				Where(task.MatchKeys(key)).
-				Entry(&tsk).
-				Exec(ctx, db); err != nil {
-				return ""
-			}
-			return tsk.ConfigHash
-		}
-	}
 	// counting compiles as compileText does and counts in compiles each compile that a
 	// deploy makes. A resync compiles on a context of its own, so it is not counted.
 	counting := func(compiles *atomic.Int32) compileFunc {
@@ -840,12 +785,11 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if ctx.Value(deployMarker{}) != nil {
 				compiles.Add(1)
 			}
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		}
 	}
 	// programOf returns the program hash in the config of the task with key.
@@ -935,14 +879,13 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if lockHeld(ctx) {
 				locked.Add(1)
 			}
 			// The count rises after the lock check, so locked is final once it does.
 			compiles.Add(1)
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
@@ -974,10 +917,9 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			defer GinkgoRecover()
-			prog, err := compileText(ctx, a, root, opts...)
+			prog, err := compileText(ctx, a, root)
 			if changes.Add(-1) >= 0 {
 				if late.Key() != 0 {
 					deleteChannel(ctx, late)
@@ -1023,7 +965,6 @@ var _ = Describe("Build", func() {
 			ctx context.Context,
 			a arc.AutomationArc,
 			root *symbol.Symbol,
-			opts ...arclang.Option,
 		) (arclang.Program, error) {
 			if blocked.CompareAndSwap(true, false) {
 				entered <- struct{}{}
@@ -1033,7 +974,7 @@ var _ = Describe("Build", func() {
 					return arclang.Program{}, ctx.Err()
 				}
 			}
-			return compileText(ctx, a, root, opts...)
+			return compileText(ctx, a, root)
 		})
 		a := createAutomation(ctx, s)
 		tsk := deploy(ctx, s, a, arc.Build{})
@@ -1056,13 +997,7 @@ var _ = Describe("Build", func() {
 		Eventually(done).Should(Receive(BeNil()))
 		Eventually(done).Should(Receive(BeNil()))
 		unblock()
-		Eventually(configHash(ctx, tsk.Key)).ShouldNot(Equal(tsk.ConfigHash))
-		var stored task.Task
-		Expect(taskSvc.NewRetrieve().
-			Where(task.MatchKeys(tsk.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
+		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
 	})
 })
 

@@ -291,7 +291,8 @@ class Frame:
         """Gets the time of a channel by its key or name, or of one series.
 
         :raises NotFoundError: If the frame holds no time for the channel or series:
-            the read marked the channel untimed, or it has no index.
+            the read marked the channel untimed, its stamps are in another frame of the
+            read, or it has no index.
         """
         if isinstance(target, Series):
             return self._time_of(target, "the series", {})
@@ -316,7 +317,9 @@ class Frame:
                 f"The frame holds no time for {name}, which has no index"
             )
         raise NotFoundError(
-            f"The frame holds no time for {name}. The read marked it untimed"
+            f"The frame holds no time for {name}. The read marked it untimed, or its "
+            "stamps are in another frame of the read. To get them in this frame, leave "
+            "its index out of the read"
         )
 
     def to_payload(self) -> FramePayload:
@@ -596,6 +599,13 @@ def check_no_missing(column: object) -> None:
         "sample look the same in pandas, so write a mapping of channels to data to "
         "store NaN."
     )
+
+
+def datetime_index_of(data: object) -> pd.Series | None:
+    """Returns the DatetimeIndex of a DataFrame as a column, or None for other data."""
+    if not is_dataframe(data) or not isinstance(data.index, pd.DatetimeIndex):
+        return None
+    return data.index.to_series(name="index")
 
 
 def columns_of[C: channel.Key | str | channel.Payload](

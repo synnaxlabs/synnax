@@ -37,7 +37,6 @@ topLevelItem
     | EXPORT? stageDeclaration
     | EXPORT? variableDeclaration
     | assignment
-    | inlineBody
     ;
 
 // =============================================================================
@@ -77,6 +76,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -117,7 +117,13 @@ inputList
     ;
 
 input
-    : IDENTIFIER type (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a stage or a sequence.
+bodyType
+    : STAGE
+    | SEQUENCE
     ;
 
 // =============================================================================
@@ -148,20 +154,7 @@ bodyItem
     | variableDeclaration
     | assignment
     | flowStatement
-    | inlineBody
     | singleInvocation
-    ;
-
-// inline stage { items... }
-// inline abort
-// inline watch(500)
-inlineBody
-    : INLINE
-      ( stageDeclaration
-      | sequenceDeclaration
-      | function
-      | {!p.CalleeTouchesParen()}? identifier
-      )
     ;
 
 singleInvocation
@@ -209,13 +202,13 @@ flowNode
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
-    | inlineBody            // A copy of a stage or sequence that runs in place
     | NEXT              // Continue to next stage
     ;
 
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
@@ -307,6 +300,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -455,6 +452,7 @@ primaryExpression
     : literal
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;

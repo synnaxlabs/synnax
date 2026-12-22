@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -127,14 +128,30 @@ def run_sequence_and_daq(
     daq: Callable[[threading.Event], None],
 ) -> None:
     """Runs a sequence and a simulated DAQ in threads until both finish. Both get an
-    event that the DAQ sets once it is ready."""
+    event that the DAQ sets once it is ready. When either thread raises, it raises that
+    error at once, since the other thread can wait for the failed one forever."""
     ev = threading.Event()
-    t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-    t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-    t2.start()
-    t1.start()
-    t1.join()
-    t2.join()
+    errors: queue.Queue[BaseException] = queue.Queue()
+
+    def run(target: Callable[[threading.Event], None]) -> threading.Thread:
+        def report() -> None:
+            try:
+                target(ev)
+            except BaseException as e:
+                errors.put(e)
+
+        thread = threading.Thread(target=report, daemon=True)
+        thread.start()
+        return thread
+
+    threads = [run(daq), run(sequence)]
+    while any(t.is_alive() for t in threads):
+        try:
+            raise errors.get(timeout=0.05)
+        except queue.Empty:
+            continue
+    if not errors.empty():
+        raise errors.get()
 
 
 def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:
@@ -428,7 +445,7 @@ class TestController:
             return await next(ctx)
 
         subject._transport.use_async(delete_before_open)
-        with pytest.raises(freighter.StreamClosed):
+        with pytest.raises(sy.NotFoundError):
             subject.control.acquire(name="Open Fails", read=[ch.key], write=None)
 
     @pytest.mark.parametrize(
@@ -789,23 +806,22 @@ class TestControllerChannelResolution:
                 ctrl.set_authority(cmd.name, authority=200)
             assert counter.count == 0
 
-    def test_access_by_numeric_string_key(
-        self, counted_client: tuple[sy.Synnax, RetrieveCounter]
-    ) -> None:
-        """Should look up a numeric string in the Core once, which reads it as a key"""
-        client, counter = counted_client
+    def test_access_by_digits(self, client: sy.Synnax) -> None:
+        """Should read a string of digits as a name, and an int as a key."""
         cmd = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
-        key = str(cmd.key)
+        text = str(cmd.key)
         with client.control.acquire(
             name="resolution", read=[cmd.key], write=[cmd.key]
         ) as ctrl:
-            counter.count = 0
-            ctrl.set_authority({key: 200})
-            ctrl.set({key: 7.0})
-            assert_echoed(ctrl, key, 7.0)
-            assert counter.count == 1
+            with pytest.raises(sy.NotFoundError, match=text):
+                ctrl.set_authority({text: 200})
+            with pytest.raises(sy.NotFoundError, match=text):
+                ctrl.set({text: 7.0})
+            ctrl.set_authority({cmd.key: 200})
+            ctrl.set({cmd.key: 7.0})
+            assert_echoed(ctrl, cmd.key, 7.0)
 
     def test_unacquired_channel_by_name(self, client: sy.Synnax) -> None:
         """Should retrieve a channel that was not acquired from the Core"""
@@ -895,6 +911,45 @@ class TestControllerWrite:
             held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
         assert [s.authority for s in held if s is not None] == [50, 255, 50]
 
+    def test_handoff_on_shared_index(self, client: sy.Synnax) -> None:
+        """Should let a second controller write a channel that the first one handed
+        off, when the channel shares its index with a channel the first one keeps."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with client.control.acquire(
+            name="first", read=None, write=[a.key, b.key]
+        ) as first:
+            first.set_authority(a.key, authority=50)
+            with client.control.acquire(
+                name="second", read=None, write=[a.key], write_authorities=100
+            ) as second:
+                second.set(a.key, 7)
+
+        def check() -> None:
+            assert list(a.read(sy.TimeRange.MAX)) == [7]
+
+        assert_eventually(check)
+
+    def test_two_commands_on_one_index(self, client: sy.Synnax) -> None:
+        """Should write two command channels that share an index channel together,
+        and refuse a write of one alone."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with pytest.raises(sy.ValidationError, match="holds both or neither"):
+            with client.control.acquire(
+                name="shared", read=None, write=[a.key, b.key]
+            ) as ctrl:
+                ctrl.set({a.key: 1, b.key: 2})
+                ctrl.set(a.key, 3)
+                ctrl.set(a.key, 4)
+        stored = client.read(sy.TimeRange.MAX, [a.key, b.key])
+        assert list(stored[a.key]) == [1]
+        assert list(stored[b.key]) == [2]
+
     def test_repeated_channel(self, client: sy.Synnax) -> None:
         """Should take a channel once when the list names it by name and by key."""
         _, data = create_indexed(client, sy.DataType.FLOAT64)
@@ -963,6 +1018,27 @@ class TestControllerAcquireFailure:
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]
             )
         assert client.control.retrieve(key=cmd.key) is None
+
+    def test_no_create_access_on_index(self, client: sy.Synnax) -> None:
+        """Should refuse control of a stored channel to a subject that cannot create
+        samples in its index channel."""
+        _, data = create_indexed(client, sy.DataType.FLOAT64)
+        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="control",
+                objects=[
+                    data.resource_id,
+                    sy.resource.ID(type="framer", key=str(data.key)),
+                ],
+                actions=["retrieve", "create"],
+                role=role.key,
+            )
+        )
+        _, user_client = create_user_client(client, role.key)
+        with pytest.raises(sy.AccessDenied):
+            user_client.control.acquire(name="no_index", read=None, write=[data.key])
+        assert client.control.retrieve(key=data.key) is None
 
 
 @pytest.mark.control

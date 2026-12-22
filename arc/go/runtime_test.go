@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -149,15 +151,40 @@ func newModuleRuntimeHarness(
 	return newProgramHarness(ctx, prog, channelDigests...)
 }
 
-// newProgramHarness runs prog.
+// newProgramHarness runs prog, with each channel of channelDigests as an output.
 func newProgramHarness(
 	ctx context.Context,
 	prog arc.Program,
 	channelDigests ...channels.Digest,
 ) *runtimeHarness {
 	GinkgoHelper()
+	return newGroupsHarness(
+		ctx,
+		prog,
+		outputGroups(prog, channelDigests),
+		channelDigests...,
+	)
+}
+
+// outputGroups returns the groups of prog with each channel of channelDigests as an
+// output.
+func outputGroups(prog arc.Program, channelDigests []channels.Digest) []channels.Group {
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	return channels.NewGroups(channelDigests, outputs, prog.TimeGroups)
+}
+
+// newGroupsHarness runs prog with the outputs in groups.
+func newGroupsHarness(
+	ctx context.Context,
+	prog arc.Program,
+	groups []channels.Group,
+	channelDigests ...channels.Digest,
+) *runtimeHarness {
+	GinkgoHelper()
 	nodeState := MustSucceed(node.New(prog.IR))
-	channelState := channels.NewProgramState(channelDigests)
+	channelState := channels.NewProgramState(channelDigests, groups)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
 	authorityState := &control.ProgramState{}
@@ -267,8 +294,8 @@ func (h *runtimeHarness) IngestIndexed(
 	dataKey uint32,
 	data telem.Series,
 ) {
-	timestamps.Alignment = h.alignment
-	data.Alignment = h.alignment
+	timestamps.Alignment, timestamps.Clock = h.alignment, indexKey
+	data.Alignment, data.Clock = h.alignment, indexKey
 	h.alignment += telem.Alignment(data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(indexKey, timestamps)

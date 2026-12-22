@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -94,6 +95,28 @@ func write(
 	}))
 	Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
+}
+
+// writeSeconds commits a stamp at each of seconds to index, and the value of each
+// second as a float32 to the one channel of channels.
+func writeSeconds(
+	ctx SpecContext,
+	index svcchannel.Channel,
+	channels []svcchannel.Channel,
+	seconds ...telem.TimeStamp,
+) {
+	GinkgoHelper()
+	values := make([]float32, len(seconds))
+	for i, s := range seconds {
+		values[i] = float32(s)
+	}
+	write(
+		ctx,
+		index,
+		telem.NewSeriesSecondsTSV(seconds...),
+		channels,
+		telem.NewSeriesV(values...),
+	)
 }
 
 // writeData commits series to the data channel ch, starting at start. The index of ch
@@ -213,13 +236,7 @@ var _ = Describe("Read", func() {
 			"Should encode the read and its time as records and an empty terminator",
 			func(ctx SpecContext) {
 				index, channels := createIndexed(ctx, telem.Float32T)
-				write(
-					ctx,
-					index,
-					telem.NewSeriesSecondsTSV(1, 2, 3),
-					channels,
-					telem.NewSeriesV[float32](1, 2, 3),
-				)
+				writeSeconds(ctx, index, channels, 1, 2, 3)
 				b := MustSucceed(
 					encode(ctx, frameEncoder, read(ctx, index, channels...)),
 				)
@@ -244,17 +261,60 @@ var _ = Describe("Read", func() {
 			},
 		)
 
+		It("Should encode in each record only the time series that a requested "+
+			"series of the record names", func(ctx SpecContext) {
+			fastIndex, fast := createIndexed(ctx, telem.Float32T)
+			slowIndex, slow := createIndexed(ctx, telem.Float32T)
+			writeSeconds(ctx, fastIndex, fast, 1, 2, 3, 4)
+			write(
+				ctx,
+				slowIndex,
+				telem.NewSeriesSecondsTSV(1, 4),
+				slow,
+				telem.NewSeriesV[float32](5, 6),
+			)
+			channels := slices.Concat(fast, slow)
+			res := response(
+				channels,
+				[]svcchannel.Channel{fastIndex, slowIndex},
+				svcframer.IteratorConfig{ChunkSize: 2},
+			)
+			data, terminator := splitRecords(
+				MustSucceed(encode(ctx, frameEncoder, res)),
+			)
+			Expect(terminator).To(BeEmpty())
+			Expect(len(data)).To(BeNumerically(">", 1))
+			requested := set.New(svcchannel.KeysFromChannels(channels)...)
+			c := codec.NewStatic(
+				svcchannel.KeysFromChannels(channels),
+				[]telem.DataType{telem.Float32T, telem.Float32T},
+			)
+			var times int
+			for _, record := range data {
+				fr := MustSucceed(c.Decode(record))
+				named := make(set.Set[uint32])
+				for key, s := range fr.Entries() {
+					if requested.Contains(key) {
+						named.Add(s.Clock)
+					}
+				}
+				for key, s := range fr.Entries() {
+					if requested.Contains(key) {
+						continue
+					}
+					times++
+					Expect(s.Clock).To(Equal(uint32(key)))
+					Expect(named.Contains(uint32(key))).To(BeTrue())
+				}
+			}
+			Expect(times).To(BeNumerically(">", 0))
+		})
+
 		It("Should encode the alignment multiples of a limited read", func(
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4, 5, 6, 7, 8)
 			res := response(channels, nil, svcframer.IteratorConfig{
 				Reduction: telem.Reduction{Variant: telem.LimitReduction{
 					Aggregation: telem.AggregationMinMax,
@@ -280,13 +340,7 @@ var _ = Describe("Read", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4)
 			res := response(
 				channels,
 				[]svcchannel.Channel{index},
@@ -310,13 +364,7 @@ var _ = Describe("Read", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4)
 			res := response(
 				channels,
 				[]svcchannel.Channel{index},
@@ -340,13 +388,7 @@ var _ = Describe("Read", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4, 5, 6, 7, 8)
 			res := read(ctx, index, channels...)
 			res.TimeRanges = splitRanges
 			Expect(encodeSamples(ctx, res, channels[0])).
@@ -357,13 +399,7 @@ var _ = Describe("Read", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 			res := response(channels, nil, svcframer.IteratorConfig{
 				Reduction: telem.Reduction{
 					Variant: telem.StrideReduction{Factor: 2},
@@ -383,13 +419,7 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				index, channels := createIndexed(ctx, telem.Float32T)
-				write(
-					ctx,
-					index,
-					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
-					channels,
-					telem.NewSeriesV[float32](1, 2, 3, 4),
-				)
+				writeSeconds(ctx, index, channels, 1, 2, 3, 4)
 				res := response(
 					channels,
 					[]svcchannel.Channel{index},
@@ -421,13 +451,7 @@ var _ = Describe("Read", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2),
-				channels,
-				telem.NewSeriesV[float32](1, 2),
-			)
+			writeSeconds(ctx, index, channels, 1, 2)
 			var w failFirstWriter
 			Expect(frameEncoder.EncodeStream(
 				ctx,

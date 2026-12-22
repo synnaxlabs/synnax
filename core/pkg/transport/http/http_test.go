@@ -384,6 +384,26 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/websocket/server/delete",
 			),
 			Entry(
+				"unary RTSP camera create",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/create",
+			),
+			Entry(
+				"unary RTSP camera retrieve",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/retrieve",
+			),
+			Entry(
+				"unary RTSP camera dispatch",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/dispatch",
+			),
+			Entry(
+				"unary RTSP camera delete",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",

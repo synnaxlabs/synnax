@@ -44,9 +44,10 @@
   range name has the range actions, and a channel or a line has the channel actions.
   Rejected: a range group and a channel group under headings in one menu. Each heading
   style read as an item or as a disabled item.
-- A divider separates groups of actions, never single items. Delete and Reload Console
-  are the exception: each one is a group of its own. Every Console menu ends with Reload
-  Console, except the schematic canvas menu, which ends with its mode items.
+- A divider separates groups of actions, never single items. Delete, Reload Console, and
+  Log out are the exceptions: each one is a group of its own. Every Console context menu
+  ends with Reload Console, except the schematic canvas menu, which ends with its mode
+  items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
@@ -139,8 +140,8 @@
   "Disconnected" from the status `connected` flag, in the color of the status variant.
   Its tooltip shows the message and the description. A word from the variant was
   rejected, because one variant covers both states. The Core gives a device that no
-  Driver has reached the disabled status "Device status unknown", so its badge is a gray
-  "Disconnected". Only a device with no status shows a gray "Unknown" badge, with no
-  tooltip. The disabled variant alone never means unknown: a Driver also writes it. A
-  select of a connectionless integration, such as UDP, shows no badge and no status dot,
-  because nothing checks whether the Driver reaches its devices.
+  Driver has reached the info status "Waiting for the Driver", so its badge is
+  "Disconnected" in the info color. Only a device with no status shows a gray "Unknown"
+  badge, with no tooltip. The disabled variant alone never means unknown: a Driver also
+  writes it. A select of a connectionless integration, such as UDP, shows no badge and
+  no status dot, because nothing checks whether the Driver reaches its devices.

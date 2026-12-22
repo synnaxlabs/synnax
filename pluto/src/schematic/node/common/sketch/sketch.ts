@@ -40,9 +40,6 @@ export const REST = "var(--pluto-gray-l9)";
 export const QUIET = "var(--pluto-gray-l7)";
 /** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
- * passage with no gas. */
-export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 
@@ -574,6 +571,23 @@ export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   /** handles place where lines meet a body that is not a line part. */
   handles?: Handle[];
 }
+
+/** MARGIN is the room around a drawing for half its widest stroke. */
+const MARGIN = 1;
+
+/** create sketches the shapes in their bounds, with room around them for strokes. */
+export const create = (
+  shapes: string,
+  [x0, y0, x1, y1]: [number, number, number, number],
+  handles: Handle[],
+): Sketch => ({
+  shapes,
+  x0: x0 - MARGIN,
+  y0: y0 - MARGIN,
+  x1: x1 + MARGIN,
+  y1: y1 + MARGIN,
+  handles,
+});
 
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];

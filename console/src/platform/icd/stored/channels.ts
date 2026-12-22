@@ -13,26 +13,63 @@ import { converts } from "@/platform/icd/dataType";
 import { type Field, storedKey } from "@/platform/icd/read";
 import type { Task } from "@/platform/task";
 
+/** The facts of a stored channel that the binding of a field checks. */
+export interface Channel {
+  dataType: string;
+  /** The index of the channel: its own key for an index, 0 for a virtual channel. */
+  index: channel.Key;
+}
+
+/**
+ * @returns the index of a message: the channel of its time field when that is an index,
+ * else the index of the first channel that it binds, or 0. Reads the channels in
+ * channels alone.
+ */
+export const indexOf = (
+  { time, bindings }: Pick<icd.ReadMessage, "time" | "bindings">,
+  channels: ReadonlyMap<channel.Key, Channel>,
+): channel.Key => {
+  const own = bindings.find(({ field }) => field === time)?.channel ?? 0;
+  if (own !== 0 && channels.get(own)?.index === own) return own;
+  for (const b of bindings) {
+    const index = channels.get(b.channel)?.index ?? 0;
+    if (index !== 0) return index;
+  }
+  return 0;
+};
+
 /**
  * @returns the bindings of fields, each to the channel stored for it. A field gets no
  * channel when its stored channel is in written, as the Core refuses a channel that two
- * bindings write, or when it does not convert to the data type of the channel in
- * dataTypes. Adds the channels it binds to written.
+ * bindings write, when it is an index channel, which the plan gives the time field at
+ * deploy, when it does not convert to the data type of the channel in channels, or when
+ * the channel is on another index than index. The first field that binds a
+ * channel on an index sets index, when it is 0. Adds the channels it binds to written.
  */
 export const bindingsOf = (
   stored: Record<string, channel.Key>,
   fields: Field[],
   written: Set<channel.Key>,
-  dataTypes: ReadonlyMap<channel.Key, string>,
-): icd.ReadBinding[] =>
-  fields.map((f) => {
+  channels: ReadonlyMap<channel.Key, Channel>,
+  index: channel.Key = 0,
+): icd.ReadBinding[] => {
+  let at = index;
+  return fields.map((f) => {
     const ch = stored[storedKey(f)] ?? 0;
-    const dataType = dataTypes.get(ch);
-    if (written.has(ch) || dataType == null || !converts(f, dataType))
+    const held = channels.get(ch);
+    if (
+      written.has(ch) ||
+      held == null ||
+      held.index === ch ||
+      !converts(f, held.dataType) ||
+      (held.index !== 0 && at !== 0 && held.index !== at)
+    )
       return icd.readBindingZ.parse({ field: f.key });
     written.add(ch);
+    if (at === 0) at = held.index;
     return icd.readBindingZ.parse({ field: f.key, channel: ch });
   });
+};
 
 /** Where the read properties of a device store the channels of one source. */
 export interface Source {
@@ -89,7 +126,7 @@ export const channels = (
   message: icd.MessageKey,
 ): Record<string, channel.Key> => {
   const claimed = new Set(
-    source.messages.slice(1).map((_, i) => of(stored, source, i + 1)),
+    source.messages.slice(1).map(({ message }) => stored[key(source.key, message)]),
   );
   const merged: Record<string, channel.Key> = {};
   for (const [at, props] of Object.entries(stored))

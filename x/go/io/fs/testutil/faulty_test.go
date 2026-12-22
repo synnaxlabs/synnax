@@ -116,6 +116,19 @@ var _ = Describe("FaultyFS", func() {
 		Expect(fs.OpenFiles()).To(BeZero())
 	})
 
+	It("Should fail an operation on the paths that its test matches", func() {
+		fs, f := openWrapped()
+		DeferClose(f)
+		g := MustSucceed(fs.Open("b.bin", os.O_CREATE|os.O_RDWR))
+		DeferClose(g)
+		fs.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+			return name == "a.bin"
+		}))
+		Expect(f.Sync()).To(MatchError(ErrFault))
+		Expect(g.Sync()).To(Succeed())
+		Expect(f.WriteAt([]byte("more"), 0)).To(Equal(4))
+	})
+
 	It("Should fail Remove on the paths it names, or on every path", func() {
 		fs, f := openWrapped()
 		Expect(f.Close()).To(Succeed())
@@ -143,7 +156,9 @@ var _ = Describe("FaultyFS", func() {
 	It("Should fail Close on the paths it names and still close the file", func() {
 		fs, f := openWrapped()
 		other := MustSucceed(fs.Open("b.bin", os.O_CREATE|os.O_RDWR))
-		fs.SetOptions(WithFailClose("a.bin"))
+		fs.SetOptions(WithFailWhere(FaultOpClose, func(name string) bool {
+			return name == "a.bin"
+		}))
 		Expect(f.Close()).To(MatchError(ErrFault))
 		Expect(other.Close()).To(Succeed())
 		Expect(fs.OpenFiles()).To(BeZero())
@@ -156,15 +171,6 @@ var _ = Describe("FaultyFS", func() {
 		Expect(fs.Stat("anything.bin")).Error().To(MatchError(ErrFault))
 	})
 
-	It("Should hold a failure back until the operation it follows has run", func() {
-		fs, f := openWrapped()
-		DeferClose(f)
-		fs.SetOptions(WithFailStat("a.bin"), WithFailAfter(FaultOpRemove))
-		Expect(MustSucceed(fs.Stat("a.bin")).Name()).To(Equal("a.bin"))
-		Expect(fs.Remove("b.bin")).To(Succeed())
-		Expect(fs.Stat("a.bin")).Error().To(MatchError(ErrFault))
-	})
-
 	It("Should make a write wait for the function given to WithBeforeWrite", func() {
 		fs, f := openWrapped()
 		var ran bool
@@ -173,6 +179,16 @@ var _ = Describe("FaultyFS", func() {
 		Expect(ran).To(BeTrue())
 		Expect(f.Close()).To(Succeed())
 	})
+
+	It("Should make a positioned write wait for the function given to WithBeforeWrite",
+		func() {
+			fs, f := openWrapped()
+			var ran bool
+			fs.SetOptions(WithBeforeWrite(func() { ran = true }))
+			Expect(f.WriteAt([]byte("more"), 0)).To(Equal(4))
+			Expect(ran).To(BeTrue())
+			Expect(f.Close()).To(Succeed())
+		})
 
 	It("Should make a removal wait for the function given to WithBeforeRemove", func() {
 		fs, f := openWrapped()

@@ -501,10 +501,6 @@ inline Slave Slave::parse(x::json::Parser parser) {
                     });
                 return result;
             }(),
-        .read_index = parser.field<std::optional<::synnax::channel::Key>>("read_index"),
-        .write_state_index = parser.field<std::optional<::synnax::channel::Key>>(
-            "write_state_index"
-        ),
         .read_bindings = parser.field<std::vector<ReadBinding>>(
             "read_bindings",
             std::vector<ReadBinding>{}
@@ -544,9 +540,6 @@ inline x::json::json Slave::to_json() const {
             arr.push_back(::synnax::ethercat::slave::to_json(item));
         j["startup_parameters"] = arr;
     }
-    if (this->read_index.has_value()) j["read_index"] = *this->read_index;
-    if (this->write_state_index.has_value())
-        j["write_state_index"] = *this->write_state_index;
     j["read_bindings"] = x::json::to_array(this->read_bindings);
     j["write_bindings"] = x::json::to_array(this->write_bindings);
     if (this->status.has_value()) j["status"] = this->status->to_json();

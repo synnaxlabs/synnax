@@ -26,6 +26,12 @@ var errNoClockKeys = errors.New(
 	"no clock keys for a group that continues no clock",
 )
 
+// errNoRecordedClocks is the error of an open that must pick a clock before the first
+// SetRecordedClocks.
+var errNoRecordedClocks = errors.New(
+	"a group with no index needs a clock, and SetRecordedClocks was not called",
+)
+
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
@@ -38,9 +44,9 @@ type logGroup struct {
 // true, and which is new otherwise.
 func (g *logGroup) setClock(key ChannelKey, continuing bool) {
 	lk := &logKey{
-		ch:       clockChannel(key),
-		code:     telem.CodeOf(telem.TimestampT),
-		newClock: !continuing,
+		ch:     clockChannel(key),
+		code:   telem.CodeOf(telem.TimestampT),
+		newDir: !continuing,
 	}
 	g.w.clock, g.w.byKey[key] = key, lk
 	g.w.keys = slices.Insert(g.w.keys, 0, lk)
@@ -56,7 +62,7 @@ func (g *logGroup) setClock(key ChannelKey, continuing bool) {
 func (g *logGroup) dropClock() {
 	delete(g.w.byKey, g.w.clock)
 	g.w.clock, g.w.keys = 0, g.w.keys[1:]
-	g.cfg.Clock, g.cfg.Continuing, g.cfg.Keys = 0, false, g.cfg.Keys[1:]
+	g.cfg.Clock, g.cfg.Continuing, g.cfg.Offers, g.cfg.Keys = 0, false, nil, g.cfg.Keys[1:]
 }
 
 // checkGroups returns the error that the open of one of groups would return now. It
@@ -99,10 +105,17 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	if len(pick) == 0 {
 		return nil
 	}
+	db.mu.RLock()
+	recorded := db.mu.recorded != nil
+	db.mu.RUnlock()
+	if !recorded {
+		return errNoRecordedClocks
+	}
 	clocks := make([]ChannelKey, len(pick))
+	var offers []state.Offer
 	if !pick[0].w.unstored {
 		var err error
-		if clocks, err = db.continuedClocks(ctx, groups, pick); err != nil {
+		if clocks, offers, err = db.continuedClocks(ctx, groups, pick); err != nil {
 			return err
 		}
 	}
@@ -119,6 +132,7 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	for i, g := range pick {
 		if clocks[i] != 0 {
 			g.setClock(clocks[i], true)
+			g.cfg.Offers = offers
 			continue
 		}
 		g.setClock(fresh[0], false)
@@ -134,7 +148,7 @@ func (db *DB) continuedClocks(
 	ctx context.Context,
 	groups []logGroup,
 	pick []*logGroup,
-) ([]ChannelKey, error) {
+) ([]ChannelKey, []state.Offer, error) {
 	keys := make([][]ChannelKey, len(pick))
 	for i, g := range pick {
 		keys[i] = lo.Map(
@@ -143,27 +157,89 @@ func (db *DB) continuedClocks(
 		)
 	}
 	for {
+		offers := db.engine.offers(keys)
 		clocks, err := db.engine.state.PickClocks(
 			ctx,
 			keys,
-			db.takenClocks(groups, keys),
+			db.takenClocks(groups, keys, offers),
+			offers,
 			pick[0].cfg.Start,
 			pick[0].cfg.Idle,
 		)
+		if errors.Is(err, state.ErrClockTaken) {
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
-		if !db.anyChannel(clocks) {
-			return clocks, nil
+		if !db.anyRecorded(clocks...) {
+			return clocks, offers, nil
 		}
 	}
 }
 
+// offers returns the offer of each key of groups that has parts, in rising order of
+// key. A key offers a clock when its parts hold a record that ends after its segments
+// in the state. A part that it cannot read goes to the error handler, and its key then
+// offers no clock.
+func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
+	var offers []state.Offer
+	keys := slices.Sorted(slices.Values(slices.Concat(groups...)))
+	for _, key := range slices.Compact(keys) {
+		if o, ok := e.offer(key); ok {
+			offers = append(offers, o)
+		}
+	}
+	return offers
+}
+
+// offer returns the offer of key when key has parts. The offer holds a clock when the
+// parts hold a record that ends after the segments of key in the state.
+func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
+	ch := e.state.Channel(key)
+	if ch == nil || ch.Oldest == 0 {
+		return state.Offer{}, false
+	}
+	if ch.PartedLast < ch.Last() {
+		return state.Offer{Key: key, Parts: ch.Parts, Kills: ch.Kills}, true
+	}
+	count := e.register()
+	defer e.unregister(count)
+	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
+		return state.Offer{}, false
+	}
+	o := state.Offer{Key: key, Parts: ch.Parts, Kills: ch.Kills}
+	r, found, err := e.ckpt.Cache().Newest(ch)
+	if err != nil {
+		e.errorHandler(err)
+		return o, true
+	}
+	if found {
+		o.Clock, o.Last = r.Segment.Clock, r.Pointer.Last
+	}
+	return o, true
+}
+
+// SetRecordedClocks replaces the set of keys that the caller records as index
+// channels. A writer open never picks one of them as the clock of a group with no
+// index, and an open that must pick a clock fails until the first call. Make each call
+// with the whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.check()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	db.mu.recorded = set.New(keys...)
+}
+
 // takenClocks returns the clocks that no group with the channels of keys may continue
 // in an open of groups.
-func (db *DB) takenClocks(groups []logGroup, keys [][]ChannelKey) []ChannelKey {
+func (db *DB) takenClocks(
+	groups []logGroup,
+	keys [][]ChannelKey,
+	offers []state.Offer,
+) []ChannelKey {
 	taken := set.New[ChannelKey]()
 	for _, g := range groups {
 		if g.cfg.Clock != 0 {
@@ -172,44 +248,48 @@ func (db *DB) takenClocks(groups []logGroup, keys [][]ChannelKey) []ChannelKey {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
+	take := func(clock ChannelKey) {
+		if db.mu.recorded.Contains(clock) || db.mu.skippedDirs.Contains(clock) {
+			taken.Add(clock)
+		}
+	}
 	for _, group := range keys {
 		for _, key := range group {
-			ch := db.engine.state.Channel(key)
-			if ch == nil {
-				continue
-			}
-			for _, clock := range ch.Clocks() {
-				_, named := db.mu.channels[clock]
-				if named || db.mu.skippedDirs.Contains(clock) {
-					taken.Add(clock)
+			if ch := db.engine.state.Channel(key); ch != nil {
+				for _, clock := range ch.Clocks() {
+					take(clock)
 				}
 			}
+		}
+	}
+	for _, o := range offers {
+		if o.Clock != 0 {
+			take(o.Clock)
 		}
 	}
 	return lo.Keys(taken)
 }
 
-// anyChannel reports whether one of keys has a channel.
-func (db *DB) anyChannel(keys []ChannelKey) bool {
+// anyRecorded reports whether SetRecordedClocks named one of keys.
+func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	return slices.ContainsFunc(keys, func(key ChannelKey) bool {
-		_, ok := db.mu.channels[key]
-		return ok
-	})
+	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
 }
 
-// hiddenClock reports whether key is a clock that has no channel. The caller holds
-// db.mu.
-func (db *DB) hiddenClock(key ChannelKey) bool {
-	_, named := db.mu.channels[key]
-	return !named && !db.mu.deleting.Contains(key) &&
-		!db.mu.skippedDirs.Contains(key) && db.engine.storesOwnStamps(key)
+// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
+// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
+// picked for a group with no index, which holds the stamps of other keys. Before the
+// first call of SetRecordedClocks, no key is a hidden clock. The caller holds db.mu,
+// and asks isClock, which can read a part, after db.mu is free.
+func (db *DB) mayHideClock(key ChannelKey) bool {
+	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
+		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key)
 }
 
-// makeClockDir makes the directory of key, a new clock with no channel, and syncs the
-// root, so that the directory is durable before the log names a segment in it.
-func (e *engine) makeClockDir(key ChannelKey) error {
+// makeKeyDir makes the directory of key, which has no segment and no part, and syncs
+// the root, so that the directory is durable before the log names a segment in it.
+func (e *engine) makeKeyDir(key ChannelKey) error {
 	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
 		return err
 	}
@@ -217,8 +297,80 @@ func (e *engine) makeClockDir(key ChannelKey) error {
 }
 
 // storesOwnStamps reports whether key is a clock by its newest segment, which then
-// holds the stamps of key itself.
-func (e *engine) storesOwnStamps(key ChannelKey) bool {
-	clock, ok := e.state.Channel(key).NewestClock()
-	return ok && clock == key
+// holds the stamps of key itself, in the state or else in parts. When no segment of key
+// holds a live sample, it reports whether a segment or a part names key as its clock.
+// It returns the error of a part that it cannot read.
+func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
+	_, own, err := e.stamps(key)
+	return own, err
+}
+
+// stamps reports, from one view of the state, whether the state holds a segment or a
+// live part record of key, and whether key stores its own stamps as storesOwnStamps
+// reports. Run can take the segments of key between two views, so no answer joins
+// facts of two views. It returns the error of a part that it cannot read.
+func (e *engine) stamps(key ChannelKey) (known, own bool, err error) {
+	if known, own, ok := stampsOf(e.state.Channel(key), key); ok {
+		return known, own, nil
+	}
+	count := e.register()
+	defer e.unregister(count)
+	loaded := e.loadChannel(key)
+	if known, own, ok := stampsOf(loaded, key); ok {
+		return known, own, nil
+	}
+	r, found, err := e.ckpt.Cache().Newest(loaded)
+	if err != nil {
+		return true, false, err
+	}
+	if found {
+		return true, r.Segment.Clock == key, nil
+	}
+	clocks, err := e.ckpt.Cache().Clocks(loaded)
+	if err != nil {
+		return true, false, err
+	}
+	return true, slices.Contains(clocks, key), nil
+}
+
+// stampsOf reports what stamps reports from the segments of ch, the state of key, and
+// ok false when only the parts of ch can tell whether key stores its own stamps.
+func stampsOf(ch *state.Channel, key ChannelKey) (known, own, ok bool) {
+	if clock, found := ch.NewestClock(); found {
+		return true, clock == key, true
+	}
+	if ch == nil {
+		return false, false, true
+	}
+	if slices.Contains(ch.Clocks(), key) {
+		return true, true, true
+	}
+	if ch.Oldest == 0 {
+		return ch.Len() > 0, false, true
+	}
+	return true, false, false
+}
+
+// isClock reports whether key stores its own stamps. A part that it cannot read goes
+// to the error handler, and key then counts as a clock, so that it keeps its
+// directory.
+func (e *engine) isClock(key ChannelKey) bool {
+	clock, err := e.storesOwnStamps(key)
+	if err != nil {
+		e.errorHandler(err)
+		return true
+	}
+	return clock
+}
+
+// clocksAmong returns the keys of keys for which isClock reports true. The caller does
+// not hold db.mu.
+func (e *engine) clocksAmong(keys []ChannelKey) set.Set[ChannelKey] {
+	clocks := set.New[ChannelKey]()
+	for _, key := range keys {
+		if e.isClock(key) {
+			clocks.Add(key)
+		}
+	}
+	return clocks
 }

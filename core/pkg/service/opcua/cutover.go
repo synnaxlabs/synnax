@@ -62,7 +62,11 @@ const (
 	minSessionTimeout        = telem.Second
 )
 
-var readMigrations = []gorp.Migration{v2.ReadMigration}
+// readMigrations returns the migrations of the stored read configs in their v2 shape.
+// The cutover runs them before the move, and the table then skips them.
+func readMigrations(cfg ServiceConfig) []gorp.Migration {
+	return []gorp.Migration{v2.ReadMigration, readIndexMigration(cfg.Channel)}
+}
 
 // cutover moves the legacy devices into the server table. It first brings the stored
 // read configs to their current shape, and the stored tasks to the shape that holds
@@ -73,7 +77,7 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       types.Name[ReadConfig](),
-		Migrations:      readMigrations,
+		Migrations:      readMigrations(cfg),
 	}); err != nil {
 		return err
 	}

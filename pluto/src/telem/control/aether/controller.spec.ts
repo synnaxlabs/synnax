@@ -289,6 +289,42 @@ describe("control/aether/Controller", SUITE, () => {
     expect(openCount()).toEqual(1);
   });
 
+  it.each([
+    ["stored", true, false],
+    ["virtual", false, true],
+    ["stored and virtual", true, true],
+  ])(
+    "should open with a time group for each stored channel of a %s list",
+    async (_, stored, virtual) => {
+      const data = stored ? [await createIndexed(), await createIndexed()] : [];
+      const channels = virtual ? [...data, await createVirtual()] : data;
+      const configs: framer.WriterConfig[] = [];
+      const { controller } = await setup([], async (_client, config) => {
+        configs.push(config);
+        throw new Error("no writer");
+      });
+      channels.forEach(({ key }) =>
+        controller.create(control.setChannelValue({ channel: key })),
+      );
+      controller.acquire();
+      await expect.poll(() => configs.length, POLL).toEqual(1);
+      const [{ channels: opened, timeGroups, arrivalTimed }] = configs as [
+        {
+          channels: channel.Key[];
+          timeGroups?: channel.Key[][];
+          arrivalTimed?: boolean;
+        },
+      ];
+      expect(new Set(opened)).toEqual(
+        new Set([...data.map((c) => c.index), ...channels.map((c) => c.key)]),
+      );
+      expect(arrivalTimed).toEqual(stored ? true : undefined);
+      expect(timeGroups?.toSorted((a, b) => a[0] - b[0])).toEqual(
+        stored ? data.map((c) => [c.key]).toSorted((a, b) => a[0] - b[0]) : undefined,
+      );
+    },
+  );
+
   it("should return the channel when control is released", async () => {
     const ch = await createIndexed();
     const { controller, source } = await setup([ch.key]);
@@ -485,6 +521,61 @@ describe("control/aether/Controller", SUITE, () => {
       .toEqual(1);
   });
 
+  it("should write two channels on one index together and refuse one alone", async () => {
+    const a = await createIndexed();
+    const b = await client.channels.create({
+      name: `control_data_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      index: a.index,
+    });
+    const { controller, source } = await setup([a.key, b.key]);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    controller.create(control.setChannelValue({ channel: b.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [a.key]: [1], [b.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, b.key)).length, POLL)
+      .toEqual(1);
+    // The Core refuses the write after it returns, so a later write reports it.
+    await expect
+      .poll(async () => {
+        try {
+          await controller.set({ [a.key]: [3] });
+          return "";
+        } catch (e) {
+          return String(e);
+        }
+      }, POLL)
+      .toContain("holds both or neither");
+  });
+
+  it("should stamp writes later across a handoff from another writer", async () => {
+    const ch = await createIndexed();
+    const other = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: [ch.key],
+      timeGroups: [[ch.key]],
+      arrivalTimed: true,
+    });
+    await other.write(ch.key, [1]);
+    await other.close();
+    const { controller, source } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    await controller.set({ [ch.key]: [2] });
+    await expect
+      .poll(async () => (await client.read(TimeRange.MAX, ch.index)).length, POLL)
+      .toEqual(2);
+    const [first, second] = Array.from(
+      await client.read(TimeRange.MAX, ch.index),
+      (t) => BigInt(t as bigint),
+    );
+    expect(second).toBeGreaterThan(first);
+    expect(Array.from(await client.read(TimeRange.MAX, ch.key))).toEqual([1, 2]);
+  });
+
   it("should reopen the writer and replay the write on a closed stream", async () => {
     const ch = await createIndexed();
     const { openWriter, openCount, writeCount } = interceptWrites((attempt) =>
@@ -511,6 +602,91 @@ describe("control/aether/Controller", SUITE, () => {
     await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("bad frame");
     expect(writeCount()).toEqual(1);
     expect(openCount()).toEqual(1);
+  });
+
+  // A record makes each key a string, which the writer reads as the name of another
+  // channel when the schematic holds one with those digits as its name.
+  it("should give the writer each channel by its key, never in a record", async () => {
+    const ch = await createIndexed();
+    const calls: [string, unknown[]][] = [];
+    const openWriter: control.OpenWriter = async (client, config) => {
+      const w = await client.openWriter(config);
+      const write = w.write.bind(w);
+      const setAuthority = w.setAuthority.bind(w);
+      return Object.assign(Object.create(w) as framer.Writer, {
+        write: async (...args: Parameters<typeof write>) => {
+          calls.push(["write", args]);
+          await write(...args);
+        },
+        setAuthority: async (...args: Parameters<typeof setAuthority>) => {
+          calls.push(["setAuthority", args]);
+          await setAuthority(...args);
+        },
+      });
+    };
+    const { controller, source } = await setup([ch.key], openWriter);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: ch.key }),
+    );
+    const takeover = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [ch.key], authority: 250 }),
+    );
+    assert(command != null && takeover != null);
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    command.set(3);
+    takeover.set(true);
+    await expect.poll(() => calls.length, POLL).toEqual(2);
+    takeover.set(false);
+    await expect.poll(() => calls.length, POLL).toEqual(3);
+    const authorities = (value: number) => [
+      new Map([
+        [ch.key, value],
+        [ch.index, value],
+      ]),
+    ];
+    expect(calls).toEqual([
+      ["write", [ch.key, [3]]],
+      ["setAuthority", authorities(250)],
+      ["setAuthority", authorities(0)],
+    ]);
+    await expect
+      .poll(async () => Array.from(await client.read(TimeRange.MAX, ch.key)), POLL)
+      .toEqual([3]);
+  });
+
+  it("should command and take control of a channel whose key is another one's name", async () => {
+    const [keyed, other] = await Promise.all([createIndexed(), createIndexed()]);
+    const named = await client.channels.create({
+      name: String(keyed.key),
+      dataType: DataType.FLOAT32,
+      index: other.index,
+    });
+    const { controller, source } = await setup([keyed.key, named.key]);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: keyed.key }),
+    );
+    controller.create(control.setChannelValue({ channel: named.key }));
+    const takeover = controller.create<control.AcquireChannelControl>(
+      control.acquireChannelControl({ channels: [keyed.key], authority: 250 }),
+    );
+    assert(command != null && takeover != null);
+    controller.acquire();
+    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
+    command.set(3);
+    await expect
+      .poll(async () => Array.from(await client.read(TimeRange.MAX, keyed.key)), POLL)
+      .toEqual([3]);
+    expect(Array.from(await client.read(TimeRange.MAX, named.key))).toEqual([]);
+    const authorities = async () => {
+      const states = await client.control.retrieve([keyed.key, named.key]);
+      return states.map(({ authority }) => authority);
+    };
+    const [, initial] = await authorities();
+    takeover.set(true);
+    await expect.poll(authorities, POLL).toEqual([250, initial]);
+    takeover.set(false);
+    await expect.poll(authorities, POLL).toEqual([0, initial]);
   });
 
   it("should give up the control it holds once it is disabled", async () => {

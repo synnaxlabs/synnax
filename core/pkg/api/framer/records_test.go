@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -134,6 +135,22 @@ var _ = Describe("Change channels", func() {
 	}
 	newLabel := func() label.Label {
 		return label.Label{Key: uuid.New(), Name: "change-channel", Color: labelColor}
+	}
+	createVideos := func(ctx SpecContext, videos ...video.Video) {
+		GinkgoHelper()
+		p := project.Project{Name: "change-channel"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+				return err
+			}
+			for i := range videos {
+				videos[i].Project = &p.Key
+			}
+			return svc.Video.NewWriter(tx).CreateMany(ctx, &videos)
+		})).To(Succeed())
+	}
+	newVideo := func() video.Video {
+		return video.Video{Key: uuid.New(), Name: "change-channel"}
 	}
 	createColors := func(ctx SpecContext, named ...color.Named) {
 		GinkgoHelper()
@@ -279,6 +296,37 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
+			"a video view action",
+			"sy_video_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newVideo(), newVideo()
+				return video.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createVideos(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a video view delete",
+			"sy_video_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newVideo(), newVideo()
+				createVideos(ctx, readable, denied)
+				return video.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Video.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
 			"an enumeration set",
 			"sy_enumeration_set",
 			func(SpecContext) (resource.ID, change) {
@@ -390,7 +438,7 @@ var _ = Describe("Change channels", func() {
 					return w.Create(ctx, &denied)
 				})).To(Succeed())
 				valueNode := func(key string, ch channel.Key) schematic.Node {
-					var value schematic.ValueNodeConfig
+					var value schematic.ReadoutNodeConfig
 					value.SetDefaults()
 					value.Channel = ch
 					return schematic.Node{
@@ -503,7 +551,7 @@ var _ = Describe("Change channels", func() {
 		)
 		createSchematic := func(name string, key channel.Key) {
 			GinkgoHelper()
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = key
 			sch := schematic.Schematic{
@@ -575,7 +623,7 @@ var _ = Describe("Change channels", func() {
 			}
 			createReading := func(name string, key channel.Key) schematic.Schematic {
 				GinkgoHelper()
-				var value schematic.ValueNodeConfig
+				var value schematic.ReadoutNodeConfig
 				value.SetDefaults()
 				value.Channel = key
 				sch := schematic.Schematic{

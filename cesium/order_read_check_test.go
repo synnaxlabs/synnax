@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,22 +31,22 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		db             *cesium.DB
 		idx, num, str  cesium.ChannelKey
 		keys, readKeys []cesium.ChannelKey
+		types          map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is the string of sample n, whose length changes with n.
 	value := func(n int) string { return strings.Repeat("x", n%7) + strconv.Itoa(n) }
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, num, str = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, num, str}
 		readKeys = []cesium.ChannelKey{num, str}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: num, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		types = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: num, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+		)
 	})
 	// write writes the samples from to to in one writer, in commits of five samples.
 	write := func(ctx context.Context, from, to int) {
@@ -55,6 +56,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.TimeStamp(from) * telem.SecondTS,
+			Types:    types,
 		}))
 		for start := from; start <= to; start += per {
 			var (

@@ -311,6 +311,16 @@ update. The Core still refuses data that a newer Core opened. See
 
 </Field.Item>
 
+<Field.Item name="--check-reads" env="SYNNAX_CHECK_READS">
+
+Checks each block of stored samples that a read reads against the checksum that the Core
+stored when it wrote the block. A read of a damaged block then fails with an error, and
+other reads go on. Without it, a read of a damaged block returns wrong data with no
+error. The Core always stores checksums, so you can turn the check on or off at any
+start. It makes reads slower.
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
@@ -324,10 +334,11 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux has `can`, and macOS
-has no `ni`. The Core logs a warning for, and ignores, an integration that the embedded
-Driver does not have on your platform. The Core does not start when the list names a
-value that is not an integration. You cannot use it with `--enable-integrations`.
+`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux and Windows have `can`,
+and macOS has no `ni`. The Core logs a warning for, and ignores, an integration that the
+embedded Driver does not have on your platform. The Core does not start when the list
+names a value that is not an integration. You cannot use it with
+`--enable-integrations`.
 
 </Field.Item>
 
@@ -407,14 +418,6 @@ Compresses old log files on disk.
 
 </Field.Item>
 
-<Field.Item name="--disable-channel-name-validation" env="SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION">
-
-Lets channels have names with special characters and spaces, but not a `.`. By default,
-a channel name can contain only letters, digits, and underscores, and cannot start with
-a digit.
-
-</Field.Item>
-
 </Field.List>
 
 ### Configuration files
@@ -464,8 +467,7 @@ Example files:
   "log-file-max-size": 50,
   "log-file-max-backups": 5,
   "log-file-max-age": 30,
-  "log-file-compress": true,
-  "disable-channel-name-validation": false
+  "log-file-compress": true
 }
 ```
 
@@ -501,7 +503,6 @@ log-file-max-size: 50
 log-file-max-backups: 5
 log-file-max-age: 30
 log-file-compress: true
-disable-channel-name-validation: false
 ```
 
 </Fragment>
@@ -536,7 +537,6 @@ log-file-max-size = 50
 log-file-max-backups = 5
 log-file-max-age = 30
 log-file-compress = true
-disable-channel-name-validation = false
 ```
 
 </Fragment>
@@ -749,8 +749,11 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command restores the data as the
-owner of the data folder, so that user owns the restored files.
+update. An undo to before the update that converted the telemetry files to the pointer
+log loses the telemetry written after that update, so the command asks first. `--yes`
+skips the question. With no terminal, the command stops unless you pass `--yes`. For the
+Linux service, run it with `sudo`. The command restores the data as the owner of the
+data folder, so that user owns the restored files.
 
 ### update history
 
@@ -781,7 +784,8 @@ from an older backup. Stop the Core first. Without `--data`, the command uses th
 folder of the [Core service](#service), or `synnax-data` when there is no service.
 
 Without arguments, the command lists each channel that has data but no channel record,
-with the bytes of its data. It skips a channel that has a delete in progress:
+with the bytes of its data. It skips a channel that has a delete in progress, and each
+clock that holds the timestamps of other channels:
 
 ```bash
 synnax purge
@@ -793,14 +797,76 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress, or
-when a key is the index of a channel that keeps its data. Purge an index channel
-together with the channels that use it. A key with no data stays as it is, and the
-command names it.
+The command removes nothing when a key has a channel record or a delete in progress,
+when a key is the index of a channel that keeps its data, or when a key is a clock that
+holds the timestamps of other channels. Purge an index channel together with the
+channels that use it. A key with no data stays as it is, and the command names it. The
+command also removes each clock with no channel record when the channels that it removes
+were the last channels to use the clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
 
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
+## Repair
+
+The `repair` command repairs the stored data that a Core refuses to open. Stop the Core
+first. Without `--data`, the command uses the data folder of the
+[Core service](#service), or `synnax-data` when there is no service. The command says
+what it keeps and asks before it writes.
+
+With no flag, the command finds the damage of the telemetry files, such as a bad frame
+of the storage log or a part of a checkpoint that does not read:
+
+```bash
+synnax repair
+```
+
+It lists the data that it rebuilds, the data that it cannot place, the files that it
+sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
+no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
+`.damaged` to the name of each bad log or part. The next start of the Core can delete
+the data that the repair cannot place. To keep it, copy the files that the list names
+before you answer. It also repairs a part that does not read when the Core can start,
+and it changes nothing when it finds no damage.
+
+The command refuses while an update of the data has not finished. Start the Core to undo
+the update, then run the command again. When damaged data fails an update to a new
+version, run the command with the new version, then run
+[`synnax update retry`](#update-retry).
+
+Give `--adopt` or `--convert` when the telemetry files belong to a database other than
+the one that the metadata store records. Each changes nothing when the two agree.
+
+After an undo of an update, use `--convert`. It moves the files of the new storage
+layout aside, with names that end in `.undone`, and the next start converts the old
+files again. The data then lacks the telemetry written between the update and the undo,
+which stays in the `.undone` files:
+
+```bash
+synnax repair --convert
+```
+
+After a lost or restored metadata store, or after a start on another telemetry folder,
+use `--adopt`. It keeps every telemetry file, and records their database in the metadata
+store. Do not use it after an undo of an update: the data then lacks the telemetry that
+the older Core wrote after the undo:
+
+```bash
+synnax repair --adopt
+```
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--adopt` -> keep the telemetry files, and record their database in the metadata
+  store.
+- `--convert` -> move the files of the new storage layout aside, so the next start
+  converts the old files again.
+- `--yes` -> repair without asking. Without a terminal, the command needs it.
 - `--data` -> the folder where the Core keeps its data.
 
 <Divider.Divider x />

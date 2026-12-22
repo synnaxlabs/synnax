@@ -631,7 +631,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
+	scope, err := ctx.ResolveName(name)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -793,6 +793,9 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if !n.Callee && rejectNonValue(ctx, n, resolved) {
+		return
+	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
 		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
 		*ctx.VarReads = append(
@@ -806,6 +809,33 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
+}
+
+// rejectNonValue reports the name n of a function or a module that is read as a value,
+// and reports whether it did.
+func rejectNonValue(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+	resolved *symbol.Symbol,
+) bool {
+	switch resolved.Kind {
+	case symbol.KindFunction:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use function '%s' as a value", n,
+		).WithNote("call it with " + n.String() + "()"))
+	case symbol.KindModule, symbol.KindModuleAlias:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use module '%s' as a value", n,
+		))
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
+		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindSequence,
+		symbol.KindStage, symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
+		symbol.KindAmbient:
+		return false
+	default:
+		panic("unknown symbol kind " + resolved.Kind.String())
+	}
+	return true
 }
 
 // recordChannelRead records that the function that encloses scope reads the channel
@@ -832,6 +862,9 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {
+		if number := lit.NumericLiteral(); number != nil {
+			checkLiteralUnit(ctx, number)
+		}
 		if strTerm := parser.StringTerminal(lit); strTerm != nil {
 			analyzeFmtStrLiteral(ctx, strTerm)
 		}
@@ -914,6 +947,24 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 				}
 			}
 		}
+	}
+}
+
+// checkLiteralUnit reports the unit suffix of number when no unit has its name.
+func checkLiteralUnit[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	number parser.INumericLiteralContext,
+) {
+	suffix := number.IDENTIFIER()
+	if suffix == nil {
+		return
+	}
+	if _, ok := units.Resolve(suffix.GetText()); !ok {
+		ctx.Diagnostics.Add(codes.UnknownUnit.Atf(
+			number,
+			"unknown unit: %s",
+			suffix.GetText(),
+		))
 	}
 }
 

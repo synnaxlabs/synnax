@@ -1,0 +1,36 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-can-interface {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A long USB serial shows in full, because it can be all that tells two adapters apart. */
+.console-can-interface__list {
+    width: max-content;
+    min-width: 100%;
+}
+
+/* A line that tells why the list can lack interfaces. It wraps, and does not widen the
+   list. */
+.console-can-interface__note {
+    width: 0;
+    min-width: 100%;
+    padding: 0.5rem 1.5rem 0.5rem 1rem;
+}
+
+/* An interface that a person picks opens its list with a click. */
+.console-can-interface input:read-only:enabled {
+    cursor: pointer;
+}

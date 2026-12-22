@@ -10,9 +10,11 @@
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -23,8 +25,16 @@ from freighter.mock import MockUnaryClient
 from synnax.channel.payload import Payload as ChannelPayload
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import RetrieveResponse
-from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
+from synnax.framer.adapter import (
+    ReadChannels,
+    ReadFrameAdapter,
+    WriteFrameAdapter,
+    channels_of_write,
+    check_labels_of_write,
+)
+from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
+from synnax.framer.writer import _authority_request
 from synnax.telem import CrudeSeries
 from x.strings import random_name
 
@@ -1148,7 +1158,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are more series than channels"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but multiple series"):
             series: list[CrudeSeries] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
             write_adapter.adapt(ch, series)
 
@@ -1159,7 +1169,7 @@ class TestWriteFrameAdapter:
         series"""
         write_adapter, ch = adapter
         series: list[CrudeSeries] = [sy.Series([1.0, 2.0])]
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but multiple series"):
             write_adapter.adapt(ch, series)
 
     def test_adaptation_of_single_channel_and_no_data(
@@ -1167,7 +1177,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are no series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but no data"):
             write_adapter.adapt(ch)
 
     def test_adaptation_of_multiple_channels_and_no_data(
@@ -1175,7 +1185,9 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are no series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Received 2 channels but no series"
+        ):
             write_adapter.adapt([ch, ch])
 
     def test_mismatch_of_channels_and_series_length(
@@ -1183,7 +1195,9 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are more channels than series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Received 2 channels but 1 series"
+        ):
             write_adapter.adapt([ch, ch], [1.0])
 
     def test_validation_error_when_frame_with_nonexistent_channel_name_is_adapted(
@@ -1193,7 +1207,9 @@ class TestWriteFrameAdapter:
         key is adapted
         """
         write_adapter, _ = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Channel 'caramela' was not provided"
+        ):
             write_adapter.adapt(
                 sy.Frame(
                     ["caramela"], [sy.Series([1, 2, 3], data_type=sy.DataType.FLOAT64)]
@@ -1216,6 +1232,222 @@ class TestWriteFrameAdapter:
         write_adapter, ch = adapter
         adapted = write_adapter.adapt_dict_keys({ch.name: 123})
         assert adapted[ch.key] == 123
+
+    @staticmethod
+    def digits_adapter(*channels: sy.channel.Payload) -> WriteFrameAdapter:
+        """Opens an adapter by key on channels, with a retriever that knows no path."""
+
+        class Retriever:
+            def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
+                by_key = {ch.key: ch for ch in channels}
+                lookups = sy.channel.lookups(refs)
+                if any(isinstance(r, str) for r in lookups):
+                    raise sy.NotFoundError(f"{refs} does not exist")
+                return [by_key[r] for r in lookups if isinstance(r, int)]
+
+        retriever: Any = Retriever()
+        adapter = WriteFrameAdapter(retriever=retriever)
+        adapter.update([ch.key for ch in channels])
+        return adapter
+
+    @staticmethod
+    def float_channel(key: int, name: str) -> sy.channel.Payload:
+        return sy.channel.Payload(
+            key=key, name=name, data_type=sy.DataType.FLOAT64, virtual=True
+        )
+
+    @pytest.mark.parametrize(("key", "name"), [(65538, "65539"), (65539, "other")])
+    @pytest.mark.parametrize("table", [False, True])
+    def test_adapt_record_label_of_digits(
+        self, key: int, name: str, table: bool
+    ) -> None:
+        """Should read a record label of digits as the name of a channel of the writer
+        first, and as a key when no channel of the writer has the name.
+        """
+        adapter = self.digits_adapter(self.float_channel(key, name))
+        record: Any = {"65539": [1.0]}
+        if table:
+            record = pd.DataFrame(record)
+        assert adapter.is_cached(record, is_write=True)
+        assert adapter.adapt(record).channels == [key]
+        if not table:
+            assert adapter.adapt_dict_keys({"65539": 3}) == {key: 3}
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_adapt_record_label_of_two_channels(self, table: bool) -> None:
+        """Should refuse a record label that is the name of one channel of the writer
+        and the key of another, and accept the key as a number.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        record: Any = {"65539": [1.0]}
+        by_key: Any = {65539: [1.0]}
+        if table:
+            record, by_key = pd.DataFrame(record), pd.DataFrame(by_key)
+        with pytest.raises(
+            sy.ValidationError,
+            match="65539 is the name of channel 65538 and the key of channel other",
+        ):
+            adapter.adapt(record)
+        assert adapter.adapt(by_key).channels == [65539]
+
+    def test_adapt_frame_label_of_two_channels(self) -> None:
+        """Should refuse a string label of a frame that is the name of one channel of
+        the writer and the key of another, and accept the key as a number.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match="65539 is the name of channel 65538 and the key of channel other",
+        ):
+            adapter.adapt(sy.Frame({"65539": sy.Series([1.0])}))
+        assert adapter.adapt(sy.Frame({65539: sy.Series([1.0])})).channels == [65539]
+        assert adapter.adapt("65539", sy.Series([1.0])).channels == [65538]
+        alone = self.digits_adapter(self.float_channel(65538, "65539"))
+        assert alone.adapt(sy.Frame({"65539": sy.Series([1.0])})).channels == [65538]
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    def test_check_labels_of_write(self, form: Callable[[Any], Any]) -> None:
+        """Should refuse a label of digits that is the name of a channel with another
+        key, and accept the key as a number or the name in a list.
+        """
+
+        class Named:
+            def __init__(self) -> None:
+                self.requests: list[list[str]] = []
+
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                self.requests.append(names)
+                channels = [
+                    TestWriteFrameAdapter.float_channel(65538, "1048580"),
+                    TestWriteFrameAdapter.float_channel(1048590, "1048590"),
+                ]
+                return [ch for ch in channels if ch.name in names]
+
+        retriever: Any = Named()
+        with pytest.raises(
+            sy.ValidationError,
+            match="1048580 is the name of channel 65538, and also reads as the key",
+        ):
+            check_labels_of_write(retriever, form({"1048580": [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, form({"1048590": [1.0]}))
+        check_labels_of_write(retriever, form({"1048600": [1.0]}))
+        assert retriever.requests == [["1048580"], ["1048590"], ["1048600"]]
+        check_labels_of_write(retriever, form({1048580: [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, ["1048580"])
+        check_labels_of_write(retriever, "1048580")
+        assert len(retriever.requests) == 3
+
+    def test_authority_of_one_channel_named_by_digits(self) -> None:
+        """Should read a single string of digits as a name, also when it is the key of
+        another channel of the writer.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        req = _authority_request(adapter, "65539", 200)
+        assert req.config is not None
+        assert req.config.keys == [65538]
+
+    def test_adapt_extra_table_column_of_digits(self) -> None:
+        """Should leave out a table column of digits that names no channel of the
+        writer, or refuse it when the writer refuses extra columns.
+        """
+        adapter = self.digits_adapter(self.float_channel(65538, "pressure"))
+        table = pd.DataFrame({"65538": [1.0], "2024": [2.0]})
+        with pytest.raises(sy.ValidationError, match="Channel '2024' was not provided"):
+            adapter.adapt(table)
+        adapter._err_on_extra_chans = False
+        assert adapter.adapt(table).channels == [65538]
+
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"1048576": [1]}, [1048576]),
+            (pd.DataFrame({"1048576": [1]}), [1048576]),
+            ({"1048575": [1], "2024": [1]}, ["1048575", "2024"]),
+            ({"0": [1]}, [0]),
+            ({"4294967296": [1]}, ["4294967296"]),
+            (["65539"], ["65539"]),
+            ("65539", ["65539"]),
+        ],
+    )
+    def test_channels_of_write_with_digits(self, data: Any, want: list[Any]) -> None:
+        """Should open a write on a key for a record label of digits that can be a key,
+        and on a path for any other string.
+        """
+        assert channels_of_write(data) == want
+
+    @staticmethod
+    def one_shot_client(*channels: sy.channel.Payload) -> tuple[Client, Any]:
+        """Returns a client over channels, and the mock transport of its writers."""
+
+        class Retriever:
+            def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
+                found = {ch.key: ch for ch in channels} | {
+                    ch.name: ch for ch in channels
+                }
+                try:
+                    return [found[ref] for ref in sy.channel.lookups(refs)]
+                except KeyError as e:
+                    raise sy.NotFoundError(f"{refs} does not exist") from e
+
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                return [ch for ch in channels if ch.name in names]
+
+        retriever: Any = Retriever()
+        stream = Mock()
+        client = Client(
+            stream_client=stream,
+            async_client=Mock(),
+            unary_client=Mock(),
+            file_transport=Mock(),
+            retriever=retriever,
+            deleter=Mock(),
+            registry=Mock(),
+        )
+        return client, stream
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
+        """Should write to the channel that a label below every key names, except 0,
+        which is the key of a channel that was never created.
+        """
+        client, stream = self.one_shot_client(
+            self.float_channel(65538, "2024"), self.float_channel(65540, "0")
+        )
+        unset: Any = {"0": [1.0]}
+        with pytest.raises(sy.NotFoundError, match="0"):
+            client.write(0, pd.DataFrame(unset) if table else unset)
+        assert stream.mock_calls == []
+        send = stream.with_codec.return_value.stream.return_value.send
+        send.side_effect = ConnectionError("sent")
+        named: Any = {"2024": [1.0]}
+        with pytest.raises(ConnectionError, match="sent"):
+            client.write(0, pd.DataFrame(named) if table else named)
+        (request,) = send.call_args.args
+        assert request.config.keys == [65538]
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    @pytest.mark.parametrize("keyed", [False, True])
+    def test_one_shot_write_of_digits_that_name_another_channel(
+        self, form: Callable[[Any], Any], keyed: bool
+    ) -> None:
+        """Should fail and open no stream when a label of digits is the name of a
+        channel with another key, also when no channel has the key.
+        """
+        channels = [self.float_channel(65538, "1048580")]
+        if keyed:
+            channels.append(self.float_channel(1048580, "other"))
+        client, stream = self.one_shot_client(*channels)
+        with pytest.raises(
+            sy.ValidationError, match="1048580 is the name of channel 65538"
+        ):
+            client.write(0, form({"1048580": [1.0]}))
+        assert stream.mock_calls == []
 
     def test_adapt_single_string(self, client: sy.Synnax) -> None:
         """Should correctly adapt a single string into a string based series"""
@@ -1303,6 +1535,46 @@ class TestReadFrameAdapter:
         adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
         adapter.update([data_ch.name])
         assert adapter.keys == [data_ch.key, idx_ch.key]
+
+    @pytest.mark.parametrize(
+        ("keys", "streamed", "columns"),
+        [
+            pytest.param([4, 1], True, [4], id="streamed calculation"),
+            pytest.param([1], True, [1], id="streamed index alone"),
+            pytest.param([4, 3, 1], True, [1, 3, 4], id="streamed beside stored data"),
+            pytest.param([4, 1], False, [1, 4], id="read"),
+        ],
+    )
+    def test_adapt_index_beside_calculation(
+        self, keys: list[int], streamed: bool, columns: list[int]
+    ) -> None:
+        """Should give a streamed frame of calculations no column of the index, and keep
+        their time."""
+        channels = [
+            ChannelPayload(
+                key=1, name="t", data_type=sy.DataType.TIMESTAMP, is_index=True
+            ),
+            ChannelPayload(key=3, name="data", data_type=sy.DataType.FLOAT32, index=1),
+            ChannelPayload(
+                key=4,
+                name="calc",
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                calculated=True,
+            ),
+        ]
+        series = {
+            1: sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
+            3: sy.Series([2.0], data_type=sy.DataType.FLOAT32, clock=1),
+            4: sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
+        }
+        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
+        adapter.apply(ReadChannels(lookups=[1, 3, 4], found=channels, fetched=channels))
+        fr = adapter.adapt(
+            sy.Frame(keys, [series[key] for key in keys]), streamed=streamed
+        )
+        assert fr.channels == columns
+        assert list(fr.time(keys[0])) == [5]
 
     def test_adapt_takes_indexes_from_clocks(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
@@ -1543,12 +1815,12 @@ class TestReadFrameAdapter:
     def test_adapt_by_the_lookup_given(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
-        """Should key each channel by the lookup that names it, a channel named by the
-        text of its key by its key, and a channel that two lookups name by the last.
+        """Should key each channel by the lookup that names it, and a channel that two
+        lookups name by the last.
         """
         ch1, ch2, _ = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
-        adapter.update([ch2.key, str(ch1.key), ch2.name])
+        adapter.update([ch2.key, ch1.key, ch2.name])
         frame = sy.Frame(
             [ch1.key, ch2.key],
             [
@@ -1895,6 +2167,338 @@ def _read(keys: list[int], frame: sy.Frame) -> sy.Frame:
     return adapter.adapt(frame)
 
 
+def _writer(
+    channels: list[Any],
+    found: list[ChannelPayload],
+    *,
+    clocks: list[int] | None = None,
+    groups: list[Any] | None = None,
+    strict: bool = False,
+) -> WriteFrameAdapter:
+    """Returns the adapter of a writer open on channels. Any later lookup fails."""
+    client = MockUnaryClient(responses=[RetrieveResponse(channels=found)])
+    adapter = WriteFrameAdapter(
+        retriever=Retriever(client=client), strict_data_types=strict
+    )
+    adapter.update(channels, time_groups=groups)
+    adapter.set_clocks(clocks or [])
+    return adapter
+
+
+def _index(key: int, name: str) -> ChannelPayload:
+    return ChannelPayload(
+        key=key, name=name, data_type=sy.DataType.TIMESTAMP, is_index=True, index=key
+    )
+
+
+def _data(key: int, index: int, name: str = "") -> ChannelPayload:
+    return ChannelPayload(
+        key=key, name=name or f"d{key}", data_type=sy.DataType.FLOAT64, index=index
+    )
+
+
+def _columns(frame: sy.Frame) -> dict[int | str, list[Any]]:
+    assert len(set(frame.channels)) == len(frame.channels)
+    return {
+        k: s.to_numpy().astype("int64").tolist()
+        if s.data_type == sy.DataType.TIMESTAMP
+        else s.to_numpy().tolist()
+        for k, s in zip(frame.channels, frame.series, strict=True)
+    }
+
+
+def _mixed(data: dict[int | str, list[Any]]) -> sy.Frame:
+    """Returns a frame that holds "time" beside channel keys."""
+    frame = sy.Frame()
+    for col, samples in data.items():
+        frame.append(col, sy.Series(samples))
+    return frame
+
+
+def _data_of(data: dict[int | str, Any]) -> dict[int | str, Any]:
+    """Returns data, typed as a write of names and keys."""
+    return data
+
+
+class TestWriteTime:
+    """The reserved "time" key of a write. Needs no Core."""
+
+    @pytest.mark.parametrize(
+        ("data", "series"),
+        [
+            ({"time": [5, 6], 3: [1.0, 2.0]}, None),
+            (["time", 3], [[5, 6], [1.0, 2.0]]),
+            ((3, "time"), [[1.0, 2.0], [5, 6]]),
+            (pd.DataFrame({"time": [5, 6], 3: [1.0, 2.0]}), None),
+            (_mixed({"time": [5, 6], 3: [1.0, 2.0]}), None),
+            (
+                {
+                    "time": [sy.Timestamp(5), sy.Timestamp(6)],
+                    3: np.array([1.0, 2.0]),
+                },
+                None,
+            ),
+        ],
+    )
+    def test_every_form(self, data: Any, series: Any) -> None:
+        """Should send the time under the clock of the channel, with no lookup of a
+        channel named time, in a frame that the codec takes."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        frame = adapter.adapt(data, series)
+        assert _columns(frame) == {3: [1.0, 2.0], 1: [5, 6]}
+        time = frame.series[frame.channels.index(1)]
+        assert time.data_type == sy.DataType.TIMESTAMP
+        assert time.clock == 1
+        adapter.codec.encode(frame)
+
+    def test_one_time_for_each_clock(self) -> None:
+        """Should send one time for channels that share a clock, and one for each
+        other clock of the write."""
+        adapter = _writer(
+            [3, 4, 5, 6],
+            [_data(3, 1), _data(4, 1), _data(5, 2), _data(6, 7)],
+            clocks=[1, 2, 7],
+        )
+        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0], 4: [2.0], 5: [3.0]}))
+        assert _columns(frame) == {3: [1.0], 4: [2.0], 5: [3.0], 1: [5], 2: [5]}
+
+    def test_index_of_the_writer(self) -> None:
+        """Should send the time as the samples of an index that the writer holds."""
+        adapter = _writer([1, 3], [_index(1, "stamps"), _data(3, 1)], clocks=[1])
+        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
+        assert _columns(frame) == {3: [1.0], 1: [5]}
+
+    @pytest.mark.parametrize("open_on", [[1, 3], [3]])
+    def test_time_of_text(self, open_on: list[int]) -> None:
+        """Should refuse a time of text, for an index in the writer and outside it."""
+        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
+        adapter = _writer(open_on, found, clocks=[1])
+        with pytest.raises(sy.ValidationError, match="cannot hold string samples"):
+            adapter.adapt(_data_of({"time": sy.Series(["a"]), 3: [1.0]}))
+
+    @pytest.mark.parametrize(("open_on", "clock"), [([1, 3], 0), ([3], 1)])
+    def test_time_from_a_read(self, open_on: list[int], clock: int) -> None:
+        """Should drop the clock that a time from a read names."""
+        found = [ch for ch in (_index(1, "stamps"), _data(3, 1)) if ch.key in open_on]
+        adapter = _writer(open_on, found, clocks=[1])
+        read = sy.Series([sy.Timestamp(5)], clock=77)
+        frame = adapter.adapt(_data_of({"time": read, 3: [1.0]}))
+        assert frame.series[frame.channels.index(1)].clock == clock
+
+    def test_index_given_by_name(self) -> None:
+        """Should keep the time given for an index, and fill only the other clock."""
+        adapter = _writer(
+            ["stamps", 3, 4],
+            [_index(2, "stamps"), _data(3, 1), _data(4, 2)],
+            clocks=[1, 2],
+        )
+        frame = adapter.adapt(
+            _data_of({"time": [5], 3: [1.0], "stamps": [9], 4: [2.0]})
+        )
+        assert _columns(frame) == {3: [1.0], 2: [9], 4: [2.0], 1: [5]}
+
+    def test_several_series(self) -> None:
+        """Should send each time series of a frame that holds many for a channel."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        written = _mixed({"time": [5], 3: [1.0]})
+        written.append("time", sy.Series([6]))
+        written.append(3, sy.Series([2.0]))
+        frame = adapter.adapt(written)
+        assert [list(s) for s in frame[1].series] == [[5], [6]]
+
+    def test_channel_without_index(self) -> None:
+        """Should send the time of a channel with no index under the clock that the
+        Core returned for it."""
+        adapter = _writer([3, 4], [_data(3, 1), _data(4, 0)], clocks=[1, 9])
+        assert _columns(adapter.adapt(_data_of({"time": [5], 4: [1.0]}))) == {
+            4: [1.0],
+            9: [5],
+        }
+
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], 3: [1.0]}, {3: [1.0], 1: [5]}),
+            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
+            (
+                {"time": [5], 3: [1.0], 4: [2.0], 5: [3.0]},
+                {3: [1.0], 4: [2.0], 5: [3.0], 1: [5], 2: [5]},
+            ),
+            ({"time": [5], 8: [1.0]}, {8: [1.0], 1: [5]}),
+            ({"time": [5], 3: [1.0], 6: [9]}, {3: [1.0], 6: [9], 1: [5]}),
+        ],
+    )
+    def test_groups(self, data: Any, want: dict[int, list[Any]]) -> None:
+        """Should send the time once under each clock that the Core returned for the
+        groups of the write. Groups 1 and 3 share an index, so they share a clock, and
+        channel 8 is of group 1 but has another index."""
+        adapter = _writer(
+            [3, 4, 5, 8, 6],
+            [_data(3, 1), _data(4, 2), _data(5, 1), _data(8, 7), _index(6, "stamps")],
+            clocks=[1, 2, 1],
+            groups=[[3, 8], [4], [5]],
+        )
+        assert _columns(adapter.adapt(data)) == want
+
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 4: [3.0]},
+                {3: [1.0], 8: [2.0], 4: [3.0], 1: [5], 2: [5]},
+            ),
+            (
+                {"time": [5], 3: [1.0], 8: [2.0], 9: [3.0]},
+                {3: [1.0], 8: [2.0], 9: [3.0], 1: [5]},
+            ),
+        ],
+    )
+    def test_channel_in_no_group(self, data: Any, want: dict[int, list[Any]]) -> None:
+        """Should send the time of a channel with an index channel and no group under
+        that index, or under the clock of a group that the index also times."""
+        adapter = _writer(
+            [3, 8, 4, 9],
+            [_data(3, 1), _data(8, 7), _data(4, 2), _data(9, 7)],
+            clocks=[1],
+            groups=[[3, 8]],
+        )
+        frame = adapter.adapt(data)
+        assert _columns(frame) == want
+        adapter.codec.encode(frame)
+
+    def test_virtual_channel_in_a_group(self) -> None:
+        """Should refuse a time for a virtual channel, also when a group holds it."""
+        adapter = _writer([4, 3], [_CALC, _data(3, 1)], clocks=[1], groups=[[4, 3]])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
+
+    @pytest.mark.parametrize(
+        "index",
+        [
+            pd.DatetimeIndex([5000, 6000]),
+            pd.DatetimeIndex([5000, 6000], name="stamps"),
+            pd.DatetimeIndex([5000, 6000]).as_unit("us"),
+            pd.DatetimeIndex([5000, 6000], tz="UTC"),
+            pd.DatetimeIndex([5000, 6000], tz="UTC").tz_convert("America/Denver"),
+        ],
+    )
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_datetime_index(self, index: pd.DatetimeIndex, strict: bool) -> None:
+        """Should send the DatetimeIndex of a DataFrame as the time, in nanoseconds
+        since the epoch in UTC."""
+        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1], strict=strict)
+        frame = adapter.adapt(pd.DataFrame({"d3": [1.0, 2.0]}, index=index))
+        assert _columns(frame) == {3: [1.0, 2.0], 1: [5000, 6000]}
+        adapter.codec.encode(frame)
+
+    @pytest.mark.parametrize("column", ["time", "stamps"])
+    def test_datetime_index_beside_a_time_column(self, column: str) -> None:
+        """Should send the time column or the index channel column of a DataFrame, not
+        its DatetimeIndex."""
+        adapter = _writer(
+            ["stamps", "d3"], [_index(1, "stamps"), _data(3, 1)], clocks=[1]
+        )
+        df = pd.DataFrame(
+            {column: [7, 8], "d3": [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6])
+        )
+        assert _columns(adapter.adapt(df)) == {1: [7, 8], 3: [1.0, 2.0]}
+
+    def test_datetime_index_of_no_clock(self) -> None:
+        """Should ignore a DatetimeIndex, a blank in it too, that is the time of no
+        channel in the DataFrame."""
+        adapter = _writer(["calc"], [_CALC])
+        df = pd.DataFrame({"calc": [1.0]}, index=pd.DatetimeIndex([pd.NaT]))
+        assert _columns(adapter.adapt(df)) == {4: [1.0]}
+
+    def test_datetime_index_with_blank(self) -> None:
+        """Should refuse a DatetimeIndex that holds a blank."""
+        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1])
+        df = pd.DataFrame({"d3": [1.0]}, index=pd.DatetimeIndex([pd.NaT]))
+        with pytest.raises(ValueError, match="'index' has missing values"):
+            adapter.adapt(df)
+
+    @pytest.mark.parametrize("name", ["index", "data"])
+    def test_open_names_a_channel_time(self, name: str) -> None:
+        """Should write the channel when the open list of the writer names it."""
+        time = _index(1, "time") if name == "index" else _data(1, 2, "time")
+        adapter = _writer(["time", 3], [time, _data(3, 1)], clocks=[1])
+        frame = adapter.adapt(_data_of({"time": [5], 3: [1.0]}))
+        assert _columns(frame) == {1: [5], 3: [1.0]}
+        assert _columns(adapter.adapt("time", [6])) == {1: [6]}
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {"time": [5]},
+            {"time": [5], 1: [6], 3: [1.0]},
+            {"time": [5], 4: [1.0]},
+            pd.DataFrame({"time": [5]}),
+        ],
+    )
+    def test_time_of_no_channel(self, data: Any) -> None:
+        """Should refuse a time with no channel to time: alone, beside its index, and
+        beside a virtual channel."""
+        adapter = _writer([1, 3, 4], [_index(1, "stamps"), _data(3, 1), _CALC])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt(data)
+
+    def test_virtual_channel_with_index(self) -> None:
+        """Should refuse a time beside a virtual channel, which has no clock, also when
+        its record names an index channel."""
+        virtual = _data(4, 1)
+        virtual.virtual = True
+        adapter = _writer([3, 4], [_data(3, 1), virtual], clocks=[1])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
+
+    def test_time_alone(self) -> None:
+        """Should refuse a write of the time as one channel."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt("time", [5])
+
+    def test_strict(self) -> None:
+        """Should refuse a time of another data type when strict."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1], strict=True)
+        with pytest.raises(sy.ValidationError, match="for the time of a write"):
+            adapter.adapt(_data_of({"time": np.array([5.0]), 3: [1.0]}))
+
+    def test_extra_channel(self) -> None:
+        """Should name a channel that the writer does not hold, not the time."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        with pytest.raises(sy.PathError, match=r"extra keys \{8\}"):
+            adapter.adapt(_data_of({"time": [5], 8: [1.0]}))
+
+    def test_cached(self) -> None:
+        """Should need no lookup for the time of a write, and one for a channel named
+        time in any other use."""
+        adapter = _writer([3], [_data(3, 1)], clocks=[1])
+        assert adapter.is_cached(_data_of({"time": [5], 3: [1.0]}), is_write=True)
+        assert not adapter.is_cached({"time": 5})
+
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], "a": [1.0]}, ["a"]),
+            (["a", "time"], ["a"]),
+            (pd.DataFrame({"time": [5], "a": [1.0]}), ["a"]),
+            (_mixed({"time": [5], 3: [1.0]}), [3]),
+            ("a", ["a"]),
+            ([], []),
+        ],
+    )
+    def test_channels_of_write(self, data: Any, want: list[Any]) -> None:
+        """Should open a one-call write on its channels, without the time."""
+        assert channels_of_write(data) == want
+
+    @pytest.mark.parametrize("data", ["time", ["time"], {"time": [5]}])
+    def test_channels_of_write_of_time_alone(self, data: Any) -> None:
+        """Should refuse a one-call write that holds only the time."""
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            channels_of_write(data)
+
+
 class TestFrameTime:
     def test_time_of_a_channel(self) -> None:
         """Should give a channel the time series of its clock, which is not a
@@ -1997,7 +2601,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(fr[3].series[0])
 
@@ -2014,7 +2619,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(between)
 
@@ -2025,12 +2631,41 @@ class TestFrameTime:
         )
         assert list(sy.Frame(fr).time(3)) == [5, 6]
 
+    def test_time_of_samples_that_went_ahead(self) -> None:
+        """Should time samples that went ahead with the stamps of a later frame."""
+        # The Core streams samples that go ahead of their clock with no stamps, and owes
+        # the stamps to a later frame that can hold no series of a requested channel.
+        fr = _read([3], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]))
+        fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
+        assert list(fr.time(3)) == [5, 6]
+
+    def test_time_of_a_requested_index_in_another_frame(self) -> None:
+        """Should time samples whose stamps come as a requested index in a later
+        frame."""
+        # A read that names an index gives each of its stamps once, in the steps of the
+        # index.
+        fr = _read([3, 1], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]))
+        with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+            fr.time(3)
+        fr.append(_read([3, 1], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
+        assert list(fr.time(3)) == [5, 6]
+        assert list(fr[1]) == [5, 6]
+
+    def test_drops_time_of_an_unread_clock(self) -> None:
+        """Should drop the stamps of a clock that no requested channel uses."""
+        fr = _read([3], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
+        assert len(fr.series) == 0
+        with pytest.raises(sy.NotFoundError):
+            fr.time(_values([1.0, 2.0], 0, 2))
+
     def test_no_time(self) -> None:
         """Should fail for a channel whose time the frame does not hold."""
         fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
         with pytest.raises(
             sy.NotFoundError,
-            match=r"^The frame holds no time for d\. The read marked it untimed$",
+            match=r"^The frame holds no time for d\. The read marked it untimed, or "
+            r"its stamps are in another frame of the read\. To get them in this "
+            r"frame, leave its index out of the read$",
         ):
             fr.time(3)
 

@@ -21,11 +21,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // segmentFile returns the name in fs of the one segment file of key.
@@ -66,8 +66,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -75,10 +74,11 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			chs := withIndex(idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
+				Types:    testutil.Types(chs...),
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -108,8 +108,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			return cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -119,7 +118,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.StringT)
+		chs := withIndex(idx, data, telem.StringT)
 		// 3,000 samples of 100 bytes fill blocks 0 to 3 of the segment.
 		const count = 3_000
 		stamps := make([]telem.TimeStamp, count)
@@ -131,6 +130,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
+			Types:    testutil.Types(chs...),
 			Start:    stamps[0],
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -161,8 +161,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -176,10 +175,11 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				dt, series = telem.StringT, telem.NewSeriesV("a", "bb", "ccc", "dddd")
 				changed = data
 			}
-			createWithIndex(ctx, db, idx, data, dt)
+			chs := withIndex(idx, data, dt)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
+				Types:    testutil.Types(chs...),
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -192,6 +192,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				(11 * telem.SecondTS).Range(13*telem.SecondTS),
 			)).To(SatisfyAll(
 				MatchError(place.ErrCorrupt),
@@ -204,20 +205,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		Entry("in a stamp of its clock", false),
 		Entry("in a sample of a key of variable density", true),
 	)
-
-	It("Should refuse read checks without the pointer log", func(ctx SpecContext) {
-		fs := xfs.NewMem()
-		Expect(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs),
-			cesium.WithReadsChecked(),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("read checks need the pointer log layout")),
-		))
-		Expect(fs.List("")).To(BeEmpty())
-	})
 })
 
 var _ = Describe("Reads on the pointer log of a segment whose file is missing", func() {
@@ -227,18 +214,18 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			chs := withIndex(idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
+				Types:    testutil.Types(chs...),
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -262,9 +249,9 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should look a stamp up in its clock with 8-byte reads", func(ctx SpecContext) {
 		rec := NewRecorder(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, rec)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Float32T)
+		chs := withIndex(idx, data, telem.Float32T)
 		// 100,000 stamps take 13 blocks, so a whole-block read differs from a stamp.
 		const n = 100_000
 		stamps := make([]telem.TimeStamp, n)
@@ -277,7 +264,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 				telem.NewSeries(stamps),
 				telem.NewSeries(make([]float32, n)),
 			},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		dir := strconv.FormatUint(uint64(idx), 10) + "/"
 		onClock := func(e Event) bool { return strings.HasPrefix(e.Name, dir) }
 		rec.Reset()
@@ -292,16 +279,16 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should refuse a segment file shorter than its pointer as corrupt, not as the "+
 		"end of the range", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		chs := withIndex(idx, data, telem.Int64T)
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 				telem.NewSeriesV[int64](1, 2, 3),
 			},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
 		f := openSegment(fs, data)
 		Expect(f.Truncate(4)).To(Succeed())

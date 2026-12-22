@@ -75,7 +75,16 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
-		if !importsModule(ctx, scope, p.name.Head) {
+		// Only a call knows the member, so each segment hovers the parameter.
+		if param := scope.BodyInput(p.name); param != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(param, ""),
+				},
+			}, nil
+		}
+		if p.name.Quoted || !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}
 	}
@@ -304,12 +313,6 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code("arc", "stage first() {\n    pressure > 500 => next\n}"),
 	).Render(),
-	parser.LiteralINLINE: doc.New(
-		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
-		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
-		doc.Divider(),
-		doc.Code("arc", "stage main() {\n    inline watch(500)\n}"),
-	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
 		"Signed 8-bit integer.",
@@ -463,7 +466,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	source := start.GetInputStream()
 	tokens := tokenizeContentWithComments(
 		source.GetText(0, source.Size()-1),
-		s.parserConfig(),
+		parser.Config{},
 	)
 	if len(tokens) == 0 {
 		return ""

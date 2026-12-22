@@ -31,8 +31,26 @@
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/program/types.gen.h"
 #include "arc/cpp/text/types.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/service/arc/pb/arc.pb.h"
+
+namespace api::arc::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::arc::pb {
+class Arc;
+class ArcAutomationPayload;
+class ArcModulePayload;
+class Base;
+class Calculation;
+class Change;
+class Source;
+class SourceGraphPayload;
+class SourceTextPayload;
+class Where;
+}
 
 namespace synnax::arc {
 
@@ -66,6 +84,10 @@ using Status = ::synnax::status::Status<std::monostate>;
 struct Calculation {
     /// @brief channel is the key of the calculated channel.
     ::synnax::channel::Key channel = 0;
+    /// @brief primary is the key of the input whose stamps time the channel: each
+    /// output takes the clock of the series of primary that it came from. It is zero
+    /// when the inputs pair by arrival, so the outputs have no clock.
+    ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
 

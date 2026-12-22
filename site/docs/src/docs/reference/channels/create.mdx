@@ -54,13 +54,15 @@ index.
 
 ## Choose an index
 
-Each data channel needs an index channel for its timestamps. Create the index channel
+A data channel can have an index channel for its timestamps. Create the index channel
 first, then set it when you create the data channel. You cannot change the index later.
 
 - Data channels that you write at the same times can share one index. For example,
   sensors that one script reads in the same loop.
 - Data channels that you write at different times need different indexes. Give each
   [command channel](/reference/hardware/tasks#command-channels) its own index.
+- A data channel with no index keeps the timestamps of each write itself. In a script,
+  give them as `"time"` in the write.
 - Virtual channels have no index.
 
 <Divider.Divider x />
@@ -78,15 +80,17 @@ first, then set it when you create the data channel. You cannot change the index
 2. Enter a name.
 3. To put the channel in a folder, select the folder under **Folder**, or create one.
 4. For an index channel, select **Index**. The data type changes to `timestamp`.
-5. For a data channel, keep **Data** selected, then select the data type and the index
-   channel.
+5. For a data channel, keep **Data** selected, then select the data type. To use an
+   index channel, select it under **Index**.
 6. To say what the channel holds, type it under **Description**.
 7. Click **Create**. To keep the dialog open for the next channel, turn on **Create
    more** first.
 
 To create a channel in a folder, you can also right-click the folder in the channels
-toolbar and select **Create channel**. To change the description later, right-click the
-channel and select **Edit description**.
+toolbar and select **Create channel**. To change the name, the description, or the data
+type later, right-click the channel and select **Edit channel**. Samples that are
+already stored keep their data type. You cannot change the data type of an index or a
+calculated channel.
 
 <Video
   id="client/channels/create"

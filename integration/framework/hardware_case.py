@@ -36,18 +36,23 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
     """Returns the client of each type of record that stops the delete of its rack. A
     master deletes its slaves and a chassis its NI devices, so each comes first."""
     return [
+        client.can.buses,
         client.ethercat.masters,
         client.ethercat.slaves,
         client.http.servers,
+        client.kafka.clusters,
         client.labjack.devices,
         client.modbus.servers,
+        client.mqtt.brokers,
         client.ni.chassis,
         client.ni.devices,
         client.opcua.servers,
+        client.rtsp.cameras,
         client.serial.ports,
         client.sift.environments,
         client.tcp.servers,
         client.udp.sockets,
+        client.websocket.servers,
     ]
 
 

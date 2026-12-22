@@ -360,9 +360,12 @@ describe("Channel", () => {
       ]);
       expect(res.map((c) => c.key).sort()).toEqual([ch.key, top.key].sort());
     });
-    test("read a list member that holds only digits as a key", async () => {
+    test("read a string that holds only digits as a path", async () => {
       const top = await createVirtual();
-      const res = await client.channels.retrieve([String(top.key), id.create()]);
+      await expect(client.channels.retrieve(String(top.key))).rejects.toThrow(
+        `${top.key} does not exist`,
+      );
+      const res = await client.channels.retrieve([String(top.key), top.name]);
       expect(res.map((c) => c.key)).toEqual([top.key]);
     });
     test("retrieve no channels for an empty array", async () => {
@@ -861,14 +864,6 @@ describe("cached reads", () => {
       await expect(client.channels.lookUp([ch.key])).rejects.toThrow(
         new NotFoundError(`channels not found matching [${ch.key}]`),
       );
-    });
-
-    it("should drop the unused index of a deleted calculated channel from the store", async () => {
-      const calc = await newCalculatedChannel(client, "return 1");
-      expect(calc.index).not.toEqual(0);
-      await client.channels.retrieve(calc.index);
-      await client.channels.delete(calc.key);
-      await expect(client.channels.retrieve(calc.index)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete a channel in a folder by its path", async () => {

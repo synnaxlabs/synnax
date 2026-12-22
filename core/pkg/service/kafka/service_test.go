@@ -501,46 +501,30 @@ var _ = Describe("Service", func() {
 				"topics.0.records.0.messages.0.bindings.0.channel",
 				"field state of kind string cannot read into channel",
 			),
-			Entry("an index field that is not a timestamp",
+			Entry("a time field that is not a timestamp",
 				func(f format) []map[string]any {
 					read := readMessage(f.m, binding(f.m, 1, f.value))
-					read["index"] = fieldKey(f.m, 1)
+					read["time"] = fieldKey(f.m, 1)
 					return []map[string]any{icdRecord("", f.ic, read)}
 				},
-				"topics.0.records.0.messages.0.index",
-				"the index field temp must be a timestamp field",
+				"topics.0.records.0.messages.0.time",
+				"the time field temp must be a timestamp field",
 			),
 			Entry(
-				"an index field with a constant default",
+				"a time field with a constant default",
 				func(f format) []map[string]any {
 					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
-					read["index"] = fieldKey(f.stamped, 0)
+					read["time"] = fieldKey(f.stamped, 0)
 					return []map[string]any{icdRecord("", f.ic, read)}
 				},
-				"topics.0.records.0.messages.0.index",
-				"the index field ts cannot take a constant default",
+				"topics.0.records.0.messages.0.time",
+				"the time field ts cannot take a constant default",
 			),
-			Entry("an index field with no binding", func(f format) []map[string]any {
+			Entry("a time field that names no field", func(f format) []map[string]any {
 				read := readMessage(f.m, binding(f.m, 1, f.value))
-				read["index"] = fieldKey(f.m, 0)
+				read["time"] = uuid.New()
 				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.index", "the index field ts has no binding"),
-			Entry("an index that names no field", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 1, f.value))
-				read["index"] = uuid.New()
-				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.index", "does not exist in message Status"),
-			Entry("an index field on a data channel", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 0, f.stamp))
-				read["index"] = fieldKey(f.m, 0)
-				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.bindings.0.channel",
-				"the index field ts must write to an index channel"),
-			Entry("a data field on an index channel", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 0, f.idx))
-				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.bindings.0.channel",
-				"because only the index field can. Bind field ts to a data channel"),
+			}, "topics.0.records.0.messages.0.time", "does not exist in message Status"),
 			Entry("a channel that two records write", func(f format) []map[string]any {
 				return []map[string]any{
 					icdRecord("a", f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
@@ -635,6 +619,39 @@ var _ = Describe("Service", func() {
 					before := hash(ctx)
 					set(ctx, pointerPath(f.m, 1), "/temperature")
 					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should change when the data type of a channel the task binds changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							f.value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Float32T,
+							}),
+						)
+						return err
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should not change when a channel the task binds is renamed",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channels.NewWriter(tx).Rename(
+							ctx,
+							f.value.Key(),
+							UniqueChannelName(),
+							false,
+						)
+					})).To(Succeed())
+					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
 
@@ -879,12 +896,12 @@ var _ = Describe("Service", func() {
 					Expect(kinds).To(Equal([]payload.Kind{
 						payload.KindTimestamp, payload.KindFloat, payload.KindInteger,
 					}))
-					index := fieldKey(m, 0)
+					stamp := fieldKey(m, 0)
 					Expect(rec.Messages).To(Equal([]icd.ReadMessage{{
 						Message: m.Key,
-						Index:   &index,
+						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: index, Channel: idx.Key()},
+							{Field: stamp, Channel: idx.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
@@ -1268,6 +1285,24 @@ var _ = Describe("Service", func() {
 								Value: "/setpoint",
 							},
 						))
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should change when the data type of a command channel changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Int32T,
+							}),
+						)
+						return err
 					})).To(Succeed())
 					Expect(hash(ctx)).ToNot(Equal(before))
 				},

@@ -500,6 +500,9 @@ func (iv Identifier) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if err := v.Transport.EncodeOrc(w); err != nil {
+			return err
+		}
 	case FieldIdentifier:
 		w.String("field")
 		w.Write(v.Field[:])
@@ -545,6 +548,9 @@ func (iv *Identifier) DecodeOrc(r *orc.Reader) error {
 				}
 				v.Mask = &hv
 			}
+		}
+		if err = v.Transport.DecodeOrc(r); err != nil {
+			return err
 		}
 		iv.Variant = v
 	case "field":
@@ -1440,9 +1446,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
 	w.Write(rm.Message[:])
-	if rm.Index != nil {
+	if rm.Time != nil {
 		w.Bool(true)
-		w.Write((*rm.Index)[:])
+		w.Write((*rm.Time)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -1473,7 +1479,7 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			rm.Index = &hv
+			rm.Time = &hv
 		}
 	}
 	{
@@ -1718,6 +1724,43 @@ func (td *TimestampDefault) DecodeOrc(r *orc.Reader) error {
 		td.Variant = v
 	default:
 		return errors.Newf("TimestampDefault: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Transport) EncodeOrc(w *orc.Writer) error {
+	switch t.Variant.(type) {
+	case FrameTransport:
+		w.String("frame")
+	case J1939Transport:
+		w.String("j1939")
+	case FastPacketTransport:
+		w.String("fast_packet")
+	default:
+		return errors.Newf("Transport: nil or unknown variant %T", t.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Transport) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "frame":
+		var v FrameTransport
+		t.Variant = v
+	case "j1939":
+		var v J1939Transport
+		t.Variant = v
+	case "fast_packet":
+		var v FastPacketTransport
+		t.Variant = v
+	default:
+		return errors.Newf("Transport: unknown variant %q", tag)
 	}
 	return nil
 }

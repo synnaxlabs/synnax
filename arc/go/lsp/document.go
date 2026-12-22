@@ -72,8 +72,6 @@ type contentTokens struct {
 // tokenCache holds the tokens of one content until the content changes. The semantic
 // tokens, a rename, and each lookup by position share them.
 type tokenCache struct {
-	// cfg is the lexer configuration of the content.
-	cfg     parser.Config
 	mu      sync.Mutex
 	content string
 	lexed   bool
@@ -85,11 +83,13 @@ func (c *tokenCache) of(content string) contentTokens {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
-		tokens := tokenizeContent(content, c.cfg)
-		placeholders := text.Placeholders(tokens, c.cfg)
-		placeholderPaths := make([]pathToken, 0, len(placeholders))
-		for _, inner := range placeholders {
-			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		tokens := tokenizeContent(content, parser.Config{})
+		holders := text.Placeholders(tokens, parser.Config{})
+		placeholders := make([][]antlr.Token, 0, len(holders))
+		placeholderPaths := make([]pathToken, 0, len(holders))
+		for _, holder := range holders {
+			placeholders = append(placeholders, holder.Tokens)
+			placeholderPaths = append(placeholderPaths, linePaths(holder.Tokens)...)
 		}
 		c.content, c.lexed = content, true
 		c.contentTokens = contentTokens{
@@ -102,8 +102,8 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
-// format string.
+// pathAt returns the dotted or quoted name whose text holds pos, in code or in a
+// placeholder of a format string.
 func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
 	lexed := d.tokens.of(d.displayContent())
 	if p, ok := pathTokenAt(lexed.paths, pos); ok {
@@ -232,6 +232,10 @@ func (d *document) resolveSymbolAtPosition(
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
 	if p, ok := d.pathAt(pos); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		// The words of a quoted name are no names of their own.
+		if p.name.Quoted {
+			return sym, err
+		}
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
@@ -251,6 +255,7 @@ func (d *document) resolveSymbolAtPosition(
 		ctx,
 		parser.Name{Head: word, Callee: d.calleeAt(pos)},
 		symbol.WithoutUsageTracking,
+		symbol.AsDeclared,
 	)
 }
 

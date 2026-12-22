@@ -63,7 +63,8 @@ const intermediateStreamerConfigZ = z.object({
   /** Optional factor to downsample the data by. Defaults to 1 (no downsampling). */
   downsampleFactor: z.uint32().default(1),
   /**
-   * Optional throttle rate in Hz to limit the rate of frames sent to the client.
+   * The highest rate, in Hz, at which the Core sends data to the client. Each send
+   * holds at most one frame of written samples and one frame of calculated samples.
    * Defaults to 0 (no throttling).
    */
   throttleRate: Rate.z.default(new Rate(0)),
@@ -284,7 +285,7 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
+      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)), true);
     }
   }
 

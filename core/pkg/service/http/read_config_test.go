@@ -396,12 +396,30 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should clear the index of a read whose index field an ICD edit removes",
+		It("Should not change when the data type of a channel the task binds changes",
+			func(ctx SpecContext) {
+				before := hash(ctx)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						f.value.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.Float32T,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				Expect(hash(ctx)).To(Equal(before))
+			},
+		)
+
+		It("Should clear the time field of a read when an ICD edit removes it",
 			func(ctx SpecContext) {
 				rm := readMessage(
 					f.m, binding(f.m, 0, f.idx), binding(f.m, 1, f.value),
 				)
-				rm["index"] = fieldKey(f.m, 0)
+				rm["time"] = fieldKey(f.m, 0)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(f.ic, rm)))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icdSvc.NewWriter(tx).
@@ -418,7 +436,7 @@ var _ = Describe("Read config", func() {
 				Expect(endpoints).To(HaveExactElements(HaveKeyWithValue(
 					"messages",
 					HaveExactElements(SatisfyAll(
-						Not(HaveKey("index")),
+						Not(HaveKey("time")),
 						HaveKeyWithValue("bindings", HaveLen(1)),
 					)),
 				)))

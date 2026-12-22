@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,8 +32,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
 		}
@@ -50,6 +50,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    keys[0],
+				Types:    testutil.Types(withIndex(1, 2, telem.Int64T)...),
 				Start:    stamps[0],
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -62,7 +63,6 @@ var _ = Describe("Orphan pass before a delete", func() {
 		disk := xfs.NewMem()
 		db := open(disk)
 		stop := GoRun(ctx, db.Run)
-		createWithIndex(ctx, db, 1, 2, telem.Int64T)
 		write(ctx, db, 1)
 		write(ctx, db, 10)
 		Expect(stop()).To(Succeed())
@@ -85,6 +85,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				telem.TimeRange{Start: telem.SecondTS, End: 6 * telem.SecondTS},
 			)
 		}()

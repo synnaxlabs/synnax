@@ -20,8 +20,8 @@ import (
 var _ = Describe("Check: an iterator partway through a segment that a rewrite replaces",
 	func() {
 		DescribeTable(
-			"Should read each sample of its view once, and let the old file go "+
-				"once it closes",
+			"Should read each stored sample once, and let the old file go while the "+
+				"iterator waits between calls",
 			func(ctx SpecContext, frozen bool) {
 				w, _ := openWaiting(ctx)
 				iter := MustSucceed(w.db.OpenIterator(cesium.IteratorConfig{
@@ -43,28 +43,26 @@ var _ = Describe("Check: an iterator partway through a segment that a rewrite re
 				for len(got) == 0 || got[len(got)-1] < waitValue(1, 2000) {
 					Expect(step()).To(BeTrue())
 				}
+				// The read stops before waitCut2, so each later call reads the stored
+				// data.
 				Expect(got[len(got)-1]).To(BeNumerically("<", waitValue(1, 20_000)))
-				view := waitValues([]int{0, 1, 2}, waitCut1)
-				stored := view
+				stored := waitValues([]int{0, 1, 2}, waitCut1)
 				if frozen {
 					Expect(w.db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{waitIndex, waitData},
+						nil,
 						waitCut2,
 					)).To(Succeed())
 					stored = waitValues([]int{0, 1, 2}, waitCut1, waitCut2)
 				}
 				w.drain(ctx)
 				Expect(w.read(ctx)).To(Equal(stored))
-				if frozen {
-					Expect(
-						waitSegments(w.files()),
-					).To(Equal(4), "the old file and its copy")
-				}
+				Expect(waitSegments(w.files())).To(Equal(3))
 				for step() {
 				}
 				Expect(iter.Error()).To(Succeed())
-				Expect(got).To(Equal(view))
+				Expect(got).To(Equal(stored))
 				Expect(iter.Close()).To(Succeed())
 				w.drain(ctx)
 				Expect(waitSegments(w.files())).To(Equal(3))
@@ -72,7 +70,7 @@ var _ = Describe("Check: an iterator partway through a segment that a rewrite re
 				Expect(w.errors()).To(BeEmpty())
 				w.close(ctx)
 			},
-			Entry("in a view that follows the stored data", false),
-			Entry("in a view that a cut of the index froze", true),
+			Entry("with no cut between two calls", false),
+			Entry("after a cut of the index between two calls", true),
 		)
 	})

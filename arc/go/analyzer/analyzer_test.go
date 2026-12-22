@@ -10,8 +10,6 @@
 package analyzer_test
 
 import (
-	gocontext "context"
-
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,38 +33,27 @@ var chResolver = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 }
 
-// analyzeAndExpect analyzes source and expects one diagnostic of each of warnings and
-// no other.
+// analyzeAndExpect analyzes source and expects no diagnostics.
 func analyzeAndExpect(
 	bCtx SpecContext,
 	source string,
-	warnings ...diagnostics.Kind,
 ) context.Context[parser.IProgramContext] {
 	GinkgoHelper()
-	return analyzeAndExpectWithResolver(bCtx, source, nil, warnings...)
+	return analyzeAndExpectWithResolver(bCtx, source, nil)
 }
 
-// analyzeAndExpectWithResolver analyzes source against resolver and expects one
-// diagnostic of each of warnings and no other.
+// analyzeAndExpectWithResolver analyzes source against resolver and expects no
+// diagnostics.
 func analyzeAndExpectWithResolver(
 	bCtx SpecContext,
 	source string,
 	resolver []symbol.Symbol,
-	warnings ...diagnostics.Kind,
 ) context.Context[parser.IProgramContext] {
 	GinkgoHelper()
 	prog := MustSucceed(parser.Parse(source))
 	ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
 	analyzer.AnalyzeProgram(ctx)
-	if len(warnings) == 0 {
-		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
-	} else {
-		matchers := make([]any, len(warnings))
-		for i, w := range warnings {
-			matchers[i] = HaveField("Code", w.Code)
-		}
-		Expect(*ctx.Diagnostics).To(ConsistOf(matchers...))
-	}
+	Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -1778,39 +1765,70 @@ sequence main() {
 })
 
 var _ = Describe("Declaration order", func() {
-	It(
-		"Should warn on a declaration after a step in a sequence",
-		func(bCtx SpecContext) {
-			ctx := analyzeAndExpect(bCtx, `
+	DescribeTable("Should report a variable below another line",
+		func(bCtx SpecContext, source, noun string, line int) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
+			Expect(d.Message).To(Equal(
+				"variable declared after other lines: declare 'x' at the top of the " +
+					noun,
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"'x' gets its value when the " + noun + " starts, not at this line",
+			))
+		},
+		Entry("after a step of a sequence", `
 			import time
 			sequence main() {
 			    stage a {
 			        true => next
 			    }
-			    t0 := time.now()
+			    x := time.now()
 			    stage b {
 			        time.wait(1s)
 			    }
 			}
-			true => main()`, codes.DeclarationAfterStep)
-			Expect((*ctx.Diagnostics)[0].Severity).To(
-				Equal(protocol.DiagnosticSeverityWarning),
-			)
-		},
-	)
-
-	It("Should warn on a declaration after a flow in a stage", func(bCtx SpecContext) {
-		analyzeAndExpect(bCtx, `
+			true => main()`, "sequence", 6),
+		Entry("after a line of a stage", `
 			import time
 			stage main() {
 			    time.wait(1s)
 			    x := 1
 			}
-			true => main()`, codes.DeclarationAfterStep)
+			true => main()`, "stage", 4),
+		Entry("a stateful variable after a step of a sequence", `
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    x $= 0
+			}
+			true => main()`, "sequence", 5),
+	)
+
+	It("Should report a variable of a call in a stage one time", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			import time
+			stage vent() {
+			}
+			stage main() {
+			    time.wait(1s)
+			    v := vent()
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.AssignmentTarget.Code))
 	})
 
-	It("Should warn once per late declaration", func(bCtx SpecContext) {
-		analyzeAndExpect(bCtx, `
+	It("Should report each late declaration one time", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			import time
 			sequence main() {
 			    base := 1
@@ -1828,11 +1846,50 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main()`,
-			codes.DeclarationAfterStep,
-			codes.DeclarationAfterStep,
-			codes.DeclarationAfterStep,
-		)
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(3))
+		for _, d := range *ctx.Diagnostics {
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+		}
+	})
+
+	DescribeTable("Should accept a variable that is a step of a sequence",
+		func(bCtx SpecContext, declaration string) {
+			ctx := analyzeAndExpect(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    `+declaration+`
+			    stage b {
+			    }
+			}
+			true => main()`)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a call", "v := vent()"),
+		Entry("a stage in braces", "v := stage {\n}"),
+		Entry("a sequence in braces", "v := sequence {\nstage c {\n}\n}"),
+	)
+
+	It("Should report a declaration after a variable that is a step", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    v := vent()
+			    count $= 0
+			    w := v
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(2), ctx.Diagnostics.String())
+		for _, d := range *ctx.Diagnostics {
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+		}
 	})
 
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {
@@ -1966,73 +2023,7 @@ var _ = Describe("Channel reads through later declarations", func() {
 })
 
 var _ = Describe("Stages and sequences that name each other", func() {
-	DescribeTable("Should accept a line that names the body that holds it",
-		func(bCtx SpecContext, source string) {
-			analyzeAndExpectWithResolver(bCtx, source, chResolver)
-		},
-		Entry("a sequence", `
-			sequence main() {
-				stage run {
-					ch > 0 => main()
-				}
-			}
-		`),
-		Entry("a sequence with parameters", `
-			sequence main(valve chan f32) {
-				stage press {
-					ch > 0 => main(valve)
-				}
-			}
-		`),
-		Entry("a stage", `
-			stage hold() {
-				ch > 0 => hold()
-			}
-		`),
-		Entry("a stage with parameters", `
-			stage hold(valve chan f32) {
-				ch > 0 => hold(valve)
-			}
-		`),
-		Entry("two sequences that name each other", `
-			sequence main() {
-				stage run {
-					ch > 0 => abort()
-				}
-			}
-			sequence abort() {
-				stage safe {
-					ch > 0 => main()
-				}
-			}
-		`),
-		Entry("two sequences with parameters that name each other", `
-			sequence fill(valve chan f32) {
-				stage open {
-					ch > 0 => drain(valve)
-				}
-			}
-			sequence drain(valve chan f32) {
-				stage open {
-					ch > 0 => fill(valve)
-				}
-			}
-		`),
-		Entry("a name and a call", `
-			sequence fill(valve chan f32) {
-				stage open {
-					ch > 0 => idle()
-				}
-			}
-			sequence idle() {
-				stage wait {
-					ch > 0 => fill(ch)
-				}
-			}
-		`),
-	)
-
-	DescribeTable("Should reject a body that holds an inline copy of itself",
+	DescribeTable("Should reject a body that holds a copy of itself",
 		func(bCtx SpecContext, source, message string) {
 			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
@@ -2040,80 +2031,52 @@ var _ = Describe("Stages and sequences that name each other", func() {
 		},
 		Entry("a sequence", `
 			sequence main() {
-				inline main()
+				main()
 			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
 		Entry("a stage", `
 			stage hold() {
-				inline hold()
+				hold()
 			}
-		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
 		Entry("a sequence with parameters", `
 			sequence main(valve chan f32) {
 				stage press {
-					ch > 0 => inline main(valve)
+					main(valve)
 				}
 			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
 		Entry("two stages that hold each other", `
 			stage one() {
-				inline two()
+				two()
 			}
 			stage two() {
-				inline one()
+				one()
 			}
-		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
-		Entry("a copy after a trigger", `
-			sequence main() {
-				stage run {
-					ch > 0 => inline main()
-				}
-			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		`, `^circular function call: stage '(one|two)' cannot hold a copy of itself$`),
 		Entry("a copy in an anonymous sequence", `
 			sequence main() {
 				stage run {
-					ch > 0 => inline sequence {
-						inline main()
+					ch > 0 => sequence {
+						main()
 					}
 				}
 			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
-		Entry("a sequence that a variable declares", `
-			main := sequence {
-				stage run {
-					inline main
-				}
-			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
-		Entry("two stages that variables declare and that hold each other", `
-			one := stage {
-				inline two
-			}
-			two := stage {
-				inline one
-			}
-		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
-		Entry("a stage that a variable declares in a stage", `
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a stage in braces in the stage, with a call of the stage", `
 			stage holder() {
-				w := stage {
-					inline w
+				stage {
+					ch > 0 => holder()
 				}
-				ch > 0 => w
 			}
-		`, `^circular function call: stage 'w' cannot hold an inline copy of itself$`),
+		`, `^circular function call: stage 'holder' cannot hold a copy of itself$`),
 		Entry("a variable that names a copy of the sequence", `
 			sequence main() {
 				a := main()
 				stage run {
 				}
 			}
-		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
-		Entry("a variable that names a copy of the stage, with a call", `
-			stage hold(valve chan f32) {
-				a := hold(valve)
-			}
-		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
 		Entry("two sequences with a variable that names a copy of the other", `
 			sequence one() {
 				a := two()
@@ -2125,26 +2088,54 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				stage run {
 				}
 			}
-		`, `^circular function call: sequence '(one|two)' cannot hold an inline copy of itself$`),
+		`, `^circular function call: sequence '(one|two)' cannot hold a copy of itself$`),
+		Entry("a call of the stage after a trigger", `
+			stage hold() {
+				ch > 0 => hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
+		Entry("a call of the sequence after a trigger in one of its stages", `
+			sequence main() {
+				stage run {
+					ch > 0 => main()
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a member after a call of the sequence after a trigger", `
+			sequence main() {
+				stage run {
+					ch > 0 => main().run
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two stages that call each other after a trigger", `
+			stage fill() {
+				ch > 0 => drain()
+			}
+			stage drain() {
+				ch > 0 => fill()
+			}
+		`, `^circular function call: stage '(fill|drain)' cannot hold a copy of `+
+			`itself$`),
 	)
 
-	It("Should show the chain of a cycle of inline copies", func(bCtx SpecContext) {
+	It("Should show the chain of a cycle of copies", func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			sequence fill(valve chan f32) {
 				stage open {
-					ch > 0 => inline drain(valve)
+					drain(valve)
 				}
 			}
 			sequence drain(valve chan f32) {
 				stage open {
-					ch > 0 => inline fill(valve)
+					fill(valve)
 				}
 			}
 		`, chResolver)
 		Expect(*ctx.Diagnostics).To(HaveLen(1))
 		d := (*ctx.Diagnostics)[0]
 		Expect(d.Message).To(MatchRegexp(
-			`^circular function call: sequence '(fill|drain)' cannot hold an inline ` +
+			`^circular function call: sequence '(fill|drain)' cannot hold a ` +
 				`copy of itself$`,
 		))
 		Expect(d.Notes).To(HaveLen(1))
@@ -2166,7 +2157,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				}
 			}
 			stage abort() {
-				inline main()
+				main()
 			}
 		`, chResolver)
 		Expect((*ctx.Diagnostics)[0].Message).To(
@@ -2174,64 +2165,30 @@ var _ = Describe("Stages and sequences that name each other", func() {
 		)
 	})
 
-	DescribeTable("Should reject inline on a body that is not external",
-		func(bCtx SpecContext, source, message string) {
-			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
-			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
-		},
-		Entry("a sibling stage", `
-			sequence main() {
-				stage press {}
-				inline press
-			}
-		`, "invalid transition target: cannot inline 'press', which is not declared "+
-			"at the top level or in a module"),
-		Entry("a sibling sequence after a trigger", `
-			sequence main() {
-				sequence fill {
-					stage open {}
-				}
-				ch > 0 => inline fill
-			}
-		`, "invalid transition target: cannot inline 'fill', which is not declared "+
-			"at the top level or in a module"),
-		Entry("a channel", `
-			stage main() {
-				inline ch
-			}
-		`, "invalid transition target: cannot inline 'ch', which is not a stage or "+
-			"sequence"),
-	)
-
-	DescribeTable("Should reject the name of a body with no arrow and no inline",
-		func(bCtx SpecContext, source, message string) {
-			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.InlineRequired.Code))
-			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+	DescribeTable("Should accept the name of a body alone on a line",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, chResolver)
 		},
 		Entry("a stage in a stage", `
 			stage abort() {}
 			stage main() {
-				abort
+				abort()
 			}
-		`, "missing inline: 'abort' needs a trigger or inline"),
+		`),
 		Entry("a sequence in a sequence", `
 			sequence purge() {
 				stage open {}
 			}
 			sequence main() {
-				purge
+				purge()
 			}
-		`, "missing inline: 'purge' needs a trigger or inline"),
+		`),
 		Entry("a call in a stage", `
 			stage watch(valve chan f32) {}
 			stage main() {
 				watch(ch)
 			}
-		`, "missing inline: 'watch' needs a trigger or inline"),
+		`),
 	)
 
 	It(
@@ -2246,7 +2203,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
 			Expect((*ctx.Diagnostics)[0].Message).
-				To(Equal("invalid transition target: 'press' needs a trigger"))
+				To(Equal("invalid transition target: 'press' already runs at line 3"))
 		},
 	)
 })
@@ -2272,76 +2229,3 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
-
-var _ = Describe("Namesakes", func() {
-	resolver := []symbol.Symbol{
-		{
-			Name:      "pt",
-			Kind:      symbol.KindChannel,
-			Type:      types.Chan(types.F32()),
-			ID:        10,
-			Namesakes: []string{"Stand A.pt"},
-		},
-		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 11},
-	}
-	DescribeTable(
-		"Should warn at each bare use of a channel with a namesake that the code "+
-			"cannot read",
-		func(bCtx SpecContext, source string) {
-			prog := MustSucceed(parser.Parse(source))
-			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
-			analyzer.AnalyzeProgram(ctx)
-			Expect(*ctx.Diagnostics).To(ContainElement(SatisfyAll(
-				HaveField("Code", codes.UnreadableNamesake.Code),
-				HaveField("Message", ContainSubstring(
-					`'pt' reads the channel that is not in a folder, not "Stand A.pt"`,
-				)),
-			)))
-		},
-		Entry("a read", "func f() f32 {\n\treturn pt\n}"),
-		Entry("a write", "func f() {\n\tpt = 1.0\n}"),
-		Entry("a declaration", "func f() {\n\tx := pt\n\tout = x\n}"),
-		Entry("a flow", "pt -> out"),
-	)
-
-	It("Should record no channel for the lookup of the path of a namesake", func(
-		bCtx SpecContext,
-	) {
-		lookups := &lookupRecorder{StaticResolver: StaticResolver{
-			{
-				Name:      "pt",
-				Kind:      symbol.KindChannel,
-				Type:      types.Chan(types.F32()),
-				ID:        10,
-				Namesakes: []string{"plant.pt"},
-			},
-			{
-				Name: "plant.pt",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-				ID:   12,
-			},
-		}}
-		root := NewRoot(lookups)
-		prog := MustSucceed(parser.Parse("func f() f32 {\n\treturn pt\n}"))
-		ctx := context.NewRoot(bCtx, prog, root)
-		analyzer.AnalyzeProgram(ctx)
-		Expect(*ctx.Diagnostics).To(BeEmpty())
-		Expect(lookups.names).To(ContainElement("plant.pt"))
-		Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"pt": 10}))
-	})
-})
-
-// lookupRecorder records each name that a lookup reads from a StaticResolver.
-type lookupRecorder struct {
-	StaticResolver
-	names []string
-}
-
-func (r *lookupRecorder) Resolve(
-	ctx gocontext.Context,
-	name string,
-) (*symbol.Symbol, error) {
-	r.names = append(r.names, name)
-	return r.StaticResolver.Resolve(ctx, name)
-}

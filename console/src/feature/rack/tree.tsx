@@ -201,6 +201,7 @@ const DROPPABLE_TYPES = new Set<resource.Type>([
   "serial_port",
   "udp_socket",
   "websocket_server",
+  "rtsp_camera",
 ]);
 
 const TreeItem = Tree.createItem({
@@ -278,6 +279,11 @@ const TreeItem = Tree.createItem({
       client.websocket.servers,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("websocket_server"),
+    ),
+    Tree.createSource(
+      client.rtsp.cameras,
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      Tree.toResource("rtsp_camera"),
     ),
     Tree.createSource(
       client.can.buses,

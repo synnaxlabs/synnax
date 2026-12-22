@@ -14,6 +14,9 @@
 #   preview up <pr> <image> <sample image> [human|none <time> [<devices image>]]
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
+#                             It fails and changes nothing when <time> is more than
+#                             25 minutes old, or older than the last up or the
+#                             <time> of the last down of the pull request.
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
@@ -32,7 +35,10 @@
 #                             apply from the next deploy. It also sets the command
 #                             buffer of the SSM agent, which takes effect when the
 #                             agent restarts.
-#   preview down <pr>         Removes the Core for a pull request.
+#   preview down <pr> [<time>]
+#                             Removes the Core for a pull request, closed at <time>
+#                             (Unix seconds, default now). It does nothing when an up
+#                             after <time> deployed it again.
 #   preview sweep             Removes every Core marked none and not deployed or
 #                             viewed for the TTL, and renews the certificate when due.
 #   preview notices           Prints the notices of removed previews, one per line:
@@ -54,7 +60,14 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 : "${PREVIEW_DEVICES_MEMORY:?}"
 
 # One command at a time, so a sweep never removes a preview that up just replaced.
-exec 9> "$PREVIEW_SITES/.lock"
+# notices and ack touch only the notices, so they take their own lock and never wait
+# behind a deploy. A waiting command holds one of the workers of the SSM agent.
+NOTICES_LOCK=$PREVIEW_SITES/.notices.lock
+if [[ ${1:-} == notices || ${1:-} == ack ]]; then
+    exec 9> "$NOTICES_LOCK"
+else
+    exec 9> "$PREVIEW_SITES/.lock"
+fi
 flock 9
 
 # The root password of each preview Core. The sample and the devices seed log in with
@@ -149,7 +162,12 @@ marked_none() { [[ $(cut -d' ' -f2 "$(mark_file "$1")" 2> /dev/null) == none ]];
 NOTICES=$PREVIEW_SITES/notices
 TIME='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 
-notice() { echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"; }
+notice() {
+    (
+        flock 8
+        echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"
+    ) 8> "$NOTICES_LOCK"
+}
 
 # Prints the later of deployed time $2 and the last view of pull request $1. A
 # preview's access log changes on each request, so its time is the last view.
@@ -345,10 +363,27 @@ prune_sims() {
     done
 }
 
+# A deploy that has not started this long after CI read the labels does nothing. CI waits
+# 600 s longer than this, so a deploy that starts in time ends before CI stops waiting.
+STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
+
+# Holds the <time> of the newest up or down for a pull request. An eviction keeps it, so
+# a late up cannot bring back an older image or a closed preview.
+deployed_file() { echo "$PREVIEW_SITES/pr-$1.deployed"; }
+
 up() {
-    local pr=$1 image=$2 sample=$3 devices=${6:-} name sim
+    local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
     check_pr "$pr"
-    mark "$pr" "${4:-none}" "${5:-0}"
+    if ((at > 0 && $(date +%s) - at > STALE_SECONDS)); then
+        echo "the deploy is stale: CI stopped waiting for it" >&2
+        exit 1
+    fi
+    if ((at < $(cat "$(deployed_file "$pr")" 2> /dev/null || echo 0))); then
+        echo "the deploy is stale: a newer run deployed or removed it" >&2
+        exit 1
+    fi
+    echo "$at" > "$(deployed_file "$pr")"
+    mark "$pr" "${4:-none}" "$at"
     name=$(container "$pr")
     # An unlicensed Core rejects every request but login. The license and the image come
     # first, so a failure to get either leaves every running Core in place.
@@ -432,8 +467,16 @@ remove() {
 }
 
 down() {
+    local at=${2:-$(date +%s)}
     check_pr "$1"
+    if [[ ! $at =~ ^[0-9]+$ ]]; then
+        echo "invalid close time: $at" >&2
+        exit 1
+    fi
+    # The pull request reopened and a newer run deployed it.
+    if ((at < $(cat "$(deployed_file "$1")" 2> /dev/null || echo 0))); then return; fi
     remove "$1"
+    echo "$at" > "$(deployed_file "$1")"
     prune_sims
     prune_images
 }
@@ -521,7 +564,7 @@ case "${1:-}" in
     up) up "$2" "$3" "${4:-}" "${5:-}" "${6:-}" "${7:-}" ;;
     mark) mark "$2" "${3:-}" "${4:-}" ;;
     upgrade) upgrade ;;
-    down) down "$2" ;;
+    down) down "$2" "${3:-}" ;;
     sweep) sweep ;;
     notices) notices ;;
     ack) ack "${@:2}" ;;

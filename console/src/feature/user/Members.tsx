@@ -55,7 +55,8 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
     >
       <List.Cells>
         <List.Cell>
-          <Flex.Box x align="center" gap="small">
+          <Flex.Box x align="center" gap="medium">
+            <User.Avatar user={item} size="small" />
             <Text.MaybeEditable
               id={List.itemNameID(item.key)}
               value={item.name}
@@ -92,7 +93,11 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { update: remove } = User.useDelete({
     beforeUpdate: async () => await confirm(users),
   });
+  const { update: removeAvatar } = User.useRemoveAvatar();
   const single = users.length === 1 ? users[0] : undefined;
+  const { data: picture } = User.useAvatarImage(
+    single == null ? null : { key: single.key },
+  );
   const self = single?.key === selfKey;
   const locked = selfKey == null || users.some((u) => u.key === selfKey);
   // The Core refuses to delete the root user.
@@ -118,6 +123,12 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
           Manage sign-in
         </Menu.Item>
       )}
+      {single != null && picture != null && (canUpdate || self) && (
+        <Menu.Item itemKey="removePicture" onClick={() => removeAvatar(single.key)}>
+          <Icon.Delete />
+          Remove picture
+        </Menu.Item>
+      )}
       <Menu.Divider />
       {users.length > 0 && canDelete && deletable && (
         <ContextMenu.DeleteItem onClick={() => remove(users.map((u) => u.key))} />
@@ -132,7 +143,7 @@ const menu = Component.renderProp(MembersMenu);
 
 /**
  * Every user, with their role. The menu of the selected users renames them, manages
- * their sign-in, or deletes them.
+ * their sign-in, removes their picture, or deletes them.
  */
 export const Members = (): ReactElement => {
   const list = Flux.useList((client) => client.users, {

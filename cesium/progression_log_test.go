@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,11 +41,14 @@ var _ = Describe("Progressions on the pointer log", func() {
 		errs      []error
 		idx, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { mem, fs, db, stop = nil, countFS{}, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			heldIdentity(fs),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 			cesium.WithErrorHandler(func(err error) {
 				errsMu.Lock()
@@ -81,11 +85,6 @@ var _ = Describe("Progressions on the pointer log", func() {
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		open(ctx)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	})
 	// files returns the sizes of the segment files of key.
 	files := func(key cesium.ChannelKey) func() []int64 {
@@ -106,7 +105,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 		keys := []cesium.ChannelKey{idx, data}
 		w := MustSucceed(db.OpenWriter(
 			ctx,
-			cesium.WriterConfig{Channels: keys, Clock: idx, Start: stamps[0]},
+			cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    stamps[0],
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			},
 		))
 		for i := 0; i < len(stamps); i += per {
 			s := stamps[i:min(i+per, len(stamps))]
@@ -130,7 +134,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
 		w := MustSucceed(db.OpenWriter(
 			ctx,
-			cesium.WriterConfig{Channels: keys, Clock: idx, Start: last},
+			cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    last,
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			},
 		))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			keys,
@@ -172,7 +181,9 @@ var _ = Describe("Progressions on the pointer log", func() {
 	}
 	deleteData := func(ctx context.Context, tr telem.TimeRange) {
 		GinkgoHelper()
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).To(Succeed())
+		Expect(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr),
+		).To(Succeed())
 	}
 	// driver returns the stamps of writes of 125 stamps 40 µs apart, with a gap before
 	// each write.
@@ -252,7 +263,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 					write(ctx, stamps, 125)
 					dead := stamps[10_000].Range(stamps[30_000])
 					Expect(
-						db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead),
+						db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{data, idx},
+							nil,
+							dead,
+						),
 					).
 						To(Succeed())
 					s1, v1, a1 := read(ctx, telem.TimeRangeMax)
@@ -280,7 +296,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					Eventually(encoded).Should(BeTrue())
 					keys := []cesium.ChannelKey{data, idx}
 					cut := stamps[20_010].Range(stamps[20_050])
-					Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+					Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 					want := slices.Concat(stamps[20_000:20_010], stamps[20_050:20_100])
 					around := stamps[20_000].Range(stamps[20_100])
 					s, v, _ := read(ctx, around)
@@ -291,7 +307,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					s, _, _ = read(ctx, around)
 					Expect(s).To(Equal(want))
 					whole := stamps[0].Range(stamps[len(stamps)-1] + 1)
-					Expect(db.DeleteTimeRange(ctx, keys, whole)).To(Succeed())
+					Expect(db.DeleteTimeRange(ctx, keys, nil, whole)).To(Succeed())
 					Eventually(files(idx)).Should(Equal([]int64{8}))
 					_, v, _ = read(ctx, telem.TimeRangeMax)
 					Expect(v).To(Equal([]int64{-1}))
@@ -331,7 +347,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		stamps := irregular()
 		fill(ctx, stamps, 1_000)
 		dead := stamps[10_000].Range(stamps[30_000])
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, dead)).
 			To(Succeed())
 		seal(ctx, stamps)
 		return stamps

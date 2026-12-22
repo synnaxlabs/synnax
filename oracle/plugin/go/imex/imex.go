@@ -207,7 +207,7 @@ type target struct {
 	// decodes holds the steps that `@go migrate decodes` marks, which take the decode
 	// options of an import.
 	decodes set.Set[int]
-	// references holds the wire name of every @ref field, which Export leaves out.
+	// references holds the wire name of every @ref field that Export leaves out.
 	references []string
 }
 
@@ -287,12 +287,30 @@ func decodingSteps(
 }
 
 // referenceNames returns the wire name of every field of typ that holds a Gorp
-// reference.
+// reference to where the record sits, such as its group. An exported file keeps a
+// reference of kind use, such as a channel. For a union, these are the fields of its
+// variants.
 func referenceNames(typ resolution.Type, table *resolution.Table) []string {
-	var names []string
-	for _, f := range resolution.UnifiedFields(typ, table) {
-		if refdomain.Declares(f) {
-			names = append(names, casing.FieldSnake(f.Name))
+	var fields []resolution.Field
+	if form, ok := typ.Form.(resolution.UnionForm); ok {
+		for _, v := range form.Variants {
+			for _, of := range resolver.VariantFields(form, v, "go", table) {
+				fields = append(fields, of.Field)
+			}
+		}
+	} else {
+		fields = resolution.UnifiedFields(typ, table)
+	}
+	var (
+		names []string
+		seen  = make(set.Set[string])
+	)
+	for _, f := range fields {
+		name := casing.FieldSnake(f.Name)
+		used := domain.GetStringFromField(f, "ref", "kind") == "use"
+		if refdomain.Declares(f) && !used && !seen.Contains(name) {
+			seen.Add(name)
+			names = append(names, name)
 		}
 	}
 	return names

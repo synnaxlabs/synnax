@@ -272,6 +272,12 @@ var _ = Describe("Writer", func() {
 			Entry("with digits", "name_valid_sensor1"),
 			Entry("with underscores", "name_valid_sensor_temp"),
 			Entry("letters, digits, and underscores", "name_valid_temp123_sensor"),
+			Entry("with spaces", "name valid with spaces"),
+			Entry("with a dash", "name-valid-01"),
+			Entry("with a leading digit", "1_name_valid"),
+			Entry("with digits only", "82650317"),
+			Entry("with a letter outside ASCII", "name_valid_\u03B1"),
+			Entry("with other visible characters", "name_valid!@#$%'\"{}"),
 		)
 		DescribeTable(
 			"Should reject invalid names",
@@ -287,13 +293,11 @@ var _ = Describe("Writer", func() {
 					To(MatchError(ContainSubstring(msg)))
 			},
 			Entry("empty name", "", "name: required"),
-			Entry("name starting with a digit", "1sensor", "cannot start with a digit"),
-			Entry("name with spaces", "my channel", "contains invalid characters"),
-			Entry(
-				"name with special characters",
-				"sensor!",
-				"contains invalid characters",
-			),
+			Entry("name with the path separator", "stand.pt", nameRule),
+			Entry("name with invalid UTF-8", "sensor\xff", nameRule),
+			Entry("name of spaces only", "  ", nameRule),
+			Entry("name with a line break", "sensor\n1", nameRule),
+			Entry("name with a zero-width space", "sensor\u200B", nameRule),
 		)
 	})
 
@@ -324,11 +328,10 @@ var _ = Describe("Writer", func() {
 				It(
 					"Should return an error if the name is invalid",
 					func(ctx SpecContext) {
-						ch.Name = "invalid name"
+						ch.Name = "invalid.name"
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 							return svc.NewWriter(tx).Create(ctx, &ch)
-						})).
-							To(MatchError(ContainSubstring("contains invalid characters")))
+						})).To(MatchError(ContainSubstring(nameRule)))
 					},
 				)
 				It(
@@ -343,7 +346,7 @@ var _ = Describe("Writer", func() {
 							return svc.NewWriter(tx).Create(ctx, &ch2)
 						})).
 							To(MatchError(ContainSubstring(fmt.Sprintf(
-								"a channel named '%s' already exists at the top level",
+								"a channel named %s already exists",
 								ch.Name,
 							))))
 					},
@@ -414,14 +417,14 @@ var _ = Describe("Writer", func() {
 					pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 					Expect(pathErr.Path).To(Equal(path))
 				},
-				Entry("a name that is not valid", "bad name", []string{"1", "name"}),
+				Entry("a name that is not valid", "bad\x00name", []string{"1", "name"}),
 				Entry("no name", "", []string{"1", "name"}),
 			)
 			It(
 				"Should fail a create of one channel at position 0",
 				func(ctx SpecContext) {
 					ch := channel.Channel{
-						Name:     "bad name",
+						Name:     "bad\x00name",
 						DataType: telem.Float64T,
 						Virtual:  true,
 					}
@@ -489,9 +492,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 		})
-		Context("Free channel with a free index", func() {
+		Context("Free virtual channel", func() {
 			It(
-				"Should automatically create an index channel for free channels",
+				"Should create a free virtual channel with no index of its own",
 				func(ctx SpecContext) {
 					calcCh := channel.Channel{
 						Name:        "calculated_temp",
@@ -500,28 +503,13 @@ var _ = Describe("Writer", func() {
 						Virtual:     true,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
+						return svc.NewWriter(tx).Create(ctx, &calcCh)
 					})).To(Succeed())
-
 					Expect(calcCh.Leaseholder).To(Equal(node.KeyFree))
-					Expect(calcCh.Virtual).To(BeTrue())
-					Expect(calcCh.LocalIndex).ToNot(BeZero())
-
-					indexName := "calculated_temp_time"
-					var indexChannels []channel.Channel
+					Expect(calcCh.LocalIndex).To(BeZero())
 					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames(indexName)).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(1))
-
-					indexCh := indexChannels[0]
-					Expect(indexCh.IsIndex).To(BeTrue())
-					Expect(indexCh.DataType).To(Equal(telem.TimestampT))
-					Expect(indexCh.Virtual).To(BeTrue())
-					Expect(indexCh.Leaseholder).To(Equal(node.KeyFree))
-					Expect(indexCh.LocalKey).To(Equal(calcCh.LocalIndex))
+						Where(channel.MatchNames("calculated_temp_time")).
+						Exists(ctx, db)).To(BeFalse())
 				},
 			)
 
@@ -540,6 +528,37 @@ var _ = Describe("Writer", func() {
 					)))
 				},
 			)
+
+			It("Should refuse a stored video channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.VideoT,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("0.data_type")),
+					MatchError(ContainSubstring("a video channel must be virtual")),
+				))
+			})
+
+			It("Should create a virtual video channel", func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.VideoT,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				var stored channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored.DataType).To(Equal(telem.VideoT))
+			})
 
 			It("Should refuse a leased virtual channel that has an index", func(
 				ctx SpecContext,
@@ -598,322 +617,6 @@ var _ = Describe("Writer", func() {
 					return svc.NewWriter(tx).Create(ctx, &ch)
 				})).To(MatchError(validate.ErrValidation))
 			})
-
-			It(
-				"Should retrieve existing free channel with its index",
-				func(ctx SpecContext) {
-					calcCh := channel.Channel{
-						Name:        "calculated_retrieve_test",
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
-					})).To(Succeed())
-					originalKey := calcCh.Key()
-					originalIndexKey := calcCh.LocalIndex
-
-					// Try to create again with RetrieveIfNameExists
-					calcCh2 := channel.Channel{
-						Name:        "calculated_retrieve_test",
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(
-							ctx,
-							&calcCh2,
-							channel.RetrieveIfNameExists(),
-							channel.FreeIndex(),
-						)
-					})).To(Succeed())
-
-					// Should return existing channel with same index
-					Expect(calcCh2.Key()).To(Equal(originalKey))
-					Expect(calcCh2.LocalIndex).To(Equal(originalIndexKey))
-				},
-			)
-
-			It(
-				"Should handle batch create with calculated and regular channels",
-				func(ctx SpecContext) {
-					// Create index channels for regular channels first
-					indexCh1 := channel.Channel{
-						Name:        "regular1_idx",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					indexCh2 := channel.Channel{
-						Name:        "regular2_idx",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &indexCh1, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &indexCh2, channel.FreeIndex())
-					})).To(Succeed())
-
-					// Now create channels with proper indexes
-					channels := []channel.Channel{
-						{
-							Name:        "regular1",
-							DataType:    telem.Float64T,
-							Leaseholder: 1,
-							LocalIndex:  indexCh1.LocalKey,
-						},
-						{
-							Name:        "calculated1",
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:        "regular2",
-							DataType:    telem.Int32T,
-							Leaseholder: 1,
-							LocalIndex:  indexCh2.LocalKey,
-						},
-						{
-							Name:        "calculated2",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-					}
-					for i := range channels {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).
-								Create(ctx, &channels[i], channel.FreeIndex())
-						})).To(Succeed())
-					}
-
-					// Check free channels have auto-created indexes
-					Expect(channels[1].LocalIndex).ToNot(BeZero())
-					Expect(channels[3].LocalIndex).ToNot(BeZero())
-
-					// Check regular channels have the indexes we specified
-					Expect(channels[0].LocalIndex).To(Equal(indexCh1.LocalKey))
-					Expect(channels[2].LocalIndex).To(Equal(indexCh2.LocalKey))
-
-					// Verify auto-created index channels exist for free channels
-					var indexChannels []channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames("calculated1_time", "calculated2_time")).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(2))
-				},
-			)
-
-			It(
-				"Should reject a free channel whose auto-created index name collides with an existing channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					taken := channel.Channel{
-						Name:     name + "_time",
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &taken, channel.FreeIndex())
-					})).To(Succeed())
-					calcCh := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						WithTransform(func(err error) bool {
-							return errors.Is(err, channel.ErrIndexTaken)
-						}, BeTrue()),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for a calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should adopt an orphaned index when creating a free channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					// A Core older than 0.61 left the index of a deleted calculated
-					// channel behind.
-					orphan := channel.Channel{
-						Name:        name + "_time",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &orphan, channel.FreeIndex())
-					})).To(Succeed())
-					originalIndex := orphan.LocalKey
-					recreated := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &recreated, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(recreated.LocalIndex).To(Equal(originalIndex))
-
-					var indexChannels []channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames(name+"_time")).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(1))
-				},
-			)
-
-			It(
-				"Should reject adopting a non-index channel as a free channel's index",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					taken := channel.Channel{
-						Name:     name + "_time",
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &taken, channel.FreeIndex())
-					})).To(Succeed())
-					calcCh := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(
-							ctx,
-							&calcCh,
-							channel.RetrieveIfNameExists(),
-							channel.FreeIndex(),
-						)
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						WithTransform(func(err error) bool {
-							return errors.Is(err, channel.ErrIndexTaken)
-						}, BeTrue()),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for a calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should reject a batch containing a non-index channel that collides with an auto-created index name",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{Name: name + "_time", DataType: telem.Float64T, Virtual: true},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should reject a batch containing a persisted index channel that collides with an auto-created index name",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:     name + "_time",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should adopt a virtual free index channel in the same batch as a free channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:        name + "_time",
-							DataType:    telem.TimestampT,
-							IsIndex:     true,
-							Virtual:     true,
-							Leaseholder: node.KeyFree,
-						},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(chs[0].LocalIndex).To(Equal(chs[1].LocalKey))
-					Expect(chs[0].Index()).To(Equal(chs[1].Key()))
-				},
-			)
 		})
 		Context("Updating a channel", func() {
 			var ch channel.Channel
@@ -1017,174 +720,6 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Context("Name Validation Disabled", func() {
-		Describe("Channel Creation", Ordered, func() {
-			var (
-				db  *gorp.DB
-				svc *channel.Service
-			)
-			BeforeAll(func(ctx SpecContext) {
-				ShouldNotLeakGoroutines()
-				dist := testutil.NewNode(ctx)
-				db = dist.DB
-				svc = openService(
-					ctx,
-					dist,
-					channel.ServiceConfig{ValidateNames: new(false)},
-				)
-			})
-			It(
-				"Should create a channel with spaces in the name",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "my channel with spaces",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("my channel with spaces"))
-				},
-			)
-			It(
-				"Should create a channel with special characters in the name",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "sensor!@#$%",
-						DataType:    telem.Float64T,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("sensor!@#$%"))
-				},
-			)
-			It(
-				"Should create a channel with a name starting with a digit",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "1sensor",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("1sensor"))
-				},
-			)
-			DescribeTable(
-				"Should still reject a name that a path cannot hold",
-				func(ctx SpecContext, name string) {
-					ch := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-				},
-				Entry("a separator", "stand.pt"),
-				Entry("invalid UTF-8", "sensor\xff"),
-			)
-			It("Should still reject renaming to a name with a separator", func(
-				ctx SpecContext,
-			) {
-				ch := channel.Channel{
-					Name:        "dotless",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), "dot.ted", false)
-				})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-			})
-			It("Should still reject empty names", func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:        "",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).
-					To(MatchError(ContainSubstring("name: required")))
-			})
-			It("Should reject renaming to an empty name", func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:        "named",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), "", false)
-				})).To(MatchError(ContainSubstring("name: required")))
-			})
-			It(
-				"Should allow renaming to a name with special characters",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "original_name",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Rename(
-							ctx,
-							ch.Key(),
-							"new name with spaces!",
-							false,
-						)
-					})).To(Succeed())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("new name with spaces!"))
-				},
-			)
-		})
-	})
-
 	Describe("Delete", Ordered, func() {
 		var (
 			dist testutil.Node
@@ -1256,13 +791,33 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should not be able to retrieve the channel from the time-series DB",
 				func(ctx SpecContext) {
+					idx, data := uint32(idxCh.Key()), uint32(ch.Key())
+					tw := MustSucceed(
+						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx, data},
+							Types: map[cesium.ChannelKey]telem.DataType{
+								idx:  telem.TimestampT,
+								data: telem.Float64T,
+							},
+							Clock: idx,
+							Start: telem.SecondTS,
+						}),
+					)
+					MustSucceed2(tw.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(1, 2),
+							telem.NewSeriesV(1.0, 2.0),
+						},
+					), nil))
+					MustSucceed2(tw.Commit(ctx, nil))
+					Expect(tw.Close(ctx)).To(Succeed())
+					Expect(dist.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, ch.Key(), true)
 					})).To(Succeed())
-					Eventually(func() error {
-						_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-						return err
-					}).Should(MatchError(cesium.ErrChannelNotFound))
+					Eventually(dist.Storage.TS.Keys).
+						ShouldNot(ContainElement(liveKey(ch.Key())))
 				},
 			)
 		})
@@ -1277,7 +832,11 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
+						},
 					})
 					slowSvc := openService(ctx, slow)
 					ch := channel.Channel{
@@ -1289,6 +848,7 @@ var _ = Describe("Writer", func() {
 					Expect(slow.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return slowSvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
+					writeIndex(ctx, tsDB, ch.Key())
 					removing := make(chan struct{})
 					release := make(chan struct{})
 					DeferCleanup(sync.OnceFunc(func() { close(release) }))
@@ -1328,7 +888,11 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
+						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
@@ -1342,8 +906,9 @@ var _ = Describe("Writer", func() {
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					// The delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					writeIndex(ctx, tsDB, ch.Key())
+					// The delete fails when its log append fails.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,
@@ -1411,8 +976,11 @@ var _ = Describe("Writer", func() {
 					tw := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{uint32(kept)},
-							Clock:    uint32(kept),
-							Start:    10 * telem.SecondTS,
+							Types: map[cesium.ChannelKey]telem.DataType{
+								uint32(kept): telem.TimestampT,
+							},
+							Clock: uint32(kept),
+							Start: 10 * telem.SecondTS,
 						}),
 					)
 					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
@@ -1454,8 +1022,8 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should delete a channel that an iterator reads, while the iterator "+
-					"is open",
+				"Should fail an open iterator with the key of a channel at its next call "+
+					"after the delete of the channel lands, and keep the data it read",
 				func(ctx SpecContext) {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
@@ -1466,33 +1034,56 @@ var _ = Describe("Writer", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
+					key := uint32(ch.Key())
 					tw := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{uint32(ch.Key())},
-							Clock:    uint32(ch.Key()),
-							Start:    10 * telem.SecondTS,
+							Channels: []cesium.ChannelKey{key},
+							Types: map[cesium.ChannelKey]telem.DataType{
+								key: telem.TimestampT,
+							},
+							Clock: key,
+							Start: 10 * telem.SecondTS,
 						}),
 					)
 					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
-						uint32(ch.Key()),
+						key,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
 					Expect(tw.Close(ctx)).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: []cesium.ChannelKey{uint32(ch.Key())},
+						Channels: []cesium.ChannelKey{key},
 					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+					read := i.Value().Get(key)
+					Expect(read.Len()).To(BeEquivalentTo(3))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 					})).To(Succeed())
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchKeys(ch.Key())).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
-					Expect(i.Close()).To(Succeed())
+					Eventually(func(g Gomega) {
+						g.Expect(MustSucceed(dist.Storage.TS.Keys())).
+							ToNot(ContainElement(
+								SatisfyAll(
+									HaveField("Key", key),
+									HaveField("Deleted", BeFalse()),
+								),
+							))
+					}).Should(Succeed())
+					Expect(i.SeekFirst(ctx)).To(BeFalse())
+					Expect(i.Close()).To(SatisfyAll(
+						MatchError(cesium.ErrChannelNotFound),
+						MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
+					))
+					Expect(read.Series[0]).To(MatchSeriesDataV(
+						10*telem.SecondTS,
+						11*telem.SecondTS,
+						12*telem.SecondTS,
+					))
 				},
 			)
 		})
@@ -1699,8 +1290,8 @@ var _ = Describe("Writer", func() {
 				It("Should return an error", func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), "invalid name", false)
-					})).To(MatchError(ContainSubstring("contains invalid characters")))
+							Rename(ctx, ch.Key(), "invalid.name", false)
+					})).To(MatchError(ContainSubstring(nameRule)))
 				})
 			})
 			Context("new name is empty", func() {
@@ -1725,7 +1316,7 @@ var _ = Describe("Writer", func() {
 							Rename(ctx, ch.Key(), secondCh.Name, false)
 					})).
 						To(MatchError(ContainSubstring(
-							"a channel named '%s' already exists at the top level",
+							"a channel named %s already exists",
 							secondCh.Name,
 						)))
 				})
@@ -1965,7 +1556,7 @@ var _ = Describe("Writer", func() {
 			Expect(singleChannel.Name).To(Equal(createdChannels[0].Name))
 		})
 		It(
-			"Should not allocate keys or storage for a create rejected by the limit",
+			"Should not allocate keys for a create rejected by the limit",
 			func(ctx SpecContext) {
 				channels := make([]channel.Channel, limit)
 				for i := range limit {
@@ -1990,12 +1581,6 @@ var _ = Describe("Writer", func() {
 					return limitSvc.NewWriter(tx).Create(ctx, &overLimitCh)
 				})).
 					To(MatchError(ContainSubstring("channel limit exceeded")))
-
-				// The rejected create must not leave an orphaned storage channel behind
-				// at the key it would have been allocated.
-				nextKey := distchannel.NewKey(1, channels[limit-1].LocalKey+1)
-				Expect(dist.Storage.TS.RetrieveChannels(ctx, uint32(nextKey))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
 
 				// The rejected create must not burn a local key: after freeing
 				// capacity, the next create receives the next sequential key.
@@ -2084,16 +1669,8 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				return ch
 			}
-			stored = func(ctx SpecContext, ch channel.Channel) cesium.Channel {
-				GinkgoHelper()
-				return MustSucceed(
-					dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())),
-				)
-			}
-			expectNotStored = func(ctx SpecContext, ch channel.Channel) {
-				GinkgoHelper()
-				Expect(dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
+			stored = func(ch channel.Channel) OmegaMatcher {
+				return ContainElement(liveKey(ch.Key()))
 			}
 		)
 		BeforeAll(func(ctx SpecContext) {
@@ -2103,63 +1680,26 @@ var _ = Describe("Writer", func() {
 			svc = openService(ctx, dist)
 		})
 		It(
-			"Should create the storage channel when the transaction commits",
-			func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
-						return err
-					}
-					expectNotStored(ctx, ch)
-					return nil
-				})).To(Succeed())
-				stored(ctx, ch)
-			},
-		)
-		It(
-			"Should create no storage channel when the transaction rolls back",
-			func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
-						return err
-					}
-					return rollback
-				})).To(MatchError(rollback))
-				Expect(ch.LocalKey).ToNot(BeZero())
-				expectNotStored(ctx, ch)
-			},
-		)
-		It(
 			"Should delete the storage channel when the transaction commits",
 			func(ctx SpecContext) {
 				ch := create(ctx)
+				writeIndex(ctx, dist.Storage.TS, ch.Key())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := svc.NewWriter(tx).
 						Delete(ctx, ch.Key(), false); err != nil {
 						return err
 					}
-					stored(ctx, ch)
+					Expect(dist.Storage.TS.Keys()).To(stored(ch))
 					return nil
 				})).To(Succeed())
-				Eventually(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(MatchError(cesium.ErrChannelNotFound))
+				Eventually(dist.Storage.TS.Keys).ShouldNot(stored(ch))
 			},
 		)
 		It(
 			"Should keep the storage channel when a delete rolls back",
 			func(ctx SpecContext) {
 				ch := create(ctx)
+				writeIndex(ctx, dist.Storage.TS, ch.Key())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := svc.NewWriter(tx).
 						Delete(ctx, ch.Key(), false); err != nil {
@@ -2167,22 +1707,21 @@ var _ = Describe("Writer", func() {
 					}
 					return rollback
 				})).To(MatchError(rollback))
-				Consistently(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(Succeed())
+				Consistently(dist.Storage.TS.Keys).Should(stored(ch))
 			},
 		)
-		It("Should not register a free channel in storage", func(ctx SpecContext) {
-			ch := createFree(ctx)
-			Expect(ch.Key().Lease()).To(Equal(node.KeyFree))
-			expectNotStored(ctx, ch)
-		})
-		It("Should return the error of a failed storage create", func(ctx SpecContext) {
+		It("Should create a stored data channel with no index", func(ctx SpecContext) {
 			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(MatchError(ContainSubstring("non-indexed channel must have an index")))
+			})).To(Succeed())
+			var got channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Virtual).To(BeFalse())
+			Expect(got.Index()).To(BeZero())
 		})
 		It(
 			"Should delete a free channel with no storage delete",
@@ -2213,6 +1752,7 @@ var _ = Describe("Writer", func() {
 			"Should keep the storage of a refused delete in a transaction that commits",
 			func(ctx SpecContext) {
 				ch := create(ctx)
+				writeIndex(ctx, dist.Storage.TS, ch.Key())
 				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.TimestampT,
@@ -2236,11 +1776,10 @@ var _ = Describe("Writer", func() {
 					)).To(MatchError(validate.ErrValidation))
 					return w.Create(ctx, &other)
 				})).To(Succeed())
-				Consistently(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(Succeed())
-				stored(ctx, other)
+				Consistently(dist.Storage.TS.Keys).Should(stored(ch))
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(other.Key())).
+					Exists(ctx, db)).To(BeTrue())
 			},
 		)
 		Describe("Leased virtual channels", func() {
@@ -2351,7 +1890,7 @@ var _ = Describe("Writer", func() {
 					Expect(err).To(SatisfyAll(
 						MatchError(query.ErrNotFound),
 						MatchError(ContainSubstring(fmt.Sprintf(
-							"Channels with keys [%d] not found",
+							"channel <%d>: channel not found",
 							virtual.Key(),
 						))),
 					))
@@ -2520,6 +2059,30 @@ var _ = Describe("Writer", func() {
 			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
 		})
 
+		It("Should run after an edit changes the data type", func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
+					channel.SetPayload{Path: []string{"data_type"}, Value: "float32"},
+				))
+				return err
+			})).To(Succeed())
+			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
+		})
+
+		It("Should not run after an edit that keeps the data type", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
+					channel.SetPayload{Path: []string{"description"}, Value: "d"},
+				))
+				return err
+			})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
 		It("Should fail the change when the hook fails", func(ctx SpecContext) {
 			ch := createVirtual(ctx)
 			hookErr = errors.New("hook failed")
@@ -2571,8 +2134,37 @@ var _ = Describe("Writer", func() {
 				Expect(retrieved.DataType).To(Equal(telem.Float32T))
 			},
 		)
+		It("Should change the data type of a channel that stores its samples", func(
+			ctx SpecContext,
+		) {
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &idx)
+			})).To(Succeed())
+			ch := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float64T)
+			})).To(Succeed())
+			var retrieved channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&retrieved).
+				Exec(ctx, db)).To(Succeed())
+			Expect(retrieved.DataType).To(Equal(telem.Float64T))
+		})
 		It(
-			"Should return a validation error when changing the data type of a stored channel",
+			"Should return a validation error when changing the data type of an index channel",
 			func(ctx SpecContext) {
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
@@ -2587,11 +2179,9 @@ var _ = Describe("Writer", func() {
 						ChangeDataType(ctx, ch.Key(), telem.Float32T)
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(
-						ContainSubstring(
-							"which stores its samples",
-						),
-					),
+					MatchError(ContainSubstring(
+						"cannot change the data type of index channel",
+					)),
 				))
 				var retrieved channel.Channel
 				Expect(
@@ -2603,6 +2193,24 @@ var _ = Describe("Writer", func() {
 				Expect(retrieved.DataType).To(Equal(telem.TimestampT))
 			},
 		)
+		It("Should return a validation error when changing the data type to an "+
+			"unknown type", func(ctx SpecContext) {
+			base := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, base.Key(), "f64")
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+				MatchError(ContainSubstring(`unknown data type "f64"`)),
+			))
+		})
 		It(
 			"Should return a validation error when changing the data type to none",
 			func(ctx SpecContext) {

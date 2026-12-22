@@ -18,6 +18,8 @@ import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config,
@@ -38,7 +40,12 @@ export const Symbol = ({
         })
       }
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Polygon
         orientation={orientation}
         strokeColor={resolve(strokeColor)}

@@ -152,14 +152,28 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
+    def write(
+        self,
+        start: CrudeTimestamp,
+        data: CrudeSeries,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
+    ) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
-        :param start: The starting timestamp of the first sample in data.
+        :param start: The starting timestamp of the first sample in data. With
+        arrival_timed, where the time range that the write claims begins, so pass the
+        current time.
         :param data: The telemetry to write to the channel.
+        :param time: The time of each sample in data.
+        :param arrival_timed: When True, the Core stamps the samples when they arrive,
+        so the write holds no time.
         :returns: None.
         """
-        self._frame_client.write(start, self.key, data)
+        self._frame_client.write(
+            start, self.key, data, time=time, arrival_timed=arrival_timed
+        )
 
     def rename(self, name: str) -> None:
         """Renames the channel.
@@ -534,11 +548,11 @@ class Client:
         or name as ``channel``, returns one channel.
 
         :param channel: The key or path of one channel, or a list of keys and paths.
-            The Core reads each string: one with no '.' is the channel of that name at
-            the top level, and one that holds only digits is a key. A path matches
-            exactly; to match a pattern, use where with a name regex. A list leaves out
-            the keys and paths that no channel holds. An empty list retrieves no
-            channels. To retrieve every channel, leave out channel.
+            The Core reads each string as a path: one with no '.' is the channel of that
+            name at the top level, digits included, so pass a key as an int. A path
+            matches exactly; to match a pattern, use where with a name regex. A list
+            leaves out the keys and paths that no channel holds. An empty list retrieves
+            no channels. To retrieve every channel, leave out channel.
         :param key: Keeps channels with this key.
         :param name: Keeps channels with this name.
         :param leaseholder: Keeps channels whose leaseholder is this node.
@@ -688,7 +702,7 @@ class Client:
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to a channel, in order, in one transaction. Path actions
-        edit only the channel's group and description.
+        edit only the channel's group, description, and data type.
 
         :param key: The key of the channel.
         :param actions: The actions to apply, such as ``channel.rename``.

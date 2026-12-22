@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -22,6 +23,9 @@ import (
 var _ = Describe("Check: a writer that goes on after another stretch", func() {
 	const clock, data cesium.ChannelKey = 1, 2
 	var db *cesium.DB
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 
 	config := func(at telem.TimeStamp, keys ...cesium.ChannelKey) cesium.WriterConfig {
 		return cesium.WriterConfig{
@@ -29,6 +33,10 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 			Clock:    clock,
 			Start:    at * telem.SecondTS,
 			Bounded:  true,
+			Types: testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Uint8T},
+			),
 		}
 	}
 	write := func(ctx SpecContext, w *cesium.Writer, stamps ...telem.TimeStamp) {
@@ -83,7 +91,6 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		fs := xfs.NewMem()
 		db = openDBOnFS(ctx, fs, opts...)
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, clock, data, telem.Uint8T)
 		body()
 		Expect(stored(ctx)).To(Equal(want))
 		stop()
@@ -92,15 +99,9 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		Expect(stored(ctx)).To(Equal(want))
 	}
 	layouts := []TableEntry{
-		Entry("on the old layout, with an open file of the clock"),
-		Entry("on the old layout, with a full file of the clock",
-			cesium.WithFileSizeCap(24*telem.Byte),
-		),
-		Entry("on the pointer log, with an open file of the clock",
-			cesium.WithPointerLog(),
-		),
+		Entry("on the pointer log, with an open file of the clock"),
 		Entry("on the pointer log, with a full file of the clock",
-			cesium.WithPointerLog(), cesium.WithFileSizeCap(24*telem.Byte),
+			cesium.WithFileSizeCap(24*telem.Byte),
 		),
 	}
 

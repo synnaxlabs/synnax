@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { can } from "@synnaxlabs/client";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { EtherCAT } from "@/feature/ethercat";
@@ -18,6 +20,7 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { Rack } from "@/feature/rack";
+import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
 import { FileBrowser } from "@/platform/file-browser";
@@ -57,6 +60,7 @@ const RULES: Notifications.Rules = {
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
   opcua_server: HARDWARE_RULE,
+  rtsp_camera: HARDWARE_RULE,
   serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
   tcp_server: HARDWARE_RULE,
@@ -77,9 +81,11 @@ const RULES: Notifications.Rules = {
       MQTT.Broker.SCANNER,
       NI.Device.SCANNER,
       OPCUA.Device.SCANNER,
+      RTSP.Camera.SCANNER,
       Sift.Environment.SCANNER,
     ],
     [
+      can.SCAN_TYPE,
       FileBrowser.TASK_TYPE,
       HTTP.Device.SCAN_TYPE,
       Kafka.Cluster.SCAN_TYPE,

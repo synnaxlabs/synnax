@@ -22,10 +22,11 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/testutil"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 // unlinkFS signals unlinked when it removes the file that watch named.
@@ -116,25 +117,17 @@ func openCompactBench(b *testing.B, gc cesium.GCConfig) *compactBench {
 		b.Context(),
 		"",
 		cesium.WithFS(c.fs),
-		cesium.WithPointerLog(),
 		cesium.WithInstrumentation(alamos.New("bench")),
 		cesium.WithGCConfig(gc),
 	); err != nil {
 		b.Fatal(err)
 	}
-	stop := testutil.GoRun(b.Context(), c.db.Run)
+	stop := xtestutil.GoRun(b.Context(), c.db.Run)
 	b.Cleanup(func() {
 		if err := errors.Join(stop(), c.db.Close(context.Background())); err != nil {
 			b.Error(err)
 		}
 	})
-	if err = c.db.CreateChannel(
-		b.Context(),
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-	); err != nil {
-		b.Fatal(err)
-	}
 	return c
 }
 
@@ -143,11 +136,17 @@ func (c *compactBench) write(start telem.TimeStamp, stamps, data telem.Series) {
 	c.b.Helper()
 	w, err := c.db.OpenWriter(
 		c.b.Context(),
-		cesium.WriterConfig{Channels: c.keys, Clock: c.keys[0], Start: start},
+		cesium.WriterConfig{
+			Channels: c.keys,
+			Types:    testutil.Types(withIndex(c.keys[0], c.keys[1], telem.Int64T)...),
+			Clock:    c.keys[0],
+			Start:    start,
+		},
 	)
 	if err != nil {
 		c.b.Fatal(err)
 	}
+	serveSyncDue(c.b, w)
 	if _, _, err = w.Write(
 		c.b.Context(),
 		telem.MultiFrame(c.keys, []telem.Series{stamps, data}),
@@ -211,7 +210,7 @@ func (c *compactBench) encoded(size int) {
 
 func (c *compactBench) delete(keys []cesium.ChannelKey, tr telem.TimeRange) {
 	c.b.Helper()
-	if err := c.db.DeleteTimeRange(c.b.Context(), keys, tr); err != nil {
+	if err := c.db.DeleteTimeRange(c.b.Context(), keys, nil, tr); err != nil {
 		c.b.Fatal(err)
 	}
 }
@@ -324,17 +323,15 @@ type live struct {
 func (c *compactBench) openLive(shape latencyShape) *live {
 	c.b.Helper()
 	keys := make([]cesium.ChannelKey, shape.channels+1)
-	chs := make([]cesium.Channel, len(keys))
+	chs := make([]testutil.Channel, len(keys))
 	for j := range keys {
 		keys[j] = cesium.ChannelKey(10 + j)
-		chs[j] = cesium.Channel{Key: keys[j], Index: keys[0], DataType: telem.Int64T}
+		chs[j] = testutil.Channel{Key: keys[j], Index: keys[0], DataType: telem.Int64T}
 	}
-	chs[0] = cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT}
-	if err := c.db.CreateChannel(c.b.Context(), chs...); err != nil {
-		c.b.Fatal(err)
-	}
+	chs[0] = testutil.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT}
 	w, err := c.db.OpenWriter(c.b.Context(), cesium.WriterConfig{
 		Channels:         keys,
+		Types:            testutil.Types(chs...),
 		Clock:            keys[0],
 		Start:            telem.SecondTS,
 		EnableAutoCommit: new(true),
@@ -342,6 +339,7 @@ func (c *compactBench) openLive(shape latencyShape) *live {
 	if err != nil {
 		c.b.Fatal(err)
 	}
+	serveSyncDue(c.b, w)
 	return &live{
 		b:       c.b,
 		w:       w,

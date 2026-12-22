@@ -13,7 +13,8 @@ real-time performance.
     with node-aware keys, the framer (reads, writes, and streams), and control state.
   - **Service** — business logic: resource search and names across types, groups, auth,
     access control, users, ranges, rack, task, integration devices (ni, labjack, ...),
-    arc automations, project items (schematic, lineplot, log, table, panel, view).
+    arc automations, project items (schematic, lineplot, log, video, table, panel,
+    view).
   - **API** — transport-agnostic client interface: request/response types, validation,
     Freighter-compatible service definitions.
   - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server** (splits

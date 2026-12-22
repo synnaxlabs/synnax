@@ -16,6 +16,7 @@ cc_library(
     hdrs = [
         "command_log.h",
         "common.h",
+        "data_types.h",
         "factory.h",
         "last_stored.h",
         "read_task.h",
@@ -70,6 +71,7 @@ cc_test(
     srcs = [
         "command_log_test.cpp",
         "common_test.cpp",
+        "data_types_test.cpp",
         "read_task_test.cpp",
         "sample_clock_test.cpp",
         "scan_task_test.cpp",
@@ -81,6 +83,8 @@ cc_test(
     deps = [
         ":testutil",
         "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
         "//driver/common",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",

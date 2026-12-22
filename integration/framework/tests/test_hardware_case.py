@@ -24,18 +24,23 @@ from framework.models import STATUS
 from framework.test_case import TestCase
 
 _RECORDS = [
+    "can.buses",
     "ethercat.masters",
     "ethercat.slaves",
     "http.servers",
+    "kafka.clusters",
     "labjack.devices",
     "modbus.servers",
+    "mqtt.brokers",
     "ni.chassis",
     "ni.devices",
     "opcua.servers",
+    "rtsp.cameras",
     "serial.ports",
     "sift.environments",
     "tcp.servers",
     "udp.sockets",
+    "websocket.servers",
 ]
 """The paths of the clients of each type of record that links to a rack."""
 
@@ -224,7 +229,7 @@ class TestDeleteTestServers:
         case = create_case(**{kind: servers})
         keys = [uuid4()]
         getattr(case, track)(keys)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="refused"):
             case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys, keys]

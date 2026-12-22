@@ -92,7 +92,7 @@ describe("opcua.server.reduceAll", () => {
         name: "PLC",
         connection: { endpoint: "opc.tcp://plc:4840" },
         unresolved: [
-          { kind: "read", key: "6", node: "ns=2;s=A", field: "", index: 1, channel: 6 },
+          { kind: "read", key: "6", node: "ns=2;s=A", field: "", channel: 6 },
         ],
       });
     const resolve = (
@@ -105,7 +105,7 @@ describe("opcua.server.reduceAll", () => {
       const { next } = opcua.server.reduceAll(parked(), [resolve("ns=2;s=A")]);
       expect(next.unresolved).toEqual([]);
       expect(next.reads).toEqual([
-        { key: "6", node: "nsu=urn:plc;s=X", field: "", index: 1, channel: 6 },
+        { key: "6", node: "nsu=urn:plc;s=X", field: "", channel: 6 },
       ]);
     });
 

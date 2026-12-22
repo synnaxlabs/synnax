@@ -33,6 +33,11 @@ const commit = (input: HTMLElement, value: string): void => {
   fireEvent.blur(input);
 };
 
+const asInput = (el: HTMLElement): HTMLInputElement => {
+  if (!(el instanceof HTMLInputElement)) throw new Error("expected an input");
+  return el;
+};
+
 const VALVE: schematic.symbol.Ref = { type: "builtin", name: "valve" };
 const LIGHT: schematic.symbol.Ref = { type: "builtin", name: "light" };
 
@@ -481,6 +486,102 @@ describe("Symbol form", () => {
       const { findByRole, findByText } = await render({ spec: LIGHT }, "control");
       await findByRole("tab", { name: "Telemetry", selected: true });
       expect(await findByText("Staleness")).toBeDefined();
+    });
+  });
+
+  describe("readout", () => {
+    it("should hide the readout of a valve, and clear the choice to show it", async () => {
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "valve" },
+      });
+      const input = asInput(await findByLabelText("Show readout"));
+      expect(input.checked).toBe(true);
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBe(true);
+      expect(input.checked).toBe(false);
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBeUndefined();
+      expect(input.checked).toBe(true);
+    });
+
+    it("should show the readout of an on/off pump, and clear the choice to hide it", async () => {
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+        states: [
+          schematic.stateBindingZ.parse({
+            key: "active",
+            source: { type: "channel", key: ch.key },
+          }),
+        ],
+      });
+      const input = asInput(await findByLabelText("Show readout"));
+      expect(input.checked).toBe(false);
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBe(false);
+      expect(input.checked).toBe(true);
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBeUndefined();
+      expect(input.checked).toBe(false);
+    });
+
+    it("should keep the side of the readout when it shows or hides", async () => {
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "valve" },
+        readout: { orientation: "left" },
+      });
+      fireEvent.click(await findByLabelText("Show readout"));
+      expect(value(path.readout)).toEqual({ hidden: true, orientation: "left" });
+    });
+
+    it.each([
+      ["a light", LIGHT],
+      ["a switch", { type: "builtin", name: "switch" }],
+    ] as const)("should offer a readout that hides on %s", async (_, spec) => {
+      const { findByLabelText } = await render({ spec });
+      const input = asInput(await findByLabelText("Show readout"));
+      expect(input.checked).toBe(false);
+    });
+
+    it("should offer a readout that hides on a symbol whose node picks an enumeration", async () => {
+      const picked = await client.enumerations.create({
+        name: `Heater ${id.create()}`,
+        entries: [{ key: "off", value: 0, name: "Off" }],
+      });
+      const { findByLabelText } = await render({
+        spec: heater,
+        states: [
+          schematic.stateBindingZ.parse({ key: "active", enumeration: picked.key }),
+        ],
+      });
+      const input = asInput(await findByLabelText("Show readout"));
+      expect(input.checked).toBe(false);
+    });
+
+    it("should offer no readout for a symbol whose states name no entries", async () => {
+      const { findByText, queryByLabelText } = await render({ spec: heater });
+      await findByText("Staleness");
+      expect(queryByLabelText("Show readout")).toBeNull();
+    });
+
+    it("should set the units of a pump's rate", async () => {
+      const rate = schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "channel", key: ch.key },
+      });
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+        states: [rate],
+      });
+      fireEvent.change(await findByLabelText("Units"), { target: { value: "rpm" } });
+      expect(value(path.states)).toEqual([{ ...rate, units: "rpm" }]);
+    });
+
+    it("should offer no readout for a symbol with no state to name", async () => {
+      const { findByText, queryByLabelText } = await render({
+        spec: { type: "builtin", name: "pressure_transmitter" },
+      });
+      await findByText("Staleness");
+      expect(queryByLabelText("Show readout")).toBeNull();
     });
   });
 

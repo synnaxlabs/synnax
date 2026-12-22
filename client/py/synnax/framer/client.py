@@ -22,14 +22,19 @@ from freighter import (
 )
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
-from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
+from synnax.framer.adapter import (
+    TIME,
+    ReadFrameAdapter,
+    WriteFrameAdapter,
+    channels_of_write,
+    check_labels_of_write,
+)
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
     CrudeFrame,
     Frame,
     FramePayload,
     K,
-    columns_of,
     is_dataframe,
 )
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
@@ -129,7 +134,9 @@ class Client:
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
-        auto_index: bool = False,
+        time_groups: Sequence[channel.Params] | None = None,
+        arrival_timed: bool = False,
+        time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
     ) -> Writer:
         """Opens a new writer on the given channels.
@@ -166,13 +173,18 @@ class Client:
         :param auto_index_persist_interval: interval at which commits to the index will
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
-        :param auto_index: when True, Synnax automatically generates timestamps for any
-        index channel that is not included in a write call. The first sample in each
-        write is stamped at the time the write is received, and subsequent samples are
-        spaced 1 nanosecond apart. Generated timestamps are guaranteed to be strictly
-        monotonic across all writes on the writer. If you open the writer with data
-        channels whose index channels are not included, those index channels are added
-        to the writer implicitly.
+        :param time_groups: The channels that share their times. Each item is one group,
+        and each stored data channel with no index channel is in exactly one group. A
+        write holds all or none of the channels of a group. A channel with an index
+        channel that is in no group takes the times of its index channel. Without it,
+        the channels that have one index channel share their times. The channels with no
+        index channel then also share one time, and a write can hold some of them.
+        :param arrival_timed: When True, the Core stamps the samples when a write
+        arrives, so a write holds no time. The first sample of a write gets the time of
+        its arrival, and each later sample is 1 nanosecond after the one before it. The
+        stamps of a writer always increase.
+        :param time_of: A stored channel whose stamps the samples take, in order, from
+        start. Use it to add data to times that are already stored.
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
@@ -182,7 +194,12 @@ class Client:
             strict_data_types=strict,
             suppress_warnings=suppress_warnings,
         )
-        adapter.update(channels)
+        adapter.update(
+            channels,
+            time_groups=time_groups,
+            time_of=time_of,
+            arrival_timed=arrival_timed,
+        )
         return Writer(
             start=start,
             adapter=adapter,
@@ -195,7 +212,7 @@ class Client:
             err_on_unauthorized=err_on_unauthorized,
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
-            auto_index=auto_index,
+            arrival_timed=arrival_timed,
         )
 
     async def open_async_writer(
@@ -212,7 +229,9 @@ class Client:
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
-        auto_index: bool = False,
+        time_groups: Sequence[channel.Params] | None = None,
+        arrival_timed: bool = False,
+        time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
     ) -> AsyncWriter:
         """Opens a new writer for asyncio code on the given channels. The parameters are
@@ -230,13 +249,19 @@ class Client:
             suppress_warnings=suppress_warnings,
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
-        await asyncio.to_thread(adapter.update, channels)
+        await asyncio.to_thread(
+            adapter.update,
+            channels,
+            time_groups=time_groups,
+            time_of=time_of,
+            arrival_timed=arrival_timed,
+        )
         w = AsyncWriter(
             client=self._async_client, adapter=adapter, registry=self._registry
         )
         await w._open(
             open_config(
-                keys=adapter.keys,
+                adapter=adapter,
                 start=start,
                 name=name,
                 group=group,
@@ -245,7 +270,7 @@ class Client:
                 err_on_unauthorized=err_on_unauthorized,
                 enable_auto_commit=enable_auto_commit,
                 auto_index_persist_interval=auto_index_persist_interval,
-                auto_index=auto_index,
+                arrival_timed=arrival_timed,
             )
         )
         return w
@@ -336,6 +361,17 @@ class Client:
         start: CrudeTimestamp,
         channels: CrudeFrame[K],
         *,
+        arrival_timed: bool = False,
+        strict: bool = False,
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        start: CrudeTimestamp,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None: ...
 
@@ -346,6 +382,8 @@ class Client:
         channels: channel.Params,
         series: CrudeSeries | list[CrudeSeries],
         *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None: ...
 
@@ -355,11 +393,41 @@ class Client:
         channels: channel.Params | CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
         *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
         strict: bool = False,
     ) -> None:
+        """Writes telemetry to the channels and commits it before it returns.
+
+        :param start: The time of the first sample. With arrival_timed, where the time
+        range that the write claims begins, so pass the current time.
+        :param channels: One channel or a list of channels with their data in series, or
+        a frame, a mapping, or a DataFrame that holds both.
+        :param series: The data of channels, when channels holds no data.
+        :param time: The time of each sample, for a write of one channel. Other writes
+        hold "time" in their data, which is always the time of the samples, never a
+        channel of that name.
+        :param arrival_timed: When True, the Core stamps the samples when they arrive,
+        so the write holds no time.
+        :param strict: When True, the write fails if the type of a series is not the
+        data type of its channel. When False, the series is converted.
+        :raises ValidationError: If time is given for a write of more than one channel,
+        or if "time" is the time of no channel in the write, or if a label reads as
+        a key and is also the name of a top-level channel with another key.
+        :raises ValueError: If a cell of a DataFrame is missing.
+        """
+        timed: dict[channel.Key | str | channel.Payload, Any] | None = None
+        if time is not None:
+            if not isinstance(channels, (channel.Key, str, channel.Payload)):
+                raise ValidationError(
+                    'time is only for a write of one channel. Put "time" in the data.'
+                )
+            timed = {TIME: time, channels: series}
+        check_labels_of_write(self._channels, channels)
         with self.open_writer(
             start=start,
-            channels=columns_of(channels),
+            channels=channels_of_write(channels),
+            arrival_timed=arrival_timed,
             strict=strict,
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,
@@ -371,6 +439,8 @@ class Client:
                 w.write(channels)
             elif series is None:
                 raise ValidationError(f"No series provided for channels {channels}")
+            elif timed is not None:
+                w.write(timed)
             else:
                 w.write(channels, series)
 
@@ -420,8 +490,9 @@ class Client:
         channel to about point_limit points. Defaults to keeping every sample.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item. A Frame also holds the index channels that channels
-        leaves out, after the requested channels. A channel with no data in the time
-        range gives an empty series.
+        leaves out, after the requested channels. A calculated channel has no index
+        channel: get its times with time, as in ``frame.time("temp_f")``. A channel with
+        no data in the time range gives an empty series.
         """
         single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(
@@ -553,8 +624,9 @@ class Client:
         :param channels: The channels to stream from. This can be a single channel name,
         a list of channel names, a single channel key, or a list of channel keys.
         :param downsample_factor: The downsample factor to use for the streamer.
-        :param throttle_rate: The throttle rate in Hz to limit the rate of frames sent
-        to the client. Defaults to 0 (no throttling).
+        :param throttle_rate: The highest rate, in Hz, at which the Core sends data to
+        the client. Each send holds at most one frame of written samples and one frame
+        of calculated samples. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.

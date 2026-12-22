@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,6 +81,15 @@ func lateWriter(
 		Clock:    lateClock,
 		Start:    lateSpan(start).Start,
 		Bounded:  true,
+		Types: testutil.Types(
+			testutil.Channel{Key: lateClock, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: lateData, Index: lateClock, DataType: telem.Float64T},
+			testutil.Channel{
+				Key:      lateOther,
+				Index:    lateClock,
+				DataType: telem.Float64T,
+			},
+		),
 	}))
 	series := make([]telem.Series, len(keys))
 	for i, key := range keys {
@@ -106,22 +116,9 @@ var _ = Describe("Check: the history change of a commit before newer samples", f
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithPointerLog(),
 				cesium.WithExecutor(gate.run),
 			)))
 			StartRun(db.Run)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: lateClock, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: lateData, Index: lateClock, DataType: telem.Float64T,
-				},
-				cesium.Channel{
-					Key: lateOther, Index: lateClock, DataType: telem.Float64T,
-				},
-			)).To(Succeed())
 			for _, start := range []int{100, 200} {
 				w := lateWriter(ctx, db, start, lateClock)
 				MustSucceed2(w.Commit(ctx, nil))

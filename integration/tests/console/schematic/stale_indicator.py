@@ -11,14 +11,13 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import (
     Light,
+    Readout,
     Schematic,
     Select,
     Setpoint,
-    StateIndicator,
     Symbol,
-    Value,
 )
-from synnax import enumeration
+from framework.utils import create_time_index
 from x import random_name
 
 # The default stale timeout is 5 s, and the sweep reports a transition up to 1 s late.
@@ -32,21 +31,10 @@ class StaleIndicator(ConsoleCase):
     each symbol shows the stale indicator. A new sample clears it.
     """
 
-    states: enumeration.Enumeration | None = None
-
-    def teardown(self) -> None:
-        # The Core refuses to delete an enumeration that a schematic uses, so the
-        # schematic goes first.
-        super().teardown()
-        if self.states is not None:
-            self.client.enumerations.delete([self.states.key])
-
     def run(self) -> None:
         client = self.client
         suffix = random_name()
-        index = client.channels.create(
-            name=f"stale_idx_{suffix}", is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
+        index = create_time_index(client, f"stale_idx_{suffix}")
         light_ch = client.channels.create(
             name=f"stale_light_{suffix}", data_type=sy.DataType.UINT8, index=index.key
         )
@@ -68,13 +56,7 @@ class StaleIndicator(ConsoleCase):
             data_type=sy.DataType.FLOAT64,
             index=index.key,
         )
-        self.states = client.enumerations.create(
-            name=f"stale_states_{suffix}",
-            entries=[
-                enumeration.Entry(key="open", name="Open", value=1),
-                enumeration.Entry(key="closed", name="Closed", value=2),
-            ],
-        )
+        states = self.create_enumeration(f"stale_states_{suffix}", ["Open", "Closed"])
 
         schematic = self.console.pages.create(Schematic, f"stale_indicator_{suffix}")
         self._cleanup_pages.append(schematic.page_name)
@@ -83,10 +65,10 @@ class StaleIndicator(ConsoleCase):
         )
         light.move(delta_x=-250, delta_y=0)
         indicator = schematic.create_symbol(
-            StateIndicator(
+            Readout(
                 label="Stale State",
                 channel_name=state_ch.name,
-                enumeration=self.states.name,
+                enumeration=states.name,
             )
         )
         select = schematic.create_symbol(
@@ -94,12 +76,12 @@ class StaleIndicator(ConsoleCase):
                 label="Stale Select",
                 channel_name=command_ch.name,
                 state_channel_name=state_ch.name,
-                enumeration=self.states.name,
+                enumeration=states.name,
             )
         )
         select.move(delta_x=250, delta_y=0)
         value = schematic.create_symbol(
-            Value(label="Stale Value", channel_name=value_ch.name)
+            Readout(label="Stale Value", channel_name=value_ch.name)
         )
         value.move(delta_x=0, delta_y=200)
         setpoint = schematic.create_symbol(

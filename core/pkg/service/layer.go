@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -46,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	passwordversions "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
@@ -91,6 +91,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -104,6 +105,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -217,12 +219,6 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL]
 	SecretsDir string
-	// ValidateChannelNames enables channel name validation during creation and
-	// renaming. When false, channels may have names with spaces, special characters,
-	// etc.
-	//
-	// [OPTIONAL] - Defaults to true (validation enabled)
-	ValidateChannelNames *bool
 	// EmbeddedDriverDisabled is true when the Core runs without its embedded Driver.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -265,9 +261,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.EmbeddedDriverDisabled,
 		other.EmbeddedDriverDisabled,
 		other.EmbeddedDriverDisabled,
-	)
-	c.ValidateChannelNames = override.Nil(
-		c.ValidateChannelNames, other.ValidateChannelNames,
 	)
 	c.SecretsKey = override.If(
 		c.SecretsKey,
@@ -317,6 +310,8 @@ type Layer struct {
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
 	User *user.Service
+	// Avatar makes and stores the pictures of users.
+	Avatar *avatar.Service
 	// RBAC implements role-based access control for users.
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
@@ -345,6 +340,8 @@ type Layer struct {
 	ICD *icd.Service
 	// Log is for working with log visualizations.
 	Log *log.Service
+	// Video is for working with video views.
+	Video *video.Service
 	// Table is for working with table visualizations.
 	Table *table.Service
 	// Panel is for working with Panels.
@@ -405,6 +402,9 @@ type Layer struct {
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
+	// RTSP owns the RTSP cameras and the stored configuration records of the RTSP task
+	// types.
+	RTSP *rtsp.Service
 	// Sift owns the Sift environments and the stored configuration records of the Sift
 	// task types.
 	Sift *sift.Service
@@ -614,6 +614,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Schematic.MoveGroups,
 				l.LinePlot.MoveGroups,
 				l.Log.MoveGroups,
+				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Panel.MoveGroups,
 			} {
@@ -693,20 +694,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		HostKey:         cfg.Distribution.Identity.HostKey,
 		Limit:           l.License.CheckChannelLimit,
-		ValidateNames:   cfg.ValidateChannelNames,
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
-		// The calculation service opens after this one, so an announce reads it as it
-		// runs.
-		AnnounceLinked: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			w channel.Writer,
-			keys ...channel.Key,
-		) error {
-			return l.Calculation.AnnounceOutputs(ctx, tx, w, keys...)
-		},
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
@@ -721,7 +711,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			if svc == nil {
 				return nil
 			}
-			return svc.NewWriter(tx).SyncKinds(ctx, key)
+			return gorp.Derive(tx, func() error {
+				return svc.NewWriter(tx).SyncKinds(ctx, key)
+			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -776,14 +768,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation:   cfg.Child("framer"),
-			DB:                cfg.Distribution.DB,
-			Framer:            cfg.Distribution.Framer,
-			Channel:           l.Channel,
-			Calculation:       l.Calculation,
-			ChannelGraph:      channelGraph,
-			Reserved:          l.Signals.Publishes,
-			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+			Instrumentation: cfg.Child("framer"),
+			DB:              cfg.Distribution.DB,
+			Framer:          cfg.Distribution.Framer,
+			Channel:         l.Channel,
+			Calculation:     l.Calculation,
+			ChannelGraph:    channelGraph,
+			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
 		return nil, err
@@ -1027,6 +1018,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{
+		Instrumentation: cfg.Child("avatar"),
+		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
+	}); !ok(err, l.Avatar) {
+		return nil, err
+	}
 	if l.APIKey, err = apikey.OpenService(ctx, apikey.ServiceConfig{
 		Instrumentation: cfg.Child("apikey"),
 		DB:              cfg.Distribution.DB,
@@ -1247,6 +1245,34 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Log) {
 		return nil, err
 	}
+	if l.Video, err = video.OpenService(ctx, video.ServiceConfig{
+		Instrumentation: cfg.Child("video"),
+		DB:              cfg.Distribution.DB,
+		ImEx:            l.ImEx,
+	}); !ok(err, l.Video) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[video.Key, video.Action]{
+			Name:     "sy_video_set",
+			Actions:  l.Video.Actions(),
+			Resource: video.ResourceID,
+			Table:    "video",
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(ctx, signals.TableConfig[video.Key, *video.Video]{
+		Changes:     l.Video.Changes,
+		Resource:    video.ResourceID,
+		SetDisabled: new(true),
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.Panel, err = panel.OpenService(ctx, panel.ServiceConfig{
 		Instrumentation: cfg.Child("panel"),
 		DB:              cfg.Distribution.DB,
@@ -1433,9 +1459,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
 		DB:              cfg.Distribution.DB,
-		Parser: parser.Config{
-			AllowDashedNames: resolver.AllowDashedNames(l.Channel),
-		},
 	})
 	if !ok(err, arcTable) {
 		return nil, err
@@ -1474,6 +1497,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.MQTT) {
 		return nil, err
 	}
+	if l.RTSP, err = rtsp.OpenService(ctx, rtsp.ServiceConfig{
+		Instrumentation: cfg.Child("rtsp"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
+	}); !ok(err, l.RTSP) {
+		return nil, err
+	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
@@ -1497,7 +1532,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(), l.WebSocket.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1579,6 +1614,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
+			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
 			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
 			resource.TypeNIDevice:        l.NI.Devices.Resources(),
@@ -1601,6 +1637,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
+			resource.TypeVideo:           l.Video.Resources(),
 			resource.TypeView:            l.View.Resources(),
 			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
 		},
@@ -1626,7 +1663,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
-	storedArcConfig := parser.Config{AllowDashedNames: !l.Channel.ShouldValidateNames()}
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1655,12 +1691,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			newModuleClashMigration(storedArcConfig),
-			newArcTextMigration(storedArcConfig),
+			dashedArcMigration,
+			moduleClashMigration,
+			arcTextMigration,
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
-			newPathMigration(storedArcConfig, l.Status),
+			newPathMigration(l.Status),
+			l.Calculation.ClockMigration(
+				l.Status,
+				movable(cfg.Distribution.DB, policies),
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1730,6 +1771,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	rtspFactory, err := rtsp.NewFactory(rtsp.FactoryConfig{
+		Instrumentation: cfg.Child("rtsp"),
+		DB:              cfg.Distribution.DB,
+		Cameras:         l.RTSP.Cameras,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Channel:         l.Channel,
+		Framer:          l.Framer,
+		Status:          l.Status,
+	})
+	if !ok(err, nil) {
+		return nil, err
+	}
 	if l.mqttFactory, err = mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
@@ -1783,6 +1837,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.mqttFactory,
 			l.siftFactory,
 			fileFactory,
+			rtspFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
 	}); !ok(err, l.Driver) {
@@ -1869,6 +1924,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeRTSPCamera,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also
@@ -1909,17 +1965,19 @@ var typedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeRTSPCamera,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the channels of line plots and logs, the display fields of schematics and tables, the
-// lists and read inputs of Arcs, and the reads, primary, and reset of calculations move
-// onto the channel that takes the path, while schematic command fields, the Arc inputs
-// that can write, the records that holders names, typed devices, Kafka clusters, the
-// index, statuses, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// the channels of line plots, logs, and video views, the display fields of schematics
+// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
+// calculations move onto the channel that takes the path, while schematic command
+// fields, the Arc inputs that can write, the records that holders names, typed devices,
+// Kafka clusters, the index, statuses, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1935,8 +1993,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "video", Name: "channel"}:                                retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
-			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
@@ -1954,6 +2012,19 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			return slices.Contains(typedDevices, resource.Type(table))
 		},
 	}
+}
+
+// movable returns whether a migration moves the holders of a reference to a channel
+// onto another channel: a heal moves them, and the reference can retarget. It reads the
+// references of the tables that are open when it is called.
+func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
+	can := set.New[gorp.ReferenceID]()
+	for _, r := range db.References(string(resource.TypeChannel)) {
+		if r.Retargets && p.Retargets(r.ID) {
+			can.Add(r.ID)
+		}
+	}
+	return can.Contains
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
@@ -2038,6 +2109,17 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
+		},
 		Edit: func(
 			ctx context.Context,
 			tx gorp.Tx,
@@ -2095,6 +2177,17 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 				return nil, false, err
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
 		},
 		Edit: func(
 			ctx context.Context,

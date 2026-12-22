@@ -134,6 +134,31 @@ var _ = Describe("Upload", func() {
 		}).WithTimeout(10 * time.Second)
 	}
 
+	It("Should name each channel that it leaves out", func(ctx SpecContext) {
+		mixedIdx := createIndex(ctx)
+		mixed := createData(ctx, mixedIdx)
+		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(1)}, telem.NewSeriesV(1.0))
+		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(2)}, telem.NewSeriesV("open"))
+		stat := execCommand(ctx, dt, t, "upload", map[string]any{
+			"environment": dev.Key,
+			"range":       rng.Key,
+			"channels":    []channel.Key{ch.Key(), mixed.Key()},
+			"asset":       "stand",
+		})
+		Expect(stat.Variant).To(Equal(status.VariantSuccess))
+		key, ok := stat.Details.Data["status"].(string)
+		Expect(ok).To(BeTrue())
+		statusOf(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Uploaded to Sift without some channels"),
+			HaveField("Description", "Sent 4 samples to asset stand. Sift did not "+
+				"get these channels: channel "+mixed.Name+" holds samples of the "+
+				"data types float64, string, which Sift cannot take as one type."),
+		))
+		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+	})
+
 	It("Should send the data of the range and make a run of it", func(ctx SpecContext) {
 		key := upload(ctx)
 		statusOf(ctx, key).Should(SatisfyAll(
@@ -456,8 +481,17 @@ var _ = Describe("Upload", func() {
 		Expect(server.Runs()).To(HaveLen(1))
 	})
 
-	It("Should resume from its saved positions an upload that was retrying",
-		func(ctx SpecContext) {
+	DescribeTable("Should resume from its saved positions an upload that was retrying",
+		func(ctx SpecContext, indexed bool) {
+			position := idx.Key()
+			if !indexed {
+				ch = createData(ctx, channel.Channel{})
+				write(ctx, channel.Channel{}, ch,
+					[]telem.TimeStamp{at(1), at(2), at(3), at(4)},
+					telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
+				)
+				position = ch.Key()
+			}
 			clock := holdRetries(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
@@ -471,7 +505,7 @@ var _ = Describe("Upload", func() {
 				HaveField("Details.Samples", BeEquivalentTo(4)),
 				HaveField(
 					"Details.Positions",
-					HaveExactElements(HaveField("Index", idx.Key())),
+					HaveExactElements(HaveField("Index", position)),
 				),
 			))
 			received := server.Received()
@@ -484,7 +518,10 @@ var _ = Describe("Upload", func() {
 			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
-		})
+		},
+		Entry("of a channel with an index", true),
+		Entry("of a channel with no index", false),
+	)
 
 	It(
 		"Should fail a waiting upload whose environment is deleted",

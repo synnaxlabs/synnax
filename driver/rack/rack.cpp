@@ -15,6 +15,7 @@
 
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
@@ -447,7 +448,8 @@ Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
     // exits.
-    if (this->task_manager != nullptr && this->task_manager->worker_detached()) {
+    if (this->task_manager != nullptr &&
+        this->task_manager->detached_worker_running()) {
         [[maybe_unused]] const auto *const leaked = this->task_manager.release();
     }
 }
@@ -565,7 +567,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         this->cv.notify_all();
         this->task_manager->send_cut_statuses(closing->statuses);
         // A detached worker still uses the task manager.
-        if (this->task_manager->worker_detached()) return;
+        if (this->task_manager->detached_worker_running()) return;
         std::unique_ptr<task::Manager> manager;
         {
             std::lock_guard lock{this->mu};

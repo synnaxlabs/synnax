@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -23,6 +24,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,8 +48,9 @@ type earlyWriter struct {
 	// broken is true once a call failed, so the caller knows that samples are lost.
 	broken bool
 	// places holds the place of each sample once the first one has a place, and
-	// unplaced counts those written before that, which never store. ahead is true while
-	// the last sample has no visible stamp.
+	// unplaced counts those written before that. A write, a commit, or the Close places
+	// them first, and they store as the later ones do. ahead is true while the last
+	// sample has no visible stamp.
 	places   []earlyPlace
 	unplaced int
 	ahead    bool
@@ -114,6 +118,13 @@ type earlyModel struct {
 func sayf(format string, args ...any) { GinkgoWriter.Printf(format+"\n", args...) }
 
 // begin starts a new stretch of the clock.
+// clockTypes returns the data type of the index of m.
+func (m *earlyModel) clockTypes() map[cesium.ChannelKey]telem.DataType {
+	return testutil.Types(
+		testutil.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
+	)
+}
+
 func (m *earlyModel) begin() {
 	m.cur = &earlyStretch{}
 	m.stretches = append(m.stretches, m.cur)
@@ -202,7 +213,7 @@ func (m *earlyModel) place(w *earlyWriter, n int) {
 // stores returns true when sample n of w has to store: the clock stamped it where the
 // writer placed it, and stamped start at the place of the first sample.
 func (m *earlyModel) stores(w *earlyWriter, n int) bool {
-	if n < max(w.unplaced, w.late) || len(w.places) == 0 {
+	if n < w.late || len(w.places) == 0 {
 		return false
 	}
 	first, p := w.places[0], w.places[n]
@@ -228,6 +239,7 @@ func (m *earlyModel) stamp(ctx context.Context) {
 			Clock:    m.idx,
 			Channels: []cesium.ChannelKey{m.idx},
 			Start:    telem.TimeStamp(m.next) * telem.SecondTS,
+			Types:    m.clockTypes(),
 		}))
 		m.stamped, m.reach = false, m.next
 		m.clocks++
@@ -330,11 +342,11 @@ func (m *earlyModel) open(ctx context.Context) {
 		s := m.later[m.rng.IntN(len(m.later))]
 		w.start = s.seconds[m.rng.IntN(len(s.seconds))]
 	}
-	Expect(m.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: w.keys[0], Index: m.idx, DataType: telem.Int64T},
-		cesium.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
-	)).To(Succeed())
+	types := m.clockTypes()
+	maps.Copy(types, testutil.Types(
+		testutil.Channel{Key: w.keys[0], Index: m.idx, DataType: telem.Int64T},
+		testutil.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
+	))
 	w.w = MustSucceed(m.db.OpenWriter(ctx, cesium.WriterConfig{
 		Groups: []cesium.Group{{
 			Index: m.idx,
@@ -347,6 +359,7 @@ func (m *earlyModel) open(ctx context.Context) {
 			},
 		}},
 		Start: telem.TimeStamp(w.start) * telem.SecondTS,
+		Types: types,
 	}))
 	m.writers = append(m.writers, w)
 	sayf("writer %d opens at %d", w.base/earlyValues, w.start)
@@ -402,10 +415,19 @@ func (m *earlyModel) commit(ctx context.Context, w *earlyWriter) {
 	if w.fail(err); w.broken {
 		return
 	}
+	m.placeEarly(w)
 	for i := range w.keys {
 		if i != skipped {
 			w.asked[i] = w.written
 		}
+	}
+}
+
+// placeEarly places the samples that w wrote before the first one had a place, as a
+// commit and a Close do.
+func (m *earlyModel) placeEarly(w *earlyWriter) {
+	if len(w.places) == 0 && w.unplaced > 0 {
+		m.place(w, 0)
 	}
 }
 
@@ -425,6 +447,7 @@ func (m *earlyModel) backfill(ctx context.Context) {
 			Clock:    m.idx,
 			Channels: []cesium.ChannelKey{m.idx},
 			Start:    stamps[0] * telem.SecondTS,
+			Types:    m.clockTypes(),
 		}))
 		MustSucceed2(w.Write(
 			ctx, telem.UnaryFrame(m.idx, telem.NewSeriesSecondsTSV(stamps...)), nil,
@@ -459,6 +482,7 @@ func (m *earlyModel) stored(
 		stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 	}
 	samples := func(tr telem.TimeRange, i int) []int {
+		GinkgoHelper()
 		var out []int
 		fr := MustSucceed(db.Read(ctx, tr, w.keys[i]))
 		for _, s := range fr.Get(w.keys[i]).Series {
@@ -506,7 +530,7 @@ func (m *earlyModel) stored(
 }
 
 // close closes the writer of data at position at, and expects that each sample that a
-// commit asked for reads at its stamp, or that the DB reports it. A sample that the
+// commit asked for reads at its stamp, or that the Close counts it. A sample that the
 // clock stamped at its place has to read.
 func (m *earlyModel) close(ctx context.Context, at int) {
 	GinkgoHelper()
@@ -517,13 +541,15 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	m.reports = nil
 	m.mu.Unlock()
 	err := w.w.Close(ctx)
+	if !w.broken {
+		m.placeEarly(w)
+	}
 	sayf("writer %d closes, asked %v: %v", w.base/earlyValues, w.asked, err)
 	stored := m.stored(ctx, m.db, w)
 	if w.broken {
 		Expect(err).To(MatchError(index.ErrDiscontinuous))
 		return
 	}
-	Expect(err).ToNot(HaveOccurred())
 	var lost [2]int
 	for i := range w.keys {
 		for n := range w.asked[i] {
@@ -538,20 +564,42 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	Expect(m.reports).To(BeEmpty())
 	if max(lost[0], lost[1]) == 0 {
-		Expect(m.reports).To(BeEmpty())
+		Expect(err).ToNot(HaveOccurred())
 		return
 	}
-	Expect(m.reports).To(HaveLen(1), "the report of %v lost samples", lost)
-	Expect(m.reports[0]).To(MatchError(index.ErrDiscontinuous))
-	var reported int
-	MustSucceed(
-		fmt.Sscanf(m.reports[0].Error(), "dropped %d of the samples", &reported),
-	)
-	Expect(reported).To(And(
-		BeNumerically(">=", max(lost[0], lost[1])),
-		BeNumerically("<=", lost[0]+lost[1]),
-	))
+	want := map[cesium.ChannelKey]int{}
+	for i, key := range w.keys {
+		if lost[i] > 0 {
+			want[key] = lost[i]
+		}
+	}
+	Expect(droppedCounts(err)).To(Equal(want))
+}
+
+// droppedCounts returns the count of dropped samples that report names for each
+// channel.
+func droppedCounts(report error) map[cesium.ChannelKey]int {
+	GinkgoHelper()
+	Expect(report).To(MatchError(cesium.ErrSamplesDropped))
+	// The report holds one error for each channel that lost samples, or that error
+	// alone when one channel lost samples.
+	members := errors.UnwrapMulti(report)
+	if members == nil {
+		members = []error{report}
+	}
+	counts := make(map[cesium.ChannelKey]int, len(members))
+	for _, member := range members {
+		var chErr cesium.ChannelError
+		Expect(errors.As(member, &chErr)).To(BeTrue(), "%v names no channel", member)
+		Expect(chErr.Err).To(MatchError(cesium.ErrSamplesDropped))
+		Expect(counts).ToNot(HaveKey(chErr.Key), "channel %d twice", chErr.Key)
+		var n int
+		MustSucceed(fmt.Sscanf(chErr.Err.Error(), "count %d:", &n))
+		counts[chErr.Key] = n
+	}
+	return counts
 }
 
 // step takes one step of the model.
@@ -612,8 +660,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 					cesium.WithErrorHandler(func(err error) {
@@ -631,10 +678,6 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 			}
 			db, closeDB := open()
 			m.db = db
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
 			if sequence >= sequences {
 				m.backfill(ctx)
 			}

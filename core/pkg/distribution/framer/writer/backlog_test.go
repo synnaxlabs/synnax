@@ -32,7 +32,7 @@ import (
 
 var _ = Describe("Backlog writer", func() {
 	var (
-		db     *cesium.DB
+		db     *testDB
 		svc    *writer.Service
 		writes *confluence.Stream[relay.Response]
 		idx    = channel.NewKey(1, 1)
@@ -40,17 +40,20 @@ var _ = Describe("Backlog writer", func() {
 		task   = control.Subject{Key: "task", Name: "task"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+		db = &testDB{
+			DB: MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem()))),
+		}
 		StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 		Expect(db.CreateChannel(ctx, dataChannel(data, idx))).To(Succeed())
 		writes = confluence.NewStream[relay.Response](100)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
+			TS:           db.DB,
 			Writes:       writes,
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		svc.SetChannelResolver(db)
 	})
 	config := func(start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{
@@ -168,18 +171,16 @@ var _ = Describe("Backlog writer", func() {
 				context.WithoutCancel(ctx),
 				config(20*telem.SecondTS, writer.ModePersistStream),
 			))
-			_, err := svc.Open(
+			Expect(svc.Open(
 				context.WithoutCancel(ctx),
 				config(25*telem.SecondTS, writer.ModePersistOnly),
-			)
-			Expect(err).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(control.ErrHeld),
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring(
 					"cannot access time range 1970-01-01T00:00:25Z",
 				)),
 			))
-			Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
 			Expect(live.Close()).To(Succeed())
 		})
 	It("Should store the frames of a live writer from before its start, after the "+

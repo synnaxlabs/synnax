@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -96,7 +99,7 @@ func (w *waitDB) open(ctx context.Context) {
 		ctx,
 		"",
 		cesium.WithFS(w.fs),
-		cesium.WithPointerLog(),
+		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		cesium.WithFileSizeCap(1),
@@ -109,6 +112,7 @@ func (w *waitDB) open(ctx context.Context) {
 		}),
 	))
 	w.stop = StartRun(w.db.Run)
+	awaitSwitchArmed(w.clock)
 }
 
 func (w *waitDB) close(ctx context.Context) {
@@ -123,6 +127,13 @@ func (w *waitDB) errors() []error {
 	return append([]error(nil), w.errs...)
 }
 
+// waitChannels are the channels that the writers of a waitDB write.
+var waitChannels = []testutil.Channel{
+	{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
+	{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
+	{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
+}
+
 // write writes commits to the index and the data channel with one writer.
 func (w *waitDB) write(ctx context.Context, commits ...int) {
 	GinkgoHelper()
@@ -131,6 +142,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 		Channels: keys,
 		Clock:    waitIndex,
 		Start:    waitStamp(commits[0], 0),
+		Types:    testutil.Types(waitChannels...),
 	}))
 	samples := cmp.Or(w.samples, waitSamples)
 	for _, i := range commits {
@@ -168,6 +180,7 @@ func (w *waitDB) nudge(ctx context.Context) {
 		Channels: []cesium.ChannelKey{waitNudge},
 		Clock:    waitNudge,
 		Start:    stamp,
+		Types:    testutil.Types(waitChannels...),
 	}))
 	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
 		[]cesium.ChannelKey{waitNudge},
@@ -181,9 +194,10 @@ func (w *waitDB) nudge(ctx context.Context) {
 // new head. A rewrite that waits on its rate across it does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	w.nudge(ctx)
+	// A switch that a clock move asked for while the log held no entry goes on at the
+	// nudge, so the head that it writes counts as new.
 	before := waitNewest(w.disk)
-	Eventually(w.clock.Pending).Should(BeNumerically(">", 0))
+	w.nudge(ctx)
 	w.clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 { return waitNewest(w.disk) }).
 		Should(BeNumerically(">", before))
@@ -210,7 +224,8 @@ func (w *waitDB) drain(ctx context.Context) {
 	settle()
 }
 
-// files returns the size of each file in a channel directory.
+// files returns the size of each file in a channel directory. A directory that the DB
+// removes between the two lists counts as empty.
 func (w *waitDB) files() map[string]int64 {
 	GinkgoHelper()
 	out := map[string]int64{}
@@ -218,7 +233,12 @@ func (w *waitDB) files() map[string]int64 {
 		if _, err := strconv.ParseUint(dir.Name(), 10, 32); err != nil || !dir.IsDir() {
 			continue
 		}
-		for _, f := range MustSucceed(w.disk.List(dir.Name())) {
+		entries, err := w.disk.List(dir.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		Expect(err).ToNot(HaveOccurred())
+		for _, f := range entries {
 			out[dir.Name()+"/"+f.Name()] = f.Size()
 		}
 	}
@@ -284,12 +304,6 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)
-	Expect(w.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	w.write(ctx, 0, 1, 2)
 	w.drain(ctx)
 	w.close(ctx)
@@ -302,6 +316,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	Expect(w.db.DeleteTimeRange(
 		ctx,
 		[]cesium.ChannelKey{waitData},
+		nil,
 		waitCut1,
 	)).To(Succeed())
 	Eventually(w.clock.Pending).Should(Equal(pending + 1))
@@ -317,6 +332,9 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		before map[string]int64
 		all    = []int{0, 1, 2}
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { w, before = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) { w, before = openWaiting(ctx) })
 
 	It("Should drop a copy that a delete made stale, rewrite the segment again, and "+
@@ -324,6 +342,7 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
+			nil,
 			waitCut2,
 		)).To(Succeed())
 		want := waitValues(all, waitCut1, waitCut2)
@@ -356,11 +375,6 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		w.drain(ctx)
 		Expect(w.disk.Exists("2")).To(BeFalse())
 		Expect(w.errors()).To(BeEmpty())
-		Expect(w.db.CreateChannel(ctx, cesium.Channel{
-			Key:      waitData,
-			Index:    waitIndex,
-			DataType: telem.Float64T,
-		})).To(Succeed())
 		w.write(ctx, 3)
 		Expect(w.read(ctx)).To(Equal(waitValues([]int{3})))
 		Expect(w.errors()).To(BeEmpty())

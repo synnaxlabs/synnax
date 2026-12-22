@@ -35,6 +35,23 @@ namespace driver::ni {
 /// that a read task accepts, as a fraction of the configured rate.
 const double MAX_RATE_ERROR = 1e-3;
 
+/// @returns the shortest span of samples that the input buffer of a continuous DAQmx
+/// task at rate keeps. DAQmx sizes the buffer to samples_per_chan or to the default
+/// of the rate, whichever is larger.
+inline x::telem::TimeSpan
+input_buffer(const x::telem::Rate &rate, const std::size_t samples_per_chan) {
+    const double hz = rate.hz();
+    double samples = 1e6;
+    if (hz <= 100)
+        samples = 1e3;
+    else if (hz <= 1e4)
+        samples = 1e4;
+    else if (hz <= 1e6)
+        samples = 1e5;
+    samples = std::max(samples, static_cast<double>(samples_per_chan));
+    return x::telem::SECOND * (samples / hz);
+}
+
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief sets the timing source for the task. If not provided, the task will
@@ -49,8 +66,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief whether the task reads counter channels. DAQmx allows one counter
     /// channel per DAQmx task on most devices.
     const bool counter;
-    /// @brief the indexes of the channels in the task, retrieved from the Core.
-    std::set<synnax::channel::Key> indexes;
     /// @brief the configurations for each channel in the task.
     std::vector<std::unique_ptr<channel::Input>> channels;
     /// @brief the amount of sample skew needed to trigger a warning that the Synnax
@@ -63,7 +78,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
         counter(other.counter),
-        indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
         skew_warn_on_count(other.skew_warn_on_count) {}
 
@@ -87,10 +101,18 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
-            [&task_type](x::json::Parser &ch_cfg)
-                -> std::pair<std::unique_ptr<channel::Input>, bool> {
+            [&task_type, keys = std::set<synnax::channel::Key>()](
+                x::json::Parser &ch_cfg
+            ) mutable -> std::pair<std::unique_ptr<channel::Input>, bool> {
                 auto ch = channel::parse_input(ch_cfg, task_type);
                 if (ch == nullptr) return {nullptr, false};
+                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
+                    ch_cfg.field_err(
+                        "channel",
+                        "another channel in the task reads into it"
+                    );
+                    return {nullptr, false};
+                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -135,7 +157,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
             ch->bind_remote_info(remote_ch, aliases[i]);
-            if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }
 
@@ -201,17 +222,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return this->check_rate(dmx, handle);
     }
 
+    /// @brief returns the configuration of the writer. One sample clock times every
+    /// channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->channels.size() + this->indexes.size());
-        for (const auto &ch: this->channels)
-            keys.push_back(ch->ch.key);
-        for (const auto &idx: this->indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
+        return common::one_group_writer_config(
+            this->sy_channels(),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 
     [[nodiscard]] std::unique_ptr<common::SampleClock> sample_clock() const {
@@ -219,13 +236,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return std::make_unique<common::SoftwareTimedSampleClock>(
                 this->stream_rate
             );
-        return std::make_unique<common::HardwareTimedSampleClock>(
-            common::HardwareTimedSampleClockConfig::create_simple(
-                sample_rate,
-                stream_rate,
-                this->timing.correct_skew
-            )
+        auto cfg = common::HardwareTimedSampleClockConfig::create_simple(
+            sample_rate,
+            stream_rate,
+            this->timing.correct_skew
         );
+        cfg.buffer = input_buffer(sample_rate, this->samples_per_chan);
+        return std::make_unique<common::HardwareTimedSampleClock>(cfg);
     }
 
 private:
@@ -300,6 +317,7 @@ public:
     explicit ReadTaskSource(ReadTaskConfig cfg, MakeHardware make_hw):
         cfg(std::move(cfg)),
         buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
+        groups(this->cfg.writer().time_groups.size()),
         make_hw(std::move(make_hw)),
         sample_clock(this->cfg.sample_clock()) {}
 
@@ -309,6 +327,9 @@ private:
     /// @brief the buffer used to read data from the hardware. This vector is
     /// pre-allocated and reused.
     std::vector<T> buf;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     /// @brief guards hw_reader against interrupt(), which runs on the stopping thread.
@@ -338,11 +359,11 @@ private:
         auto [hw, err] = this->make_hw(this->cfg);
         if (err) return err;
         this->set_hw(std::move(hw));
-        (*this->sample_clock).reset();
         if (const auto start_err = this->hw_reader->start()) {
             this->set_hw(nullptr);
             return start_err;
         }
+        (*this->sample_clock).reset();
         return x::errors::NIL;
     }
 
@@ -384,7 +405,7 @@ private:
         }
         const auto n_channels = this->cfg.channels.size();
         const auto n_samples = this->cfg.samples_per_chan;
-        common::initialize_frame(fr, this->cfg.channels, this->cfg.indexes, n_samples);
+        common::initialize_frame(fr, this->cfg.channels, this->groups, n_samples);
 
         auto start = this->sample_clock->wait(breaker);
         const auto hw_res = this->hw_reader->read(n_samples, this->buf);
@@ -413,21 +434,17 @@ private:
         }
 
         if (res.error) return res;
+        // The clock restarts after an error, so the samples of this read have no
+        // reliable times.
         if (prev_read_err) {
             (*this->sample_clock).reset();
+            fr.clear();
             return res;
         }
 
         const auto end = this->sample_clock->end();
         common::transfer_buf(this->buf, fr, n_channels, n_samples);
-        common::generate_index_data(
-            fr,
-            this->cfg.indexes,
-            start,
-            end,
-            n_samples,
-            n_channels
-        );
+        if (this->groups > 0) common::emplace_group_time(fr, 0, start, end, n_samples);
         return res;
     }
 };

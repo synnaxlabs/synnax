@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    avatar,
     calculation,
     can as can_,
     certificate,
@@ -58,6 +59,7 @@ from synnax import (
     rack,
     ranger,
     resource,
+    rtsp as rtsp_,
     schematic,
     secret,
     serial as serial_,
@@ -69,6 +71,7 @@ from synnax import (
     tcp as tcp_,
     udp as udp_,
     user,
+    video,
     view,
     websocket as websocket_,
 )
@@ -277,7 +280,9 @@ class Synnax(framer.Client):
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
-            the client waits one second before each retry. Zero turns retries off.
+            the client waits one second before each retry. It also limits the retries
+            of a request that the Core can have received, when the Core lists the call
+            as safe to send again. Zero turns retries off.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second. A
             slow connection raises it by half the round trip.
@@ -422,6 +427,10 @@ class Synnax(framer.Client):
         return user.Client(self._transport.unary, self.auth.passwords.change_username)
 
     @_Lazy
+    def avatars(self) -> avatar.Client:
+        return avatar.Client(self._transport.unary)
+
+    @_Lazy
     def ranges(self) -> ranger.Client:
         return ranger.Client(
             unary_client=self._transport.unary,
@@ -474,6 +483,11 @@ class Synnax(framer.Client):
     def mqtt(self) -> mqtt_.Client:
         """The clients of the MQTT resources in the Core."""
         return mqtt_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def rtsp(self) -> rtsp_.Client:
+        """The clients of the RTSP resources in the Core."""
+        return rtsp_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:
@@ -557,7 +571,7 @@ class Synnax(framer.Client):
     @_Lazy
     def can(self) -> can_.Client:
         """The clients of the CAN resources in the Core."""
-        return can_.Client(client=self._transport.unary)
+        return can_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def serial(self) -> serial_.Client:
@@ -616,6 +630,10 @@ class Synnax(framer.Client):
     @_Lazy
     def logs(self) -> log.Client:
         return log.Client(self._transport.unary)
+
+    @_Lazy
+    def videos(self) -> video.Client:
+        return video.Client(self._transport.unary)
 
     @_Lazy
     def schematics(self) -> schematic.Client:

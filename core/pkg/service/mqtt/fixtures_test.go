@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -303,6 +304,49 @@ func createIndexed(
 	return idx, data
 }
 
+// createFree creates a free index channel and one free data channel of each data type
+// on it, as a calculation or an Arc program writes them.
+func createFree(
+	ctx context.Context,
+	dataTypes ...telem.DataType,
+) (channel.Channel, []channel.Channel) {
+	GinkgoHelper()
+	idx := channel.Channel{
+		Name:        UniqueChannelName(),
+		DataType:    telem.TimestampT,
+		IsIndex:     true,
+		Virtual:     true,
+		Leaseholder: node.KeyFree,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &idx)
+	})).To(Succeed())
+	data := make([]channel.Channel, len(dataTypes))
+	for i, dt := range dataTypes {
+		data[i] = channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    dt,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			LocalIndex:  idx.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &data[i])
+		})).To(Succeed())
+	}
+	return idx, data
+}
+
+// createBare creates a stored float64 channel with no index channel.
+func createBare(ctx context.Context) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
@@ -498,6 +542,28 @@ func brokerStatus(ctx context.Context, b mqttbroker.Broker) mqttbroker.Status {
 		query.ErrNotFound,
 	)).To(Succeed())
 	return stat
+}
+
+// storedTimes returns the time of every sample stored in ch.
+func storedTimes(ctx context.Context, ch channel.Channel) []telem.TimeStamp {
+	GinkgoHelper()
+	iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   []channel.Key{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	next := func() bool { return iter.Next(iterator.AutoSpan) }
+	for ok := iter.SeekFirst() && next(); ok; ok = next() {
+		fr := iter.Value()
+		for i, key := range fr.RawKeys() {
+			if key == ch.Key() && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOk(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	}
+	return times
 }
 
 // stored returns every sample stored in ch.

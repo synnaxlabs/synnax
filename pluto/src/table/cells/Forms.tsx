@@ -45,6 +45,7 @@ const TelemForm = () => {
           <Channel.SelectSingle
             allowNone
             value={value.channel}
+            query={Value.CHANNEL_QUERY}
             onChange={(key: channel.Key | null) =>
               onChange({ ...value, channel: key ?? 0 })
             }

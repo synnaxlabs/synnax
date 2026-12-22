@@ -130,6 +130,35 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
+	It("Should leave out a channel with text and numbers at its next start, and "+
+		"send the others", func(ctx SpecContext) {
+		mixed := createData(ctx, idx)
+		cfg := streamConfig()
+		cfg["channels"] = []channel.Key{ch.Key(), mixed.Key()}
+		start(ctx, cfg)
+		send(ctx, 1)
+		Eventually(values).Should(HaveExactElements(1.0))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV(2.0))
+		write(ctx, idx, mixed, []telem.TimeStamp{telem.Now()}, telem.NewSeriesV("open"))
+		// The warning replaces the status that says the task started, so the spec
+		// waits for the warning instead.
+		t.Config = toJSON(cfg)
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Left channels out of the Sift stream"),
+			HaveField("Description", "Sift did not get these channels: channel "+
+				mixed.Name+" holds samples of the data types float64, string, "+
+				"which Sift cannot take as one type."),
+		))
+		send(ctx, 3)
+		Eventually(values).Should(HaveExactElements(1.0, 3.0))
+		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+	})
+
 	It("Should send the data written while it was stopped", func(ctx SpecContext) {
 		start(ctx, streamConfig())
 		send(ctx, 1)
@@ -138,6 +167,42 @@ var _ = Describe("Stream task", func() {
 		send(ctx, 2)
 		start(ctx, streamConfig())
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
+	})
+
+	It("Should send a channel with no index on a flow with the name of the task, and "+
+		"each value once across a restart", func(ctx SpecContext) {
+		ch = createData(ctx, channel.Channel{})
+		// sendTimed writes one sample of ch, which the writer stamps on arrival.
+		sendTimed := func(v float64) {
+			GinkgoHelper()
+			keys := channel.Keys{ch.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+				ArrivalTimed:   new(true),
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(v)},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		start(ctx, streamConfig())
+		sendTimed(1)
+		Eventually(values).Should(HaveExactElements(1.0))
+		Expect(server.FlowNames("stand")).To(HaveExactElements(t.Name))
+		Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+			"Details.Positions",
+			HaveExactElements(HaveField("Index", ch.Key())),
+		))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		sendTimed(2)
+		start(ctx, streamConfig())
+		Eventually(values).Should(HaveExactElements(1.0, 2.0))
+		Expect(dt.Stop(ctx)).To(Succeed())
+		// The server keeps one value per time, so only the count shows a repeat.
+		Expect(server.Received()).To(Equal(2))
 	})
 
 	It("Should save what Sift confirms while the Driver stops", func(ctx SpecContext) {

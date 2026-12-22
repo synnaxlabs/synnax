@@ -36,11 +36,6 @@ protected:
     x::breaker::Breaker cancel;
     std::unique_ptr<WriteTaskConfig> cfg;
     std::shared_ptr<device::MockManager> devs;
-    synnax::channel::Channel state_idx_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("state_idx_ch"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true
-    };
     synnax::channel::Channel state_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch"),
         .data_type = x::telem::FLOAT64_T
@@ -68,8 +63,6 @@ protected:
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
         const auto dev = create_task_device(*client, rack.key);
         this->serial = std::to_string(dev.serial);
-        ASSERT_NIL(client->channels.create(state_idx_ch));
-        state_ch.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
         state_ch_2.index = state_idx_ch.key;

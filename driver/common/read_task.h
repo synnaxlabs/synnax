@@ -21,6 +21,7 @@
 
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
+#include "driver/common/data_types.h"
 #include "driver/common/sample_clock.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
@@ -101,25 +102,6 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
         );
     }
 };
-
-/// @brief Initializes a frame with the correct size and series for all channels
-template<typename ChannelContainer>
-void initialize_frame(
-    x::telem::Frame &fr,
-    const ChannelContainer &channels,
-    const std::set<synnax::channel::Key> &index_keys,
-    const size_t samples_per_chan
-) {
-    if (fr.size() == channels.size() + index_keys.size()) return;
-    fr.reserve(channels.size() + index_keys.size());
-    for (const auto &ch: channels)
-        fr.emplace(
-            ch->synnax_key,
-            x::telem::Series(ch->ch.data_type, samples_per_chan)
-        );
-    for (const auto &idx: index_keys)
-        fr.emplace(idx, x::telem::Series(x::telem::TIMESTAMP_T, samples_per_chan));
-}
 
 /// @brief the warning a source reports when it falls behind the hardware. It holds no
 /// sample count, so its text stays the same from read to read.
@@ -288,6 +270,7 @@ class ReadTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
+            name_data_types(cfg, this->internal->channels());
             if (cfg.subject.key.empty())
                 cfg.subject.key = this->p.state.task.key.to_string();
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();

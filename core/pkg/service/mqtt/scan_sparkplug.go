@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -85,10 +84,8 @@ func (s *scanner) browseSparkplug(
 		args browseSparkplugArgs
 		res  = browseSparkplugResult{Nodes: []browsedNode{}, Tags: []browsedTag{}}
 	)
-	if err := cmd.Args.Unmarshal(&args); err != nil {
-		return browseSparkplugResult{}, errors.Wrapf(
-			validate.ErrValidation, "invalid arguments: %s", err.Error(),
-		)
+	if err := unmarshalArgs(cmd, &args); err != nil {
+		return browseSparkplugResult{}, err
 	}
 	b, cfg, err := s.browseConfig(ctx, args.Broker)
 	if err != nil {
@@ -223,6 +220,8 @@ func browseTags(
 	var (
 		host   = sparkplug.NewHost(sparkplug.DefaultRebirthInterval)
 		births = make(chan sparkplug.Event, 16)
+		// collected closes when the browse stops reading births.
+		collected = make(chan struct{})
 	)
 	opts := newClientOptions(cfg, operationTimeout).SetOrderMatters(true)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
@@ -241,7 +240,7 @@ func browseTags(
 		}
 		select {
 		case births <- ev:
-		default:
+		case <-collected:
 		}
 	})
 	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
@@ -249,6 +248,8 @@ func browseTags(
 		return nil, err
 	}
 	defer disconnect()
+	// A handler that waits on births must end before the client disconnects.
+	defer close(collected)
 	filters := make(map[string]byte)
 	for _, filter := range node.Filters() {
 		filters[filter] = 0

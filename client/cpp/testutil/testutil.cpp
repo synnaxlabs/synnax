@@ -91,19 +91,46 @@ synnax::channel::Channel create_virtual_channel(
     );
 }
 
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client) {
-    auto idx = ASSERT_NIL_P(
-        client.channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+synnax::channel::Channel create_stored_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type
+) {
+    return ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name("stored"), data_type)
     );
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("data"),
-        x::telem::FLOAT32_T,
-        idx.key,
-        false
-    ));
-    return {idx, data};
+}
+
+synnax::channel::Channel
+create_index_channel(const synnax::Synnax &client, const std::string &name) {
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name(name),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    EXPECT_NIL(client.channels.create(ch));
+    return ch;
+}
+
+synnax::channel::Channel create_indexed_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const x::telem::DataType &data_type,
+    const synnax::channel::Key index
+) {
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name(name),
+        .data_type = data_type,
+        .index = index,
+    };
+    EXPECT_NIL(client.channels.create(ch));
+    return ch;
+}
+
+std::pair<synnax::channel::Channel, synnax::channel::Channel>
+create_indexed_pair(const synnax::Synnax &client) {
+    auto idx = create_index_channel(client);
+    auto data = create_indexed_channel(client, "data", x::telem::FLOAT32_T, idx.key);
+    return {std::move(idx), std::move(data)};
 }
 
 synnax::framer::WriterConfig absolute_writer_config(
@@ -119,15 +146,42 @@ synnax::framer::WriterConfig absolute_writer_config(
     };
 }
 
+synnax::framer::WriterConfig timed_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    const x::telem::Timestamp start,
+    const std::string &subject
+) {
+    auto cfg = absolute_writer_config(keys, start, subject);
+    cfg.time_groups = {keys};
+    return cfg;
+}
+
+namespace {
+void assert_series_equal(
+    const x::telem::Series &expected,
+    const x::telem::Series &actual
+) {
+    ASSERT_EQ(expected.data_type(), actual.data_type());
+    ASSERT_EQ(expected.size(), actual.size());
+    ASSERT_EQ(expected.byte_size(), actual.byte_size());
+    ASSERT_EQ(expected.alignment, actual.alignment);
+    ASSERT_EQ(expected.time_range.start, actual.time_range.start);
+    ASSERT_EQ(expected.time_range.end, actual.time_range.end);
+    ASSERT_EQ(0, std::memcmp(expected.data(), actual.data(), expected.byte_size()));
+}
+
+size_t times_size(const x::telem::Frame &f) {
+    return f.times != nullptr ? f.times->size() : 0;
+}
+}
+
 void assert_frames_equal(
     const x::telem::Frame &expected,
     const x::telem::Frame &actual
 ) {
     ASSERT_EQ(expected.size(), actual.size());
-
-    for (size_t i = 0; i < expected.channels->size(); i++) {
+    for (size_t i = 0; i < expected.size(); i++) {
         auto expected_key = expected.channels->at(i);
-
         auto it = std::find(
             actual.channels->begin(),
             actual.channels->end(),
@@ -135,26 +189,19 @@ void assert_frames_equal(
         );
         ASSERT_NE(it, actual.channels->end())
             << "Channel key not found: " << expected_key;
-
         const size_t idx = std::distance(actual.channels->begin(), it);
-        const auto &expected_series = expected.series->at(i);
-        const auto &actual_series = actual.series->at(idx);
-
-        ASSERT_EQ(expected_series.data_type(), actual_series.data_type());
-        ASSERT_EQ(expected_series.size(), actual_series.size());
-        ASSERT_EQ(expected_series.byte_size(), actual_series.byte_size());
-        ASSERT_EQ(expected_series.alignment, actual_series.alignment);
-        ASSERT_EQ(expected_series.time_range.start, actual_series.time_range.start);
-        ASSERT_EQ(expected_series.time_range.end, actual_series.time_range.end);
-
-        ASSERT_EQ(
-            0,
-            std::memcmp(
-                expected_series.data(),
-                actual_series.data(),
-                expected_series.byte_size()
-            )
+        assert_series_equal(expected.series->at(i), actual.series->at(idx));
+    }
+    ASSERT_EQ(times_size(expected), times_size(actual));
+    for (size_t i = 0; i < times_size(expected); i++) {
+        const auto &want = expected.times->at(i);
+        auto it = std::find_if(
+            actual.times->begin(),
+            actual.times->end(),
+            [&want](const x::telem::GroupTime &t) { return t.group == want.group; }
         );
+        ASSERT_NE(it, actual.times->end()) << "Time group not found: " << want.group;
+        assert_series_equal(want.series, it->series);
     }
 }
 

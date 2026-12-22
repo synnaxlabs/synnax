@@ -45,13 +45,18 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
-	// names, lines, runs, and holders hold what the status labels of the scopes need.
-	names   map[string]*symbol.Symbol
-	lines   map[string]int
-	runs    set.Set[string]
-	holders map[string]string
+	// members maps the key of a copy of a body to the variables that it declares.
+	members map[string]map[*symbol.Symbol]varEntry
+	// names, lines, places, and hidden hold what the status labels of the scopes need.
+	names  map[string]*symbol.Symbol
+	lines  map[string]int
+	places map[*ir.Scope]int
+	hidden set.Set[*ir.Scope]
 	// unbound holds each activation whose scope is in a module loaded before this one.
 	unbound map[string][]ir.Activation
+	// indirect holds the key of each node that writes a channel through an argument or
+	// an alias.
+	indirect set.Set[string]
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads
@@ -119,7 +124,6 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 		l.cfg.Channels,
 		ambient,
 		symbol.WithModules(l),
-		symbol.WithParserConfig(l.cfg.Config),
 		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
 	)
 	root.Name, root.UserDefined = path, true

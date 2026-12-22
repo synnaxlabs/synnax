@@ -10,21 +10,18 @@
 package migrate_test
 
 import (
-	"fmt"
 	"maps"
 	"path"
-	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/testdata"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -71,18 +68,16 @@ var _ = Describe("Migration Test", func() {
 					),
 				)
 
-				By("Asserting that the version got migrated and the format is correct")
+				By("Asserting that the DB holds each stored channel")
+				stored := make([]cesium.ChannelKey, 0, len(testdata.Channels))
+				for _, k := range MustSucceed(db.Keys()) {
+					stored = append(stored, k.Key)
+				}
 				for _, ch := range testdata.Channels {
-					chInDB, err := db.RetrieveChannel(ctx, ch.Key)
 					// Cesium opens nothing in the directory of a virtual channel.
-					if ch.Key == testdata.LegacyRateKey || ch.Virtual {
-						Expect(err).To(MatchError(query.ErrNotFound))
-						continue
-					} else {
-						Expect(err).ToNot(HaveOccurred())
+					if ch.Key != testdata.LegacyRateKey && !ch.Virtual {
+						Expect(stored).To(ContainElement(ch.Key))
 					}
-					Expect(chInDB.Version).To(Equal(channel.VersionCurrent))
-					Expect(chInDB.IsIndex).To(Equal(ch.IsIndex))
 				}
 
 				Expect(db.Close(ctx)).To(Succeed())
@@ -97,51 +92,52 @@ var _ = Describe("Migration Test", func() {
 			Specify("Should read a channel whose meta file holds a name", func(
 				ctx SpecContext,
 			) {
-				open := func() *cesium.DB {
-					GinkgoHelper()
-					return MustSucceed(cesium.Open(
-						ctx,
-						"",
-						cesium.WithFS(fs),
-						cesium.WithInstrumentation(PanicLogger()),
-					))
-				}
-				db = open()
 				idx, data := GenerateChannelKey(), GenerateChannelKey()
-				Expect(db.CreateChannel(
+				stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+				values := telem.NewSeriesV[int64](1, 2, 3)
+				key := func(ch oldlayout.Channel, s telem.Series) oldlayout.Key {
+					return oldlayout.Key{
+						Channel: ch,
+						Counter: 1,
+						Files:   map[uint16][]byte{1: s.Data},
+						Pointers: []oldlayout.Pointer{{
+							TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+							File:      1,
+							Size:      uint32(len(s.Data)),
+						}},
+					}
+				}
+				Expect(oldlayout.Write(
+					fs,
+					key(oldlayout.Channel{
+						Name:     "Time",
+						DataType: telem.TimestampT,
+						Key:      idx,
+						Index:    idx,
+						IsIndex:  true,
+						Version:  3,
+					}, stamps),
+					key(oldlayout.Channel{
+						Name:     "Faraday",
+						DataType: telem.Int64T,
+						Key:      data,
+						Index:    idx,
+						Version:  3,
+					}, values),
+				)).To(Succeed())
+				db = MustSucceed(cesium.Open(
 					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
-				keys := []cesium.ChannelKey{idx, data}
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    telem.SecondTS,
-				}))
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(1, 2, 3),
-					telem.NewSeriesV[int64](1, 2, 3),
-				}), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-				Expect(db.Close(ctx)).To(Succeed())
-				old := fmt.Sprintf(
-					`{"name":"Faraday","data_type":"int64","key":%d,"index":%d,`+
-						`"is_index":false,"virtual":false,"concurrency":0,"version":3}`,
-					data,
-					idx,
-				)
-				Expect(xfs.WriteFile(
-					MustSucceed(fs.Sub(strconv.Itoa(int(data)))),
-					"meta.json",
-					[]byte(old),
-				)).To(Succeed())
-
-				db = DeferCloseContext(open())
+					"",
+					cesium.WithFS(fs),
+					cesium.WithInstrumentation(PanicLogger()),
+				))
+				stop := StartRun(db.Run)
+				DeferCleanup(func(ctx SpecContext) {
+					stop()
+					Expect(db.Close(ctx)).To(Succeed())
+				})
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-				Expect(SeriesAt(frame, 0)).
-					To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
+				Expect(SeriesAt(frame, 0)).To(MatchSeriesData(values))
 			})
 		})
 	}

@@ -10,18 +10,16 @@
 package cesium_test
 
 import (
-	jsonv2 "encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Virtual channel directories", func() {
@@ -29,26 +27,27 @@ var _ = Describe("Virtual channel directories", func() {
 		mem *xfs.MemFS
 		key cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { mem = nil })
+	})
 	metaPath := func() string { return channelKeyToPath(key) + "/" + meta.File }
 	BeforeEach(func() {
 		mem = xfs.NewMem()
 		key = GenerateChannelKey()
-		// A Core older than this Cesium wrote a directory with a metadata file for each
+		// The old layout of v0.62 wrote a directory with a metadata file for each
 		// leased virtual channel.
-		dir := MustSucceed(mem.Sub(channelKeyToPath(key)))
-		Expect(meta.Write(
-			dir,
-			cesium.Channel{Key: key, Virtual: true, DataType: telem.StringT},
-			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		)).To(Succeed())
+		Expect(oldlayout.Write(mem, oldlayout.Key{Channel: oldlayout.Channel{
+			Key:      key,
+			Virtual:  true,
+			DataType: telem.StringT,
+			Version:  3,
+		}})).To(Succeed())
 	})
 
 	It("Should leave the metadata of a virtual channel as it was, so an undo reads it",
 		func(ctx SpecContext) {
 			before := MustSucceed(xfs.ReadFile(mem, metaPath()))
 			db := openDBOnFS(ctx, mem)
-			Expect(db.RetrieveChannel(ctx, key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(xfs.ReadFile(mem, metaPath())).To(Equal(before))
 		},
@@ -61,42 +60,34 @@ var _ = Describe("Virtual channel directories", func() {
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(mem.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
 		// The delete finishes once its intent clears, after the directory goes.
+		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
 		Eventually(func() error {
-			return db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})
+			return write(
+				ctx,
+				db,
+				telem.SecondTS,
+				telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+				ch,
+			)
 		}).Should(Succeed())
 	})
 
-	It("Should refuse a channel with the key of a virtual channel directory", func(
-		ctx SpecContext,
-	) {
-		db := mustOpenDBOnFS(ctx, mem)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"cannot create the channel because it already exists",
-			)),
-		))
-	})
-
-	It("Should refuse to create a virtual channel", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      GenerateChannelKey(),
-			Virtual:  true,
-			DataType: telem.Int64T,
-		})).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"cannot create a virtual channel, which has no storage",
-			)),
-		))
+	It("Should let a channel take the key of a virtual channel directory, which "+
+		"loads as torn", func(ctx SpecContext) {
+		db := openDBOnFS(ctx, mem)
+		stop := StartRun(db.Run)
+		ch := testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
+		Expect(write(
+			ctx,
+			db,
+			telem.SecondTS,
+			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+			ch,
+		)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		db = mustOpenDBOnFS(ctx, mem)
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series).
+			To(ConsistOf(HaveField("Data", telem.NewSeriesSecondsTSV(1).Data)))
 	})
 })

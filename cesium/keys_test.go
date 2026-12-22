@@ -10,15 +10,12 @@
 package cesium_test
 
 import (
-	jsonv2 "encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,25 +26,23 @@ var _ = Describe("Keys", func() {
 		"stay, and each virtual channel directory, in key order", func(ctx SpecContext) {
 		mem := xfs.NewMem()
 		virtual := GenerateChannelKey()
-		Expect(meta.Write(
-			MustSucceed(mem.Sub(channelKeyToPath(virtual))),
-			cesium.Channel{Key: virtual, Virtual: true, DataType: telem.StringT},
-			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		)).To(Succeed())
+		Expect(oldlayout.Write(mem, oldlayout.Key{Channel: oldlayout.Channel{
+			Key: virtual, Virtual: true, DataType: telem.StringT,
+		}})).To(Succeed())
 		db := mustOpenDBOnFS(ctx, mem)
 		index, data, deleted := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-			cesium.Channel{Key: deleted, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		writeSamples(ctx, db, 1, index, data)
-		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
+		// An open writer of the deleted key holds the removal of its files, which
+		// otherwise can end before Keys runs.
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:    10 * telem.SecondTS,
 			Channels: []cesium.ChannelKey{deleted},
+			Clock:    deleted,
+			Types:    map[cesium.ChannelKey]telem.DataType{deleted: telem.TimestampT},
 		}))
+		mustWrite(ctx, w, telem.UnaryFrame(deleted, telem.NewSeriesSecondsTSV(10)))
+		mustCommit(ctx, w)
 		Expect(db.Delete([]cesium.ChannelKey{deleted})).To(Succeed())
 		keys := MustSucceed(db.Keys())
 		Expect(lo.Map(keys, func(k cesium.StoredKey, _ int) cesium.ChannelKey {
@@ -59,7 +54,8 @@ var _ = Describe("Keys", func() {
 			Expect(k.Deleted).To(BeFalse())
 		}
 		Expect(keys[3]).To(Equal(cesium.StoredKey{Key: deleted, Deleted: true}))
-		Expect(i.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		Eventually(db.Keys).Should(HaveLen(3))
 	})
 
 	It("Should list a channel directory that Open skipped, with the size of its files",

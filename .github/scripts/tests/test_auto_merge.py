@@ -21,6 +21,24 @@ BOT = "synnax-claude-code[bot]"
 Run = Callable[[dict[str, Any]], tuple[str, list[str]]]
 
 
+def execute(
+    env: dict[str, str], *, check: bool = False, **values: str
+) -> subprocess.CompletedProcess[str]:
+    """Runs the script on pull request 7, with values added to env."""
+    return subprocess.run(
+        [str(SCRIPT), "7"],
+        env={**env, **values},
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+def merges(gh: FakeGH) -> list[list[str]]:
+    """Returns the gh pr merge calls so far."""
+    return [c for c in gh.calls() if c[:2] == ["pr", "merge"]]
+
+
 def pull(
     labels: list[str],
     *,
@@ -68,11 +86,8 @@ def run(gh: FakeGH, env: dict[str, str]) -> Run:
 
     def run(pr: dict[str, Any]) -> tuple[str, list[str]]:
         gh.serve("api */pulls/7", pr)
-        out = subprocess.run(
-            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=True
-        )
-        made = [" ".join(c) for c in gh.calls() if c[:2] == ["pr", "merge"]]
-        return out.stdout.strip(), made
+        out = execute(env, check=True)
+        return out.stdout.strip(), [" ".join(c) for c in merges(gh)]
 
     return run
 
@@ -170,6 +185,49 @@ class TestAutoMerge:
         assert decision == "::notice::unchanged: the pull request is in a stack"
         assert calls == []
 
+    def test_leaves_a_pull_request_stacked_after_the_stack_read(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should succeed with a notice when the pull request joins a stack between the
+        stack read and the call that turns auto-merge on."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.fail(
+            "pr merge",
+            "GraphQL: Auto-merge is not supported for stacked pull requests. "
+            "(enablePullRequestAutoMerge)",
+        )
+        out = execute(env)
+        assert out.returncode == 0
+        assert out.stdout.strip() == (
+            "::notice::unchanged: the pull request is in a stack"
+        )
+
+    @pytest.mark.parametrize(
+        ("now", "code", "decision"),
+        [
+            ("feature", 0, "::notice::unchanged: the base changed to feature"),
+            ("main", 1, ""),
+        ],
+    )
+    def test_reads_the_base_again_when_github_finds_no_branch_rules(
+        self, gh: FakeGH, env: dict[str, str], now: str, code: int, decision: str
+    ) -> None:
+        """Should succeed with a notice only when the base changed from main between
+        the read and the call that turns auto-merge on."""
+        gh.serve("api graphql", queue(None))
+        gh.serve_each(
+            "api */pulls/7", pull(["review/bot"]), pull(["review/bot"], base=now)
+        )
+        gh.fail(
+            "pr merge",
+            "GraphQL: Pull request Protected branch rules not configured for this "
+            "branch (enablePullRequestAutoMerge)",
+        )
+        out = execute(env)
+        assert out.returncode == code
+        assert out.stdout.strip() == decision
+
     def test_fails_when_the_stack_cannot_be_read(
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
@@ -177,11 +235,9 @@ class TestAutoMerge:
         gh.serve("pr merge")
         gh.serve("api */pulls/7", pull(["review/bot"]))
         gh.fail("api graphql", "HTTP 401: Bad credentials")
-        out = subprocess.run(
-            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
-        )
+        out = execute(env)
         assert out.returncode != 0
-        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
+        assert merges(gh) == []
 
     def test_turns_off_its_own_auto_merge(self, run: Run) -> None:
         """Should turn off auto-merge it turned on once the pull request is raised to
@@ -230,9 +286,7 @@ class TestAutoMerge:
         """Should fail when gh rejects the change on an open pull request."""
         gh.serve("api graphql", queue(None))
         gh.serve("api */pulls/7", pull(["review/human"], enabled_by=BOT))
-        out = subprocess.run(
-            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
-        )
+        out = execute(env)
         assert out.returncode != 0
         assert out.stdout == ""
 
@@ -249,9 +303,7 @@ class TestAutoMerge:
             "workflow `.github/workflows/ci.yaml` without `workflows` permission "
             "(enablePullRequestAutoMerge)",
         )
-        out = subprocess.run(
-            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
-        )
+        out = execute(env)
         assert out.returncode != 0
         assert out.stdout.startswith(
             "::error::The synnax-claude-code App has no workflows permission"
@@ -512,11 +564,9 @@ class TestApproval:
         gh.serve("api graphql", queue(None))
         gh.serve("api */pulls/7", human(enabled_by=BOT))
         gh.fail("api */pulls/7/reviews*", "HTTP 404: Not Found")
-        out = subprocess.run(
-            [str(SCRIPT), "7"], env=env, capture_output=True, text=True, check=False
-        )
+        out = execute(env)
         assert out.returncode != 0
-        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
+        assert merges(gh) == []
 
 
 def queue(position: int | None, *, stacked: bool = False) -> dict[str, Any]:
@@ -572,17 +622,10 @@ class TestHold:
         gh.serve_each(
             "api graphql", queue(3), FakeGH.failure("dequeue failed"), queue(None)
         )
-        out = subprocess.run(
-            [str(SCRIPT), "7"],
-            env={**env, "DEQUEUE_DELAY": "0"},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        out = execute(env, check=True, DEQUEUE_DELAY="0")
         assert out.stdout.strip() == "held: removed from the merge queue"
-        merges = [c for c in gh.calls() if c[:2] == ["pr", "merge"]]
         disable = ["pr", "merge", "7", "--repo", "synnaxlabs/synnax", "--disable-auto"]
-        assert merges == [disable]
+        assert merges(gh) == [disable]
 
     def test_retries_a_failed_dequeue(self, gh: FakeGH, env: dict[str, str]) -> None:
         """Should send the dequeue again while the pull request stays queued."""
@@ -595,13 +638,7 @@ class TestHold:
             queue(3),
             {"data": {}},
         )
-        out = subprocess.run(
-            [str(SCRIPT), "7"],
-            env={**env, "DEQUEUE_DELAY": "0"},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        out = execute(env, check=True, DEQUEUE_DELAY="0")
         assert out.stdout.strip() == "held: removed from the merge queue"
         assert dequeued(gh)
 
@@ -614,12 +651,7 @@ class TestHold:
         failed = FakeGH.failure("dequeue failed")
         answers = [queue(3), failed] * 3
         gh.serve_each("api graphql", *answers, queue(3))
-        out = subprocess.run(
-            [str(SCRIPT), "7"],
-            env={**env, "DEQUEUE_DELAY": "0"},
-            capture_output=True,
-            text=True,
-        )
+        out = execute(env, DEQUEUE_DELAY="0")
         assert out.returncode == 1
         assert "could not remove" in out.stderr
-        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())
+        assert merges(gh) == []

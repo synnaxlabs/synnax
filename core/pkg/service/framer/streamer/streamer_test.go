@@ -13,10 +13,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -48,9 +50,15 @@ var _ = Describe("Streamer", Ordered, func() {
 		creator      calctestutil.Creator
 		streamerSvc  *streamer.Service
 		calcSvc      *calcsvc.Service
+		calc         *calculation.Service
 		writerSvc    *writer.Service
 		channelGraph *calcgraph.Graph
 	)
+	// clocked returns fr with the clocks that the writer of the service layer sets.
+	clocked := func(fr frame.Frame) frame.Frame {
+		GinkgoHelper()
+		return MustSucceed(Clock(GinkgoT().Context(), node.DB, channelSvc, fr))
+	}
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
@@ -95,7 +103,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
-		calc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		calc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
@@ -105,6 +113,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		}))
 		StartRun(calc.Run)
 		streamerSvc = MustSucceed(streamer.NewService(streamer.ServiceConfig{
+			DB:          node.DB,
 			Framer:      node.Framer,
 			Channel:     channelSvc,
 			Calculation: calc,
@@ -252,7 +261,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.Frame).To(MatchWrittenFrame(writtenFr.Frame))
@@ -295,7 +304,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					ch.Key(),
 					telem.NewSeriesV[float32](1, 2, 3),
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				Expect(res.Ack).To(BeFalse())
 				Expect(res.Frame.KeysSlice()).To(Equal(keys))
@@ -355,7 +364,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			var res streamer.Response
 			Eventually(func(g Gomega) {
-				g.Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+				g.Expect(w.Write(clocked(frame.NewUnary(key, telem.NewSeriesV[float32](1))))).
 					To(BeTrue())
 				g.Expect(outlet.Outlet()).To(Receive(&res))
 			}).WithTimeout(10 * time.Second).WithPolling(5 * time.Millisecond).
@@ -390,7 +399,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
 			Expect(receive(w, key, outlet).Applied).To(Equal(1))
 			for range 5 {
-				Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+				Expect(
+					w.Write(clocked(frame.NewUnary(key, telem.NewSeriesV[float32](1)))),
+				).
 					To(BeTrue())
 			}
 			// The five frames reach the throttle well inside one period, so it sends
@@ -459,7 +470,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:  true,
 				ThrottleRate: telem.Rate(1),
 			})))
-			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](1)))).
+			Expect(
+				t.w.Write(clocked(frame.NewUnary(t.a, telem.NewSeriesV[float32](1)))),
+			).
 				To(BeTrue())
 			Eventually(t.outlet.Outlet(), 3*time.Second).Should(Receive())
 			_, t.probe = flow(MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -474,7 +487,9 @@ var _ = Describe("Streamer", Ordered, func() {
 		// they opened, so the probe gets it last.
 		writeA := func(t throttled) {
 			GinkgoHelper()
-			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](2)))).
+			Expect(
+				t.w.Write(clocked(frame.NewUnary(t.a, telem.NewSeriesV[float32](2)))),
+			).
 				To(BeTrue())
 			Eventually(t.probe.Outlet()).Should(Receive())
 		}
@@ -533,7 +548,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				// A frame of b counts the update once the streamer applies it.
 				writeB := func(g Gomega) {
 					fr := frame.NewUnary(t.b, telem.NewSeriesV[float32](3))
-					g.Expect(t.w.Write(fr)).To(BeTrue())
+					g.Expect(t.w.Write(clocked(fr))).To(BeTrue())
 				}
 				expectBefore(collect(t, writeB), t.a)
 			},
@@ -597,7 +612,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					telem.NewSeriesV[float32](-1, -2, -3, -4, -5),
 				},
 			)
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			inlet.Close()
@@ -650,7 +665,7 @@ var _ = Describe("Streamer", Ordered, func() {
 						telem.NewSeriesV[float32](-1, -2, -3, -4, -5),
 					},
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				inlet.Close()
@@ -722,21 +737,21 @@ var _ = Describe("Streamer", Ordered, func() {
 				// dataA is the primary input, and a live join drops a primary stamp
 				// with no dataB sample. wB waits for its write, so dataB is stored
 				// before the frame of dataA.
-				Expect(wB.Write(frame.NewMulti(
+				Expect(wB.Write(clocked(frame.NewMulti(
 					keysB,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](1, 2, 3),
 					},
-				))).To(BeTrue())
+				)))).To(BeTrue())
 
-				Expect(wA.Write(frame.NewMulti(
+				Expect(wA.Write(clocked(frame.NewMulti(
 					keysA,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](10, 20, 30),
 					},
-				))).To(BeTrue())
+				)))).To(BeTrue())
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -771,21 +786,21 @@ var _ = Describe("Streamer", Ordered, func() {
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			Expect(w.Write(clocked(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 				telem.NewSeriesV[float32](1, 2, 3),
 				telem.NewSeriesV[float32](1, 2, 3),
-			}))).To(BeTrue())
+			})))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			values := res.Frame.Get(calculation.Key()).Series
-			stamps := res.Frame.Get(calculation.Index()).Series
+			stamps := res.Frame.Get(indexCh.Key()).Series
 			Expect(values).To(HaveLen(1))
 			Expect(stamps).To(HaveLen(1))
-			Expect(values[0].Clock).To(Equal(uint32(calculation.Index())))
-			Expect(stamps[0].Clock).To(Equal(uint32(calculation.Index())))
+			Expect(values[0].Clock).To(Equal(uint32(indexCh.Key())))
+			Expect(stamps[0].Clock).To(Equal(uint32(indexCh.Key())))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 			Expect(stamps[0]).To(MatchSeriesDataV[telem.TimeStamp](
 				telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
@@ -835,6 +850,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			stop := StartRun(calc.Run)
 			defer stop()
 			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
+				DB:          node.DB,
 				Framer:      node.Framer,
 				Channel:     channelSvc,
 				Calculation: calc,
@@ -844,6 +860,461 @@ var _ = Describe("Streamer", Ordered, func() {
 			rm := calc.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
 			Expect(rm.Close()).To(Succeed())
+		})
+	})
+
+	Describe("Video", func() {
+		// session is a streamer of a video channel and a float32 channel, with a
+		// writer of both.
+		type session struct {
+			video, number channel.Key
+			w             *framer.Writer
+			inlet         confluence.Inlet[streamer.Config]
+			outlet        confluence.Outlet[streamer.Response]
+			// now is the time of the streamer, and reads counts its reads of the time.
+			now, reads *atomic.Int64
+		}
+
+		open := func(ctx SpecContext, cfg streamer.Config) session {
+			GinkgoHelper()
+			chs := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.VideoT, Virtual: true},
+				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			s := session{
+				video:  chs[0].Key(),
+				number: chs[1].Key(),
+				now:    new(atomic.Int64),
+				reads:  new(atomic.Int64),
+			}
+			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
+				DB:          node.DB,
+				Framer:      node.Framer,
+				Channel:     channelSvc,
+				Calculation: calc,
+				Now: func() telem.TimeStamp {
+					s.reads.Add(1)
+					return telem.TimeStamp(s.now.Load())
+				},
+			}))
+			cfg.Keys = channel.Keys{s.video, s.number}
+			cfg.SendOpenAck = true
+			seg := MustSucceed(svc.New(ctx, cfg))
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
+			DeferCleanup(cancel)
+			s.inlet, s.outlet = confluencetestutil.Attach(seg)
+			seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(s.outlet.Outlet()).Should(Receive())
+			s.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:          telem.Now(),
+				Keys:           cfg.Keys,
+				ControlSubject: testSubject,
+			}))
+			return s
+		}
+
+		key := func(data ...byte) []byte { return append([]byte{1, 1}, data...) }
+		delta := func(data ...byte) []byte { return append([]byte{0, 1}, data...) }
+		video := func(samples ...[]byte) telem.Series {
+			s := telem.Series{DataType: telem.VideoT}
+			for _, sample := range samples {
+				s.Data = append(s.Data, telem.MarshalVariableSample(sample)...)
+			}
+			return s
+		}
+
+		write := func(s session, fr frame.Frame) {
+			GinkgoHelper()
+			Expect(s.w.Write(clocked(fr))).To(BeTrue())
+		}
+		// Some specs wait for hundreds of responses, one at a time.
+		const polling = 100 * time.Microsecond
+		// queueFrame writes fr, and waits until the streamer, which nobody reads, takes
+		// it.
+		queueFrame := func(s session, fr frame.Frame) {
+			GinkgoHelper()
+			before := s.reads.Load()
+			write(s, fr)
+			Eventually(s.reads.Load).
+				WithPolling(polling).
+				Should(BeNumerically(">", before))
+		}
+		// queue does the same for samples of the video channel.
+		queue := func(s session, samples ...[]byte) {
+			GinkgoHelper()
+			queueFrame(s, frame.NewUnary(s.video, video(samples...)))
+		}
+		next := func(s session) (res streamer.Response) {
+			GinkgoHelper()
+			Eventually(s.outlet.Outlet()).
+				WithPolling(polling).
+				Should(Receive(&res))
+			return res
+		}
+		// samples returns the video samples of the next response.
+		samples := func(s session) [][]byte {
+			GinkgoHelper()
+			res := next(s)
+			Expect(res.Missed).To(BeFalse())
+			held := res.Frame.Get(s.video).Series
+			out := make([][]byte, 0, len(held))
+			for _, series := range held {
+				out = append(out, series.Unmarshal[[]byte]()...)
+			}
+			return out
+		}
+		update := func(s session, keys ...channel.Key) {
+			GinkgoHelper()
+			s.inlet.Inlet() <- streamer.Config{Keys: keys, AckRequested: true}
+			Expect(next(s).Ack).To(BeTrue())
+		}
+		closeStream := func(s session) {
+			GinkgoHelper()
+			s.inlet.Close()
+			Eventually(s.outlet.Outlet()).Should(BeClosed())
+		}
+
+		It("Should start a new reader at a keyframe with no missed marker", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(delta(1))))
+			write(s, frame.NewUnary(s.video, video(delta(2), key(3), delta(4))))
+			write(s, frame.NewUnary(s.video, video(delta(5))))
+			res := next(s)
+			Expect(res.Missed).To(BeFalse())
+			series := res.Frame.Get(s.video).Series[0]
+			Expect(series.Unmarshal[[]byte]()).To(Equal([][]byte{key(3), delta(4)}))
+			Expect(series.Alignment.SampleIndex()).To(Equal(uint32(2)))
+			Expect(samples(s)).To(Equal([][]byte{delta(5)}))
+			closeStream(s)
+		})
+
+		It("Should keep the samples of the other channels of a frame that waits for "+
+			"a keyframe", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			write(s, frame.NewMulti(
+				[]channel.Key{s.video, s.number},
+				[]telem.Series{video(delta(1)), telem.NewSeriesV[float32](7)},
+			))
+			res := next(s)
+			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			Expect(res.Frame.Get(s.number).Series[0]).To(MatchSeriesDataV[float32](7))
+			closeStream(s)
+		})
+
+		DescribeTable("Should queue its backlog for a slow reader", func(
+			ctx SpecContext,
+			cfg streamer.Config,
+			backlog int,
+		) {
+			s := open(ctx, cfg)
+			for range 1000 {
+				write(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](1)))
+			}
+			// The streamer reads the time once for each response that it takes.
+			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 1))
+			Consistently(s.reads.Load, 50*time.Millisecond).
+				Should(BeEquivalentTo(backlog + 1))
+			closeStream(s)
+		},
+			Entry("one response by default", streamer.Config{}, 1),
+			Entry("the backlog that it opens with", streamer.Config{Backlog: 20}, 20),
+		)
+
+		It("Should hold more video than the response limit for a slow reader", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(0))
+			for i := range streamer.ResponseBufferSize + 50 {
+				queue(s, delta(byte(i)))
+			}
+			Expect(samples(s)).To(Equal([][]byte{key(0)}))
+			for i := range streamer.ResponseBufferSize + 50 {
+				Expect(samples(s)).To(Equal([][]byte{delta(byte(i))}))
+			}
+			closeStream(s)
+		})
+
+		It("Should drop video older than 2 s up to the next keyframe", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(1))
+			s.now.Add(int64(2*telem.Second + 1))
+			queue(s, delta(2))
+			queue(s, key(3))
+			res := next(s)
+			Expect(res.Missed).To(BeTrue())
+			Expect(res.MissedRanges).To(HaveLen(1))
+			Expect(res.MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should keep video that is exactly 2 s old", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			queue(s, key(1))
+			s.now.Add(int64(2 * telem.Second))
+			queue(s, delta(2))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			closeStream(s)
+		})
+
+		It("Should drop video up to the newest keyframe that it holds", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(1))
+			s.now.Add(int64(telem.Second))
+			queue(s, key(2))
+			queue(s, delta(3), key(4), delta(5))
+			queue(s, delta(6))
+			s.now.Add(int64(3 * telem.Second / 2))
+			queue(s, delta(7))
+			res := next(s)
+			Expect(res.Missed).To(BeTrue())
+			Expect(res.MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(4), delta(5)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(6)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(7)}))
+			closeStream(s)
+		})
+
+		It("Should drop old video while a full backlog stops new frames", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(1))
+			queue(s, delta(2))
+			queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
+			s.now.Add(int64(3 * telem.Second))
+			// The streamer already offers this response.
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			write(s, frame.NewUnary(s.video, video(key(3))))
+			Expect(next(s).MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should drop old video that a full backlog held once there is room", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true, Backlog: 2})
+			number := frame.NewUnary(s.number, telem.NewSeriesV[float32](7))
+			queueFrame(s, number)
+			queue(s, key(1))
+			queueFrame(s, number)
+			s.now.Add(int64(3 * telem.Second))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			queue(s, key(3))
+			Expect(next(s).MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should not count a series with no samples as old video", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			queue(s)
+			s.now.Add(int64(3 * telem.Second))
+			queue(s, delta(2))
+			Expect(samples(s)).To(BeEmpty())
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			closeStream(s)
+		})
+
+		It("Should drop video over 16 MB and send no marker that the reader did not "+
+			"ask for", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			large := make([]byte, 6*telem.Megabyte)
+			queue(s, key(large...))
+			queue(s, delta(large...))
+			queue(s, delta(large...))
+			queue(s, key(3))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should count each series of a frame toward 16 MB", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			large := make([]byte, 6*telem.Megabyte)
+			queue(s, key(large...))
+			queueFrame(s, frame.NewMulti(
+				[]channel.Key{s.video, s.video},
+				[]telem.Series{video(delta(large...)), video(delta(large...))},
+			))
+			queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			closeStream(s)
+		})
+
+		It("Should send a keyframe larger than 16 MB", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			large := key(make([]byte, 17*telem.Megabyte)...)
+			queue(s, large)
+			got := samples(s)
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(HaveLen(len(large)))
+			closeStream(s)
+		})
+
+		It("Should keep the other channels of a frame whose video it drops", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{Backlog: 2})
+			queueFrame(s, frame.NewMulti(
+				[]channel.Key{s.video, s.number},
+				[]telem.Series{video(key(1)), telem.NewSeriesV[float32](7)},
+			))
+			s.now.Add(int64(3 * telem.Second))
+			queue(s, delta(2))
+			queue(s, key(3))
+			res := next(s)
+			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		DescribeTable("Should wait for a keyframe after the relay drops video", func(
+			ctx SpecContext,
+			after ...telem.Series,
+		) {
+			s := open(ctx, streamer.Config{
+				MissedRequested: true,
+				Backlog:         streamer.ResponseBufferSize,
+			})
+			queue(s, key(1))
+			number := frame.NewUnary(s.number, telem.NewSeriesV[float32](1))
+			for range streamer.ResponseBufferSize {
+				queueFrame(s, number)
+			}
+			// The streamer takes no more, so these fill the relay's buffer for it.
+			for range 1000 {
+				write(s, number)
+			}
+			write(s, frame.NewUnary(s.video, video(delta(2))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			// The relay can send a marker for the numbers first.
+			var res streamer.Response
+			for lost := false; !lost; _, lost = res.MissedRanges[s.video] {
+				res = next(s)
+			}
+			for _, series := range after {
+				write(s, frame.NewUnary(s.video, series))
+			}
+			res = next(s)
+			Expect(res.Missed).To(BeTrue())
+			Expect(res.MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(4)}))
+			closeStream(s)
+		},
+			Entry("in a later frame", video(delta(3)), video(key(4))),
+			Entry("in the same frame", video(delta(3), key(4))),
+		)
+
+		It("Should start at a keyframe when a request adds a channel back", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			update(s, s.number)
+			write(s, frame.NewUnary(s.video, video(delta(2))))
+			update(s, s.video, s.number)
+			write(s, frame.NewUnary(s.video, video(delta(3))))
+			write(s, frame.NewUnary(s.video, video(key(4))))
+			Expect(samples(s)).To(Equal([][]byte{key(4)}))
+			closeStream(s)
+		})
+
+		It("Should send the queued video of a channel that a request removes", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{})
+			queue(s, key(1))
+			s.inlet.Inlet() <- streamer.Config{
+				Keys:         channel.Keys{s.number},
+				AckRequested: true,
+			}
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(next(s).Ack).To(BeTrue())
+			closeStream(s)
+		})
+
+		It("Should send each frame of video through a throttle", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{ThrottleRate: 100})
+			want := [][]byte{key(1), delta(2), delta(3), key(4), delta(5)}
+			for _, sample := range want {
+				write(s, frame.NewUnary(s.video, video(sample)))
+			}
+			var got [][]byte
+			for len(got) < len(want) {
+				got = append(got, samples(s)...)
+			}
+			Expect(got).To(Equal(want))
+			closeStream(s)
+		})
+
+		It("Should not stop a channel that each request keeps", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			update(s, s.video)
+			write(s, frame.NewUnary(s.video, video(delta(2))))
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			closeStream(s)
+		})
+
+		It("Should send the queued video after its input closes", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{})
+			queue(s, key(1))
+			queue(s, delta(2))
+			s.inlet.Close()
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			Eventually(s.outlet.Outlet()).Should(BeClosed())
+		})
+
+		It("Should refuse to downsample a video channel", func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.VideoT,
+				Virtual:  true,
+			}
+			Create(ctx, node.DB, channelSvc, ch)
+			refused := MatchError(fmt.Sprintf(
+				"downsample_factor: cannot downsample video channel %d", ch.Key(),
+			))
+			Expect(streamerSvc.New(ctx, streamer.Config{
+				Keys:             channel.Keys{ch.Key()},
+				DownsampleFactor: 2,
+			})).Error().To(refused)
+
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{DownsampleFactor: 2}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			inlet, outlet := confluencetestutil.Attach(s)
+			s.Flow(
+				sCtx,
+				confluence.CloseOutputInletsOnExit(),
+				confluence.CancelOnFail(),
+			)
+			inlet.Inlet() <- streamer.Config{Keys: channel.Keys{ch.Key()}}
+			Eventually(outlet.Outlet()).Should(BeClosed())
+			Expect(sCtx.Wait()).To(refused)
 		})
 	})
 
@@ -872,7 +1343,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3, 4))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			Expect(
@@ -911,7 +1382,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				for _, v := range []float32{1, 2, 3} {
 					Expect(
-						w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v))),
+						w.Write(clocked(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))),
 					).To(BeTrue())
 				}
 				var res streamer.Response
@@ -989,7 +1460,7 @@ var _ = Describe("Streamer", Ordered, func() {
 						telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
 					},
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1073,13 +1544,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			for i := range values {
 				stamps[i] = start + telem.TimeStamp(i)*telem.SecondTS
 			}
-			Expect(st.writer.Write(frame.NewMulti(
+			Expect(st.writer.Write(clocked(frame.NewMulti(
 				st.keys,
 				[]telem.Series{
 					telem.NewSeries(stamps),
 					telem.NewSeries(values),
 				},
-			))).To(BeTrue())
+			)))).To(BeTrue())
 		}
 
 		It("Should carry calculation state across frames", func(ctx SpecContext) {
@@ -1137,16 +1608,16 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			// Nobody reads the streamer, so its buffers fill and the relay drops
-			// frames. The pause lets a throttle block on its first send.
+			// frames. The pause lets the stages fill the buffers after them.
 			for batch := range 2 {
 				if batch > 0 {
 					time.Sleep(300 * time.Millisecond)
 				}
 				for range 1000 {
-					Expect(w.Write(frame.NewUnary(
+					Expect(w.Write(clocked(frame.NewUnary(
 						ch.Key(),
 						telem.NewSeriesV[float32](1),
-					))).To(BeTrue())
+					)))).To(BeTrue())
 				}
 			}
 			var data, markers, firstMarker int
@@ -1180,10 +1651,381 @@ var _ = Describe("Streamer", Ordered, func() {
 		Entry("requested", streamer.Config{MissedRequested: true}),
 		Entry("requested through a throttle", streamer.Config{
 			MissedRequested: true,
-			ThrottleRate:    telem.Rate(5),
+			// Fast enough to fill the streamer with responses before the writes end.
+			ThrottleRate: 100_000,
 		}),
 		Entry("not requested", streamer.Config{}),
 	)
+
+	Describe("Throttled calculations", func() {
+		type source struct {
+			index, input, sum, double, chain channel.Key
+			w                                *framer.Writer
+		}
+
+		// openSource creates an index, a data channel, two calculations of that
+		// channel, and a calculation of the first one, all on the clock of the index.
+		// It opens a writer of the index and the data channel.
+		openSource := func(ctx SpecContext) source {
+			GinkgoHelper()
+			index := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Create(ctx, node.DB, channelSvc, index)
+			input := &channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			}
+			Create(ctx, node.DB, channelSvc, input)
+			calculate := func(format, of string) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: fmt.Sprintf(format, of),
+				}))
+			}
+			sum := calculate("return %s + 1", input.Name)
+			return source{
+				index:  index.Key(),
+				input:  input.Key(),
+				sum:    sum.Key(),
+				double: calculate("return %s * 2", input.Name).Key(),
+				chain:  calculate("return %s + 1", sum.Name).Key(),
+				w: MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           []channel.Key{index.Key(), input.Key()},
+					ControlSubject: testSubject,
+				})),
+			}
+		}
+
+		// write writes count frames of size samples, one second apart, after the first
+		// skip samples of src, and returns the stamps of the samples that a stream
+		// with factor keeps.
+		write := func(src source, skip, count, size int, factor uint32) []telem.TimeStamp {
+			GinkgoHelper()
+			var kept []telem.TimeStamp
+			for i := range count {
+				stamps := make([]telem.TimeStamp, size)
+				values := make([]float32, size)
+				for j := range size {
+					sample := skip + i*size + j
+					stamps[j] = telem.TimeStamp(sample+1) * telem.SecondTS
+					values[j] = float32(sample)
+					if factor <= 1 || sample%int(factor) == 0 {
+						kept = append(kept, stamps[j])
+					}
+				}
+				Expect(src.w.Write(clocked(frame.NewMulti(
+					[]channel.Key{src.index, src.input},
+					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+				)))).To(BeTrue())
+				// The pause spreads the frames over the periods of the throttle.
+				time.Sleep(2 * time.Millisecond)
+			}
+			return kept
+		}
+
+		// open opens a streamer of cfg, with the backlog of the API, and takes its open
+		// response.
+		open := func(ctx SpecContext, cfg streamer.Config) (
+			confluence.Inlet[streamer.Config],
+			confluence.Outlet[streamer.Response],
+		) {
+			GinkgoHelper()
+			cfg.SendOpenAck = true
+			cfg.Backlog = streamer.ResponseBufferSize
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
+			DeferCleanup(cancel)
+			s := MustSucceed(streamerSvc.New(ctx, cfg))
+			inlet, outlet := confluencetestutil.Attach(s)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(outlet.Outlet()).Should(Receive())
+			DeferCleanup(func() {
+				inlet.Close()
+				Eventually(func(g Gomega) {
+					for {
+						select {
+						case _, ok := <-outlet.Outlet():
+							if !ok {
+								return
+							}
+						default:
+							g.Expect(outlet.Outlet()).To(BeClosed())
+						}
+					}
+				}).Should(Succeed())
+			})
+			return inlet, outlet
+		}
+
+		// stampsOf returns the stamps of clock in res.
+		stampsOf := func(res streamer.Response, clock channel.Key) []telem.TimeStamp {
+			return lo.FlatMap(
+				res.Frame.Get(clock).Series,
+				func(s telem.Series, _ int) []telem.TimeStamp {
+					return s.Unmarshal[telem.TimeStamp]()
+				},
+			)
+		}
+
+		// shown returns the stamps that a client shows for the index of src in res. A
+		// client judges a whole frame: a clock that only calculations name in it
+		// repeats stamps of another frame, so the client shows none of them.
+		shown := func(src source, res streamer.Response) []telem.TimeStamp {
+			var calculated, stored bool
+			for key, s := range res.Frame.Entries() {
+				if key == src.index || channel.Key(s.Clock) != src.index {
+					continue
+				}
+				if key == src.input {
+					stored = true
+				} else {
+					calculated = true
+				}
+			}
+			if calculated && !stored {
+				return nil
+			}
+			return stampsOf(res, src.index)
+		}
+
+		// expectTimed checks that res holds the stamp of each sample of the
+		// calculations of src in it. Each value tells which sample of the input it
+		// comes from.
+		expectTimed := func(g Gomega, src source, res streamer.Response) {
+			GinkgoHelper()
+			stamps := make(map[telem.Alignment]telem.TimeStamp)
+			at := func(s telem.Series, i int) telem.Alignment {
+				return s.Alignment + telem.Alignment(i*int(s.Multiple()))
+			}
+			for _, s := range res.Frame.Get(src.index).Series {
+				for i, stamp := range s.Unmarshal[telem.TimeStamp]() {
+					stamps[at(s, i)] = stamp
+				}
+			}
+			for calc, sampleOf := range map[channel.Key]func(float32) float32{
+				src.sum:    func(v float32) float32 { return v - 1 },
+				src.double: func(v float32) float32 { return v / 2 },
+				src.chain:  func(v float32) float32 { return v - 2 },
+			} {
+				for _, s := range res.Frame.Get(calc).Series {
+					for i, v := range s.Unmarshal[float32]() {
+						g.Expect(stamps).To(HaveKeyWithValue(
+							at(s, i),
+							telem.TimeStamp(sampleOf(v)+1)*telem.SecondTS,
+						))
+					}
+				}
+			}
+		}
+
+		// receive takes responses until each of calcs has count samples and the stream
+		// is then quiet.
+		receive := func(
+			outlet confluence.Outlet[streamer.Response],
+			count int,
+			calcs ...channel.Key,
+		) []streamer.Response {
+			GinkgoHelper()
+			var got []streamer.Response
+			samples := make(map[channel.Key]int, len(calcs))
+			take := func(g Gomega) {
+				var res streamer.Response
+				g.Expect(outlet.Outlet()).To(Receive(&res))
+				got = append(got, res)
+				for _, calc := range calcs {
+					samples[calc] += int(res.Frame.Get(calc).Len())
+				}
+			}
+			Eventually(func(g Gomega) {
+				take(g)
+				for _, calc := range calcs {
+					g.Expect(samples[calc]).To(Equal(count))
+				}
+			}).WithTimeout(5 * time.Second).
+				WithPolling(time.Millisecond).
+				Should(Succeed())
+			for {
+				select {
+				case res, ok := <-outlet.Outlet():
+					Expect(ok).To(BeTrue(), "the streamer closed its outlet")
+					got = append(got, res)
+				case <-time.After(200 * time.Millisecond):
+					return got
+				}
+			}
+		}
+
+		isCalc := func(src source, key channel.Key) bool {
+			return key == src.sum || key == src.double || key == src.chain
+		}
+		calcsOf := func(src source, keys channel.Keys) channel.Keys {
+			return lo.Filter(keys, func(key channel.Key, _ int) bool {
+				return isCalc(src, key)
+			})
+		}
+
+		const slow, fast = telem.Rate(20), telem.Rate(1000)
+		withIndex := func(src source) channel.Keys {
+			return channel.Keys{src.index, src.sum}
+		}
+		withInput := func(src source) channel.Keys {
+			return channel.Keys{src.index, src.input, src.sum}
+		}
+		withTwo := func(src source) channel.Keys {
+			return channel.Keys{src.index, src.sum, src.double}
+		}
+
+		withChain := func(src source) channel.Keys {
+			return channel.Keys{src.index, src.sum, src.chain}
+		}
+
+		DescribeTable(
+			"Should show each stamp of the index once",
+			func(
+				ctx SpecContext,
+				keys func(source) channel.Keys,
+				rate telem.Rate,
+				factor uint32,
+			) {
+				src := openSource(ctx)
+				cfg := streamer.Config{
+					Keys:             keys(src),
+					ThrottleRate:     rate,
+					DownsampleFactor: factor,
+				}
+				_, outlet := open(ctx, cfg)
+				written := write(src, 0, 50, 4, factor)
+				stamps := make([]telem.TimeStamp, 0, len(written))
+				for _, res := range receive(
+					outlet, len(written), calcsOf(src, cfg.Keys)...,
+				) {
+					expectTimed(Default, src, res)
+					stamps = append(stamps, shown(src, res)...)
+				}
+				Expect(stamps).To(Equal(written))
+			},
+			Entry("a calculation, no throttle", withIndex, telem.Rate(0), uint32(1)),
+			Entry("a calculation, slow throttle", withIndex, slow, uint32(1)),
+			Entry("a calculation, fast throttle", withIndex, fast, uint32(1)),
+			Entry("a calculation, downsampled", withIndex, slow, uint32(2)),
+			Entry("its input too, no throttle", withInput, telem.Rate(0), uint32(1)),
+			Entry("its input too, slow throttle", withInput, slow, uint32(1)),
+			Entry("its input too, fast throttle", withInput, fast, uint32(1)),
+			Entry("its input too, downsampled", withInput, slow, uint32(2)),
+			Entry("two calculations, no throttle", withTwo, telem.Rate(0), uint32(1)),
+			Entry("two calculations, slow throttle", withTwo, slow, uint32(1)),
+			Entry("two calculations, fast throttle", withTwo, fast, uint32(1)),
+			Entry(
+				"a calculation of one, no throttle",
+				withChain,
+				telem.Rate(0),
+				uint32(1),
+			),
+			Entry("a calculation of one, slow throttle", withChain, slow, uint32(1)),
+			Entry("a calculation of one, fast throttle", withChain, fast, uint32(1)),
+		)
+
+		It("Should time a calculation streamed without its index", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			_, outlet := open(ctx, streamer.Config{
+				Keys:         channel.Keys{src.sum, src.double},
+				ThrottleRate: slow,
+			})
+			written := write(src, 0, 50, 4, 1)
+			for _, res := range receive(
+				outlet, len(written), src.sum, src.double,
+			) {
+				expectTimed(Default, src, res)
+				Expect(shown(src, res)).To(BeEmpty())
+			}
+		})
+
+		It("Should show each stamp once after a key update adds the calculation", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			inlet, outlet := open(ctx, streamer.Config{
+				Keys:         channel.Keys{src.index, src.input},
+				ThrottleRate: slow,
+			})
+			written := write(src, 0, 50, 4, 1)
+			inlet.Inlet() <- streamer.Config{
+				Keys:         channel.Keys{src.index, src.sum},
+				AckRequested: true,
+			}
+			var stamps []telem.TimeStamp
+			Eventually(func(g Gomega) {
+				var res streamer.Response
+				g.Expect(outlet.Outlet()).To(Receive(&res))
+				stamps = append(stamps, shown(src, res)...)
+				g.Expect(res.Ack).To(BeTrue())
+			}).WithTimeout(5 * time.Second).
+				WithPolling(time.Millisecond).
+				Should(Succeed())
+			added := write(src, 200, 50, 4, 1)
+			for _, res := range receive(outlet, len(added), src.sum) {
+				expectTimed(Default, src, res)
+				stamps = append(stamps, shown(src, res)...)
+			}
+			Expect(stamps).To(Equal(append(written, added...)))
+		})
+
+		It("Should send a calculation before the ack of its removal", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			inlet, outlet := open(ctx, streamer.Config{
+				Keys: channel.Keys{src.index, src.sum},
+				// Slow enough that the ack, and not the period, sends the samples.
+				ThrottleRate: telem.Rate(1),
+			})
+			// The relay hands each frame to its streamers in the order that they
+			// opened, so the probe gets each one last.
+			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
+			written := write(src, 0, 5, 4, 1)
+			receive(probe, len(written), src.sum)
+			inlet.Inlet() <- streamer.Config{
+				Keys:         channel.Keys{src.index, src.input},
+				AckRequested: true,
+			}
+			var stamps []telem.TimeStamp
+			var responses, samples int
+			for acked := false; !acked; {
+				var res streamer.Response
+				Eventually(outlet.Outlet(), 5*time.Second).Should(Receive(&res))
+				if acked = res.Ack; acked {
+					Expect(res.Applied).To(Equal(1))
+					continue
+				}
+				Expect(res.Applied).To(Equal(0))
+				expectTimed(Default, src, res)
+				if n := int(res.Frame.Get(src.sum).Len()); n > 0 {
+					responses++
+					samples += n
+				}
+				stamps = append(stamps, shown(src, res)...)
+			}
+			Expect(samples).To(Equal(len(written)))
+			// The throttle joins the five frames of the calculation.
+			Expect(responses).To(BeNumerically("<", 5))
+			Expect(stamps).To(Equal(written))
+			added := write(src, len(written), 5, 4, 1)
+			after := make([]telem.TimeStamp, 0, len(added))
+			for _, res := range receive(outlet, len(added), src.input) {
+				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())
+				after = append(after, shown(src, res)...)
+			}
+			Expect(after).To(Equal(added))
+		})
+	})
 
 	Describe("Throttling", func() {
 		It("Should accumulate and throttle frames", func(ctx SpecContext) {
@@ -1215,7 +2057,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(Receive())
 
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))
@@ -1278,7 +2120,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(Receive())
 
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1320,7 +2162,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ch.Key(),
 				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
 			)
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))

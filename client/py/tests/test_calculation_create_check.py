@@ -65,7 +65,9 @@ class TestCalculationCreateCheck:
         stored = client.channels.create(
             name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="stores its samples, so no calculation writes it"
+        ):
             client.calculations.create(
                 output=stored.key, expression=f"return {src.name} * 2"
             )
@@ -82,7 +84,10 @@ class TestCalculationCreateCheck:
             "name": name,
             "expression": f"return {src.name} * 2",
         }
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="only a calculation that names no output makes one",
+        ):
             client.calculations.create(**both)
         assert _calculated_keys(client, out.key) == set()
         assert client.channels.retrieve(name=[name]) == []

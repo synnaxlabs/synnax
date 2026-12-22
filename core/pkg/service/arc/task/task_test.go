@@ -134,15 +134,33 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-	storageTS = DeferCloseContext(MustSucceed(
-		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-	))
+	// Each clock key that storage picks counts down from the last channel key of the
+	// node, so it names no channel.
+	var clockKeys atomic.Uint32
+	storageTS = DeferCloseContext(MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(faultyFS),
+		cesium.WithClockKeys(
+			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i] = 1<<20 | (1<<20 - clockKeys.Add(1))
+				}
+				return keys, nil
+			},
+		),
+	)))
 	StartRun(storageTS.Run)
 	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{
-		Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
+		Storage: &storage.Layer{
+			KV:   hookedKV,
+			TS:   storageTS,
+			Gorp: hookedDB,
+		},
 	})
 	db = node.DB
 	controlSvc = node.Control
@@ -1273,13 +1291,44 @@ var _ = Describe("Task", func() {
 	})
 
 	Describe("Write Error Paths", func() {
+		// segmentFaultsOn returns the faults of ops on the segment files of idx and
+		// out.
+		segmentFaultsOn := func(
+			ops ...fstestutil.FaultOp,
+		) func(idx, out channel.Channel) []fstestutil.FaultyFSOption {
+			return func(idx, out channel.Channel) []fstestutil.FaultyFSOption {
+				segment := func(name string) bool {
+					return strings.HasSuffix(name, ".seg") &&
+						(strings.HasPrefix(name, idx.Key().String()+"/") ||
+							strings.HasPrefix(name, out.Key().String()+"/"))
+				}
+				opts := make([]fstestutil.FaultyFSOption, len(ops))
+				for i, op := range ops {
+					opts[i] = fstestutil.WithFailWhere(op, segment)
+				}
+				return opts
+			}
+		}
+		segmentFaults := segmentFaultsOn(
+			fstestutil.FaultOpWriteAt,
+			fstestutil.FaultOpSync,
+		)
+		// logFaults fails the writes of the log file, which a later write retries.
+		logFaults := func(channel.Channel, channel.Channel) []fstestutil.FaultyFSOption {
+			return []fstestutil.FaultyFSOption{fstestutil.WithFailWhere(
+				fstestutil.FaultOpWriteAt,
+				func(name string) bool { return strings.HasSuffix(name, ".log") },
+			)}
+		}
 		// startFailedWrite starts a task that runs src, then fails the writes of the
-		// task in storage. src formats with the names of a virtual channel and of the
-		// stored channel that the task writes. It returns the task, its stored
-		// record, and the index and channel that the task writes.
+		// task in storage with the options that faults returns for the index and
+		// channel that the task writes. src formats with the names of a virtual
+		// channel and of the stored channel. It returns the task, its stored record,
+		// and the index and channel that the task writes.
 		startFailedWrite := func(
 			ctx SpecContext,
 			src string,
+			faults func(idx, out channel.Channel) []fstestutil.FaultyFSOption,
 		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
 			GinkgoHelper()
 			idx, out := createIndexed(ctx, "faulty_out")
@@ -1296,7 +1345,7 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
-			faultyFS.SetOptions(fstestutil.WithFailWrite())
+			faultyFS.SetOptions(faults(idx, out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				ControlSubject: testSubject,
@@ -1308,12 +1357,20 @@ var _ = Describe("Task", func() {
 			Expect(w.Close()).To(Succeed())
 			return t, svcTask, idx, out
 		}
-		// named matches the description of the error that the write of idx or out
-		// returned, which names its channel.
+		// named matches the description of the errors that the writes or syncs of the
+		// files of idx, out, or both returned, one line for each, which names its
+		// channel.
 		named := func(idx, out channel.Channel) types.GomegaMatcher {
-			return Or(
-				Equal(fmt.Sprintf("channel %q: %v", idx.Name, fstestutil.ErrFault)),
-				Equal(fmt.Sprintf("channel %q: %v", out.Name, fstestutil.ErrFault)),
+			line := SatisfyAll(
+				Or(
+					HavePrefix(fmt.Sprintf("channel %q: ", idx.Name)),
+					HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+				),
+				HaveSuffix(fstestutil.ErrFault.Error()),
+			)
+			return WithTransform(
+				func(d string) []string { return strings.Split(d, "\n") },
+				SatisfyAll(Not(BeEmpty()), HaveEach(line)),
 			)
 		}
 		retrieve := func(ctx SpecContext, t task.Task) task.Status {
@@ -1330,7 +1387,7 @@ var _ = Describe("Task", func() {
 
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc, segmentFaults)
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(t.Stop(ctx)).To(MatchError(fstestutil.ErrFault))
 				})
@@ -1342,9 +1399,51 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
+		// stops the task, which syncs the writer. It returns the status of the stop and
+		// the index and channel that the task writes.
+		stopWithFaults := func(
+			ctx SpecContext,
+			faults func(idx, out channel.Channel) []fstestutil.FaultyFSOption,
+		) (task.Status, channel.Channel, channel.Channel) {
+			GinkgoHelper()
+			t, svcTask, idx, out := startFailedWrite(ctx, copySrc, faults)
+			Eventually(func() []uint8 {
+				values, _ := readStored(ctx, idx, out)
+				return values
+			}).Should(HaveLen(1))
+			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+				To(Succeed())
+			stat := retrieve(ctx, svcTask)
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			return stat, idx, out
+		}
+
+		It(
+			"Should name the channel of a segment that fails its sync",
+			func(ctx SpecContext) {
+				stat, idx, out := stopWithFaults(
+					ctx,
+					segmentFaultsOn(fstestutil.FaultOpSync),
+				)
+				Expect(stat.Description).To(named(idx, out))
+			},
+		)
+
+		It(
+			"Should name no channel for a failed write of the log",
+			func(ctx SpecContext) {
+				stat, _, _ := stopWithFaults(ctx, logFaults)
+				Expect(stat.Description).To(SatisfyAll(
+					ContainSubstring("log append failed: %v", fstestutil.ErrFault),
+					Not(ContainSubstring("channel ")),
+				))
+			},
+		)
+
 		It("Should name the channel of a storage error that a stop returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc, segmentFaults)
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx, svcTask).Message).
 						To(Equal("Failed to write channel data"))
@@ -1514,6 +1613,7 @@ var _ = Describe("Task", func() {
 				t, svcTask, idx, out := startFailedWrite(
 					ctx,
 					"import program\n"+copySrc+`%[1]s => program.exit(message="Done")`,
+					segmentFaults,
 				)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
@@ -1533,11 +1633,29 @@ var _ = Describe("Task", func() {
 		It(
 			"Should name the channel of a storage error that fails a start",
 			func(ctx SpecContext) {
-				_, out := createIndexed(ctx, "lost_out")
+				idx, out := createIndexed(ctx, "lost_out")
 				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
-				Expect(storageTS.Delete([]cesium.ChannelKey{
-					uint32(out.Key()),
-				})).To(Succeed())
+				ix, key := uint32(idx.Key()), uint32(out.Key())
+				w := MustSucceed(storageTS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{ix, key},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						ix:  telem.TimestampT,
+						key: telem.Uint8T,
+					},
+					Clock: ix,
+					Start: telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{ix, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1),
+						telem.NewSeriesV[uint8](1),
+					},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				// The open writer claims out, so the delete of out runs through the
+				// start.
+				Expect(storageTS.Delete([]cesium.ChannelKey{key})).To(Succeed())
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
@@ -1562,6 +1680,7 @@ var _ = Describe("Task", func() {
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
+				Expect(w.Close(ctx)).To(Succeed())
 			},
 		)
 
@@ -1811,6 +1930,93 @@ var _ = Describe("Task", func() {
 			}).Should(Succeed())
 		})
 	})
+
+	It(
+		"Should fire once on each stamp of an index that a calculation repeats after a gap",
+		func(ctx SpecContext) {
+			idx, _ := createIndexed(ctx, "repeat")
+			calc := createVirtualCh(ctx, "repeat_calc", telem.Float64T)
+			fired := createVirtualCh(ctx, "repeat_fired", telem.Int64T)
+			calcOut := createVirtualCh(ctx, "repeat_calc_out", telem.Float64T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{idx.Key(), fired.Key(), calcOut.Key()},
+				10,
+			)
+			defer closeStreamer()
+			t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(`
+				func tally() {t i64 ns} i64 {
+				    n i64 $= 0
+				    n = n + 1
+				    return n
+				}
+
+				%[1]s -> tally() -> %[2]s
+				%[3]s -> %[4]s
+			`, idx.Name, fired.Name, calc.Name, calcOut.Name)}))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+
+			var (
+				stretches []telem.Series
+				count     int64
+				results   int64
+			)
+			receive := func(done func() bool) {
+				GinkgoHelper()
+				for !done() {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					stretches = append(stretches, res.Frame.Get(idx.Key()).Series...)
+					for _, s := range res.Frame.Get(fired.Key()).Series {
+						count = s.ValueAt[int64](-1)
+					}
+					results += res.Frame.Get(calcOut.Key()).Len()
+				}
+			}
+			// Each writer opens a new stretch of the index.
+			writeStretch := func(stamps ...telem.TimeStamp) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{idx.Key()},
+					Start:          stamps[0],
+					ControlSubject: testSubject,
+				}))
+				Expect(
+					w.Write(frame.NewUnary(idx.Key(), telem.NewSeries(stamps))),
+				).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			start := telem.Now()
+			writeStretch(start, start+1)
+			receive(func() bool { return count == 2 && len(stretches) == 1 })
+			writeStretch(start.Add(telem.Minute))
+			receive(func() bool { return count == 3 && len(stretches) == 2 })
+			first := stretches[0]
+			Expect(stretches[1].Alignment.DomainIndex()).
+				ToNot(Equal(first.Alignment.DomainIndex()))
+
+			// A calculation gives its result of the first stretch late.
+			session := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{calc.Key()},
+				Start:          start,
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			late := telem.NewSeriesV[float64](1, 2)
+			late.Alignment, late.TimeRange = first.Alignment, first.TimeRange
+			late.Clock, first.Clock = uint32(idx.Key()), uint32(idx.Key())
+			Expect(session.Write(frame.NewMulti(
+				[]channel.Key{calc.Key(), idx.Key()},
+				[]telem.Series{late, first},
+			))).To(BeTrue())
+			receive(func() bool { return results == 2 })
+			Expect(session.Close()).To(Succeed())
+			writeStretch(start.Add(2 * telem.Minute))
+			receive(func() bool { return count > 3 })
+			Expect(count).To(Equal(int64(4)))
+		},
+	)
 
 	Describe("User function named like a module member", func() {
 		It("Should run the user function and the module member", func(ctx SpecContext) {
@@ -3151,7 +3357,7 @@ var _ = Describe("Task", func() {
 					)
 					a := "da" + "y"
 
-					true => inline sequence {
+					true => sequence {
 					    key := ranges.create(f"%s ({time.format(time.now(), a)})")
 					    time.wait(5s)
 					}
@@ -6207,6 +6413,72 @@ START => main()
 			Expect(got.DataType).To(Equal(telem.UUIDT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
+
+		DescribeTable(
+			"Should report a read of text from a channel that changed to string",
+			func(ctx SpecContext, source string) {
+				in := createVirtualCh(ctx, "retyped_in", telem.Float32T)
+				out := createVirtualCh(ctx, "retyped_out", telem.Float32T)
+				prog := arc.Text{Raw: strings.ReplaceAll(
+					strings.ReplaceAll(source, "IN", in.Name),
+					"OUT",
+					out.Name,
+				)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-retyped-read",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						in.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.StringT,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				in.DataType = telem.StringT
+				write(ctx, in, telem.NewSeriesV("hot"))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(in.Name),
+						ContainSubstring("cannot convert a string series to float32"),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+			Entry("in a function body", `
+				func double() {
+					OUT = IN * 2.0
+				}
+				interval(period=50ms) -> double()
+			`),
+			Entry("through a flow", `
+				func double() {v f32} f32 {
+					return v * 2.0
+				}
+				IN -> double() -> OUT
+			`),
+		)
 
 		It("Should report a function body write that does not convert and run on",
 			func(ctx SpecContext) {

@@ -21,16 +21,17 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// clockEndHold holds the first Stat in the directory dir once armed, until release
-// closes.
+// clockEndHold holds the first Sync of a file in the directory dir once armed, until
+// release closes. dir is atomic, since the DB syncs files in the background.
 type clockEndHold struct {
-	dir     string
+	dir     atomic.Pointer[string]
 	armed   atomic.Bool
 	held    chan struct{}
 	release chan struct{}
@@ -39,8 +40,14 @@ type clockEndHold struct {
 
 func (h *clockEndHold) Free() { h.free.Do(func() { close(h.release) }) }
 
-// clockEndFS calls its hold on each Stat. Sub wraps the sub FS, since Cesium reaches
-// every file through one.
+// catch makes the hold catch a Sync of a file of the channel key.
+func (h *clockEndHold) catch(key cesium.ChannelKey) {
+	dir := strconv.FormatUint(uint64(key), 10)
+	h.dir.Store(&dir)
+}
+
+// clockEndFS calls its hold on each Sync of a file. Sub wraps the sub FS, since Cesium
+// reaches every file through one.
 type clockEndFS struct {
 	fs.FS
 	dir  string
@@ -55,14 +62,33 @@ func (f clockEndFS) Sub(name string) (fs.FS, error) {
 	return clockEndFS{FS: sub, dir: path.Join(f.dir, name), hold: f.hold}, nil
 }
 
-func (f clockEndFS) Stat(name string) (fs.FileInfo, error) {
+func (f clockEndFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return clockEndFile{
+		File: file,
+		dir:  path.Join(f.dir, path.Dir(name)),
+		hold: f.hold,
+	}, nil
+}
+
+type clockEndFile struct {
+	fs.File
+	dir  string
+	hold *clockEndHold
+}
+
+func (f clockEndFile) Sync() error {
 	h := f.hold
-	if slices.Contains(strings.Split(f.dir, "/"), h.dir) &&
+	if dir := h.dir.Load(); dir != nil &&
+		slices.Contains(strings.Split(f.dir, "/"), *dir) &&
 		h.armed.CompareAndSwap(true, false) {
 		close(h.held)
 		<-h.release
 	}
-	return f.FS.Stat(name)
+	return f.File.Sync()
 }
 
 var _ = Describe("Clock end check", func() {
@@ -78,14 +104,14 @@ var _ = Describe("Clock end check", func() {
 		DeferCleanup(hold.Free)
 		iY, dY = GenerateChannelKey(), GenerateChannelKey()
 		iX, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		hold.dir = strconv.FormatUint(uint64(dY), 10)
+		hold.catch(dY)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: iY, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: dY, Index: iY, DataType: telem.Int64T},
-			cesium.Channel{Key: iX, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d1, Index: iX, DataType: telem.Int64T},
-			cesium.Channel{Key: d2, Index: iX, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: iY, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: dY, Index: iY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: iX, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: d1, Index: iX, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: d2, Index: iX, DataType: telem.Int64T},
 		)).To(Succeed())
 		keys = []cesium.ChannelKey{iY, dY, iX, d1}
 	})
@@ -125,9 +151,11 @@ var _ = Describe("Clock end check", func() {
 		Expect(both.EndDomain(ctx, iY, iX)).To(MatchError(control.ErrUnauthorized))
 	})
 
-	It("Should refuse to end the domain of an index when another session takes one "+
-		"of its data channels while the call ends the domain of another clock",
+	It("Should end the domain of each index of a call when another session takes "+
+		"one of their data channels while the call syncs the ends",
 		func(ctx SpecContext) {
+			// The call ends each domain before it syncs, so the take lands after the
+			// ends.
 			both := openBoth(ctx)
 			hold.armed.Store(true)
 			var (
@@ -155,11 +183,7 @@ var _ = Describe("Clock end check", func() {
 			Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 			hold.Free()
 			Eventually(ctx, done).Should(BeClosed())
-			Expect(err).To(
-				MatchError(control.ErrUnauthorized),
-				"ended the domain of an index after another session took a data "+
-					"channel of it",
-			)
+			Expect(err).ToNot(HaveOccurred())
 		})
 
 	It("Should keep the samples that the next holder of a clock writes while the end "+
@@ -177,9 +201,10 @@ var _ = Describe("Clock end check", func() {
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{100},
 		})
+		// The end of domain commits the write first, and the hold catches the sync of
+		// that commit.
 		MustSucceed(last.Write(ctx, frameAt(10)))
-		MustSucceed(last.Commit(ctx))
-		hold.dir = strconv.FormatUint(uint64(d1), 10)
+		hold.catch(d1)
 		hold.armed.Store(true)
 		ended := make(chan struct{})
 		go func() {
@@ -240,8 +265,8 @@ var _ = Describe("Clock end check", func() {
 		Expect(values).To(Equal(stamps), "the index and its data hold other samples")
 	})
 
-	It("Should refuse to end the domain of an index when another session takes one "+
-		"of its data channels while the call ends it", func(ctx SpecContext) {
+	It("Should end the domain of an index when another session takes one of its data "+
+		"channels while the call syncs the end", func(ctx SpecContext) {
 		clock := []cesium.ChannelKey{iX, d1}
 		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
@@ -253,8 +278,9 @@ var _ = Describe("Clock end check", func() {
 			telem.NewSeriesSecondsTSV(10),
 			telem.NewSeriesV[int64](1),
 		})))
-		MustSucceed(last.Commit(ctx))
-		hold.dir = strconv.FormatUint(uint64(d1), 10)
+		// The end of domain commits the write first, and the hold catches the sync of
+		// that commit.
+		hold.catch(d1)
 		hold.armed.Store(true)
 		var (
 			err  error
@@ -275,29 +301,20 @@ var _ = Describe("Clock end check", func() {
 			defer GinkgoRecover()
 			opened <- MustSucceed(db.OpenWriter(ctx, data()))
 		}()
-		// An open that waits for the end is correct, so the spec gives the open only a
-		// short time to land while the end is held.
+		// The end comes before the sync, so the take lands after it, whether the open
+		// lands while the sync is held or waits for it.
 		var d *storageWriter
 		select {
 		case d = <-opened:
 		case <-time.After(500 * time.Millisecond):
 		}
-		during := d != nil
 		Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
 		Eventually(ctx, done).Should(BeClosed())
-		if !during {
+		if d == nil {
 			Eventually(ctx, opened).Should(Receive(&d))
 		}
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
-		if during {
-			Expect(err).To(
-				MatchError(control.ErrUnauthorized),
-				"ended the domain of an index after another session took a data "+
-					"channel of it during the end",
-			)
-		} else {
-			Expect(err).ToNot(HaveOccurred())
-		}
+		Expect(err).ToNot(HaveOccurred())
 	})
 })

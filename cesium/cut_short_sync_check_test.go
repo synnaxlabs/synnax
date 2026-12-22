@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -96,6 +97,11 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			Channels: []cesium.ChannelKey{breakIdx},
 			Clock:    breakIdx,
 			Start:    s * telem.SecondTS,
+			Types: testutil.Types(testutil.Channel{
+				Key:      breakIdx,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{breakIdx},
@@ -114,7 +120,6 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		db := openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
@@ -128,32 +133,47 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			return slices.Clone(failed)
 		}
 	}
-	// cutShort returns a disk where the directory of breakData holds the segments of
-	// the deleted key and no channel file: a read held them when the DB closed.
+	// cutShort returns the image of a crash during a call of a read, where the
+	// directory of breakData holds the segments of the deleted key and no channel file.
 	cutShort := func(ctx context.Context) *fault.FS {
 		GinkgoHelper()
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db, _ := open(ctx, disk)
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
-			Should(Equal([]cesium.ChannelKey{breakIdx}))
+		var image *fault.FS
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.Keys()).To(ConsistOf(
+				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
+				cesium.StoredKey{Key: breakData, Deleted: true},
+			))
+			Eventually(disk.Exists).
+				WithArguments(path.Join(dir, "channel")).
+				Should(BeFalse())
+			image = MustSucceed(disk.Crash(fault.CrashConfig{
+				DataSurvivalRate:  1,
+				EntrySurvivalRate: 1,
+			}))
+			return nil
+		})).To(BeTrue())
+		Expect(iter.Close()).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(iter.Close()).To(Succeed())
-		Expect(MustSucceed(disk.Exists(dir))).To(BeTrue(), "the read held the files")
-		Expect(MustSucceed(disk.Exists(path.Join(dir, "channel")))).To(BeFalse())
-		return disk
+		Expect(MustSucceed(image.Exists(dir))).To(BeTrue(), "the call held the files")
+		Expect(MustSucceed(image.Exists(path.Join(dir, "channel")))).To(BeFalse())
+		return image
 	}
-	removeFailed := Satisfy(func(err error) bool {
-		return errors.Is(err, cesium.ErrRemoveFailed)
+	// The directory holds no data, so its failed sync is a failed clean.
+	cleanFailed := Satisfy(func(err error) bool {
+		return errors.Is(err, cesium.ErrCleanFailed) &&
+			!errors.Is(err, cesium.ErrRemoveFailed)
 	})
 
 	DescribeTable("Should remove the directory at the next Open of each crash image, "+
@@ -186,7 +206,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		}
 		stop := StartRun(db.Run)
 		Eventually(failed).Should(ConsistOf(
-			SatisfyAll(MatchError(errCutShortSync), removeFailed),
+			SatisfyAll(MatchError(errCutShortSync), cleanFailed),
 		))
 		Expect(MustSucceed(disk.Exists(dir))).To(BeFalse())
 		Expect(keysOf(db)).To(Equal([]cesium.ChannelKey{breakIdx}))
@@ -246,11 +266,6 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		),
 		Entry("at a crash after the key is created again and written",
 			func(ctx context.Context, db *cesium.DB) {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key:      breakData,
-					Index:    breakIdx,
-					DataType: telem.Int64T,
-				})).To(Succeed())
 				breakWrite(ctx, db, 40, 41)
 			},
 			[]cesium.ChannelKey{breakIdx, breakData},

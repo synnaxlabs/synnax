@@ -12,6 +12,7 @@ package deleter
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/samber/lo"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -85,10 +87,43 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr)
+	clocks, err := s.unrecordedClocks(ctx, stored, tr)
+	if err != nil {
+		return err
+	}
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
 }
 
-// stored returns the keys of keys that are neither free nor virtual.
+// unrecordedClocks returns the clocks of the data of stored in tr that have no channel
+// record. A clock with a record keeps its stamps.
+func (s *Service) unrecordedClocks(
+	ctx context.Context,
+	stored channel.Keys,
+	tr telem.TimeRange,
+) ([]cesium.ChannelKey, error) {
+	clocks, err := s.cfg.TS.Clocks(ctx, stored.Uint32(), tr)
+	if err != nil || len(clocks) == 0 {
+		return nil, err
+	}
+	resolver := *s.resolver.Load()
+	unrecorded := make([]cesium.ChannelKey, 0, len(clocks))
+	// A resolver can fail a call with query.ErrNotFound when one key of it has no
+	// record, so each clock takes its own call.
+	for _, clock := range clocks {
+		key := channel.Key(clock)
+		records, err := resolver.Resolve(ctx, channel.Keys{key})
+		if err != nil && !errors.Is(err, query.ErrNotFound) {
+			return nil, err
+		}
+		if _, ok := records[key]; !ok {
+			unrecorded = append(unrecorded, clock)
+		}
+	}
+	return unrecorded, nil
+}
+
+// stored returns the keys of keys that are neither free nor virtual, the data channels
+// first. It returns the cesium.ErrChannelNotFound of a key with no record.
 func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
 	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
 	if len(notFree) == 0 {
@@ -104,8 +139,22 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 	if err != nil {
 		return nil, err
 	}
-	return lo.Reject(
+	for _, k := range notFree {
+		if _, ok := records[k]; !ok {
+			return nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+		}
+	}
+	kept := lo.Reject(
 		notFree,
 		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
-	), nil
+	)
+	// Storage refuses a delete with the first key whose range a writer holds, and a
+	// writer on a data channel also holds the range of its index. Storage cannot tell
+	// an index with no stamps from a data channel, so the data channels go first, and
+	// the refusal names the channel that the writer controls.
+	data, indexes := lo.FilterReject(
+		kept,
+		func(k channel.Key, _ int) bool { return !records[k].IsIndex },
+	)
+	return slices.Concat(data, indexes), nil
 }

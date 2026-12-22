@@ -32,8 +32,37 @@
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
-#include "core/pkg/service/opcua/server/pb/opcua_server.pb.h"
+namespace api::opcua_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::opcua_server::pb {
+class Auth;
+class AuthAnonymousPayload;
+class AuthCertificatePayload;
+class AuthUsernamePayload;
+class Connection;
+class Read;
+class SecuredChannel;
+class Security;
+class SecurityNonePayload;
+class SecuritySignAndEncryptPayload;
+class SecuritySignPayload;
+class Server;
+class StatusDetails;
+class Trust;
+class TrustFirstUsePayload;
+class TrustPinnedPayload;
+class TrustValidationDisabledPayload;
+class Unresolved;
+class UnresolvedReadPayload;
+class UnresolvedWritePayload;
+class Where;
+class Write;
+}
 
 namespace synnax::opcua::server {
 
@@ -70,8 +99,6 @@ struct Read {
     /// @brief field is the path to a member of the node's structure value. Names join
     /// with '.', and '&' escapes the next character. Empty binds the whole value.
     std::string field = "";
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the node.
     ::synnax::channel::Key channel = 0;
 

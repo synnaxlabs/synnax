@@ -77,10 +77,10 @@ type CoreConfig struct {
 	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
-	validateChannelNames *bool
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
+	readsChecked         *bool
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
@@ -175,6 +175,7 @@ func (c CoreConfig) Validate() error {
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
+	v.NotNil("reads_checked", c.readsChecked)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -196,7 +197,6 @@ func (c CoreConfig) Validate() error {
 	)
 	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
 	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
-	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
 }
@@ -263,6 +263,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
 		),
+		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -291,10 +292,6 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		disabledIntegrations: override.Slice(
 			c.disabledIntegrations,
 			other.disabledIntegrations,
-		),
-		validateChannelNames: override.Nil(
-			c.validateChannelNames,
-			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
 		weakPasswordHashes: override.Nil(
@@ -442,6 +439,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
+	// The open of the service layer raised the clock counter above each stored key, so
+	// no key that the lease gives names stored data. A service takes keys once it
+	// starts.
+	b.clockLease.Bind(b.distribution.Channel)
 	serviceLife := b.service.Start(distributionLife, b.lifetimes)
 	if runCtx.Err() != nil {
 		return nil
@@ -450,9 +451,6 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// The reporter writes through the service and storage layers, so it stops before
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
-	// The open of the service layer raised the clock counter above each stored key, so
-	// no key that the lease gives names stored data.
-	b.clockLease.Bind(b.distribution.Channel)
 	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
 	if err = b.commitUpdate(); err != nil {
 		return err
@@ -621,7 +619,9 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Dirname:              b.cfg.dataPath,
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
+		ReadsChecked:         b.cfg.readsChecked,
 		ErrorHandler:         b.faults.Handle,
+		ClearHandler:         b.faults.Clear,
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 			keys, err := b.clockLease.Take(ctx, n)
 			return keys.Uint32(), err
@@ -640,6 +640,7 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 		Instrumentation:  b.cfg.Child("distribution"),
 		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
+		ErrorHandler:     b.faults.Handle,
 	})
 	return err
 }
@@ -672,7 +673,6 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Version:  b.cfg.Version,
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
-		ValidateChannelNames:   b.cfg.validateChannelNames,
 		SecretsKey:             b.secretsKey,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),

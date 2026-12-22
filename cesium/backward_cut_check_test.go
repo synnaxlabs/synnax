@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,7 +43,14 @@ var _ = Describe(
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
-				createWithIndex(ctx, db, idx, data, telem.Float64T)
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: data, Index: idx, DataType: telem.Float64T},
+				)
 				// write writes ten samples from start in a writer of its own, so each
 				// call makes a domain of its own.
 				write := func(ctx context.Context, start int, first float64) {
@@ -57,6 +65,7 @@ var _ = Describe(
 						Channels: keys,
 						Clock:    idx,
 						Start:    telem.TimeStamp(start),
+						Types:    types,
 					}))
 					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeries(stamps),
@@ -70,10 +79,15 @@ var _ = Describe(
 				// The delete keeps the index, so the data of the second domain starts
 				// at the third sample of its first group.
 				Expect(
-					db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
-						Start: 30,
-						End:   32,
-					}),
+					db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						nil,
+						telem.TimeRange{
+							Start: 30,
+							End:   32,
+						},
+					),
 				).To(Succeed())
 				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 					Bounds:        telem.TimeRange{Start: 10, End: 40},
@@ -106,8 +120,7 @@ var _ = Describe(
 				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(Succeed())
 			},
-			Entry("in the domain layout"),
-			Entry("in the pointer log", cesium.WithPointerLog()),
+			Entry("in the pointer log"),
 		)
 	},
 )

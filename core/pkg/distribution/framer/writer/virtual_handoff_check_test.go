@@ -11,7 +11,6 @@ package writer_test
 
 import (
 	"bytes"
-	"context"
 	"sync/atomic"
 	"time"
 
@@ -46,61 +45,37 @@ func (h *handoffInlet) Inlet() chan<- relay.Response {
 	return h.Stream.Inlet()
 }
 
-// leasedRecords resolves the records of leased virtual channels.
-type leasedRecords map[channel.Key]channel.Channel
-
-func (r leasedRecords) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if ch, ok := r[k]; ok {
-			records[k] = ch
-		}
-	}
-	return records, nil
-}
-
 var _ = Describe("Check: the stream order of a control handoff", func() {
 	var (
 		virtual = channel.NewKey(1, 1)
 		stored  = channel.NewKey(1, 2)
 	)
-	// open returns a writer service on a Cesium DB in memory, on the pointer log when
-	// pointerLog is true, and the inlet that its writers send their writes to. virtual
-	// is a leased virtual channel, and stored is a stored index channel.
-	open := func(ctx SpecContext, pointerLog bool) (*writer.Service, *handoffInlet) {
+	// open returns a writer service on a Cesium DB in memory, and the inlet that its
+	// writers send their writes to. virtual is a leased virtual channel, and stored is
+	// a stored index channel.
+	open := func(ctx SpecContext) (*writer.Service, *handoffInlet) {
 		GinkgoHelper()
-		opts := []cesium.Option{cesium.WithFS(xfs.NewMem())}
-		if pointerLog {
-			opts = append(
-				opts,
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(logFileSize),
-			)
-		}
-		db := MustOpenContext(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithLogFileSize(logFileSize),
+		))
 		DeferCleanup(StartRun(db.Run))
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      cesium.ChannelKey(stored),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		writes := &handoffInlet{Stream: confluence.NewStream[relay.Response](10)}
 		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:                db,
-			Writes:            writes,
-			RelayStopped:      make(chan struct{}),
-			PointerLogEnabled: new(pointerLog),
-			Clock:             xtime.Real,
+			TS:           db,
+			Writes:       writes,
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(leasedRecords{virtual: {
-			Leaseholder: virtual.Lease(),
-			LocalKey:    virtual.LocalKey(),
-			DataType:    telem.Int64T,
-			Virtual:     true,
-		}})
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(stored),
+			virtualChannel(cesium.ChannelKey(virtual)),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 		return svc, writes
 	}
 	config := func(
@@ -136,11 +111,10 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	DescribeTable("Should stream no write of a writer that lost control after a "+
 		"write of the writer that took it", func(
 		ctx SpecContext,
-		pointerLog bool,
 		key channel.Key,
 		lowSample, highSample telem.Series,
 	) {
-		svc, writes := open(ctx, pointerLog)
+		svc, writes := open(ctx)
 		low := MustSucceed(svc.Open(ctx, config("low", key, 100)))
 		type opened struct {
 			w   *writer.Writer
@@ -178,21 +152,12 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	},
 		Entry(
 			"a leased virtual channel",
-			false,
 			virtual,
 			telem.NewSeriesV[int64](1),
 			telem.NewSeriesV[int64](2),
 		),
 		Entry(
-			"a stored channel on the old layout",
-			false,
-			stored,
-			telem.NewSeriesSecondsTSV(11),
-			telem.NewSeriesSecondsTSV(12),
-		),
-		Entry(
-			"a stored channel on the pointer log",
-			true,
+			"a stored channel",
 			stored,
 			telem.NewSeriesSecondsTSV(11),
 			telem.NewSeriesSecondsTSV(12),

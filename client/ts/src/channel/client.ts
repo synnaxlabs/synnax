@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -37,7 +36,6 @@ import {
 import { Paths } from "@/channel/paths";
 import {
   type Lookup,
-  lookupOf,
   lookups,
   type New,
   type Params,
@@ -252,9 +250,14 @@ export class Channel {
    * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
    * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
+   * @param opts - see {@link framer.WriteChannelOptions}.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
-    return await this.framer.write(start, this.key, data);
+  async write(
+    start: CrudeTimeStamp,
+    data: TypedArray,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void> {
+    return await this.framer.write(start, this.key, data, opts);
   }
 
   /**
@@ -272,10 +275,7 @@ export class Channel {
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
@@ -326,18 +326,13 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A lookup finds a key as {@link lookupOf} reads it, or else a
- * path in NFC.
+ * lookup that finds it. A string finds a path in NFC.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
   const byPath = new Map(payloads.map((p) => [p.path, p]));
   const found = lookups.flatMap((l) => {
-    const lookup = typeof l === "number" ? l : lookupOf(l);
-    const p =
-      typeof lookup === "number"
-        ? byKey.get(lookup)
-        : byPath.get(lookup.normalize("NFC"));
+    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.normalize("NFC"));
     return p == null ? [] : [p];
   });
   return unique.by(found, ({ key }) => key);
@@ -581,8 +576,8 @@ export class Client extends query.Retriever<
   /**
    * Retrieves a channel from the database using the given key, name, or query.
    * @param params - The key, the path, or a query that selects one channel. The Core
-   * reads a string: one with no '.' is the channel of that name at the top level, and
-   * one that holds only digits is a key.
+   * reads a string as a path: one with no '.' is the channel of that name at the top
+   * level, digits included. Pass a key as a number.
    * @returns The retrieved channel.
    * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
    * the error names the paths of the channels of its name that the caller can see.
@@ -647,9 +642,8 @@ export class Client extends query.Retriever<
    * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
    * change stream is live and a reconcile succeeded after the stream last went live or
    * missed changes, the cache answers when each lookup finds exactly one cached
-   * channel: a string that holds only digits is a key, and any other string is a path,
-   * compared in NFC. If not, the Core reads each string: one with no '.' is the channel
-   * of that name at the top level.
+   * channel, a string by its path in NFC. If not, the Core reads each string: one with
+   * no '.' is the channel of that name at the top level.
    * @param lookups - The keys and the paths of the channels.
    * @param options.includePath - Asks for the path of each channel.
    * @returns One channel for each lookup, at its index.
@@ -703,8 +697,7 @@ export class Client extends query.Retriever<
     // only through the reconcile that follows, so a path can name another channel.
     if (!this.cfg.cache.current) return null;
     const found: Channel[] = [];
-    for (const l of lookups) {
-      const lookup = typeof l === "number" ? l : lookupOf(l);
+    for (const lookup of lookups) {
       const byKey = typeof lookup === "number";
       const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup);
       if (ch == null || (includePath && byKey && !this.paths.known(ch))) return null;

@@ -332,4 +332,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "modbus_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -31,9 +33,12 @@ Source::Source(
     data_saving_disabled(data_saving_disabled) {}
 
 synnax::framer::WriterConfig Source::writer_config() const {
+    auto keys = this->receiver.channels();
+    std::ranges::copy(this->receiver.indexes(), std::back_inserter(keys));
     return {
-        .channels = this->receiver.channels(),
+        .channels = std::move(keys),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
+        .time_groups = this->receiver.time_groups(),
     };
 }
 

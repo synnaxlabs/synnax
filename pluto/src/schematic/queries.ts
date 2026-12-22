@@ -157,6 +157,13 @@ export const useElementConfig = Scope.bindHook(
   ),
 );
 
+/** useElementName returns the name of a node or a line, empty when it has none. */
+export const useElementName = Scope.bindHook(
+  createSelector<string, ConfigParams>(
+    (s, { elKey }, client) => client.schematics.namesOf(s).get(elKey) ?? "",
+  ),
+);
+
 const useField = Scope.bindHook(
   createSelector<schematic.ElementField, ConfigParams>((s, { elKey }, client) => {
     const config = client.schematics.configsOf(s)[elKey];
@@ -314,9 +321,9 @@ const inheritEdgeColor = (
  * preprocess rewrites a batch of actions on the schematic before it applies. Group
  * moves and assembly resizes precede edge paths so every moved part gets an update.
  * Heal follows them so it sees every pipe the batch removes. Still moves drop after
- * the fan-out, so a member that the batch holds in place stays there, and box refits
- * run after them, so a still frame refits nothing. A nozzle leaves with its pipe last,
- * once heal has settled which pipes stay.
+ * the fan-out, so a member that the batch holds in place stays there. Box refits run
+ * after heal, so they see each junction that heal removes, and a still frame refits
+ * nothing. A nozzle leaves with its pipe last, once heal has settled which pipes stay.
  */
 const preprocess = (
   current: schematic.Schematic,
@@ -325,10 +332,11 @@ const preprocess = (
   const stacked = Order.stackNew(current, actions);
   const moved = Group.fanOutMoves(current, stacked);
   const fitted = reflow(current, moved);
-  const nodes = Group.refitBoxes(current, dropStillMoves(current, fitted));
-  const paths = augmentWithEdgePaths(current, nodes);
-  const edges = tee.heal(current, inheritEdgeColor(current, paths));
-  return Node.Tank.release(current, edges);
+  const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
+  const healed = tee.heal(current, inheritEdgeColor(current, paths));
+  const refits = Group.refitBoxes(current, healed).slice(healed.length);
+  const boxes = augmentWithEdgePaths(current, refits);
+  return Node.Tank.release(current, [...healed, ...boxes]);
 };
 
 export const {

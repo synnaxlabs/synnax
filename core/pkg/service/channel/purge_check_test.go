@@ -35,7 +35,11 @@ var _ = Describe("Purge check", func() {
 		)
 		StartRun(tsDB.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+			Storage: &storage.Layer{
+				KV:   base.KV,
+				TS:   tsDB,
+				Gorp: base.Gorp,
+			},
 		})
 	}
 	// orphans writes samples to an index and a data channel of it, neither with a
@@ -44,13 +48,6 @@ var _ = Describe("Purge check", func() {
 		GinkgoHelper()
 		idx = uint32(distchannel.NewKey(1, 60_001))
 		data = uint32(distchannel.NewKey(1, 60_000))
-		Expect(ts.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 		Expect(commitFrame(ctx, ts, idx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{

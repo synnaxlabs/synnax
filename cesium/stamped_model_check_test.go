@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -197,8 +198,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 				cesium.WithErrorHandler(func(err error) {
@@ -223,16 +223,16 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			stored: map[cesium.ChannelKey]int{},
 			holds:  set.New[cesium.ChannelKey](),
 		}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: m.fixed, Index: m.idx, DataType: telem.Int64T},
-			cesium.Channel{Key: m.str, Index: m.idx, DataType: telem.StringT},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: m.fixed, Index: m.idx, DataType: telem.Int64T},
+			testutil.Channel{Key: m.str, Index: m.idx, DataType: telem.StringT},
+		)
 		m.clock = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    m.idx,
 			Channels: []cesium.ChannelKey{m.idx},
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		m.stamp(ctx, 1, true)
 		m.data = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -242,26 +242,28 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 				SyncClock: m.clock.Sync,
 			}},
 			Start: 10 * telem.SecondTS,
+			Types: types,
 		}))
 		for range 80 {
 			m.step(ctx)
 		}
-		Expect(m.data.Close(ctx)).To(Succeed())
-		lost := 0
+		closeErr := m.data.Close(ctx)
+		lost := map[cesium.ChannelKey]int{}
 		for _, key := range []cesium.ChannelKey{m.fixed, m.str} {
 			m.stored[key] = max(m.stored[key], min(m.asked[key], m.visible))
-			lost = max(lost, m.asked[key]-m.stored[key])
+			if n := m.asked[key] - m.stored[key]; n > 0 {
+				lost[key] = n
+			}
 		}
 		m.check(ctx, db)
 		Expect(m.clock.Close(ctx)).To(Succeed())
 		closeDB()
-		if lost == 0 {
-			Expect(reports).To(BeEmpty())
+		Expect(reports).To(BeEmpty())
+		if len(lost) == 0 {
+			Expect(closeErr).ToNot(HaveOccurred())
 		} else {
-			Expect(reports).To(ConsistOf(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("dropped %d of the samples", lost)),
-			)))
+			Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
+			Expect(droppedCounts(closeErr)).To(Equal(lost))
 		}
 		db, closeDB = open()
 		m.check(ctx, db)

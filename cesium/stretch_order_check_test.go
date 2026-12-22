@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,9 +36,9 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		keys      []cesium.ChannelKey
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
-	BeforeEach(
-		func() { DeferCleanup(func() { fs, opts, db, stop = nil, nil, nil, nil }) },
-	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, opts, failing, db, stop = nil, nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		d := MustSucceed(
@@ -46,7 +47,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				"",
 				append(
 					opts,
-					cesium.WithFS(fs),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithLogFileSize(minLogFileSize),
 				)...,
 			),
@@ -65,7 +66,6 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.StringT)
 	}
 	ms := func(v int64) telem.TimeStamp {
 		return telem.TimeStamp(v) * telem.MillisecondTS
@@ -87,6 +87,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Channels: keys,
 			Start:    ms(start),
 			Clock:    idx,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.StringT},
+			),
 		}))
 	}
 	// values returns the value of each sample of the series of fr.
@@ -169,14 +173,13 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			open(ctx)
 			Expect(read(ctx)).To(Equal(first))
 		},
-		Entry("on the pointer log", "write conflict", cesium.WithPointerLog()),
-		Entry("on the old layout", "overlaps with existing data"),
+		Entry("on the pointer log", "write conflict"),
 	)
 
 	DescribeTable("Should read on in time order across a take back with an iterator "+
 		"that read the samples taken back",
 		func(ctx SpecContext, durable ...int64) {
-			setup(ctx, cesium.WithPointerLog())
+			setup(ctx)
 			want := make([]int64, 0, 2*len(durable))
 			for _, start := range durable {
 				w := writer(ctx, start)

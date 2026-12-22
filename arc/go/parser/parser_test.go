@@ -2359,6 +2359,27 @@ sequence main(limit f64, valve chan f64) {
 				Expect(stage.Body().AllBodyItem()).To(HaveLen(1))
 			})
 
+			It(
+				"Should parse a stage and a sequence as the type of a parameter",
+				func() {
+					prog := mustParseProgram(
+						`stage watch(target stage, run sequence, limit f64) { }`,
+					)
+					inputs := prog.TopLevelItem(0).
+						StageDeclaration().
+						InputList().
+						AllInput()
+					Expect(inputs).To(HaveLen(3))
+					Expect(inputs[0].IDENTIFIER().GetText()).To(Equal("target"))
+					Expect(inputs[0].BodyType().STAGE()).NotTo(BeNil())
+					Expect(inputs[0].Type_()).To(BeNil())
+					Expect(inputs[1].IDENTIFIER().GetText()).To(Equal("run"))
+					Expect(inputs[1].BodyType().SEQUENCE()).NotTo(BeNil())
+					Expect(inputs[2].BodyType()).To(BeNil())
+					Expect(inputs[2].Type_().GetText()).To(Equal("f64"))
+				},
+			)
+
 			It("Should parse a default and a trailing comma", func() {
 				prog := mustParseProgram(`
 sequence main(
@@ -2709,14 +2730,17 @@ sequence main() {
 })
 
 func mustParseProgram(code string) parser.IProgramContext {
+	GinkgoHelper()
 	return MustSucceed(parser.Parse(code))
 }
 
 func mustParseStatement(code string) parser.IStatementContext {
+	GinkgoHelper()
 	return MustSucceed(parser.ParseStatement(code))
 }
 
 func mustParseExpression(expr string) parser.IExpressionContext {
+	GinkgoHelper()
 	return MustSucceed(parser.ParseExpression(expr))
 }
 

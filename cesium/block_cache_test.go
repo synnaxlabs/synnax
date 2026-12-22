@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -66,12 +67,11 @@ func (f countFile) ReadAt(p []byte, off int64) (int, error) {
 	return f.File.ReadAt(p, off)
 }
 
-// openCounted opens a database on the pointer log with read checks, with idx as an
-// index channel and data as a data channel of it. It counts in reads the reads of the
-// segment files of counted.
+// openCounted opens a database on the pointer log with read checks. It counts in reads
+// the reads of the segment files of counted.
 func openCounted(
 	ctx context.Context,
-	idx, data, counted cesium.ChannelKey,
+	counted cesium.ChannelKey,
 	reads *atomic.Int64,
 ) *cesium.DB {
 	GinkgoHelper()
@@ -81,13 +81,10 @@ func openCounted(
 		ctx,
 		"",
 		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
-		cesium.WithLogFileSize(minLogFileSize),
 	))
 	StartRun(db.Run)
-	createWithIndex(ctx, db, idx, data, telem.Int64T)
 	return db
 }
 
@@ -110,6 +107,7 @@ func writeDomains(
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
 		Clock:    idx,
+		Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
 		Start:    stamps[0],
 	}))
 	for d := range domains {
@@ -145,7 +143,7 @@ var _ = Describe("Block cache", func() {
 		"checked", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
-		db := openCounted(ctx, idx, data, idx, reads)
+		db := openCounted(ctx, idx, reads)
 		// Twelve full blocks of stamps leave no unfinished last block, which a reader
 		// always reads from the file.
 		const count = 12 * 8_192
@@ -159,6 +157,7 @@ var _ = Describe("Block cache", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
+			Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
 			Start:    stamps[0],
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -184,7 +183,7 @@ var _ = Describe("Block cache", func() {
 		"for a scan over many pointers", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
-		db := openCounted(ctx, idx, data, data, reads)
+		db := openCounted(ctx, data, reads)
 		// 400 domains of 100 samples give the data channel 400 pointers of 800 bytes in
 		// one segment: full blocks 0 to 3 and an unfinished block 4.
 		stamps := writeDomains(ctx, db, idx, data, 400, 100)
@@ -209,7 +208,7 @@ var _ = Describe("Block cache", func() {
 	It("Should add no block from the first read after a step", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
-		db := openCounted(ctx, idx, data, data, reads)
+		db := openCounted(ctx, data, reads)
 		// Domains 0 and 1 lie in full block 0. The seek lands on domain 0, which ends
 		// before the read starts, so the read steps to domain 1 first.
 		stamps := writeDomains(ctx, db, idx, data, 400, 100)
@@ -227,7 +226,7 @@ var _ = Describe("Block cache", func() {
 		func(ctx SpecContext) {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			reads := &atomic.Int64{}
-			db := openCounted(ctx, idx, data, data, reads)
+			db := openCounted(ctx, data, reads)
 			// One domain of twelve full blocks, which each Prev reads one block of.
 			const per = 8_192
 			stamps := writeDomains(ctx, db, idx, data, 1, 12*per)
@@ -248,7 +247,7 @@ var _ = Describe("Block cache", func() {
 		"landed", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
-		db := openCounted(ctx, idx, data, data, reads)
+		db := openCounted(ctx, data, reads)
 		stamps := writeDomains(ctx, db, idx, data, 400, 100)
 		it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        telem.TimeRangeMax,
@@ -272,14 +271,14 @@ var _ = Describe("Block cache", func() {
 			stamps []telem.TimeStamp
 			it     *cesium.Iterator
 		)
-		BeforeEach(func() { DeferCleanup(func() { db, it = nil, nil }) })
+		BeforeEach(func() { DeferCleanup(func() { db, it, reads = nil, nil, nil }) })
 		// open writes domains of per samples, and opens an iterator over them.
 		open := func(ctx SpecContext, domains, per int) {
 			GinkgoHelper()
 			var idx cesium.ChannelKey
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			reads = &atomic.Int64{}
-			db = openCounted(ctx, idx, data, data, reads)
+			db = openCounted(ctx, data, reads)
 			stamps = writeDomains(ctx, db, idx, data, domains, per)
 			it = MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,

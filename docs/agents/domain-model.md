@@ -4,7 +4,7 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
@@ -12,14 +12,22 @@ place a new fact, or review such a design. The principles behind it are in
   - Records and integrations:
     - Commands and config stay apart. The owner stores a command's lasting result, and a
       deploy always builds from config.
-    - The ICD defines how a message is parsed, and the task defines how the parsed data
-      moves. Transports move bytes, and the shared ICD engine parses JSON, text, or
-      binary. The ICD holds what a message is on the wire: its layout, how to find it in
-      a shared stream (CAN ID and FD flags, line prefix, JSON match), and what the
-      sender promises (cycle time, min and max). The task holds how the rig gets and
-      sends it: where the stream is (topic, path, port), the query that asks for a
-      reply, the poll rate, and the send period. The ICD holds no value that a rig
-      chooses and no channel facts, and a task never changes how a field is parsed.
+    - The ICD, the device record, and the task split a device's facts by one test:
+      picture a second unit of the same kind, set up the same way, on another stand.
+      What stays the same goes in the ICD, what changes with the unit goes on the
+      device, and what the rig chooses goes in the task. The ICD holds each message on
+      the wire: its layout, framing, how to find it in a shared stream (CAN ID and FD
+      flags, line prefix, JSON match), what the sender promises (cycle time, min and
+      max), and each request the device answers, which names the messages that answer
+      it. The device holds the unit's address, ID, and credentials. Where the device
+      record is a shared connection, such as an MQTT broker, a Kafka cluster, or a CAN
+      bus, the task entry stands for the unit and holds its facts, such as its topic or
+      node ID. The task holds which messages it reads or sends, which requests it sends
+      and how often, values for open fields, the send period, and the channels.
+      Transports move bytes, and the shared ICD engine parses JSON, text, or binary. The
+      ICD holds no channel facts, and a task never changes how a field is parsed. Modbus
+      keeps its register map on the task for now. Its direction is ICD messages located
+      by register table and address.
     - Device and integration health lives in statuses, never in a second model such as
       health channels. A status belongs to the process tied to a channel (a calculation,
       a task, a device), not to the channel.
@@ -29,7 +37,9 @@ place a new fact, or review such a design. The principles behind it are in
       plain resource types with their own services.
     - A copy of another system's data, such as an OPC UA node index, gets its own table.
   - Channels:
-    - A channel has no sample rate, and every data channel has an index channel.
+    - A channel has no sample rate. A data channel can have an index channel, which is
+      its clock. Storage picks the clock of a stored data channel with none, and no
+      record holds that clock.
     - Any type change is allowed, narrowing included. Reads return each segment in its
       stored type, every reader handles mixed types, and the Core never casts to the
       current type. A whole-array read of mixed types widens by NumPy's rule, text
@@ -59,6 +69,8 @@ place a new fact, or review such a design. The principles behind it are in
     - The drawing is the design: shapes, named parts, handles, inputs, looks, and
       clicks. The placed copy is the wiring: the drawing reference, one binding per
       input, label, color, size, and rotation. A copy stores no drawing data.
+    - Each node and line stores one name, beside its config. Its label draws the name
+      and stores only text that replaces it.
     - Every equipment drawing, built-in or custom, uses one `symbol` node variant,
       except a vessel. A tank keeps its own `tank` variant, because each copy places its
       own nozzles, and `symbol` holds no geometry for one copy (RFC 0114 decision 9).

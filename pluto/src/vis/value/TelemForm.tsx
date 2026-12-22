@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import { type channel, DataType, type schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep, notation } from "@synnaxlabs/x";
@@ -24,64 +24,78 @@ type ValueTelemFormT = Pick<
 
 const path = deep.path<ValueTelemFormT>();
 
+/** AveragingField edits how many samples a value averages. */
+export const AveragingField = (): ReactElement => {
+  const { value, onChange } = Form.useField(path.rollingAverage);
+  return (
+    <Input.Item label="Averaging window" padHelpText={false}>
+      <Input.Numeric
+        value={value}
+        bounds={{ lower: 1, upper: 100 }}
+        integer
+        onChange={onChange}
+      />
+    </Input.Item>
+  );
+};
+
+/** FormatSection edits how a value writes its number. */
+export const FormatSection = (): ReactElement => {
+  const { value, onChange } = Form.useField(path);
+  return (
+    <Form.Section title="Format">
+      <Input.Item label="Notation" padHelpText={false}>
+        <Notation.Select
+          value={value.notation}
+          onChange={(notation: notation.Notation) => onChange({ ...value, notation })}
+        />
+      </Input.Item>
+      <Input.Item label="Precision" padHelpText={false}>
+        <Input.Numeric
+          value={value.precision ?? 2}
+          onChange={(precision) => onChange({ ...value, precision })}
+          integer
+          bounds={notation.PRECISION_BOUNDS}
+        />
+      </Input.Item>
+      <Form.TextField
+        path={path.units}
+        label="Units"
+        align="start"
+        padHelpText={false}
+      />
+    </Form.Section>
+  );
+};
+
+/** Finds the channels that a value can show. */
+export const CHANNEL_QUERY: Channel.ListQuery = {
+  where: { not: { dataType: { eq: DataType.VIDEO } } },
+};
+
 /**
  * TelemForm renders telemetry sections; place it inside `Form.Sections`. The children
  * are sections that go after the source.
  */
 export const TelemForm = ({ children }: PropsWithChildren): ReactElement => {
   const { value, onChange } = Form.useField(path);
-
-  const handleSourceChange = (key: channel.Key | null): void =>
-    onChange({ ...value, channel: key ?? 0 });
-
-  const handleNotationChange = (notation: notation.Notation): void =>
-    onChange({ ...value, notation });
-
-  const handlePrecisionChange = (precision: number): void =>
-    onChange({ ...value, precision });
-
-  const handleRollingAverageChange = (windowSize: number): void =>
-    onChange({ ...value, rollingAverage: windowSize });
-
   return (
     <>
       <Form.Section title="Source">
         <Input.Item label="Channel" padHelpText={false}>
           <Channel.SelectSingle
             value={value.channel}
-            onChange={handleSourceChange}
+            query={CHANNEL_QUERY}
+            onChange={(key: channel.Key | null) =>
+              onChange({ ...value, channel: key ?? 0 })
+            }
             allowNone
           />
         </Input.Item>
-        <Input.Item label="Averaging window" padHelpText={false}>
-          <Input.Numeric
-            value={value.rollingAverage}
-            bounds={{ lower: 1, upper: 100 }}
-            integer
-            onChange={handleRollingAverageChange}
-          />
-        </Input.Item>
+        <AveragingField />
       </Form.Section>
       {children}
-      <Form.Section title="Format">
-        <Input.Item label="Notation" padHelpText={false}>
-          <Notation.Select value={value.notation} onChange={handleNotationChange} />
-        </Input.Item>
-        <Input.Item label="Precision" padHelpText={false}>
-          <Input.Numeric
-            value={value.precision ?? 2}
-            onChange={handlePrecisionChange}
-            integer
-            bounds={notation.PRECISION_BOUNDS}
-          />
-        </Input.Item>
-        <Form.TextField
-          path={path.units}
-          label="Units"
-          align="start"
-          padHelpText={false}
-        />
-      </Form.Section>
+      <FormatSection />
       <Form.Section title="Staleness">
         <Staleness.TimeoutField />
       </Form.Section>

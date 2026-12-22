@@ -282,7 +282,7 @@ TEST(TestSeries, testSampleValueConstructionString) {
 
 /// @brief it should keep the given data type of a string sample.
 TEST(TestSeries, testSampleValueConstructionKeepsVariableType) {
-    for (const auto &dt: {STRING_T, JSON_T, BYTES_T}) {
+    for (const auto &dt: {STRING_T, JSON_T, BYTES_T, VIDEO_T}) {
         const Series s(SampleValue(std::string("{\"a\":1}")), dt);
         ASSERT_EQ(s.data_type(), dt);
         ASSERT_EQ(s.size(), 1);
@@ -643,6 +643,49 @@ TEST(TestSeries, testOstreamOperatorForAllTypes) {
     std::ostringstream oss_uint8;
     oss_uint8 << s_uint8;
     ASSERT_EQ(oss_uint8.str(), "Series(type: uint8, size: 3, cap: 3, data: [1 2 3 ])");
+}
+
+/// @brief it should print the samples of an int8 series as numbers.
+TEST(TestSeries, testOstreamOperatorInt8) {
+    const Series s{std::vector<std::int8_t>{-1, 2, 65}};
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: int8, size: 3, cap: 3, data: [-1 2 65 ])");
+}
+
+/// @brief it should print the samples of a UUID series as UUID strings.
+TEST(TestSeries, testOstreamOperatorUUID) {
+    const auto id = ASSERT_NIL_P(
+        x::uuid::UUID::parse("123e4567-e89b-12d3-a456-426614174000")
+    );
+    Series s{UUID_T, 1};
+    s.write(id.data(), 1);
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(
+        oss.str(),
+        "Series(type: uuid, size: 1, cap: 1, data: "
+        "[123e4567-e89b-12d3-a456-426614174000 ])"
+    );
+}
+
+/// @brief it should print the samples of a bytes series as hex.
+TEST(TestSeries, testOstreamOperatorBytes) {
+    const Series s(
+        std::vector<std::string>{std::string("\x00\xff\x10", 3), ""},
+        BYTES_T
+    );
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: bytes, size: 2, cap: 2, data: [00ff10  ])");
+}
+
+/// @brief it should print the samples of a video series as hex.
+TEST(TestSeries, testOstreamOperatorVideo) {
+    const Series s(std::vector<std::string>{std::string("\x01\x01\x00", 3)}, VIDEO_T);
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: video, size: 1, cap: 1, data: [010100 ])");
 }
 
 class SeriesAtTest : public ::testing::Test {

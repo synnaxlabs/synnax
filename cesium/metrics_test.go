@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -34,10 +35,7 @@ var _ = Describe("Metrics", Ordered, func() {
 					"Should return zero metrics for an empty database",
 					func(ctx SpecContext) {
 						sub := MustSucceed(fs.Sub("empty-metrics"))
-						emptyDB := openDBOnFS(ctx, sub)
-						defer func() { Expect(emptyDB.Close(ctx)).To(Succeed()) }()
-
-						m := emptyDB.Metrics()
+						m := mustOpenDBOnFS(ctx, sub).Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
 					},
 				)
@@ -46,23 +44,15 @@ var _ = Describe("Metrics", Ordered, func() {
 					"Should return correct disk size after writing data",
 					func(ctx SpecContext) {
 						sub := MustSucceed(fs.Sub("size-metrics"))
-						subDB := openDBOnFS(ctx, sub)
-						defer func() { Expect(subDB.Close(ctx)).To(Succeed()) }()
+						subDB := mustOpenDBOnFS(ctx, sub)
 
 						indexKey := GenerateChannelKey()
 						dataKey := GenerateChannelKey()
 
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      indexKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						})).To(Succeed())
-
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      dataKey,
-							Index:    indexKey,
-							DataType: telem.Int64T,
-						})).To(Succeed())
+						chs := []testutil.Channel{
+							{Key: indexKey, IsIndex: true, DataType: telem.TimestampT},
+							{Key: dataKey, Index: indexKey, DataType: telem.Int64T},
+						}
 
 						m := subDB.Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
@@ -73,7 +63,7 @@ var _ = Describe("Metrics", Ordered, func() {
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 								telem.NewSeriesV[int64](10, 20, 30, 40, 50),
 							},
-						))).To(Succeed())
+						), chs...)).To(Succeed())
 
 						m = subDB.Metrics()
 						// 5 timestamps (8 bytes each) + 5 int64s (8 bytes each) = 80
@@ -84,21 +74,4 @@ var _ = Describe("Metrics", Ordered, func() {
 			})
 		})
 	}
-})
-
-var _ = Describe("Metrics on the pointer log", func() {
-	It("Should return the size of the committed samples", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithPointerLog())
-		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(0)))
-		indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
-		Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{indexKey, dataKey},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
-				telem.NewSeriesV[int64](10, 20, 30, 40, 50),
-			},
-		))).To(Succeed())
-		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(80)))
-	})
 })

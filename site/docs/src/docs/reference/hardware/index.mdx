@@ -57,6 +57,8 @@ devices.
 - [Read and write a CAN bus](/reference/hardware/can/connect-bus) -> CAN tasks read and
   write the frames of a CAN or CAN FD bus.
   [Import a DBC file](/reference/hardware/icds/import) to get the messages.
+- [Watch an IP camera](/reference/hardware/rtsp/connect-camera) -> RTSP tasks read live
+  video from a camera into a channel.
 - [Connect hardware that Synnax does not support](/reference/hardware/custom) -> write
   your own integration with the Python or TypeScript client.
 
@@ -70,7 +72,7 @@ to the Driver.
 - [Devices](/reference/hardware/devices) -> a device is one piece of hardware or one
   server. The Driver finds NI, LabJack, and EtherCAT devices by itself. You connect
   Modbus, OPC UA, HTTP, and WebSocket servers, serial, TCP, and UDP devices, CAN buses,
-  MQTT brokers, and Kafka clusters by their address, port, or interface.
+  MQTT brokers, Kafka clusters, and RTSP cameras by their address, port, or interface.
 - [Tasks](/reference/hardware/tasks) -> a task is a job that the Driver runs on a
   device. A read task records values in channels. A write task sends the commands from
   channels to outputs.
@@ -89,8 +91,8 @@ the table, NI Linux Real-Time included.
 Synnax Desktop runs on macOS with Apple silicon and on Windows (x64). It supports the
 integrations of its operating system, so NI devices need Windows. Some integrations need
 the vendor's software on the same computer as the Driver: NI-DAQmx for National
-Instruments, LJM for LabJack, and Npcap on Windows for EtherCAT. Each setup page links
-to the download.
+Instruments, LJM for LabJack, Npcap on Windows for EtherCAT, and the Kvaser driver on
+Windows for Kvaser CAN adapters. Each setup page links to the download.
 
 <Divider.Divider x />
 
@@ -138,8 +140,8 @@ to the download.
 Synnax Desktop starts a Synnax Core on your computer, and the Core runs the Driver. The
 Driver reaches the devices plugged into the computer and the devices on any network the
 computer can reach. In the [devices toolbar](/reference/hardware/devices), devices that
-the Driver finds show under **Node 1 Embedded Driver**. MQTT and Kafka tasks run inside
-the Core, under **Node 1**.
+the Driver finds show under **Node 1 Embedded Driver**. MQTT, Kafka, and RTSP tasks run
+inside the Core, under **Node 1**.
 
 <Edition.Enterprise>
 

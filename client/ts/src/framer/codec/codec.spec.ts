@@ -761,8 +761,8 @@ describe("encoder", () => {
       ],
       [
         "an unknown type code",
-        (b) => ((b[6] = 17), b),
-        "remote sent data type code 17, which this codec does not know",
+        (b) => ((b[6] = 200), b),
+        "remote sent data type code 200, which this codec does not know",
       ],
       [
         "a variable type under a shared length",
@@ -907,6 +907,24 @@ describe("encoder", () => {
         const view = new DataView(encoded.buffer);
         expect(view.getUint32(7, true)).toEqual(1);
         expect(view.getUint32(11, true)).toEqual(9);
+      });
+
+      it("should decode a frame from the Core that holds only a declared clock", () => {
+        // The first frame of a state that requests key 6 (float32), with clock 9
+        // declared and one stamp of it, as the Core encodes the stamps that it owes
+        // a streamer with no data beside them.
+        const fr = new framer.Frame(
+          new Codec([6], [DataType.FLOAT32]).decode(
+            hex(
+              "BE 01000000 09 09 01000000 09000000 01000000 09000000" +
+                " 0100000000000000",
+            ),
+          ),
+        );
+        expect(fr.keys).toEqual([9]);
+        expect(fr.series[0].dataType).toEqual(DataType.TIMESTAMP);
+        expect(fr.series[0].clock).toEqual(9);
+        expect(Array.from(fr.series[0])).toEqual([1n]);
       });
 
       it("should throw on a series whose size a length field cannot hold", () => {

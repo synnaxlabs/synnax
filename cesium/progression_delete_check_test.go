@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -75,22 +76,22 @@ var _ = Describe("A delete during an encode try", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 30}),
 		))
 		StartRun(db.Run)
 		DeferCleanup(resume)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		write := func(stamps []telem.TimeStamp) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(
-				ctx,
-				cesium.WriterConfig{Channels: keys, Clock: idx, Start: stamps[0]},
-			))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    stamps[0],
+				Types:    types,
+			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries(stamps),
 				telem.NewSeries(make([]int64, len(stamps))),
@@ -114,7 +115,7 @@ var _ = Describe("A delete during an encode try", func() {
 		write([]telem.TimeStamp{x + (1<<22)*telem.SecondTS})
 		Eventually(fs.tried).Should(BeClosed())
 		dead := stamps[0].Range(stamps[irregular])
-		Expect(db.DeleteTimeRange(ctx, keys, dead)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, dead)).To(Succeed())
 		resume()
 		// Version 2 gives these stamps one block and its trailer, and version 1 three.
 		Eventually(func() []int64 {

@@ -492,6 +492,7 @@ var _ = Describe("DB", func() {
 			)))
 			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithInstrumentation(ins)))
 			wait := func(d time.Duration) {
+				GinkgoHelper()
 				first := db.OpenTx()
 				opened := make(chan gorp.Tx, 1)
 				go func() { opened <- db.OpenTx() }()

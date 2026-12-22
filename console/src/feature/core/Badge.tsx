@@ -9,25 +9,24 @@
 
 import "@/feature/core/Badge.css";
 
-import { type connection, status as clientStatus } from "@synnaxlabs/client";
+import { type connection, status as clientStatus, user } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Synnax, User as PUser } from "@synnaxlabs/pluto";
+import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
 import { location, primitive, TimeSpan, url } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
 import { Connection } from "@/platform/connection";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
-import { User } from "@/platform/user";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
@@ -54,26 +53,28 @@ const Summary = ({ status }: SummaryProps): ReactElement => {
   );
 };
 
-const Content = (): ReactElement => {
+interface ItemsProps {
+  items?: ReactNode;
+}
+
+const Content = ({ items }: ItemsProps): ReactElement => {
   const status = Synnax.useConnectionStatus();
   const { variant, details } = status;
   const activeKey = Session.Core.useSelectSelectedKey();
   const core = Session.Core.useSelectSelected();
   const copy = Clipboard.useCopy();
   const openConnect = Core.useConnectModal();
-  const handleLogout = Core.useLogOut();
+  const disconnect = Core.useLogOut();
   const { close } = Dialog.useContext();
   const degraded =
     variant === "loading" || variant === "warning" || variant === "error";
   const skewDirection = details.clockSkew.greaterThan(TimeSpan.ZERO)
     ? "ahead of"
     : "behind";
-  const copyAddress = (): void => {
-    if (core != null)
-      copy(url.formatAddress(core.host, core.port), "Core address", core.name);
-  };
-  // a pinned dev Console logs in to its pinned Core, which would undo an edit
-  const editable =
+  const address = core == null ? "" : url.formatAddress(core.host, core.port);
+  const copyAddress = (): void => copy(address, "Core address", core?.name);
+  // a page that a Core serves, and a pinned dev Console, talk to that Core alone
+  const selectable =
     activeKey != null &&
     Session.Runtime.CORE_SELECTABLE &&
     Core.detectConnection() == null;
@@ -85,25 +86,10 @@ const Content = (): ReactElement => {
   return (
     <>
       <Flex.Box y gap="small" className={CSS.BE("core-badge", "body")}>
-        <Flex.Box
-          x
-          align="center"
-          gap="medium"
-          className={CSS.BE("core-badge", "name")}
-        >
+        <Flex.Box x align="center" gap="medium">
           <Text.Text weight={500} color={10} overflow="fade">
             {core?.name ?? "Core"}
           </Text.Text>
-          {editable && (
-            <Button.Button
-              aria-label="Edit connection"
-              variant="text"
-              size="tiny"
-              onClick={editConnection}
-            >
-              <Icon.Edit />
-            </Button.Button>
-          )}
           <Text.Text
             status={variant}
             level="small"
@@ -120,11 +106,14 @@ const Content = (): ReactElement => {
             className={CSS.BE("core-badge", "address")}
           >
             <Text.Text level="small" color={9} overflow="fade" onClick={copyAddress}>
-              {core.host}:{core.port}
+              {address}
             </Text.Text>
-            <Button.Button variant="text" size="tiny" onClick={copyAddress}>
-              <Icon.Copy />
-            </Button.Button>
+            <Button.Copy
+              variant="text"
+              size="tiny"
+              text={address}
+              tooltip="Copy address"
+            />
           </Flex.Box>
         )}
         {degraded && details.error != null && (
@@ -147,75 +136,141 @@ const Content = (): ReactElement => {
           </Text.Text>
         )}
       </Flex.Box>
-      {activeKey != null && (
-        <>
-          <Divider.Divider x />
-          <User.Info />
-        </>
-      )}
-      {(degraded || activeKey != null) && (
+      {degraded && (
         <Flex.Box x gap="small" className={CSS.BE("core-badge", "actions")}>
-          {degraded && (
-            <Connection.Retry variant="filled" size="small" grow justify="center" />
-          )}
-          {activeKey != null && (
-            <Button.Button
-              onClick={handleLogout}
-              variant="filled"
-              status="error"
-              size="small"
-              grow
-              justify="center"
-            >
-              <Icon.Logout />
-              Log out
-            </Button.Button>
-          )}
+          <Connection.Retry variant="filled" size="small" grow justify="center" />
         </Flex.Box>
       )}
+      <Menu.Menu>
+        <Menu.Divider />
+        {items}
+        {selectable && (
+          <>
+            <Menu.Divider />
+            <Menu.Item itemKey="edit" onClick={editConnection}>
+              <Icon.Edit />
+              Edit connection
+            </Menu.Item>
+            <Menu.Item itemKey="disconnect" onClick={disconnect}>
+              <Icon.Disconnect />
+              Disconnect
+            </Menu.Item>
+          </>
+        )}
+      </Menu.Menu>
     </>
   );
 };
 
-/**
- * The Core menu: the connected Core, the logged-in user, and Log out. Render it inside
- * a Dialog.Frame, whose trigger opens it.
- */
-export const Menu = (): ReactElement => (
-  <Dialog.Dialog bordered borderColor={7} className={CSS.BE("core-badge", "dialog")}>
-    <Content />
-  </Dialog.Dialog>
-);
-
-export const Badge = (): ReactElement => {
+const CoreButton = ({ items }: ItemsProps): ReactElement => {
   const status = Synnax.useConnectionStatus();
-  const { variant } = status;
-  const { data: name } = PUser.useResultName({});
   return (
-    <Dialog.Frame>
+    <Dialog.Frame maxHeight={480}>
       <Tooltip.Dialog location={location.BOTTOM_LEFT}>
         <Summary status={status} />
         {/* Button disables itself on "loading" and "disabled", and the badge must
             stay clickable while disconnected. */}
         <Dialog.Trigger
           aria-label="Core menu"
+          className={CSS.BE("core-badge", "status")}
           hideCaret
           variant="outlined"
           size="medium"
-          rounded="small"
-          gap="small"
-          status={clientStatus.removeVariants(variant, ["loading", "disabled"])}
+          status={clientStatus.removeVariants(status.variant, ["loading", "disabled"])}
         >
-          <Text.Text className={CSS.BE("core-badge", "user")}>
-            <Icon.User />
-            <Text.Text el="span" overflow="fade">
-              {name}
-            </Text.Text>
-          </Text.Text>
           <Connection.Indicator />
         </Dialog.Trigger>
       </Tooltip.Dialog>
-      <Menu />
+      <Menu.Dialog className={CSS.BE("core-badge", "menu")}>
+        <Content items={items} />
+      </Menu.Dialog>
     </Dialog.Frame>
   );
 };
+
+interface AccountHeaderProps {
+  current: user.User;
+}
+
+const AccountHeader = ({ current }: AccountHeaderProps): ReactElement => {
+  const { data: role } = Access.Role.useResultForUser({ user: current.key });
+  // A user who logs in only through a provider has no password, so no username.
+  const { data: passwords } = Credential.Password.useResult({
+    subject: user.resourceID(current.key),
+  });
+  const username = passwords?.[0]?.username ?? "";
+  return (
+    <Flex.Box x align="center" gap="medium" className={CSS.BE("core-badge", "body")}>
+      <User.Avatar user={current} size="large" />
+      <Flex.Box y gap="tiny" className={CSS.BE("core-badge", "person")}>
+        <Text.Text weight={500} color={11} overflow="fade">
+          {current.name}
+        </Text.Text>
+        <Text.Text level="small" color={9} overflow="fade">
+          {/* One span, so the gap between flex items does not widen the separator. */}
+          <span>
+            {username}
+            {username !== "" && role != null && " \u00b7 "}
+            {role != null && (
+              <span className={CSS.BE("core-badge", "role")}>{role.name}</span>
+            )}
+          </span>
+        </Text.Text>
+      </Flex.Box>
+    </Flex.Box>
+  );
+};
+
+const AccountButton = ({ items }: ItemsProps): ReactElement => {
+  const { data: current } = User.useResult({});
+  const logOut = Core.useLogOut();
+  return (
+    <Dialog.Frame>
+      <Dialog.Trigger
+        aria-label="Account menu"
+        tooltip={current?.name}
+        tooltipLocation="bottom"
+        hideCaret
+        variant="outlined"
+        size="medium"
+        className={CSS.BE("core-badge", "account")}
+      >
+        {current == null ? (
+          <Icon.User />
+        ) : (
+          <User.Avatar user={current} className={CSS.BE("core-badge", "avatar")} />
+        )}
+      </Dialog.Trigger>
+      <Menu.Dialog className={CSS.BE("core-badge", "menu")}>
+        {current != null && <AccountHeader current={current} />}
+        <Menu.Menu>
+          <Menu.Divider />
+          {items}
+          <Menu.Divider />
+          <Menu.Item itemKey="logout" onClick={logOut}>
+            <Icon.Logout />
+            Log out
+          </Menu.Item>
+        </Menu.Menu>
+      </Menu.Dialog>
+    </Dialog.Frame>
+  );
+};
+
+export interface BadgeProps {
+  /** Menu items that lead to the user's own settings. */
+  accountItems?: ReactNode;
+  /** Menu items that lead to the settings of the Core. */
+  coreItems?: ReactNode;
+}
+
+/**
+ * The logged-in user, then the connection status, joined in one box. Each half opens
+ * its own menu.
+ */
+export const Badge = ({ accountItems, coreItems }: BadgeProps): ReactElement => (
+  <Flex.Box x pack rounded="small" className={CSS.B("core-badge")}>
+    <AccountButton items={accountItems} />
+    <CoreButton items={coreItems} />
+  </Flex.Box>
+);

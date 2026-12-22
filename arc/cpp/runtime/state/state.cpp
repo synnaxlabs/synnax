@@ -83,7 +83,7 @@ std::pair<std::shared_ptr<State>, x::errors::Error>
 State::open(const Config &cfg, errors::Handler error_handler) {
     return open(
         cfg,
-        std::make_shared<stl::channels::State>(cfg.channels),
+        std::make_shared<stl::channels::State>(cfg.channels, cfg.groups),
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
         std::make_shared<stl::stateful::Variables>(),
@@ -517,6 +517,8 @@ std::pair<Series, bool> Node::consume_input(const size_t i) {
     this->accumulated[i].time = src.time;
     this->accumulated[i].last_rev = src.rev;
     this->accumulated[i].consumed = true;
+    this->aligned_data[i] = src.data;
+    this->aligned_time[i] = src.time;
     return {src.data, true};
 }
 

@@ -1,12 +1,15 @@
 ---
 title: "Connect a CAN bus"
-description: "Connect a CAN or CAN FD bus on a Linux network interface to Synnax."
+description:
+  "Connect a CAN or CAN FD bus to Synnax, on Linux or through a Kvaser or gs_usb adapter
+  on Windows."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Edition } from "@/components/edition";
 import Platforms from "@/components/hardware/Platforms.astro";
 import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
@@ -14,9 +17,11 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a bus
-is one network interface, such as `can0`, on the computer that runs the Synnax Driver.
-An [interface control document (ICD)](/reference/hardware/icds) says what the frames
-hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
+is one CAN interface on the computer that runs the Synnax Driver: a network interface
+such as `can0` on Linux, or an interface of a Kvaser or gs_usb adapter on Windows. A
+gs_usb adapter is a USB adapter with candleLight firmware, such as a CANable 2. An
+[interface control document (ICD)](/reference/hardware/icds) says what the frames hold.
+You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 [read task](/reference/hardware/can/read-task) and the
 [write task](/reference/hardware/can/write-task) add the frames.
 
@@ -26,14 +31,22 @@ hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD. 
 
 <Platforms integration="can" />
 
-- A running Driver on the Linux computer that has the CAN adapter. The adapter needs a
-  SocketCAN kernel driver.
-- An interface that is up at the bitrate of the bus. The Driver does not set the
-  bitrate. For example:
+- A running Driver on the computer that has the CAN adapter.
+- On Linux, an adapter with a SocketCAN kernel driver, and an interface that is up at
+  the bitrate of the bus, or a Driver that
+  [sets up the interface](#let-the-driver-set-up-the-interface) itself. To set it up by
+  hand, for example:
 
-```bash
-sudo ip link set can0 up type can bitrate 500000
-```
+  ```bash
+  sudo ip link set can0 up type can bitrate 500000
+  ```
+
+- On Windows, one of these adapters. The Synnax Driver sets the bitrate.
+  - A Kvaser adapter, and the [Kvaser driver for Windows](https://kvaser.com/downloads).
+  - A gs_usb adapter. Windows uses its own WinUSB driver for it, so there is nothing to
+    install. CANable adapters come with slcan firmware, which the Driver cannot use:
+    [put candleLight firmware on the adapter](https://canable.io/getting-started.html)
+    first.
 
 <Divider.Divider x />
 
@@ -46,12 +59,21 @@ sudo ip link set can0 up type can bitrate 500000
    <Icon.Add /> (**Connect device**), then select **CAN bus**. You can also run the
    "Connect CAN bus" command.
 2. Enter a name.
-3. In **Interface**, enter the network interface, such as `can0`.
-4. In **Connect from**, select the Driver on the computer that has the interface.
+3. In **Connect from**, select the Driver on the computer that has the interface. If
+   only one running Driver has CAN enabled, the Console selects it for you.
+4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
+   interface that the Driver found. You can also type the name of a Linux interface,
+   such as `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
 8. Click **Connect**.
+
+The list also shows Linux interfaces that are down, and the virtual interfaces of the
+Kvaser driver. A Kvaser or gs_usb adapter shows its serial number (SN). An adapter with
+more than one interface also shows the number of each one, such as CH 1. When the list
+does not show an adapter, select its **Backend**, then click <Icon.Search /> again to
+see why. When <Icon.Search /> is off, hover over it for the reason.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
@@ -72,6 +94,18 @@ bus = client.can.buses.create(
 )
 ```
 
+For a Kvaser adapter, copy the EAN and the serial number from its label:
+
+```python
+adapter = can.bus.KvaserAdapter(ean="73-30130-01424-4", serial=21728, interface=0)
+```
+
+For a gs_usb adapter, copy the serial number that the Console shows under **Interface**:
+
+```python
+adapter = can.bus.GsUSBAdapter(serial="0042002F3033510D35323839", interface=0)
+```
+
   </Fragment>
   <Fragment slot="typescript">
 
@@ -85,31 +119,143 @@ const bus = await client.can.buses.create({
 });
 ```
 
+For a Kvaser adapter, copy the EAN and the serial number from its label:
+
+```typescript
+const adapter = {
+  backend: "kvaser",
+  ean: "73-30130-01424-4",
+  serial: 21728,
+  interface: 0,
+} as const;
+```
+
+For a gs_usb adapter, or any other, take the adapter from the list of the Driver:
+
+```typescript
+const { interfaces } = await client.can.listInterfaces(rack.key);
+const adapter = interfaces.find((i) => i.adapter.backend === "gs_usb")?.adapter;
+```
+
   </Fragment>
 </Client.Tabs>
 
-The Driver opens the interface when the first task on the bus starts. All tasks on the
-bus share this connection, so many tasks can run on one bus. The Driver closes the
-interface when the last task on the bus stops. When the interface is down or fails, the
-tasks keep running, and the Driver tries again to open the interface.
+The Driver opens the interface when the first task on the bus starts, and closes it when
+the last one stops. All tasks on the bus share it, so many tasks can run on one bus. Two
+buses cannot use one interface. When the interface is down or fails, the tasks keep
+running, and the Driver tries again to open the interface.
 
 <Divider.Divider x />
 
 ## Bus settings
 
-| Field               | Default       | Notes                                                    |
-| ------------------- | ------------- | -------------------------------------------------------- |
-| `adapter.interface` |               |                                                          |
-| `adapter.backend`   | `"socketcan"` | Only SocketCAN.                                          |
-| `rack`              |               | **Connect from** in the Console.                         |
-| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                 |
-| `fd`                |               | Unset means classic CAN.                                 |
-| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                    |
-| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run. |
+| Field               | Default       | Notes                                                                                      |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------ |
+| `adapter.backend`   | `"socketcan"` | `"kvaser"` or `"gs_usb"` on Windows.                                                       |
+| `adapter.interface` |               | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
+| `adapter.ean`       |               | Kvaser only. The product number on the label.                                              |
+| `adapter.serial`    |               | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
+| `rack`              |               | **Connect from** in the Console.                                                           |
+| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                                   |
+| `fd`                |               | Unset means classic CAN.                                                                   |
+| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                                      |
+| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run.                                   |
 
-The settings must match the interface. If they do not, a task fails to start, and its
-message gives the `ip link` command that fixes the interface. On a virtual `vcan`
-interface, the Driver checks only CAN FD.
+**On Linux**, unless the Driver
+[sets up the interface](#let-the-driver-set-up-the-interface), the settings must match
+it. If they do not, a task fails to start, and its message gives the `ip link` command
+that fixes the interface. On a virtual `vcan` interface, the Driver checks only CAN FD.
+
+**On a Kvaser adapter**, the Driver sets up the interface. If another program has the
+interface open, such as Kvaser CanKing, both can use it at the same time, but the
+settings of the bus must match the settings of that program.
+
+**On a gs_usb adapter**, the Driver sets up the interface, and no other program can use
+the adapter until the last task on it stops. Two buses on one adapter with two
+interfaces work at the same time.
+
+<Divider.Divider x />
+
+## Let the Driver set up the interface
+
+On Linux, the Driver needs the capability `CAP_NET_ADMIN` to set up an interface. With
+it, the Driver gives the interface the bitrate, CAN FD, and listen-only mode of the bus,
+and brings it up. It does this when the first task on the bus starts, and again after a
+reboot or after you plug the adapter back in. A change to the bus applies when its tasks
+start again.
+
+The capability lets a program change every network setting of the computer, so the
+Driver does not have it by default:
+
+| Platform                    | What to do                                                   |
+| --------------------------- | ------------------------------------------------------------ |
+| Linux service               | Run `sudo systemctl edit synnax-driver` and add these lines. |
+| Linux, embedded in the Core | Run `sudo systemctl edit synnax` and add these lines.        |
+| NI Linux Real-Time          | Nothing. The service runs as root.                           |
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_ADMIN
+```
+
+Then restart the service. systemd adds the capability to the ones that the service has.
+A Driver or a Core that runs as root needs nothing.
+
+<Edition.Enterprise>
+
+To start the Driver by hand without root, give the capability to its binary. The command
+replaces the capabilities of the binary, so it also names the ones for EtherCAT
+(`cap_net_raw`), real-time priority (`cap_sys_nice`), and locked memory
+(`cap_ipc_lock`):
+
+```bash
+sudo setcap cap_net_admin,cap_net_raw,cap_sys_nice,cap_ipc_lock+ep \
+  /usr/local/bin/synnax-driver
+```
+
+</Edition.Enterprise>
+
+The Driver sets up an interface only when nobody else did. When you or another program
+sets up the interface, changes it, or takes it down, the Driver leaves it alone, and the
+status gives the `ip link` command. The Driver can set up the interface again after the
+computer restarts, or after you unplug the adapter and plug it in again. So let the
+Driver or your own tool, such as systemd-networkd, set up an interface, not both. The
+Driver never sets up a virtual `vcan` interface.
+
+The Driver does not remember its interfaces after it restarts. If you then change the
+bus, run the command in the status, or unplug the adapter and plug it in again.
+
+The interface stays up after the last task on the bus stops. When the Driver applies a
+change to the bus, it takes the interface down for a moment, so other programs that use
+the interface lose frames.
+
+<Divider.Divider x />
+
+## List interfaces from a script
+
+A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
+the Console. To connect a bus to one, set its `adapter` as the `adapter` of the new bus.
+When the Driver cannot list some, the `failures` of the result say why.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for interface in client.can.list_interfaces(rack.key).interfaces:
+    print(interface.product, interface.serial, interface.adapter)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const { interfaces } = await client.can.listInterfaces(rack.key);
+for (const { product, serial, adapter } of interfaces)
+  console.log(product, serial, adapter);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 <Divider.Divider x />
 
@@ -145,7 +291,56 @@ await client.can.buses.delete(bus.key);
   </Fragment>
 </Client.Tabs>
 
-For the status of a bus, pass `include_status=True`.
+<Divider.Divider x />
+
+## Bus status
+
+While a task on the bus runs, the Driver reports the health of the bus. The Console
+shows it as a dot in the list of buses, and as a badge on the selected bus. Hover over
+either one for the details.
+
+| Message                | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| Connected              | The bus works.                                                              |
+| Bus errors             | The controller counts many errors.                                          |
+| Error passive          | The controller counted too many errors to signal new ones.                  |
+| Bus off                | The controller left the bus after too many errors. No frame goes in or out. |
+| Adapter not found      | The computer does not have the interface of the bus.                        |
+| Adapter not ready      | The interface is down, or its settings do not match the bus.                |
+| Bus not connected      | The last task on the bus stopped.                                           |
+| Waiting for the Driver | No task opened the bus since you created it.                                |
+
+In a client, pass `include_status=True`. The status details also count the error frames
+on the bus, the frames that the computer dropped, and the frames that the adapter lost.
+A Kvaser adapter that measures the load of the bus reports it in `bus_load`, as a
+percent.
+
+**After a bus-off**, the Driver restarts the controller by itself, first after 100 ms,
+then up to 5 s apart:
+
+- On Linux, it takes the interface down and up. Other programs that use the interface
+  see it go down for a moment. The restart needs the same
+  [Linux capability](#let-the-driver-set-up-the-interface) as the setup of an interface.
+  Without it, the status gives the command to run.
+- On a Kvaser adapter, the restart works only when no other program has the interface
+  open. While one does, the bus-off status asks you to close it, and the adapter goes
+  back on the bus by itself soon after each bus-off.
+- On a gs_usb adapter, the Driver restarts only the interface that left the bus.
+
+**Some gs_usb firmware does not report the health of the bus**, such as the candleLight
+firmware that canable.io gives for the CANable 2. On such an adapter:
+
+- The bus stays **Connected** through bus errors, error passive, and bus-off. After a
+  bus-off, the controller stays off the bus until you stop and start the tasks on the
+  bus. Until then, reads get no frames, and a write task says that the adapter cannot
+  queue more frames.
+- The status counts no error frames, and no frames that the adapter loses.
+- On a full bus at 1 Mbit/s, the adapter holds about 7 ms of frames. When the computer
+  takes no frames from it for longer, the adapter loses frames and does not count them.
+- The adapter acknowledges frames on a listen-only bus.
+
+Where a test needs these, use an adapter that reports the health of the bus, such as a
+Kvaser adapter.
 
 <Divider.Divider x />
 
@@ -153,7 +348,7 @@ For the status of a bus, pass `include_status=True`.
 
 <Problem.List>
 
-<Problem.Item message={"there is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
+<Problem.Item message={"There is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
 <Problem.Cause>
 
 The Driver's computer has no interface with this name.
@@ -161,25 +356,142 @@ The Driver's computer has no interface with this name.
 </Problem.Cause>
 <Problem.Fix>
 
-Check the name with `ip link show`.
+The message also names the interfaces that the Driver found. Change **Interface** to one
+of them. If it found none, plug in the adapter and load its kernel driver.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. Bring it up with: <command>"}>
+<Problem.Item message={"The host has no CAN interface <interface>. Check that the adapter is plugged in."}>
 <Problem.Cause>
 
-The interface exists, but it is not up.
+The Driver's computer does not have the Kvaser or gs_usb adapter of the bus.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Run the command in the message.
+Plug in the adapter. The Driver then opens it by itself, on any USB port. To use another
+adapter, edit the bus and pick its interface.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the device sets <rate> bit/s. Change the bitrate of the device, or run: <command>"}>
+<Problem.Item message={"This Driver opens <kind>, but the bus uses <interface>. Edit the bus, and pick an interface that this Driver finds."}>
+<Problem.Cause>
+
+A Driver on Linux opens only SocketCAN interfaces, and a Driver on Windows opens only
+Kvaser and gs_usb adapters.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Edit the bus. Select the Driver that has the adapter, then pick the interface again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Kvaser CANlib library is not installed. Download here: https://kvaser.com/downloads."}>
+<Problem.Cause>
+
+The Driver opens a Kvaser adapter through CANlib, which comes with the Kvaser driver.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install the Kvaser driver for Windows, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The host has no WinUSB driver for <adapter>. Install the WinUSB driver for the adapter."}>
+<Problem.Cause>
+
+Windows did not load its WinUSB driver for the gs_usb adapter. The firmware of the
+adapter does not ask for it, or another tool put a different driver on the adapter.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put current candleLight firmware on the adapter, which makes Windows load WinUSB. To
+keep the firmware, install the WinUSB driver for the adapter with
+[Zadig](https://zadig.akeo.ie).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<adapter> has no USB serial number, so a bus cannot use it."}>
+<Problem.Cause>
+
+A bus finds its gs_usb adapter by the USB serial number, and this adapter reports none.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put current candleLight firmware on the adapter, or use another adapter.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Another program keeps <interface> for itself. Close the other program."}>
+<Problem.Cause>
+
+Another program on the Driver's computer has the adapter open, such as a CAN monitor. A
+gs_usb adapter works with one program at a time.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Close the other program. The Driver then opens the adapter by itself.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
+<Problem.Cause>
+
+The interface exists, but it is not up. The Driver has no permission to set it up, or
+someone else set it up or took it down.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the command in the message. To have the Driver do it after each reboot, see
+[Let the Driver set up the interface](#let-the-driver-set-up-the-interface).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
+<Problem.Cause>
+
+The Driver gave the interface the settings of the bus, and the adapter does not support
+one of them. CAN FD, the data bitrate, and listen-only mode give the same kind of
+message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the setting on the bus to one that the adapter supports, then start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> did not start: <reason>"}>
+<Problem.Cause>
+
+The adapter took the settings of the bus, but did not go on the bus. The Driver tries
+again until it does.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Unplug the adapter and plug it in again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -193,9 +505,23 @@ Change the bus in Synnax, or run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Another program runs <interface> at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or close the other program."}>
+<Problem.Cause>
+
+Another program opened the Kvaser interface first, and its settings do not match the
+bus. The data bitrate, CAN FD, and listen-only mode give the same kind of message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use the same settings in both, or close the other program.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item
   message={
-    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, then restart it with: ip link set <interface> type can restart"
+    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
   }
 >
 <Problem.Cause>
@@ -205,12 +531,13 @@ The CAN controller stopped after too many bus errors.
 </Problem.Cause>
 <Problem.Fix>
 
-Fix the wiring, termination, or bitrate. Then run the command in the message.
+Fix the wiring, termination, or bitrate. The Driver then restarts the controller. If the
+message says that the Driver cannot, run the command in the message.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the kernel of this host has no CAN support. Load it with: modprobe can_raw"}>
+<Problem.Item message={"The kernel of this host has no CAN support. Run `modprobe can_raw` as root."}>
 <Problem.Cause>
 
 The kernel has no CAN modules loaded.

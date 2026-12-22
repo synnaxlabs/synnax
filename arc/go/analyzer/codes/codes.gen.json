@@ -17,12 +17,6 @@
     "problem": "A string literal or a format placeholder is not valid.",
     "example": "func f() str {\n    return f\"value {}\"\n}"
   },
-  "E1003": {
-    "severity": "error",
-    "message": "subtraction requires whitespace on both sides of '-'",
-    "problem": "Only possible when the flag for channel names with dashes is on. Then `a-b` is a channel name, so a subtraction needs a space on each side of the `-`.",
-    "example": "func f(a f64, b f64) f64 {\n    return a -b\n}"
-  },
   "E1004": {
     "severity": "error",
     "message": "space before '('",
@@ -217,8 +211,8 @@
   },
   "E4007": {
     "severity": "error",
-    "message": "a module cannot have a top-level flow or inline",
-    "problem": "A module has a top-level flow or `inline`.",
+    "message": "a module cannot have a top-level flow",
+    "problem": "A module has a top-level flow.",
     "example": "sensor -> sensor_avg"
   },
   "E4008": {
@@ -296,7 +290,7 @@
   "E5008": {
     "severity": "error",
     "message": "a stage or sequence cannot have a name here",
-    "problem": "A stage or sequence that is written after `inline`, after `:=`, or in a flow has a name.",
+    "problem": "A stage or sequence that is written after `:=` or in a flow has a name.",
     "example": "sequence main() {\n    stage a {\n        sensor -> select() -> {\n            true: stage my_stage { 1 -> valve_cmd }\n        }\n    }\n    stage b {\n        1 -> valve_cmd\n    }\n}\n\nsensor > 1 => main()"
   },
   "E5009": {
@@ -353,17 +347,17 @@
     "problem": "A stage or sequence at the top level needs parentheses after its name, such as `sequence main()`. A stage or sequence inside another one, or one with no name, has no parentheses.",
     "example": "sequence main() {\n    stage hold(limit f64) {\n    }\n}"
   },
-  "E5018": {
-    "severity": "error",
-    "message": "missing inline",
-    "problem": "A stage or sequence that runs in place has no `inline` in front of it. This is an anonymous stage or sequence, or the name of one with no trigger.",
-    "example": "sensor > 1 => stage {\n    1 -> valve_cmd\n}"
-  },
   "E5019": {
     "severity": "error",
     "message": "partial start of a stage",
     "problem": "A line names a member inside a stage. Sequence steps can be reached at any depth, but a stage must start as a whole.",
     "example": "sequence main() {\n    stage hold {\n        sensor -> sensor_avg\n        stage watch {\n            1 -> valve_cmd\n        }\n    }\n}\n\nm := main()\nsensor > 10 => m.hold.watch"
+  },
+  "E5020": {
+    "severity": "error",
+    "message": "variable declared after other lines",
+    "problem": "A variable gets its value when its stage or sequence starts, not when the lines above it end. Declare it at the top, so the program reads in the order that it runs. In a sequence, `hf := hotfire()` is different. It is a step with a name, so write it where it runs.",
+    "example": "import time\n\nsequence main() {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main()"
   },
   "W2000": {
     "severity": "warning",
@@ -407,22 +401,16 @@
     "problem": "The code uses a name that has a replacement.",
     "example": "sensor -> avg() -> sensor_avg"
   },
-  "W4002": {
-    "severity": "warning",
-    "message": "a channel of the same name cannot be read",
-    "problem": "A bare name reads the channel of that name that is not in a folder. Another channel of the name is in a folder, and the code cannot read its path.",
-    "example": "pressure -> sensor_avg"
-  },
-  "W5000": {
-    "severity": "warning",
-    "message": "declare variables at the top of a stage or sequence",
-    "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
-    "example": "import time\n\nsequence main() {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main()"
-  },
   "W5001": {
     "severity": "warning",
     "message": "possible flow loop",
     "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
     "example": "stage fill() {\n    sensor -> sensor_avg\n}\n\nstage drain() {\n    sensor_avg -> sensor\n}"
+  },
+  "W5002": {
+    "severity": "warning",
+    "message": "stage ends at its first go to",
+    "problem": "A stage ends when a line such as `=> f` goes to a label, as it does at `next`. A line such as `=> f.pump` cannot run after that. To start a sequence and then go to one of its steps, write both lines at the top level, where lines stay active.",
+    "example": "sequence fill() {\n    stage open {\n        1 -> valve_cmd\n    }\n    stage pump {\n        0 -> valve_cmd\n    }\n}\n\nstage run(f sequence) {\n    sensor > 10 => f\n    sensor > 20 => f.pump\n}\n\nfill_a := fill()\nsensor > 5 => run(fill_a)"
   }
 }

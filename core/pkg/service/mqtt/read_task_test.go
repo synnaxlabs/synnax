@@ -67,11 +67,16 @@ func plainEntry(topic string, fields ...map[string]any) map[string]any {
 }
 
 // stampedEntry returns the config of a plain read entry that writes the "v" field of a
-// payload to data, stamped with its "ts" field in seconds.
-func stampedEntry(topic string, idx, data channel.Channel) map[string]any {
+// payload to data, stamped with its "ts" field in seconds, and then each of more.
+func stampedEntry(
+	topic string,
+	idx, data channel.Channel,
+	more ...map[string]any,
+) map[string]any {
 	time := field("time", idx, "/ts")
 	time["time_format"] = "unix_sec"
-	entry := plainEntry(topic, time, field("v", data, "/v"))
+	fields := append([]map[string]any{time, field("v", data, "/v")}, more...)
+	entry := plainEntry(topic, fields...)
 	entry["index"] = "time"
 	return entry
 }
@@ -144,7 +149,7 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 		if !ok {
 			key = uuid.New()
 		}
-		read["index"] = key
+		read["time"] = key
 	}
 	moved := maps.Clone(entry)
 	delete(moved, "fields")
@@ -275,7 +280,7 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
-		It("Should take the timestamp from the index field", func(ctx SpecContext) {
+		It("Should take the timestamp from the time field", func(ctx SpecContext) {
 			idx, data := createIndexed(ctx, telem.Float64T)
 			time := field("time", idx, "/ts")
 			time["time_format"] = "unix_ms"
@@ -397,6 +402,23 @@ var _ = Describe("Read task", func() {
 				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
 					Should(Equal(status.VariantWarning))
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
+			},
+		)
+
+		It("Should stream a channel with no index when data saving is disabled",
+			func(ctx SpecContext) {
+				bare := createBare(ctx)
+				cfg := readConfig(ctx, dev, plainEntry(
+					"plant/bare3", field("temperature", bare, ""),
+				))
+				cfg["data_saving_disabled"] = true
+				streamer := stream(ctx, channel.Keys{bare.Key()})
+				t := start(ctx, cfg)
+				broker.publish("plant/bare3", "5", false)
+				Expect(streamer.receive().Get(bare.Key()).Series).
+					To(HaveExactElements(MatchSeriesData(telem.NewSeriesV(5.0))))
+				Expect(stored(ctx, bare).Len()).To(BeZero())
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 	})
@@ -538,6 +560,118 @@ var _ = Describe("Read task", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Details.Running).To(BeTrue())
+			},
+		)
+
+		It("Should store a channel with no index beside a channel with an index",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				before := telem.Now()
+				t := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/bare1", field("v", data[0], "/v"), field("w", bare, "/w"),
+				)))
+				broker.publish("plant/bare1", `{"v":1.5,"w":2.5}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, bare)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, data[0])).
+					To(MatchSeriesData(telem.NewSeriesV(1.5)))
+				Expect(storedTimes(ctx, bare)).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should give a channel with no index the time field that writes an index",
+			func(ctx SpecContext) {
+				idx, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				t := start(ctx, readConfig(ctx, dev, stampedEntry(
+					"plant/bare6", idx, data[0], field("w", bare, "/w"),
+				)))
+				broker.publish("plant/bare6", `{"ts":10,"v":1,"w":1}`, false)
+				broker.publish("plant/bare6", `{"ts":10,"v":2,"w":2}`, false)
+				broker.publish("plant/bare6", `{"ts":"noon","v":3,"w":3}`, false)
+				broker.publish("plant/bare6", `{"ts":11,"v":4,"w":4}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 4)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantWarning))
+			},
+		)
+
+		It("Should keep the payload time of a channel with no index, and skip a "+
+			"retained message that its stored data holds",
+			func(ctx SpecContext) {
+				bare := createBare(ctx)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				time := field("time", stamp, "/ts")
+				time["time_format"] = "unix_sec"
+				entry := plainEntry("plant/bare2", time, field("v", bare, "/v"))
+				entry["index"] = "time"
+				t := newTask(
+					ctx, rackKey, mqtt.ReadTaskType, readConfig(ctx, dev, entry),
+				)
+				first := run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":10,"v":1}`, false)
+				broker.publish("plant/bare2", `{"ts":20,"v":2}`, true)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":30,"v":3}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(3))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2, 3)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 20 * telem.SecondTS, 30 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should skip a retained message that only a later channel of a group with "+
+			"no index holds",
+			func(ctx SpecContext) {
+				kept := createBare(ctx)
+				added := createBare(ctx)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				config := func(fields ...map[string]any) msgpack.EncodedJSON {
+					GinkgoHelper()
+					time := field("time", stamp, "/ts")
+					time["time_format"] = "unix_sec"
+					entry := plainEntry(
+						"plant/bare4", append([]map[string]any{time}, fields...)...,
+					)
+					entry["index"] = "time"
+					return readConfig(ctx, dev, entry)
+				}
+				first := run(ctx, newTask(
+					ctx, rackKey, mqtt.ReadTaskType, config(field("v", kept, "/v")),
+				))
+				broker.publish("plant/bare4", `{"ts":20,"v":1,"w":10}`, true)
+				Eventually(func() int64 { return stored(ctx, kept).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				t := start(
+					ctx, config(field("w", added, "/w"), field("v", kept, "/v")),
+				)
+				broker.publish("plant/bare4", `{"ts":30,"v":2,"w":20}`, false)
+				Eventually(func() int64 { return stored(ctx, added).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, kept)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2)))
+				Expect(stored(ctx, added)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 
@@ -947,7 +1081,7 @@ var _ = Describe("Read task", func() {
 						)
 				},
 			),
-			Entry("an index field that does not exist",
+			Entry("a time field that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], "/v"))
@@ -956,43 +1090,7 @@ var _ = Describe("Read task", func() {
 						"does not exist in message plant/x"
 				},
 			),
-			Entry("an index field that is disabled",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Float64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					time["disabled"] = true
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time has no binding"
-				},
-			),
-			Entry("an index field on a channel that is not an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, stamps := createIndexed(ctx, telem.TimestampT)
-					time := field("time", stamps[0], "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time)
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time must write to an index channel"
-				},
-			),
-			Entry("an index channel field on a topic with arrival timing",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Int64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field time cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
-					)
-				},
-			),
-			Entry("a second index channel field",
+			Entry("two fields on one index channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					idx, data := createIndexed(ctx, telem.Int64T)
 					time := field("time", idx, "/ts")
@@ -1004,9 +1102,9 @@ var _ = Describe("Read task", func() {
 					)
 					entry["index"] = "time"
 					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field again cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
+						"channel %d is also written by "+
+							"entries.0.messages.0.bindings.0.channel",
+						idx.Key(),
 					)
 				},
 			),

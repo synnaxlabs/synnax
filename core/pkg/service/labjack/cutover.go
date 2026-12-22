@@ -13,18 +13,29 @@ import (
 	"context"
 	"encoding/json/v2"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
+	tasklegacy "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	configlegacy "github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -54,8 +65,14 @@ func (s *Service) legacyMigration(
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
+			paired, err := pairedPorts(ctx, tx)
+			if err != nil {
+				return err
+			}
 			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, statuses, channels, d); err != nil {
+				if err := s.move(
+					ctx, tx, ins, statuses, channels, d, paired[legacy.TypedKey(d.Key)],
+				); err != nil {
 					return err
 				}
 				if err := devices.Delete(ctx, tx, d.Key); err != nil {
@@ -86,10 +103,8 @@ type legacyPair struct {
 // legacyProperties is a frozen copy of the properties of a LabJack device in the legacy
 // device table, as the Console of a 0.59 to 0.62 Core writes them.
 type legacyProperties struct {
-	Identifier      string      `json:"identifier"`
-	ReadIndex       channel.Key `json:"readIndex"`
-	WriteStateIndex channel.Key `json:"writeStateIndex"`
-	AI              struct {
+	Identifier string `json:"identifier"`
+	AI         struct {
 		Channels map[string]channel.Key `json:"channels"`
 	} `json:"AI"`
 	AO struct {
@@ -140,6 +155,7 @@ func (s *Service) move(
 	statuses *status.Service,
 	channels *channel.Service,
 	d legacy.Device,
+	paired map[channel.Key]set.Set[string],
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
@@ -155,6 +171,15 @@ func (s *Service) move(
 			zap.String("key", d.Key),
 			zap.String("name", d.Name),
 			zap.Strings("ports", shared),
+		)
+	}
+	for _, pc := range dropRepeats(&next, paired) {
+		ins.L.Warn(
+			"dropped a LabJack port that repeats the channel of another port",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.String("port", pc.Port),
+			zap.Uint32("channel", uint32(pc.Channel)),
 		)
 	}
 	var found []device.Device
@@ -268,13 +293,11 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 		)
 	}
 	next := device.Device{
-		Rack:            d.Rack,
-		Name:            d.Name,
-		Serial:          uint32(serial),
-		Connection:      connection(d.Location),
-		Model:           model,
-		ReadIndex:       optional(p.ReadIndex),
-		WriteStateIndex: optional(p.WriteStateIndex),
+		Rack:       d.Rack,
+		Name:       d.Name,
+		Serial:     uint32(serial),
+		Connection: connection(d.Location),
+		Model:      model,
 	}
 	if legacyIdentifier.MatchString(p.Identifier) {
 		next.Identifier = p.Identifier
@@ -367,27 +390,12 @@ func dropInputs[P ~string](
 	return shared
 }
 
-// dropMissing clears each index of d whose channel does not exist and removes each
-// output whose command channel does not exist. DropDangling cannot remove these. It
-// reports whether it removed one.
+// dropMissing removes each output of d whose command channel does not exist.
+// DropDangling cannot remove these. It reports whether it removed one.
 func dropMissing(
 	d *device.Device,
 	exists func(channel.Key) (bool, error),
 ) (bool, error) {
-	dropped := false
-	for _, index := range []**channel.Key{&d.ReadIndex, &d.WriteStateIndex} {
-		if *index == nil {
-			continue
-		}
-		ok, err := exists(**index)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			*index = nil
-			dropped = true
-		}
-	}
 	var results [2]bool
 	var err error
 	switch p := d.Ports.Variant.(type) {
@@ -410,7 +418,7 @@ func dropMissing(
 	if err != nil {
 		return false, err
 	}
-	return dropped || results[0] || results[1], nil
+	return results[0] || results[1], nil
 }
 
 func dropCommands[P comparable](
@@ -429,4 +437,175 @@ func dropCommands[P comparable](
 		}
 	}
 	return dropped, nil
+}
+
+// dropRepeats keeps one port of each channel that several ports of d write into, which
+// the 0.62 Python client stores when a script moves a channel to another port. The port
+// that a task pairs with the channel wins, then the first in port order. It returns the
+// ports it removed the channel from.
+func dropRepeats(
+	d *device.Device,
+	paired map[channel.Key]set.Set[string],
+) []device.PortChannel {
+	holders := make(map[channel.Key][]device.PortChannel)
+	var order []channel.Key
+	for _, pc := range device.PortChannels(d.Ports.Variant) {
+		if pc.Channel == 0 {
+			continue
+		}
+		if _, ok := holders[pc.Channel]; !ok {
+			order = append(order, pc.Channel)
+		}
+		holders[pc.Channel] = append(holders[pc.Channel], pc)
+	}
+	var dropped []device.PortChannel
+	for _, ch := range order {
+		ports := holders[ch]
+		if len(ports) < 2 {
+			continue
+		}
+		slices.SortStableFunc(ports, func(a, b device.PortChannel) int {
+			return device.ComparePorts(a.Port, b.Port)
+		})
+		keep := 0
+		if i := slices.IndexFunc(ports, func(pc device.PortChannel) bool {
+			return paired[ch].Contains(pc.Port)
+		}); i >= 0 {
+			keep = i
+		}
+		for i, pc := range ports {
+			if i != keep {
+				pc.Drop()
+				dropped = append(dropped, pc)
+			}
+		}
+	}
+	return dropped
+}
+
+// portPairs holds, by device, the ports that tasks pair with each channel.
+type portPairs map[device.Key]map[channel.Key]set.Set[string]
+
+func (p portPairs) add(dev *device.Key, ch channel.Key, port string) {
+	if dev == nil || ch == 0 {
+		return
+	}
+	if p[*dev] == nil {
+		p[*dev] = make(map[channel.Key]set.Set[string])
+	}
+	if p[*dev][ch] == nil {
+		p[*dev][ch] = make(set.Set[string])
+	}
+	p[*dev][ch].Add(port)
+}
+
+func (p portPairs) addRead(c ReadConfig) {
+	for _, ch := range c.Channels {
+		b := ch.Base()
+		p.add(c.Device, b.Channel, b.Port)
+	}
+}
+
+func (p portPairs) addWrite(c WriteConfig) {
+	for _, ch := range c.Channels {
+		b := ch.Base()
+		p.add(c.Device, b.StateChannel, b.Port)
+	}
+}
+
+// pairedPorts returns, by device, the ports that the LabJack read and write tasks that
+// are not snapshots pair with each channel. Before the task migrations move the configs
+// into their tables, it decodes each inline config as its table decodes a legacy
+// config, and skips one that does not decode.
+func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
+	tasks, err := taskversions.Unmigrated(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(portPairs)
+	snapshots := make(set.Set[uuid.UUID])
+	for _, t := range tasks {
+		if t.Snapshot {
+			snapshots.Add(t.Key)
+			continue
+		}
+		switch t.Type {
+		case "labjack_read":
+			if c, ok := decodeLegacy(
+				ctx, tasklegacy.Read, versions.ReadConfigLadder, t.Config,
+			); ok {
+				out.addRead(c)
+			}
+		case "labjack_write":
+			if c, ok := decodeLegacy(
+				ctx, tasklegacy.Write, versions.WriteConfigLadder, t.Config,
+			); ok {
+				out.addWrite(c)
+			}
+		}
+	}
+	reads, err := storedConfigs[v3.ReadConfig](
+		ctx, tx, snapshots, v4.MigrateReadConfig,
+	)
+	if err != nil {
+		return nil, err
+	}
+	writes, err := storedConfigs[v3.WriteConfig](
+		ctx, tx, snapshots, v4.MigrateWriteConfig,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range reads {
+		out.addRead(c)
+	}
+	for _, c := range writes {
+		out.addWrite(c)
+	}
+	return out, nil
+}
+
+// storedConfigs returns the task configs in the table of O whose tasks are not
+// snapshots, lifted to the current shape. The cutover runs before the config
+// migrations, so the table still holds the shape of the last stable release.
+func storedConfigs[O any, E interface {
+	*O
+	gorp.Entry[uuid.UUID]
+}, C any](
+	ctx context.Context,
+	tx gorp.Tx,
+	snapshots set.Set[uuid.UUID],
+	lift func(context.Context, O) (C, error),
+) ([]C, error) {
+	var stored []O
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, E]().
+		Where(gorp.Match(func(_ gorp.Context, c E) (bool, error) {
+			return !snapshots.Contains(c.GorpKey()), nil
+		})), &stored).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	configs := make([]C, 0, len(stored))
+	for _, o := range stored {
+		c, err := lift(ctx, o)
+		if err != nil {
+			return nil, err
+		}
+		configs = append(configs, c)
+	}
+	return configs, nil
+}
+
+func decodeLegacy[E any](
+	ctx context.Context,
+	rewrite configlegacy.Rewrite,
+	ladder imex.Ladder[E],
+	data msgpack.EncodedJSON,
+) (E, bool) {
+	if rewrite.Validate != nil && rewrite.Validate(data) != nil {
+		var zero E
+		return zero, false
+	}
+	e, err := ladder.Decode(ctx, ladder.First, rewrite.Apply(data))
+	return e, err == nil
 }
