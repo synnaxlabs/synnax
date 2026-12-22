@@ -293,9 +293,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			if u.speed == 0 {
 				u.speed = 1
 			}
-			// A calculation starts after the ack of its first stream, and gives no live
-			// output for a sample from before its start.
-			began := time.Now().Add(500 * time.Millisecond)
+			began := time.Now()
 			go func() {
 				defer GinkgoRecover()
 				for _, f := range frames {
