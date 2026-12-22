@@ -53,6 +53,10 @@ func (e Effect) IsValid() bool {
 type Note string
 
 const (
+	// NoteBareRebind is a name without its folder, bare or in quotes, of a channel in a
+	// folder that the change deletes or renames, which can bind another channel at the
+	// next compile.
+	NoteBareRebind Note = "bare_rebind"
 	// NoteFormatSplit is a site in a raw format string that cannot hold the new text,
 	// so the plan does not edit it.
 	NoteFormatSplit Note = "format_split"
@@ -64,7 +68,7 @@ const (
 // values.
 func (n Note) IsValid() bool {
 	switch n {
-	case NoteFormatSplit, NoteUnparsed:
+	case NoteBareRebind, NoteFormatSplit, NoteUnparsed:
 		return true
 	default:
 		return false

@@ -800,7 +800,7 @@ func main() {
 		)
 
 		It(
-			"Should leave a name that a local takes after the rename",
+			"Should quote a name that a local takes after the rename",
 			func(ctx SpecContext) {
 				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -810,10 +810,24 @@ func main() {
 				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
 					{
 						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: "'x'",
+					},
+					{
+						Range: protocol.Range{
 							Start: protocol.Position{Line: 2, Character: 15},
 							End:   protocol.Position{Line: 2, Character: 20},
 						},
 						NewText: "x",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: "'x'",
 					},
 					{
 						Range: protocol.Range{
@@ -828,14 +842,44 @@ func main() {
 		)
 
 		DescribeTable(
-			"Should rename the channel when no name in the document can take the new "+
-				"name",
+			"Should write each name in quotes when the new name needs them",
 			func(ctx SpecContext, name string) {
-				Expect(server.Rename(ctx, &protocol.RenameParams{
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 					Position:     protocol.Position{Line: 1, Character: 14},
 					NewName:      name,
-				})).To(Equal(&protocol.WorkspaceEdit{}))
+				}))
+				bare, path := "'"+name+"'", "'stand."+name+"'"
+				Expect(result.Changes[docURI]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: bare,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 9},
+							End:   protocol.Position{Line: 2, Character: 20},
+						},
+						NewText: path,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: bare,
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 20},
+							End:   protocol.Position{Line: 3, Character: 31},
+						},
+						NewText: path,
+					},
+				}))
 				Expect(renamed).To(Equal([]int{7}))
 			},
 			Entry("a name with a space", "pt 02"),
