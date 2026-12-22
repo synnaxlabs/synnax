@@ -2923,9 +2923,11 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(
 						valuesOf(fr),
 					).To(ContainElements(float32(-906.25), float32(893.75)))
-					// Two series can stand for one group, whose stamps they share.
-					Expect(boundsOf(fr.TimeOf(outer.Key()))).
-						To(ContainElements(boundsOf(fr.Get(outer.Key()))))
+					// Each series has its stamps, also where the group of another holds
+					// its numbers.
+					clock := channel.Key(fr.Get(outer.Key()).Series[0].Clock)
+					Expect(boundsOf(fr.Get(clock))).
+						To(Equal(boundsOf(fr.Get(outer.Key()))))
 				}
 			},
 		)
