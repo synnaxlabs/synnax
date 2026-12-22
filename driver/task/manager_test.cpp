@@ -948,8 +948,7 @@ TEST_F(TaskManagerTest, DeployOnStart) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(task.key));
     ASSERT_FALSE(task.config_hash.empty());
@@ -1184,10 +1183,14 @@ TEST_F(TaskManagerTest, BootLeavesAnAutoStartTaskOnItsOwnStatus) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
     start_manager(std::make_unique<AutoStartTaskFactory>());
-    const auto got = statuses_until_command(task);
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
+    // Read before the command, whose answer can replace a status that still waits.
+    std::vector<synnax::task::Status> got;
+    WAIT_FOR_TASK_STATUS(streamer, task, [&](const synnax::task::Status &s) {
+        got.push_back(s);
         return s.message == "Started task" && s.description != "stored";
-    }));
+    });
+    const auto after = statuses_until_command(task);
+    got.insert(got.end(), after.begin(), after.end());
     for (const auto &s: got)
         EXPECT_NE(s.message, "Task stopped");
 }
@@ -2599,7 +2602,7 @@ TEST_F(TaskManagerTest, Command) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     send_cmd(
@@ -2709,7 +2712,7 @@ TEST_F(TaskManagerTest, StopOnShutdown) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     manager->stop();
     thread.join();
@@ -2735,7 +2738,7 @@ TEST_F(TaskManagerTest, ParallelConfig) {
     ASSERT_NO_FATAL_FAILURE(create_task(echo, rack, "e"));
     send_start(client, echo, unique_key("start-e"));
     auto s = WAIT_FOR_TASK_STATUS(streamer, echo, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(echo.key));
 
@@ -2757,7 +2760,7 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 }
 
@@ -2951,7 +2954,7 @@ TEST_F(TaskManagerTest, RapidReconfigure) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-0"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     for (int i = 0; i < 5; i++) {
@@ -3803,15 +3806,17 @@ TEST_F(TaskManagerTest, StopRunsAfterAQueuedBootDeploy) {
     );
     EXPECT_EQ(start.message, "Stopped task");
     f->released = true;
-    std::vector<synnax::task::Status> got;
-    WAIT_FOR_TASK_STATUS(streamer, queued, [&](const synnax::task::Status &s) {
-        got.push_back(s);
-        return s.details.cmd == unique_key("queued-stop");
-    });
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
-        return s.message == "Started task";
-    }));
-    EXPECT_NE(got.back().description, "The stop cancelled the start.");
+    const auto stop = WAIT_FOR_TASK_STATUS(
+        streamer,
+        queued,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == unique_key("queued-stop");
+        }
+    );
+    // The instance that the deploy built answers the stop.
+    EXPECT_EQ(f->configures.load(), 2);
+    EXPECT_EQ(stop.details.config_hash, queued.config_hash);
+    EXPECT_NE(stop.description, "The stop cancelled the start.");
 }
 
 /// @brief it should cancel the start that a worker runs and answer a second start of
@@ -5166,8 +5171,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
@@ -5236,8 +5240,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
