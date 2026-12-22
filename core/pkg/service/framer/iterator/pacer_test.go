@@ -2717,8 +2717,7 @@ var _ = Describe("Pacer", Ordered, func() {
 							to, _ := slices.BinarySearch(numbers, end)
 							if i == len(values)-1 && k == len(at)-2 {
 								// The last points take no alignment past the last
-								// sample,
-								// and can leave some before it.
+								// sample, and can leave some before it.
 								to = len(numbers)
 							}
 							if ch.Key() == second.Key() && i == 0 && k == 0 {
@@ -2743,6 +2742,86 @@ var _ = Describe("Pacer", Ordered, func() {
 				"times_stored_late", false, every(250.5, 1)),
 			Entry("when the second is behind on a stored clock",
 				"times_stored_behind", false, every(1, 0.25)),
+		)
+
+		It(
+			"Should keep the smallest and the largest value of a repeated number at the "+
+				"end of a read",
+			func(ctx SpecContext) {
+				at := []float64{
+					1,
+					1.25,
+					1.5,
+					1.75,
+					2,
+					2.25,
+					2.5,
+					2.75,
+					3,
+					3.25,
+					3.5,
+					3.75,
+				}
+				input, index := create(ctx, "last_a", at, func(s float64) float32 {
+					switch s {
+					case 3.25:
+						return 900
+					case 3.5:
+						return -900
+					}
+					return float32(s)
+				})
+				// A store of an older release can hold a stamp more than once.
+				overwrite(
+					disk,
+					index,
+					stampsAt(at...),
+					stampsAt(1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3, 3, 3),
+				)
+				create(ctx, "last_b", []float64{1}, tens)
+				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "last_inner",
+					Expression: "return last_a + last_b",
+					Primary:    new(input.Key()),
+				}))
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "last_outer",
+					Expression: "return last_inner - last_a",
+				}))
+				valuesOf := func(fr framer.Frame) (out []float32) {
+					for _, s := range fr.Get(outer.Key()).Series {
+						out = append(out, s.Unmarshal[float32]()...)
+					}
+					return out
+				}
+				// The inner calculation gives an output for each repeat of the stamp,
+				// and
+				// the outer one reads each beside the last repeat.
+				full := readAll(ctx, 0, telem.Reduction{}, outer)
+				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
+				Expect(
+					values[len(values)-4:],
+				).To(Equal([]float32{9.25, 906.25, -893.75, 10}))
+				last := numbers[len(numbers)-1]
+				Expect(numbers[len(numbers)-4:]).
+					To(Equal([]telem.Alignment{last, last, last, last}))
+				for _, chunk := range []int64{0, 3} {
+					fr := readAll(
+						ctx,
+						chunk,
+						telem.Reduction{Variant: telem.LimitReduction{
+							Aggregation: telem.AggregationMinMax,
+							PointLimit:  4,
+						}},
+						outer,
+					)
+					Expect(
+						valuesOf(fr),
+					).To(ContainElements(float32(906.25), float32(-893.75)))
+					Expect(fr.TimeOf(outer.Key()).Series).
+						To(HaveLen(len(fr.Get(outer.Key()).Series)))
+				}
+			},
 		)
 	})
 })

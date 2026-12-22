@@ -743,9 +743,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// dataA is the primary input, and a live join drops a primary stamp
-				// with no dataB sample. wB waits for its write, so dataB is stored
-				// before the frame of dataA.
+				// wB waits for its write, so the frame of dataB arrives first.
 				Expect(wB.Write(clocked(frame.NewMulti(
 					keysB,
 					[]telem.Series{
@@ -764,9 +762,13 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.Get(calculation.Key()).Series[0]).To(
-					MatchSeriesDataV[float32](11, 22, 33),
-				)
+				// The number of each output counts the samples of both inputs, so
+				// each output has a series of its own.
+				var values []float32
+				for _, s := range res.Frame.Get(calculation.Key()).Series {
+					values = append(values, s.Unmarshal[float32]()...)
+				}
+				Expect(values).To(Equal([]float32{11, 22, 33}))
 
 				inlet.Close()
 				Eventually(outlet.Outlet()).Should(BeClosed())
