@@ -338,7 +338,10 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         else if (k < in.stamps.size()) {
             if (in.stamps[k] - last <= STOP) a.running.push_back(r);
         } else if (
-            std::ranges::none_of(this->inputs, &In::over) &&
+            std::ranges::none_of(
+                this->inputs,
+                [](const In &other) { return other.over(other.first); }
+            ) &&
             a.now() < a.inputs[i].stops_at()
         )
             a.unknown.push_back(r);
