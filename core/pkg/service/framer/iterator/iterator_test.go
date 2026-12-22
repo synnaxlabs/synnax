@@ -3097,8 +3097,15 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
 				Get(sensorCh.Key())
 			var values []float32
-			for _, s := range v.Series {
-				Expect(s.Multiple()).To(Equal(sensor.Series[0].Multiple()))
+			for i, s := range v.Series {
+				// A stamp with a sample of both inputs steps the number by 2, so the 96
+				// outputs take 115 numbers. The last group holds 15 of them in 2
+				// points.
+				want := sensor.Series[0].Multiple()
+				if i == len(v.Series)-1 {
+					want = 7
+				}
+				Expect(s.Multiple()).To(Equal(want))
 				values = append(values, s.Unmarshal[float32]()...)
 			}
 			// The calculation gives no output before the first slow sample at 5 s.
