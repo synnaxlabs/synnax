@@ -152,8 +152,7 @@ type sourceRead struct {
 // channels with no index channel make one more group for each selection of multiplexor
 // values, since a payload holds only the fields that its values select. The time field
 // of a read that writes no index channel times each other group. Each field on a
-// virtual
-// channel with no index channel is a group of its own, with no time.
+// virtual channel with no index channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,

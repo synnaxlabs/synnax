@@ -621,8 +621,7 @@ func selectionOf(f icd.BinaryField) selection {
 }
 
 // selectionIn returns the selection of the field key of p. It is zero for a payload
-// that
-// is not binary, which has no multiplexors.
+// that is not binary, which has no multiplexors.
 func selectionIn(p icd.Payload, key icd.FieldKey) selection {
 	b, ok := p.Variant.(icd.BinaryPayload)
 	if !ok {
