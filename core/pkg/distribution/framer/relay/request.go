@@ -43,8 +43,9 @@ type Response struct {
 	// the Core.
 	Repeats channel.Keys `json:"-"`
 	// Aligned marks a frame of a calculation session. A streamer keeps each stamp of
-	// the clocks that its kept series name, also a stamp that it already got. It never
-	// leaves the Core.
+	// the clocks that its kept series name, also a stamp that it already got, and
+	// passes the mark on, so a layer that joins responses can keep these frames apart.
+	// It never leaves the Core.
 	Aligned bool `json:"-"`
 	// KeepAlive marks an empty response emitted on the wire so the client can detect a
 	// silently dead connection. The relay never sets it; the API layer's response
