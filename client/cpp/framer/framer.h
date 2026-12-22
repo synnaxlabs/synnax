@@ -511,7 +511,7 @@ enum WriterMode : uint8_t {
 };
 
 /// @brief what the Core did with late samples. A newer Core can send other values. The
-/// samples with the last three are commands, which the Core streams and does not store.
+/// Core streams the samples with one of the last three and does not store them.
 enum class LateOutcome : std::int32_t {
     /// @brief the samples are neither stored nor streamed, since their time does not
     /// fit.

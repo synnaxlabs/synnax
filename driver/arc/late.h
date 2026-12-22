@@ -102,11 +102,11 @@ class Counter {
                newest.last.iso8601() + ". ";
     }
 
-    /// @brief describes commands that the Core sent on and did not store because of
+    /// @brief describes samples that the Core sent live and did not store because of
     /// cause.
     [[nodiscard]] std::string
     describe_not_stored(const Counts &not_stored, const std::string &cause) const {
-        return "The Core sent these commands on, but did not store them: " +
+        return "The Core sent these samples live, but they are not in the history: " +
                this->describe(not_stored) + ". " + cause + " ";
     }
 
@@ -132,9 +132,9 @@ class Counter {
             case Outcome::NotCommand:
                 return this->describe_not_stored(
                     late,
-                    "The Core does not know this channel as a command. To store late "
-                    "samples, command it from a schematic or a hardware write task, "
-                    "then restart the automation."
+                    "The Core does not know this channel as a command, so it did not "
+                    "change the time. To store late samples, command it from a "
+                    "schematic or a hardware write task, then restart the automation."
                 );
         }
         return "";
@@ -142,7 +142,7 @@ class Counter {
 
     [[nodiscard]] std::string title(const Outcome outcome) const {
         if (outcome == Outcome::LeftOut) return "Core left out samples";
-        if (outcome != Outcome::Old) return "Commands not in the record";
+        if (outcome != Outcome::Old) return "Samples not in the history";
         return this->data_saving ? "Old commands stored, not sent on"
                                  : "Old commands not sent on";
     }

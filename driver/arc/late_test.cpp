@@ -172,9 +172,9 @@ TEST(ArcLateSamples, HoldsBothOutcomesInOneWarning) {
     }
 }
 
-/// @brief it should say why commands that acted are not in the record, once for each
-/// cause.
-TEST(ArcLateSamples, SaysWhyCommandsAreNotInTheRecord) {
+/// @brief it should say why samples that were sent are not in the history, once for
+/// each cause.
+TEST(ArcLateSamples, SaysWhySamplesAreNotInTheHistory) {
     using synnax::framer::LateOutcome;
     common::Warning warning;
     late::Counter counter(
@@ -185,12 +185,12 @@ TEST(ArcLateSamples, SaysWhyCommandsAreNotInTheRecord) {
     EXPECT_TRUE(counter.add(
         {.clock = 9, .keys = {1}, .samples = 2, .outcome = LateOutcome::DataOnClock}
     ));
-    EXPECT_EQ(warning.message, "Commands not in the record");
+    EXPECT_EQ(warning.message, "Samples not in the history");
     EXPECT_EQ(
         warning.description,
-        "The Core sent these commands on, but did not store them: valve (2). Their "
-        "index also times data, and Synnax never changes the time of data. Give each "
-        "command channel an index of its own. The automation still runs."
+        "The Core sent these samples live, but they are not in the history: valve (2). "
+        "Their index also times data, and Synnax never changes the time of data. Give "
+        "each command channel an index of its own. The automation still runs."
     );
     counter.add(
         {.clock = 8,
@@ -202,23 +202,23 @@ TEST(ArcLateSamples, SaysWhyCommandsAreNotInTheRecord) {
     counter.add(
         {.clock = 7, .keys = {3}, .samples = 5, .outcome = LateOutcome::NotCommand}
     );
-    EXPECT_EQ(warning.message, "Commands not in the record");
+    EXPECT_EQ(warning.message, "Samples not in the history");
     EXPECT_TRUE(warning.description.contains(
-        "The Core sent these commands on, but did not store them: pump (1). A sample "
-        "from the future (1970-01-01T00:00:04Z) is stored on the channel already. "
-        "Check the clocks of the Driver and its devices. "
+        "The Core sent these samples live, but they are not in the history: pump (1). A "
+        "sample from the future (1970-01-01T00:00:04Z) is stored on the channel "
+        "already. Check the clocks of the Driver and its devices. "
     )) << warning.description;
     EXPECT_TRUE(warning.description.ends_with(
-        "The Core sent these commands on, but did not store them: heater (5). The Core "
-        "does not know this channel as a command. To store late samples, command it "
-        "from a schematic or a hardware write task, then restart the automation. The "
-        "automation still runs."
+        "The Core sent these samples live, but they are not in the history: heater (5). "
+        "The Core does not know this channel as a command, so it did not change the "
+        "time. To store late samples, command it from a schematic or a hardware write "
+        "task, then restart the automation. The automation still runs."
     )) << warning.description;
 }
 
-/// @brief it should put commands that did not act before commands that only the record
+/// @brief it should put samples that nobody got before samples that only the history
 /// misses.
-TEST(ArcLateSamples, PutsCommandsThatActedLast) {
+TEST(ArcLateSamples, PutsSamplesThatWereSentLast) {
     using synnax::framer::LateOutcome;
     common::Warning warning;
     late::Counter counter(true, {{1, "valve"}, {2, "pump"}}, [&warning](const auto &w) {
@@ -232,6 +232,6 @@ TEST(ArcLateSamples, PutsCommandsThatActedLast) {
     EXPECT_TRUE(
         warning.description.starts_with("The Core left out samples of these channels")
     ) << warning.description;
-    EXPECT_TRUE(warning.description.contains("did not store them: valve (1). "));
+    EXPECT_TRUE(warning.description.contains("not in the history: valve (1). "));
 }
 }
