@@ -1222,6 +1222,18 @@ var _ = Describe("Channel", func() {
 			d.Alignment = a
 			channelState.Ingest(clocked(digests, telem.UnaryFrame(dataKey, d)))
 		}
+		// writeIndex writes an index series of several samples, as a read delivers
+		// an index whose data channels start partway through it.
+		writeIndex := func(
+			idxKey uint32,
+			a telem.Alignment,
+			stamps ...telem.TimeStamp,
+		) {
+			t := telem.NewSeriesV(stamps...)
+			t.Alignment = a
+			channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
+		}
+
 		firesOn := func(ctx SpecContext, src rnode.Node) bool {
 			f := false
 			src.Next(
@@ -1584,17 +1596,6 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Partial index series", func() {
-			// writeIndex writes an index series of several samples, as a read delivers
-			// an index whose data channels start partway through it.
-			writeIndex := func(
-				idxKey uint32,
-				a telem.Alignment,
-				stamps ...telem.TimeStamp,
-			) {
-				t := telem.NewSeriesV(stamps...)
-				t.Alignment = a
-				channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
-			}
 			writeDataSeries := func(
 				dataKey uint32,
 				a telem.Alignment,
@@ -1849,6 +1850,30 @@ var _ = Describe("Channel", func() {
 					channelState.ClearReads()
 					writeIndexNoise(31, 3, st(3, 1))
 					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire once on each stamp of a clock when a repeat brings new ones",
+				func(ctx SpecContext) {
+					src := newSource("s0", 31)
+					writeIndex(31, st(3, 0), 100, 101)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					channelState.ClearReads()
+					// The writer of other data repeats 101 and brings 102 and 103.
+					writeIndex(31, st(3, 1), 101, 102, 103)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					out := *progState.Node("s0").OutputTime(0)
+					Expect(out).To(MatchSeriesDataV[telem.TimeStamp](102, 103))
+					Expect(out.Alignment).To(Equal(st(3, 2)))
+					channelState.ClearReads()
+					// The clock brings 102 and 103 itself, and then a new stamp.
+					writeIndex(31, st(3, 2), 102, 103)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeIndexNoise(31, 104, st(3, 4))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(104)))
 				},
 			)
 

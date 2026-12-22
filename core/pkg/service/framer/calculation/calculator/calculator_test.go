@@ -141,6 +141,24 @@ var _ = Describe("Calculator", Ordered, func() {
 		)), out
 	}
 
+	Describe("Module", func() {
+		It("Should return the compiled calculation that the calculator runs", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			c, out := open(ctx, nil, &bases, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + bases[0].Name + " * 2",
+			})
+			Expect(c.Module().Channel).To(Equal(out))
+			Expect(c.Module().Calculation).
+				To(Equal(MustSucceed(creator.CalculationOf(ctx, out.Key()))))
+		})
+	})
+
 	Describe("Close", func() {
 		It("Should release the guest on the ctx of the close after the ctx of the "+
 			"open ends", func(ctx SpecContext) {
