@@ -371,6 +371,10 @@ std::uint64_t State::most_added() const {
     return this->channel->most_added();
 }
 
+void State::select_series(const std::uint64_t i) {
+    this->channel->select_series(i);
+}
+
 void State::reset() {
     (*this->channel).reset();
     this->strings->clear();

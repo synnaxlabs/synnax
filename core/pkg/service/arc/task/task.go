@@ -1119,6 +1119,7 @@ type dataRuntime struct {
 	warnTruncated func(context.Context, channels.Truncation)
 }
 
+// next runs the cycles of one input frame, up to the one that asks for an exit.
 func (d *dataRuntime) next(
 	ctx context.Context,
 	res framer.StreamerResponse,
@@ -1128,9 +1129,36 @@ func (d *dataRuntime) next(
 	for _, tr := range d.state.channel.TakeTruncations() {
 		d.warnTruncated(ctx, tr)
 	}
+	elapsed, cycles := d.elapsed(), d.cycles()
+	for i := range cycles {
+		if cycles > 1 {
+			d.state.channel.SelectSeries(i)
+		}
+		if err := d.cycle(ctx, elapsed, reason); err != nil {
+			return err
+		}
+		if _, ok := d.state.exit.Requested(); ok {
+			break
+		}
+	}
+	d.state.channel.ClearReads()
+	return nil
+}
+
+// cycles returns the number of cycles that the last input frame gets: one for each
+// series of the channel that it brings the most series of. A frame that gets only one
+// cycle gives the function bodies the newest series of each channel.
+func (d *dataRuntime) cycles() uint64 { return max(1, d.state.channel.MostAdded()) }
+
+// cycle runs the program once and sends what it wrote.
+func (d *dataRuntime) cycle(
+	ctx context.Context,
+	elapsed telem.TimeSpan,
+	reason node.RunReason,
+) error {
 	cycle := node.Cycle{
 		Now:     d.clock.Now(),
-		Elapsed: d.elapsed(),
+		Elapsed: elapsed,
 		Reason:  reason,
 	}
 	d.timeMod.SetNow(cycle.Now)
@@ -1142,7 +1170,6 @@ func (d *dataRuntime) next(
 	if err := d.budget.Err(); err != nil {
 		return err
 	}
-	d.state.channel.ClearReads()
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {
 			return err

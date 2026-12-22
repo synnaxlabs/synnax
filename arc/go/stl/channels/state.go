@@ -205,6 +205,9 @@ type ProgramState struct {
 	writeErr error
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
+	// selected is the number, among the series added since the last ClearReads, of the
+	// one that a read gives, or newestSeries.
+	selected uint64
 	// mostAdded is the most series ingested for one channel that the program names
 	// since the last ClearReads.
 	mostAdded uint64
@@ -214,6 +217,7 @@ type ProgramState struct {
 // program's outputs. A write to a channel in no group goes out with no time.
 func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	ps := &ProgramState{
+		selected:  newestSeries,
 		reads:     make(map[uint32]*buffer),
 		writes:    make(map[uint32]telem.Series),
 		unstamped: make(map[uint32]telem.Series),
@@ -304,6 +308,25 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 // so after that many cycles each source has given all of them.
 func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 
+// newestSeries selects the newest series of each channel.
+const newestSeries = math.MaxUint64
+
+// SelectSeries makes ReadValue and ReadStamp give series number i, from 0, of those
+// that Ingest added to a channel since the last ClearReads, or the newest series of a
+// channel that got fewer. Call it before each cycle of a step that has several, so that
+// a function body reads the series that the sources give in that cycle. ClearReads
+// selects the newest series again.
+func (ps *ProgramState) SelectSeries(i uint64) { ps.selected = i }
+
+// at returns the index in b of the series that a read gives, or -1 when b has none.
+func (ps *ProgramState) at(b *buffer) int {
+	i := len(b.Series) - 1
+	if ps.selected < b.added {
+		i -= int(b.added - 1 - ps.selected)
+	}
+	return i
+}
+
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
 // for the arrival stamps that ReadStamp makes. Call it before each call of a function
 // body.
@@ -320,7 +343,7 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 	if b == nil || len(b.Series) == 0 {
 		return 0
 	}
-	i := len(b.Series) - 1
+	i := ps.at(b)
 	ser := b.Series[i]
 	if ser.Len() == 0 {
 		return 0
@@ -330,7 +353,7 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 		ok    = true
 	)
 	if ser.Clock == 0 {
-		if b.arrivedTo == b.ingested {
+		if b.first()+uint64(i)+1 == b.arrivedTo {
 			return b.arrived
 		}
 		if ps.reserve == nil {
@@ -454,7 +477,10 @@ func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
 ) (telem.Frame[uint32], telem.TimeStamp, bool) {
-	ps.stampArrivals(now)
+	// A later cycle can still give the newest series, with stamps of its own.
+	if ps.mostAdded == 0 || ps.selected >= ps.mostAdded-1 {
+		ps.stampArrivals(now)
+	}
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}
@@ -802,7 +828,8 @@ type timedBuffer struct {
 // each channel, and each time series that holds the newest series of a channel on its
 // clock. It drops a clock that the program does not name once it times no such series.
 func (ps *ProgramState) ClearReads() {
-	ps.held, ps.timed, ps.mostAdded = ps.held[:0], ps.timed[:0], 0
+	ps.held, ps.timed = ps.held[:0], ps.timed[:0]
+	ps.mostAdded, ps.selected = 0, newestSeries
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.
@@ -896,13 +923,15 @@ func within(outer, inner telem.AlignmentBounds) bool {
 	return outer.Lower <= inner.Lower && inner.Upper <= outer.Upper
 }
 
-// ReadValue reads a single value from a channel (for WASM runtime bindings).
+// ReadValue returns the series of key that a function body reads: the newest one, or
+// the
+// one that SelectSeries selects. It returns false when the channel has none.
 func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 	ms := ps.reads[key]
 	if ms == nil || len(ms.Series) == 0 {
 		return telem.Series{}, false
 	}
-	return ms.Series[len(ms.Series)-1], true
+	return ms.Series[ps.at(ms)], true
 }
 
 // writeValue buffers a value that a function body writes to key, converted to the data

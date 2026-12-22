@@ -486,13 +486,11 @@ private:
                 MODULE_NAME,
                 "read_" + suffix,
                 [ch](uint32_t channel_id) -> wasmtime::Result<W, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(
+                    const auto *read = ch->read_selected(
                         static_cast<types::ChannelKey>(channel_id)
                     );
-                    if (!ok || multi_series.series.empty()) return W{};
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return W{};
-                    const auto [value, err] = x::telem::value_as<T>(last, -1);
+                    if (read == nullptr) return W{};
+                    const auto [value, err] = x::telem::value_as<T>(*read, -1);
                     if (err) return read_trap(*ch, channel_id, err);
                     return static_cast<W>(value);
                 }
@@ -521,13 +519,11 @@ private:
                 "read_bool",
                 [ch](uint32_t channel_id)
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(
+                    const auto *read = ch->read_selected(
                         static_cast<types::ChannelKey>(channel_id)
                     );
-                    if (!ok || multi_series.series.empty()) return 0U;
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0U;
-                    const auto [value, err] = x::telem::value_as<bool>(last, -1);
+                    if (read == nullptr) return 0U;
+                    const auto [value, err] = x::telem::value_as<bool>(*read, -1);
                     if (err) return read_trap(*ch, channel_id, err);
                     return value ? 1U : 0U;
                 }
@@ -557,12 +553,10 @@ private:
                 "read_str",
                 [ch, ss](uint32_t channel_id)
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(channel_id);
-                    if (!ok || multi_series.series.empty()) return 0U;
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0U;
+                    const auto *read = ch->read_selected(channel_id);
+                    if (read == nullptr) return 0U;
                     const auto [text, err] = x::telem::convert(
-                        last.sample(-1),
+                        read->sample(-1),
                         x::telem::STRING_T
                     );
                     if (err) return read_trap(*ch, channel_id, err);

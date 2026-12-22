@@ -466,6 +466,9 @@ public:
     /// @brief returns the most series that ingest added to one channel since the reads
     /// were cleared.
     [[nodiscard]] std::uint64_t most_added() const;
+    /// @brief selects the series that a function body reads in the next cycle. See
+    /// stl::channels::State::select_series.
+    void select_series(std::uint64_t i);
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

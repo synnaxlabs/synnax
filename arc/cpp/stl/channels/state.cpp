@@ -515,16 +515,26 @@ std::optional<Time> State::time_of(
     return Time{.series = std::move(time), .arrival = arrival};
 }
 
-x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
+State::Buffered *State::find_selected(const types::ChannelKey key) {
     const auto it = this->reads.find(key);
-    if (it == this->reads.end() || it->second.series.empty())
-        return x::telem::Timestamp(0);
-    auto &last = it->second.series.back();
-    if (last.data->empty()) return x::telem::Timestamp(0);
-    if (last.arrived.has_value()) return *last.arrived;
-    const auto stamps = this->find_stamps(last, this->reserve);
+    if (it == this->reads.end() || it->second.series.empty()) return nullptr;
+    auto &[series, ingested, added, truncated] = it->second;
+    const auto after = this->selected < added ? added - 1 - this->selected : 0;
+    return &series[series.size() - 1 - after];
+}
+
+const x::telem::Series *State::read_selected(const types::ChannelKey key) {
+    const auto *read = this->find_selected(key);
+    return read == nullptr || read->data->empty() ? nullptr : read->data.get();
+}
+
+x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
+    auto *read = this->find_selected(key);
+    if (read == nullptr || read->data->empty()) return x::telem::Timestamp(0);
+    if (read->arrived.has_value()) return *read->arrived;
+    const auto stamps = this->find_stamps(*read, this->reserve);
     if (stamps.series == nullptr) return x::telem::Timestamp(0);
-    const auto at = stamps.offset + last.data->size() - 1;
+    const auto at = stamps.offset + read->data->size() - 1;
     return stamps.series->at<x::telem::Timestamp>(static_cast<int>(at));
 }
 
@@ -772,6 +782,7 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
     this->most = 0;
+    this->selected = NEWEST;
     for (auto &[key, buf]: this->reads) {
         buf.added = 0;
         if (buf.series.empty()) continue;
@@ -836,6 +847,7 @@ void State::reset() {
         buffer.truncated = false;
     }
     this->most = 0;
+    this->selected = NEWEST;
     this->truncations.clear();
     this->writes.clear();
     this->unstamped.clear();

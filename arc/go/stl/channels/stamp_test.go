@@ -125,6 +125,50 @@ var _ = Describe("Stamps", func() {
 		})
 	})
 
+	Describe("SelectSeries", func() {
+		It("Should give the stamp of the selected series", func() {
+			for i := range uint32(3) {
+				write(
+					10,
+					99,
+					telem.NewSeriesV(float32(i)),
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(5+i)),
+					al(i),
+				)
+			}
+			for i := range uint64(3) {
+				cs.SelectSeries(i)
+				Expect(cs.ReadStamp(10)).
+					To(Equal(telem.TimeStamp(5+i) * telem.SecondTS))
+			}
+		})
+
+		It("Should give each series with no clock its own arrival stamps", func() {
+			cs.SetReserveStamps(testutil.ReserveStamps(100))
+			fr := telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1))
+			cs.Ingest(fr.Append(40, telem.NewSeriesV[float32](2)))
+			cs.SelectSeries(0)
+			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(100)))
+			cs.Flush(telem.Frame[uint32]{}, 150)
+			cs.SetReserveStamps(testutil.ReserveStamps(200))
+			cs.SelectSeries(1)
+			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(200)))
+		})
+
+		It("Should give a series that no read asked for the stamp of its last cycle",
+			func() {
+				fr := telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1))
+				cs.Ingest(fr.Append(40, telem.NewSeriesV[float32](2)))
+				for i := range uint64(2) {
+					cs.SelectSeries(i)
+					cs.Flush(telem.Frame[uint32]{}, telem.TimeStamp(100*(i+1)))
+				}
+				cs.ClearReads()
+				Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(200)))
+			},
+		)
+	})
+
 	Describe("SetReserveStamps", func() {
 		It("Should give the arrival stamps of a series once", func() {
 			cs.SetReserveStamps(testutil.ReserveStamps(100))

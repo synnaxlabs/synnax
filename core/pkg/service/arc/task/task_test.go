@@ -1968,6 +1968,154 @@ var _ = Describe("Task", func() {
 		})
 	})
 
+	// sent holds the series that one frame brings of the inputs A and B.
+	type sent struct{ a, b []uint8 }
+	DescribeTable("Several series of a channel in one frame",
+		func(ctx SpecContext, program string, frames []sent, want []uint8) {
+			var (
+				a     = createVirtualCh(ctx, "several_a", telem.Uint8T)
+				b     = createVirtualCh(ctx, "several_b", telem.Uint8T)
+				out   = createVirtualCh(ctx, "several_out", telem.Uint8T)
+				start = createVirtualCh(ctx, "several_go", telem.Uint8T)
+			)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-several",
+				Type:   arctask.Type,
+				Rack:   new(testRack),
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			t := MustSucceed(newTextFactory(
+				ctx,
+				arc.Text{
+					Raw: strings.NewReplacer(
+						"A", a.Name, "B", b.Name, "OUT", out.Name, "GO", start.Name,
+					).Replace(program),
+				},
+				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+			).ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{a.Key(), b.Key(), start.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			with := func(key channel.Key, values []uint8, to frame.Frame) frame.Frame {
+				for _, v := range values {
+					to = to.Extend(frame.NewUnary(key, telem.NewSeriesV(v)))
+				}
+				return to
+			}
+			if strings.Contains(program, "GO") {
+				Expect(
+					w.Write(with(start.Key(), []uint8{1}, frame.Frame{})),
+				).To(BeTrue())
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(HavePrefix("Running main"))
+				}).Should(Succeed())
+			}
+			for _, f := range frames {
+				Expect(w.Write(with(b.Key(), f.b, with(a.Key(), f.a, frame.Frame{})))).
+					To(BeTrue())
+			}
+			var values []uint8
+			received := func() []uint8 {
+				select {
+				case res := <-responses:
+					for _, s := range res.Frame.Get(out.Key()).Series {
+						values = append(values, s.Unmarshal[uint8]()...)
+					}
+				default:
+				}
+				return values
+			}
+			Eventually(received).Should(Equal(want))
+			Consistently(received).WithTimeout(50 * time.Millisecond).
+				Should(Equal(want))
+		},
+		Entry("gives an output for each one",
+			"A -> OUT",
+			[]sent{{a: []uint8{1, 2, 3}}, {a: []uint8{4}}},
+			[]uint8{1, 2, 3, 4},
+		),
+		Entry("enters a stage on a middle one that is over a limit", `
+			sequence main() {
+			    stage wait {
+			        A > 5 => done
+			    }
+			    stage done {
+			        1 -> OUT
+			    }
+			}
+			GO => main()`,
+			[]sent{{a: []uint8{1, 9, 1}}},
+			[]uint8{1},
+		),
+		Entry("gives a middle one that is over a limit to a flow",
+			"A > 5 -> select() -> { true: OUT }",
+			[]sent{{a: []uint8{1, 9, 1}}},
+			[]uint8{1},
+		),
+		Entry("gives a body the series that fired it", `
+			func sum() {x u8} u8 {
+			    return x + A
+			}
+			B -> sum() -> OUT`,
+			[]sent{{a: []uint8{1, 2, 3}, b: []uint8{10, 20, 30}}},
+			[]uint8{11, 22, 33},
+		),
+		Entry("gives a body the newest one of a channel that has fewer", `
+			func sum() {x u8} u8 {
+			    return x + A
+			}
+			B -> sum() -> OUT`,
+			[]sent{{a: []uint8{1}, b: []uint8{10, 20, 30}}},
+			[]uint8{11, 21, 31},
+		),
+		Entry("gives a body the first one with a channel that has only one", `
+			func sum() {x u8} u8 {
+			    return x + A
+			}
+			B -> sum() -> OUT`,
+			[]sent{{a: []uint8{1, 2, 3}, b: []uint8{10}}},
+			[]uint8{11},
+		),
+		Entry("gives a stage none that arrived before it started", `
+			sequence main() {
+			    stage first {
+			        A => second
+			    }
+			    stage second {
+			        A -> OUT
+			    }
+			}
+			GO => main()`,
+			[]sent{{a: []uint8{1, 2, 3}}, {a: []uint8{4}}},
+			[]uint8{4},
+		),
+		Entry("gives none after the one that exits", `
+			import program
+			A -> OUT
+			A == 2 => program.exit()`,
+			[]sent{{a: []uint8{1, 2, 3}}},
+			[]uint8{1, 2},
+		),
+	)
+
 	It(
 		"Should fire once on each stamp of an index that a calculation repeats after a gap",
 		func(ctx SpecContext) {

@@ -633,6 +633,7 @@ func (c *Calculator) Next(
 		// A cycle takes one series of each input, and one with no output can still have
 		// taken samples that wait for another input.
 		c.join.more = cycles < c.state.channel.MostAdded()
+		c.state.channel.SelectSeries(cycles - 1)
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
 		var highest telem.TimeStamp
 		flushedFrom := len(ofr.RawKeys())

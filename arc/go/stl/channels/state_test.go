@@ -292,6 +292,37 @@ var _ = Describe("ProgramState", func() {
 			},
 		)
 
+		It("Should read the selected series, or the newest of a channel that got fewer",
+			func() {
+				read := func() []telem.Series {
+					GinkgoHelper()
+					return []telem.Series{
+						MustBeOk(s.ReadValue(1)), MustBeOk(s.ReadValue(3)),
+					}
+				}
+				is := func(one float32, three int32) OmegaMatcher {
+					return HaveExactElements(
+						MatchSeries(telem.NewSeriesV(one)),
+						MatchSeries(telem.NewSeriesV(three)),
+					)
+				}
+				s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1)))
+				s.ClearReads()
+				fr := telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1))
+				s.Ingest(fr.Append(3, telem.NewSeriesV[int32](2)).
+					Append(3, telem.NewSeriesV[int32](3)).
+					Append(1, telem.NewSeriesV[float32](7)))
+				Expect(read()).To(is(7, 3))
+				for i := range uint64(4) {
+					s.SelectSeries(i)
+					Expect(read()).To(is(7, min(int32(i)+1, 3)))
+				}
+				s.SelectSeries(0)
+				s.ClearReads()
+				Expect(read()).To(is(7, 3))
+			},
+		)
+
 		It("Should not count the series of a channel that no digest names", func() {
 			fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
 			for i := range 5 {

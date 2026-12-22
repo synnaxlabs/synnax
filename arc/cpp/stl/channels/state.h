@@ -169,6 +169,9 @@ class State {
         x::telem::Timestamp next = NO_STAMP;
     };
 
+    /// @brief returns the series of key that a read gives, or null for none.
+    [[nodiscard]] Buffered *find_selected(types::ChannelKey key);
+
     std::vector<Group> groups;
     /// @brief the position of each group among time_groups(groups), or
     /// x::telem::NO_GROUP for a group with a clock.
@@ -182,6 +185,11 @@ class State {
     std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief the most series ingested for one channel since the last clear_reads.
     std::uint64_t most = 0;
+    /// @brief selects the newest series of each channel.
+    static constexpr auto NEWEST = std::numeric_limits<std::uint64_t>::max();
+    /// @brief the number, among the series added since the last clear_reads, of the one
+    /// that read_selected and read_stamp give, or NEWEST.
+    std::uint64_t selected = NEWEST;
     /// @brief holds each channel and clock that a digest or a group names. Storage or
     /// a calculator picks every other clock, and a channel can leave such a clock for
     /// good.
@@ -355,6 +363,12 @@ public:
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
 
+    /// @brief returns the series of key that a function body reads: the newest one, or
+    /// the one that select_series selects. It returns null when that series does not
+    /// exist or has no samples. The pointer holds until the next ingest, clear_reads,
+    /// or reset.
+    [[nodiscard]] const x::telem::Series *read_selected(types::ChannelKey key);
+
     /// @brief buffers data with the timestamps in time, as a sink does, with data
     /// converted to the data type of the channel.
     /// @returns an x::telem::CONVERSION_ERROR that names the channel, and buffers
@@ -458,6 +472,13 @@ public:
     /// clear_reads. A source gives one series of its channel each cycle, so after that
     /// many cycles each source has given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
+
+    /// @brief makes read_selected and read_stamp give series number i, from 0, of those
+    /// that ingest added to a channel since the last clear_reads, or the newest series
+    /// of a channel that got fewer. Call it before each cycle of a step that has
+    /// several, so that a function body reads the series that the sources give in that
+    /// cycle. clear_reads selects the newest series again.
+    void select_series(const std::uint64_t i) { this->selected = i; }
 
     void reset();
 };

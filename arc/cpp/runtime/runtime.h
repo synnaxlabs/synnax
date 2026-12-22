@@ -174,6 +174,49 @@ public:
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
 
+    /// @brief returns the number of cycles that the last ingested frame gets: one for
+    /// each series of the channel that it brings the most series of. A frame that gets
+    /// only one cycle gives the function bodies the newest series of each channel.
+    [[nodiscard]] std::uint64_t cycles() const {
+        return std::max<std::uint64_t>(this->state->most_added(), 1);
+    }
+
+    /// @brief executes the program once and sends what it wrote.
+    /// @returns false when the program must not go on: it ended, which closes the
+    /// inputs, or the outputs are closed.
+    bool execute(const node::Cycle &cycle) {
+        this->time_module->set_now(cycle.now);
+        if (this->mod != nullptr) this->mod->reset_loop_budget();
+        const auto reserved = this->scheduler->next(cycle);
+        this->clock.advance(reserved);
+        this->state->set_reserved(reserved);
+        // The node that ran out reported the error, so the runtime only stops.
+        if (this->mod != nullptr && this->mod->loop_budget_used()) {
+            this->inputs.close();
+            return false;
+        }
+        Output out;
+        out.authority_changes = this->state->flush_authority_changes();
+        this->clock.advance(this->state->flush_writes(out.frame, cycle.now));
+        if ((!out.frame.empty() || !out.authority_changes.empty()) &&
+            !this->outputs.push(std::move(out))) {
+            if (this->outputs.closed()) return false;
+            this->error_handler(
+                x::errors::Error(
+                    errors::QUEUE_FULL_OUTPUT,
+                    "The output queue is full, so the program dropped output data."
+                )
+            );
+        }
+        // A consumer drains the closed outputs before it sees the close.
+        if (this->exited && this->exited()) {
+            this->inputs.close();
+            this->outputs.close();
+            return false;
+        }
+        return true;
+    }
+
     void run() {
         this->stopwatch.reset();
         x::thread::set_name("runtime");
@@ -217,43 +260,24 @@ public:
                 first = false;
                 this->state->ingest(frame);
                 this->report_truncations();
-                const node::Cycle cycle{
-                    .now = this->clock.now(),
-                    .elapsed = elapsed,
-                    .reason = timer_tick ? node::RunReason::TimerTick
-                                         : node::RunReason::ChannelInput
-                };
-                this->time_module->set_now(cycle.now);
-                if (this->mod != nullptr) this->mod->reset_loop_budget();
-                const auto reserved = this->scheduler->next(cycle);
-                this->clock.advance(reserved);
-                this->state->set_reserved(reserved);
-                // The node that ran out reported the error, so the runtime only stops.
-                if (this->mod != nullptr && this->mod->loop_budget_used()) {
-                    this->inputs.close();
-                    return;
+                const auto cycles = this->cycles();
+                auto now = x::telem::Timestamp(0);
+                for (std::uint64_t i = 0; i < cycles; i++) {
+                    if (cycles > 1) this->state->select_series(i);
+                    now = this->clock.now();
+                    if (!this->execute(
+                            {.now = now,
+                             .elapsed = elapsed,
+                             .reason = timer_tick ? node::RunReason::TimerTick
+                                                  : node::RunReason::ChannelInput,
+                             .more = i + 1 < cycles}
+                        ))
+                        break;
                 }
+                if (this->inputs.closed()) return;
+                this->state->clear_reads(now);
                 deadline = this->scheduler->next_deadline();
-                Output out;
-                out.authority_changes = this->state->flush_authority_changes();
-                this->clock.advance(this->state->flush_into(out.frame, cycle.now));
-                if ((!out.frame.empty() || !out.authority_changes.empty()) &&
-                    (!this->outputs.push(std::move(out)))) {
-                    if (this->outputs.closed()) break;
-                    this->error_handler(
-                        x::errors::Error(
-                            errors::QUEUE_FULL_OUTPUT,
-                            "The output queue is full, so the program dropped "
-                            "output data."
-                        )
-                    );
-                }
-                // A consumer drains the closed outputs before it sees the close.
-                if (this->exited && this->exited()) {
-                    this->inputs.close();
-                    this->outputs.close();
-                    return;
-                }
+                if (this->outputs.closed()) break;
             }
             // The timeout counts from now, so that the work of the cycle does not delay
             // the wake.
@@ -333,6 +357,7 @@ public:
                 .reason = node::RunReason::ChannelInput,
                 .more = cycles < least,
             };
+            this->state->select_series(cycles - 1);
             this->time_module->set_now(cycle.now);
             this->mod->reset_loop_budget();
             this->clock.advance(this->scheduler->next(cycle));
