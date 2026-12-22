@@ -43,9 +43,6 @@ type progressRegistry struct {
 	dirty chan struct{}
 	mu    sync.RWMutex
 	tasks map[task.Key]*progress
-	// watchers holds, for each data channel of a task and its index, the progress of
-	// each task that sends it.
-	watchers map[channel.Key][]*progress
 }
 
 // openProgressRegistry returns a registry with the progress of each stored stream task.
@@ -56,10 +53,9 @@ func openProgressRegistry(
 	cfg FactoryConfig,
 ) (*progressRegistry, error) {
 	r := &progressRegistry{
-		cfg:      cfg,
-		dirty:    make(chan struct{}, 1),
-		tasks:    make(map[task.Key]*progress),
-		watchers: make(map[channel.Key][]*progress),
+		cfg:   cfg,
+		dirty: make(chan struct{}, 1),
+		tasks: make(map[task.Key]*progress),
 	}
 	var tasks []task.Task
 	if err := cfg.Task.NewRetrieve().
@@ -135,49 +131,14 @@ func (r *progressRegistry) track(
 		r.tasks[key] = p
 	}
 	p.fills.Track(indexes)
-	r.unwatchLocked(p)
-	for ch, index := range indexes {
-		r.watchLocked(ch, p)
-		if index != 0 {
-			r.watchLocked(index, p)
-		}
-	}
 	return p, nil
-}
-
-// watchLocked adds the late data of the channel with key to p. r.mu must be held.
-func (r *progressRegistry) watchLocked(key channel.Key, p *progress) {
-	if !slices.Contains(r.watchers[key], p) {
-		r.watchers[key] = append(r.watchers[key], p)
-	}
-}
-
-// unwatchLocked stops adding late data to p. r.mu must be held.
-func (r *progressRegistry) unwatchLocked(p *progress) {
-	for key, watchers := range r.watchers {
-		if !slices.Contains(watchers, p) {
-			continue
-		}
-		// A handler can still read the old slice, so this makes a new one.
-		rest := slices.DeleteFunc(slices.Clone(watchers), func(w *progress) bool {
-			return w == p
-		})
-		if len(rest) == 0 {
-			delete(r.watchers, key)
-		} else {
-			r.watchers[key] = rest
-		}
-	}
 }
 
 // drop forgets the progress of the task with key.
 func (r *progressRegistry) drop(key task.Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if p, ok := r.tasks[key]; ok {
-		r.unwatchLocked(p)
-		delete(r.tasks, key)
-	}
+	delete(r.tasks, key)
 }
 
 // onHistoryChange adds a change of stored data to the progress of each task that sends
@@ -189,9 +150,8 @@ func (r *progressRegistry) onHistoryChange(
 	c framer.HistoryChange,
 ) {
 	r.mu.RLock()
-	watchers := r.watchers[c.Key]
-	r.mu.RUnlock()
-	for _, p := range watchers {
+	defer r.mu.RUnlock()
+	for _, p := range r.tasks {
 		if !p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
 			continue
 		}
