@@ -21,7 +21,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
+import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
 import { Frame } from "@/framer/frame";
 
@@ -31,6 +31,7 @@ const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
 const reqZ = z.object({
   keys: channel.keyZ.array(),
   untimedKeys: channel.keyZ.array().optional(),
+  contiguous: z.boolean().optional(),
   timeRanges: TimeRange.z.array(),
   reduction: reductionZ.optional(),
   timestampsIncluded: z.boolean(),
@@ -46,6 +47,17 @@ export interface ReadOptions {
   latest?: number;
   /** Reads only the oldest count of samples of each channel. */
   earliest?: number;
+}
+
+/** What a caller inside the client needs of the samples of a read. */
+export interface ReadShape {
+  /** Reads the samples with no time, for a caller that returns bare series. */
+  untimed?: boolean;
+  /**
+   * Lets the Core number the samples of a calculation anew in each frame, so it sends
+   * fewer series. The caller must pair samples with times inside one frame only.
+   */
+  contiguous?: boolean;
 }
 
 /** Options controlling how the Core resolves a CSV or TDMS read. */
@@ -79,8 +91,7 @@ export class Reader {
    * @param channels - the channels to read, by key or by name. A frame read by name is
    * keyed by name.
    * @param opts - see {@link ReadOptions}.
-   * @param untimed - reads the samples with no time, as a caller that returns one bare
-   * series needs them.
+   * @param shape - see {@link ReadShape}.
    * @returns the samples as a frame.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel.
@@ -90,7 +101,7 @@ export class Reader {
     tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts: ReadOptions = {},
-    untimed: boolean = false,
+    { untimed = false, contiguous = false }: ReadShape = {},
   ): Promise<Frame> {
     const adapter = await ReadAdapter.open(
       this.retrieveChannels,
@@ -98,17 +109,16 @@ export class Reader {
       untimed ? undefined : this.readClock,
     );
     const keys = Array.from(adapter.keys);
-    const stream = await this.download(
-      keys,
-      tr,
-      FRAME_ENCODING,
-      false,
-      opts,
-      untimed ? keys : undefined,
-    );
+    const stream = await this.download(keys, tr, FRAME_ENCODING, false, opts, {
+      untimedKeys: untimed ? keys : undefined,
+      contiguous,
+    });
     const frame = new Frame();
-    for await (const record of readRecords(stream))
-      frame.push(new Frame(adapter.codec.decode(record)));
+    for await (const record of readRecords(stream)) {
+      const part = new Frame(adapter.codec.decode(record));
+      if (contiguous) scopeAlignments(part.series);
+      frame.push(part);
+    }
     return await adapter.adaptStored(frame);
   }
 
@@ -196,13 +206,13 @@ export class Reader {
     encoding: FileOptions["encoding"],
     timestampsIncluded: boolean,
     opts: ReadOptions,
-    untimedKeys?: channel.Key[],
+    shape: Pick<z.input<typeof reqZ>, "untimedKeys" | "contiguous"> = {},
   ): Promise<ReadableStream<Uint8Array>> {
     return await this.file.download(
       READ_ENDPOINT,
       {
         keys,
-        untimedKeys,
+        ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
         timestampsIncluded,
