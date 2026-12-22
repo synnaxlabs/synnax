@@ -38,6 +38,7 @@ cpp: &cpp
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/cpp_lint_targets.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
