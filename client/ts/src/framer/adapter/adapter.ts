@@ -321,9 +321,21 @@ export class WriteAdapter {
   /**
    * @returns the lookup of each property of a record. One that holds only digits names
    * a channel of the writer by its name first, and is a key otherwise.
+   * @throws {ValidationError} if a property is the name of one channel of the writer and
+   * the key of another.
    */
   recordLookups(properties: string[]): channel.Lookup[] {
-    return properties.map((p) => (this.byLookup.has(p) ? p : channel.recordLookup(p)));
+    return properties.map((p) => {
+      const named = this.byLookup.get(p);
+      const lookup = channel.recordLookup(p);
+      if (named == null) return lookup;
+      const keyed = typeof lookup === "number" ? this.byKey.get(lookup) : undefined;
+      if (keyed != null && keyed.key !== named.key)
+        throw new ValidationError(
+          `${p} is the name of channel ${named.key} and the key of channel ${keyed.name}, and the writer holds both. Write a frame or a map with the key as a number.`,
+        );
+      return p;
+    });
   }
 
   private isTime(col: channel.Lookup): col is typeof TIME {
