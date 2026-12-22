@@ -551,8 +551,7 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 
 // sendLiveTimed sends the samples in a live frame of the channels of f, the flow of the
 // channels with no index. For a channel whose live samples it cannot send, it sends
-// what
-// storage holds, and a later read from storage sends the rest.
+// what storage holds, and a later read from storage sends the rest.
 func (r *reader) sendLiveTimed(ctx context.Context, f flow, fr keyed) error {
 	ready := make(keyed)
 	for _, ch := range f.channels {
@@ -566,8 +565,7 @@ func (r *reader) sendLiveTimed(ctx context.Context, f flow, fr keyed) error {
 		}
 		if !ok {
 			// The relay streams each stamp once, so the stamps of these samples can
-			// have
-			// come in an earlier frame. Send what storage holds by now.
+			// have come in an earlier frame. Send what storage holds by now.
 			r.timedEnds[key] = timedEnd{unsent: true}
 			if err := r.sendStoredTo(ctx, f, ch, telem.TimeStampMax); err != nil {
 				return err

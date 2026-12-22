@@ -287,6 +287,32 @@ var _ = Describe("Server", func() {
 			})
 	})
 
+	Describe("FlowNames", func() {
+		It("Should return the flows of each config on the asset", func(
+			ctx SpecContext,
+		) {
+			open(fake.Config{})
+			create := func(asset string, flows ...string) {
+				GinkgoHelper()
+				req := &ingestionconfigsv2.CreateIngestionConfigRequest{
+					AssetName: asset,
+				}
+				for _, name := range flows {
+					req.Flows = append(
+						req.Flows,
+						&ingestionconfigsv2.FlowConfig{Name: name},
+					)
+				}
+				MustSucceed(configs.CreateIngestionConfig(ctx, req))
+			}
+			create("stand", "b", "c")
+			create("stand", "a")
+			create("other", "d")
+			Expect(server.FlowNames("stand")).To(HaveExactElements("a", "b", "c"))
+			Expect(server.FlowNames("missing")).To(BeEmpty())
+		})
+	})
+
 	Describe("ListIngestionConfigs", func() {
 		BeforeEach(func() { open(fake.Config{}) })
 
