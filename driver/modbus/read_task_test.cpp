@@ -1396,11 +1396,13 @@ TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
     );
 }
 
-/// @brief it should write one time for the group in each frame, and no index series.
+/// @brief it should write one time for the group in each frame, and no index series,
+/// with a stored channel with no index in the group.
 TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
+    slave_cfg.coils[2] = 1;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -1408,13 +1410,16 @@ TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     const auto [a, b] = create_two_indexed(*client);
+    const auto bare = create_stored_channel(*client, x::telem::UINT8_T);
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", a, 0));
     cfg["channels"].push_back(create_channel_config("coil", b, 1));
+    cfg["channels"].push_back(create_channel_config("coil", bare, 2));
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("group_test", cfg, 2));
 
     for (const auto &fr: mock_factory->writes->snapshot()) {
-        ASSERT_EQ(fr.size(), 2);
+        ASSERT_EQ(fr.size(), 3);
+        EXPECT_EQ(fr.at<std::uint8_t>(bare.key, 0), 1);
         ASSERT_NE(fr.times, nullptr);
         ASSERT_EQ(fr.times->size(), 1);
         EXPECT_EQ(fr.times->at(0).group, 0);

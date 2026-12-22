@@ -1749,7 +1749,8 @@ x::json::json analog_config_reading(
 }
 
 /// @brief it should open the writer on the data channels and the index, with the
-/// stored channels in one time group and the virtual channel in none.
+/// stored channels in one time group, one with no index among them, and the virtual
+/// channel in none.
 TEST(ReadTaskConfigTest, testWriterGroupsStoredChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto idx = create_index_channel(*client, "index");
@@ -1760,16 +1761,22 @@ TEST(ReadTaskConfigTest, testWriterGroupsStoredChannels) {
         true
     ));
     const auto b = create_indexed_channel(*client, "b", x::telem::FLOAT64_T, idx.key);
-    auto p = x::json::Parser(analog_config_reading(client, {a.key, virt.key, b.key}));
+    const auto bare = create_stored_channel(*client, x::telem::FLOAT64_T);
+    auto p = x::json::Parser(
+        analog_config_reading(client, {a.key, virt.key, b.key, bare.key})
+    );
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
     const auto writer = cfg.writer();
     EXPECT_EQ(
         writer.channels,
-        (std::vector<synnax::channel::Key>{a.key, virt.key, b.key, idx.key})
+        (std::vector<synnax::channel::Key>{a.key, virt.key, b.key, bare.key, idx.key})
     );
     ASSERT_EQ(writer.time_groups.size(), 1);
-    EXPECT_EQ(writer.time_groups[0], (std::vector<synnax::channel::Key>{a.key, b.key}));
+    EXPECT_EQ(
+        writer.time_groups[0],
+        (std::vector<synnax::channel::Key>{a.key, b.key, bare.key})
+    );
 }
 
 /// @brief it should declare no time group for a task of only virtual channels.

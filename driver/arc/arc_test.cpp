@@ -5264,18 +5264,9 @@ protected:
     /// @brief creates a data channel, and the index that it is on.
     [[nodiscard]] std::pair<synnax::channel::Channel, synnax::channel::Channel>
     create_indexed(const std::string &name) const {
-        const auto index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name + "_time"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
+        const auto index = create_index_channel(*this->client, name + "_time");
         return {
-            ASSERT_NIL_P(this->client->channels.create(
-                make_unique_channel_name(name),
-                x::telem::FLOAT64_T,
-                index.key
-            )),
+            create_indexed_channel(*this->client, name, x::telem::FLOAT64_T, index.key),
             index,
         };
     }
