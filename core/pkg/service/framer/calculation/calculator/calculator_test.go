@@ -12,7 +12,6 @@ package calculator_test
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -40,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
