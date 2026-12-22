@@ -325,6 +325,14 @@ describe("Auth login", () => {
     expect(screen.queryByText(ALPHA.name)).toBeNull();
   });
 
+  it("should name the Core and its address above the credentials", async () => {
+    await renderLogin();
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByLabelText(USERNAME_LABEL);
+    expect(screen.getByText(BETA.name)).toBeTruthy();
+    expect(screen.getByText(`${BETA.host}:${BETA.port}`)).toBeTruthy();
+  });
+
   it("should keep the password form when the Core accepts passwords", async () => {
     let served!: () => void;
     const answered = new Promise<void>((resolve) => (served = resolve));

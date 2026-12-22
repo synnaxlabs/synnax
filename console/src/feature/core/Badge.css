@@ -20,11 +20,10 @@
 
 /* The avatar sits inside its half as the status icon does, with no ring of its own. */
 .console-core-badge__avatar {
-    --pluto-avatar-size: 18px;
+    --pluto-avatar-size: 3rem;
     --pluto-avatar-ring: 0px;
-    --pluto-avatar-radius: 3px;
-
-    box-shadow: none;
+    --pluto-avatar-radius: var(--pluto-border-radius-tiny);
+    --pluto-avatar-shadow: none;
 }
 
 .console-core-badge__menu {

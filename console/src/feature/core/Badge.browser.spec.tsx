@@ -148,16 +148,22 @@ describe("Core.Badge", () => {
   it("should show who is logged in and their role in the account menu", async () => {
     const viewer = await createTestClientWithRole(createTestClient(), "Viewer");
     const { name } = await viewer.users.current.retrieve();
+    const [{ username }] = await viewer.auth.passwords.retrieve();
+    // a login clears the username that the session saved
     const { wrapper } = await createConsoleWrapper({
       client: viewer,
-      preloadedState: createStateWithUser("core_user"),
+      preloadedState: createStateWithUser(""),
     });
     const { container } = render(<Core.Badge />, { wrapper });
     clickAccountBadge(container);
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(name)).toBeTruthy();
     expect(await within(dialog).findByText("Viewer")).toBeTruthy();
-    expect(within(dialog).getByText(/core_user/)).toBeTruthy();
+    expect(
+      await within(dialog).findByText((_, el) =>
+        el?.tagName === "SPAN" ? el.textContent === `${username} \u00b7 Viewer` : false,
+      ),
+    ).toBeTruthy();
   });
 
   it("should put the items it is given in the menu that each belongs to", async () => {

@@ -15,6 +15,7 @@
     --pluto-avatar-size: var(--pluto-height-medium);
     --pluto-avatar-ring: 2px;
     --pluto-avatar-radius: var(--pluto-border-radius-small);
+    --pluto-avatar-shadow: var(--pluto-shadow-lift);
 
     display: flex;
     flex-shrink: 0;
@@ -27,7 +28,7 @@
         oklch(80% 0.09 var(--pluto-avatar-hue) / 70%),
         oklch(62% 0.08 calc(var(--pluto-avatar-hue) + 70) / 70%)
     );
-    box-shadow: var(--pluto-shadow-lift);
+    box-shadow: var(--pluto-avatar-shadow);
     user-select: none;
 
     &.lyra--height-tiny {
