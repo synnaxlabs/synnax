@@ -15,6 +15,7 @@ import Arrow from "@/components/common/Arrow.astro";
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
 import { cdn } from "@/cdn";
 import { contactHref } from "@/components/contact/link";
+import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
 ---
 
 <div class="hero-wrapper">
@@ -35,26 +36,49 @@ import { contactHref } from "@/components/contact/link";
                         and keep every sample, at full rate, in one place.
                     </Text.Text>
                     <Flex.Box gap={2} className="hero-actions">
-                        <Flex.Box x gap="small" wrap>
+                        <Flex.Box x gap="small" wrap className="hero-actions__computer">
                             <Button.Button
                                 variant="filled"
-                                size="huge"
-                                level="p"
-                                href="https://docs.synnaxlabs.com/releases/desktop/download"
+                                href={DOWNLOAD_URL}
                                 data-event="desktop_download_clicked"
                                 data-location="hero"
+                                size="huge"
+                                level="p"
                                 className="hero-action"
                             >
                                 Download Synnax Desktop
                                 <Arrow direction="down" />
                             </Button.Button>
                             <Button.Button
+                                href={contactHref("hero")}
                                 size="huge"
                                 level="p"
-                                href={contactHref("hero")}
                                 className="hero-action"
                             >
                                 Talk to an engineer
+                                <Arrow direction="right" />
+                            </Button.Button>
+                        </Flex.Box>
+                        <Flex.Box y gap="small" className="hero-actions__phone">
+                            <Button.Button
+                                variant="filled"
+                                href={contactHref("hero")}
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Talk to an engineer
+                                <Arrow direction="right" />
+                            </Button.Button>
+                            <Button.Button
+                                href={EMAIL_DOWNLOAD_URL}
+                                data-event="desktop_link_emailed"
+                                data-location="hero"
+                                size="huge"
+                                level="p"
+                                className="hero-action"
+                            >
+                                Email me the download link
                                 <Arrow direction="right" />
                             </Button.Button>
                         </Flex.Box>
@@ -207,9 +231,21 @@ import { contactHref } from "@/components/contact/link";
         }
     }
 
+    .hero .hero-actions__phone {
+        display: none;
+    }
+
     @media (width <= 600px) {
+        .hero .hero-actions__computer {
+            display: none;
+        }
+
+        .hero .hero-actions__phone {
+            display: flex;
+            align-items: stretch;
+        }
+
         .hero .hero-actions .hero-action {
-            flex-basis: 100%;
             justify-content: center;
         }
     }

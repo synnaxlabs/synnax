@@ -183,16 +183,23 @@ describe("pages", () => {
           doc,
           'a[href="https://docs.synnaxlabs.com/releases/desktop/download"]',
         );
-        expect(links.map((a) => a.dataset.location)).toEqual([
-          "header",
-          "drawer",
-          "hero",
-        ]);
+        expect(links.map((a) => a.dataset.location)).toEqual(["header", "hero"]);
         for (const a of links) expect(a.dataset.event).toBe("desktop_download_clicked");
       });
 
       it("should name its place in each contact button's link", () => {
-        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero"]);
+        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero", "hero"]);
+      });
+
+      it("should offer phones an email with the download link", () => {
+        const links = all<HTMLAnchorElement>(doc, 'a[href^="mailto:?"]');
+        expect(links.map((a) => a.dataset.location)).toEqual(["drawer", "hero"]);
+        for (const a of links) {
+          expect(a.dataset.event).toBe("desktop_link_emailed");
+          expect(new URL(a.href).searchParams.get("body")).toContain(
+            "https://docs.synnaxlabs.com/releases/desktop/download",
+          );
+        }
       });
     });
 
