@@ -29,7 +29,7 @@ design. It defines the stored record, the state, and what each event does to the
 - **Save**: A user creates an alarm or edits its record.
 - **Peak**: The value that went the farthest past the limit of the raise.
 - **On** and **off**: The precondition of the alarm is true or false. An alarm is also
-  on when its precondition is empty, is disabled, or does not compile.
+  on when its precondition is empty or disabled, and off when it does not compile.
 
 ## 2 Principles
 
@@ -125,7 +125,7 @@ Raise struct {
 
 StatusDetails struct {
     raise              Raise?       // Absent when the alarm is not in the list.
-    off                bool = false // The precondition is false.
+    off                bool = false // The precondition is false or does not compile.
     precondition_error string = ""  // Why the precondition does not compile.
 }
 ```
@@ -193,17 +193,17 @@ them. Only a snooze has a payload, which is a duration.
 
 ### 4.2 Precondition changes
 
-| Event                                              | The details after                                       | Variant                          | Message                                                  |
-| -------------------------------------------------- | ------------------------------------------------------- | -------------------------------- | -------------------------------------------------------- |
-| The precondition goes false, alarm not in the list | Off. The Core stops the evaluation of the limits.       | `disabled`                       | "Alarm off"                                              |
-| The precondition goes true, alarm not in the list  | On. The Core evaluates the limits from the next sample. | `info`                           | "Alarm on"                                               |
-| The precondition goes false, alarm in the list     | Off and not active. The raise stays until a reset.      | No change                        | No change                                                |
-| The precondition goes true, alarm in the list      | On. The Core evaluates the limits from the next sample. | No change                        | No change                                                |
-| The precondition stops compiling                   | On, with the cause in `precondition_error`.             | `error`. In the list, no change. | "Precondition does not compile". In the list, no change. |
+| Event                                              | The details after                                           | Variant                          | Message                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------- | -------------------------------- | -------------------------------------------------------- |
+| The precondition goes false, alarm not in the list | Off. The Core stops the evaluation of the limits.           | `disabled`                       | "Alarm off"                                              |
+| The precondition goes true, alarm not in the list  | On. The Core evaluates the limits from the next sample.     | `info`                           | "Alarm on"                                               |
+| The precondition goes false, alarm in the list     | Off and not active. The raise stays until a reset.          | No change                        | No change                                                |
+| The precondition goes true, alarm in the list      | On. The Core evaluates the limits from the next sample.     | No change                        | No change                                                |
+| The precondition stops compiling                   | Off and not active, with the cause in `precondition_error`. | `error`. In the list, no change. | "Precondition does not compile". In the list, no change. |
 
 A save that disables a false precondition turns the alarm on, and §4.3 gives its status.
-A channel rename can stop a precondition from compiling. The alarm is then on, so the
-rename cannot silence it. The error goes when the precondition is fixed or disabled.
+A channel rename can stop a precondition from compiling. The alarm is then off and shows
+the error until the precondition is fixed or disabled.
 
 ### 4.3 Saves and deletes
 
