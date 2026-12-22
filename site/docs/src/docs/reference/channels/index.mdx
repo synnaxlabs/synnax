@@ -159,10 +159,13 @@ time ranges. It has no index: the samples of its inputs set its
 
 ## Names
 
-A channel name contains only letters, digits, and underscores, and it cannot start with
-a digit. Each name is unique in its [group](#groups-and-paths), and names are
-case-sensitive. Arc automations and calculated channels use names to refer to channels,
-so a name must also be a valid Arc identifier.
+A channel name can hold any visible text except a `.`, which separates the groups of a
+path. Each name is unique in its [group](#groups-and-paths), and names are
+case-sensitive. Arc automations and calculated channels use names to refer to channels.
+In them, a name that is not an Arc
+[identifier](/reference/control/arc/reference/syntax#identifiers), such as one with a
+dash, a space, or a leading digit, or a keyword such as `next`, goes in single quotes:
+`'PT-01'`. See [name rules](/reference/channels/reference#name-rules).
 
 These rules give names that are easy to find:
 
@@ -202,9 +205,9 @@ the old path to use the new path. A script that uses the old path no longer find
 channel. Update it to the new path.
 
 A group name can hold spaces, but it needs at least one visible character, and no `.` or
-invisible character, such as a tab or a zero-width space. Arc reads a path only when
-each group name in it is also a valid Arc identifier, so use the channel name rules for
-groups too.
+invisible character, such as a tab or a zero-width space. In Arc, put a path in single
+quotes when a name in it holds a space, a `-`, or another character that an Arc
+identifier cannot hold: `'Stand A.pt_01'`.
 
 <Divider.Divider x />
 

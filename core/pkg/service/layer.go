@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -220,12 +219,6 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL]
 	SecretsDir string
-	// ValidateChannelNames enables channel name validation during creation and
-	// renaming. When false, channels may have names with spaces, special characters,
-	// etc.
-	//
-	// [OPTIONAL] - Defaults to true (validation enabled)
-	ValidateChannelNames *bool
 	// EmbeddedDriverDisabled is true when the Core runs without its embedded Driver.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -268,9 +261,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.EmbeddedDriverDisabled,
 		other.EmbeddedDriverDisabled,
 		other.EmbeddedDriverDisabled,
-	)
-	c.ValidateChannelNames = override.Nil(
-		c.ValidateChannelNames, other.ValidateChannelNames,
 	)
 	c.SecretsKey = override.If(
 		c.SecretsKey,
@@ -704,7 +694,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		HostKey:         cfg.Distribution.Identity.HostKey,
 		Limit:           l.License.CheckChannelLimit,
-		ValidateNames:   cfg.ValidateChannelNames,
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
@@ -1469,9 +1458,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
 		DB:              cfg.Distribution.DB,
-		Parser: parser.Config{
-			AllowDashedNames: resolver.AllowDashedNames(l.Channel),
-		},
 	})
 	if !ok(err, arcTable) {
 		return nil, err
@@ -1676,7 +1662,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
-	storedArcConfig := parser.Config{AllowDashedNames: !l.Channel.ShouldValidateNames()}
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1705,12 +1690,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			newModuleClashMigration(storedArcConfig),
-			newArcTextMigration(storedArcConfig),
+			dashedArcMigration,
+			moduleClashMigration,
+			arcTextMigration,
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
-			newPathMigration(storedArcConfig, l.Status),
+			newPathMigration(l.Status),
 			l.Calculation.ClockMigration(
 				l.Status,
 				movable(cfg.Distribution.DB, policies),
@@ -2122,6 +2108,17 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
+		},
 		Edit: func(
 			ctx context.Context,
 			tx gorp.Tx,
@@ -2179,6 +2176,17 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 				return nil, false, err
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
 		},
 		Edit: func(
 			ctx context.Context,

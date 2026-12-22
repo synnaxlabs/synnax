@@ -36,8 +36,6 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, gs := serviceConfig(ctx, node, node.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		groupSvc = gs
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
@@ -241,8 +239,6 @@ var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 	) {
 		fresh := testutil.NewNode(ctx)
 		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		f := group.Group{Name: "pt_dup", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)

@@ -1128,7 +1128,7 @@ func passedOnFits[T antlr.ParserRuleContext](
 ) bool {
 	n := parser.ExpressionName(expr)
 	// The analyzer checks each other argument, and a declaration has no call.
-	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n.Head) == nil {
+	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n) == nil {
 		return true
 	}
 	if ref.variable.Target.BodyMember(ref.path).Type.Kind == param.Type.Kind {
@@ -1190,7 +1190,7 @@ func passedBody[T antlr.ParserRuleContext](
 		}, true
 	}
 	n := parser.ExpressionName(expr)
-	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
+	if passed := ctx.Scope.BodyInput(n); passed != nil {
 		// A parameter of the caller passes on what it names, and its owner keeps it.
 		ref, ok := boundBody(ctx, passed, n.Tail, shell)
 		if ok && ref.owned {
