@@ -39,6 +39,7 @@ export const MEMBER_RULES = {
   panel: { scope: "project", pinned: false },
   project: { scope: "project", pinned: true },
   rack: { scope: "device", pinned: true },
+  rtsp_camera: { scope: "device", pinned: true },
   schematic: { scope: "project", pinned: false },
   schematic_symbol: { scope: "schematic_symbol", pinned: false },
   serial_port: { scope: "device", pinned: true },
@@ -46,6 +47,7 @@ export const MEMBER_RULES = {
   table: { scope: "project", pinned: false },
   tcp_server: { scope: "device", pinned: true },
   udp_socket: { scope: "device", pinned: true },
+  video: { scope: "project", pinned: false },
   websocket_server: { scope: "device", pinned: true },
 } as const satisfies Partial<Record<resource.Type, MemberRule>>;
 
