@@ -123,9 +123,8 @@ func (in leadInput) push(j *join.Join, i, from, to int) {
 	in.add(j.Push, i, from, to)
 }
 
-// stretch returns the end of the first stretch of alignments on one clock of the
-// samples
-// of in from from to to.
+// stretch returns the end of the first stretch of alignments on one clock among the
+// samples of in from from to to.
 func (in leadInput) stretch(from, to int) int {
 	end := from + 1
 	for end < to && in.numbers[end] == in.numbers[end-1]+1 &&
