@@ -108,8 +108,8 @@ export const resolve = (
 };
 
 /**
- * Returns the origin of the pages that only the newest train keeps, such as the blog
- * and release notes: empty when the build itself serves them.
+ * Returns the origin of the pages that only the newest train keeps, such as the
+ * release notes: empty when the build itself serves them.
  */
 export const rootOf = (version: Version | null): string =>
   version == null || version.status === "latest" ? "" : ROOT;

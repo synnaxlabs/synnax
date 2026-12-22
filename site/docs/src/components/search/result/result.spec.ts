@@ -49,14 +49,10 @@ describe("fromHit", () => {
     expect(r.path).toEqual([]);
   });
 
-  it("should place release notes and blog posts in their own sections", () => {
+  it("should place release notes in their own section", () => {
     expect(result.fromHit(hit({ href: "/releases/#0-38-0" }))).toMatchObject({
       section: "Releases",
       ancestors: ["releases"],
-    });
-    expect(result.fromHit(hit({ href: "/blog/one-billion-rows" }))).toMatchObject({
-      section: "Blog",
-      ancestors: ["blog"],
     });
   });
 

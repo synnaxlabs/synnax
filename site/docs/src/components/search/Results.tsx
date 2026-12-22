@@ -45,7 +45,6 @@ const ALGOLIA_HEADERS = {
 // Hardware.
 const ICONS: Record<string, Icon.ReactElement> = {
   ...Nav.SECTION_ICONS,
-  blog: <Icon.Guide />,
   releases: <Icon.Release />,
   ni: <Icon.Logo.NI />,
   labjack: <Icon.Logo.LabJack />,

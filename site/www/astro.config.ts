@@ -7,21 +7,36 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { satteri } from "@astrojs/markdown-satteri";
+import mdx from "@astrojs/mdx";
 import react from "@astrojs/react";
 import vercel from "@astrojs/vercel";
+import { grammar as arcGrammar } from "@synnaxlabs/arc";
 import { CDN } from "@synnaxlabs/site-common/cdn";
 import { jitless, policy } from "@synnaxlabs/site-common/csp";
 import { integration } from "@synnaxlabs/site-common/integration";
+import { symbols, theme } from "@synnaxlabs/site-common/shiki";
+import { inlineCode } from "@synnaxlabs/site-common/util/inlineCode";
+import { outline } from "@synnaxlabs/site-common/util/outline";
+import { quantities } from "@synnaxlabs/site-common/util/quantities";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
-  integrations: [integration(), react(), jitless()],
+  integrations: [
+    integration({
+      scheme: "dark",
+      layersBelow: [{ name: "reset", files: /\/www\/src\/styles\/reset\.css$/ }],
+    }),
+    react(),
+    mdx(),
+    jitless(),
+  ],
   adapter: vercel(),
   security: {
     csp: policy({
       sources: {
         "connect-src": ["'self'", "https://formspree.io"],
-        "img-src": ["'self'", "data:"],
+        "img-src": ["'self'", "data:", CDN],
         "media-src": ["'self'", CDN],
       },
       posthogAllowed: true,
@@ -30,5 +45,12 @@ export default defineConfig({
   },
   // Pictures from the CDN are fetched and re-encoded at build time.
   image: { domains: [new URL(CDN).hostname] },
+  // Astro leaves the inlined styles of a content collection entry out of the hashes in
+  // the Content Security Policy, so a browser would block them.
+  build: { inlineStylesheets: "never" },
+  markdown: {
+    processor: satteri({ hastPlugins: [outline, inlineCode, quantities] }),
+    shikiConfig: { theme, langs: [arcGrammar], transformers: [symbols] },
+  },
   site: "https://www.synnaxlabs.com",
 });

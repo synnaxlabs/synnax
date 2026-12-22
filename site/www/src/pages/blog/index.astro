@@ -1,0 +1,78 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Flex } from "@synnaxlabs/lyra/flex";
+import IndexHero from "@synnaxlabs/site-common/hero/Index.astro";
+import Blog from "@/layouts/Blog.astro";
+import IndexArtwork from "@/components/blog/IndexArtwork.astro";
+import OneBillionRowsTile from "@/components/blog/OneBillionRowsTile.astro";
+import ArcTile from "@/components/blog/ArcTile.astro";
+import RigettiTile from "@/components/blog/RigettiTile.astro";
+import LabJackTile from "@/components/blog/LabJackTile.astro";
+import DesktopTile from "@/components/blog/DesktopTile.astro";
+import HmiTile from "@/components/blog/HmiTile.astro";
+---
+
+<Blog
+    title="Blog"
+    description="Articles from the Synnax team on hardware control, data acquisition, and time-series performance."
+>
+    <section class="blog-index">
+        <Flex.Box direction="y" className="blog" el="article" grow>
+            <IndexHero
+                title="Blog"
+                description="Articles and insights from the Synnax team."
+            >
+                <IndexArtwork slot="art" />
+            </IndexHero>
+            <Flex.Box direction="y" className="blog-entries" gap={6}>
+                <HmiTile />
+                <RigettiTile />
+                <LabJackTile />
+                <DesktopTile />
+                <ArcTile />
+                <OneBillionRowsTile />
+            </Flex.Box>
+        </Flex.Box>
+    </section>
+</Blog>
+
+<style is:global>
+    .blog-page:has(> .blog-index) {
+        overflow-x: clip;
+    }
+
+    .blog-page > .blog-index {
+        display: flex;
+        max-width: 1150px;
+        padding: 0 2rem;
+    }
+
+    .blog {
+        flex: 1 1 840px;
+        min-width: 0;
+        padding: 5rem 8rem;
+    }
+
+    .blog-entries {
+        padding-top: 3rem;
+        padding-bottom: 20rem;
+    }
+
+    @media (width <= 800px) {
+        .blog-page > .blog-index {
+            padding: 0 1rem;
+        }
+
+        .blog {
+            padding: 3rem;
+        }
+    }
+</style>

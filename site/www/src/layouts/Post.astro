@@ -1,0 +1,406 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Button } from "@synnaxlabs/lyra/button";
+import { Text } from "@synnaxlabs/lyra/text";
+import "@synnaxlabs/site-common/article/article.css";
+import still from "@synnaxlabs/site-common/hero/stills/console/visualize/hero.json";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import Lightbox from "@synnaxlabs/site-common/media/Lightbox.astro";
+import OnThisPage from "@synnaxlabs/site-common/outline/OnThisPage.astro";
+import OutlineBar from "@synnaxlabs/site-common/outline/OutlineBar.astro";
+import { InlineCode } from "@synnaxlabs/site-common/text/InlineCode";
+import { type Entry, outlined } from "@synnaxlabs/site-common/util/outline";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+import type { MarkdownHeading } from "astro";
+import type { CollectionEntry } from "astro:content";
+
+import Contact from "@/components/blog/Contact.astro";
+import Cover from "@/components/blog/Cover.astro";
+import { PostBreadcrumb } from "@/components/blog/PostBreadcrumb";
+import Blog from "@/layouts/Blog.astro";
+
+interface Props {
+    frontmatter: CollectionEntry<"blog">["data"] & { outline?: Record<string, Entry> };
+    headings: MarkdownHeading[];
+}
+
+const { headings, frontmatter } = Astro.props;
+const { description, author, authorImage, authorLink, cover, image, outline } =
+    frontmatter;
+const heading = frontmatter.heading ?? frontmatter.title;
+const title = frontmatter.title.replace(/`/g, "");
+const headline = heading.replace(/`/g, "");
+const published = frontmatter.published.toISOString().slice(0, 10);
+const publishedLabel = frontmatter.published.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+});
+const route = normalizeRoute(Astro.url.pathname);
+const shown = outlined(headings);
+const organization = {
+    "@type": "Organization",
+    name: "Synnax Labs",
+    url: "https://www.synnaxlabs.com",
+};
+const posting = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline,
+    description,
+    datePublished: published,
+    url: new URL(route, Astro.site).href,
+    author:
+        author == null
+            ? organization
+            : { "@type": "Person", name: author, url: authorLink },
+    publisher: organization,
+};
+---
+
+<Blog
+    title={title}
+    description={description}
+    image={image}
+    imageAlt={title}
+    article={{ publishedTime: published, authors: author == null ? [] : [author] }}
+>
+    <link slot="head" rel="alternate" type="text/markdown" href={`${route}.md`} />
+    <script
+        slot="head"
+        type="application/ld+json"
+        set:html={JSON.stringify(posting).replaceAll("<", "\\u003c")}
+    />
+    <OutlineBar headings={shown} outline={outline} />
+    {cover != null && (
+        <Cover
+            {...cover}
+            description={description}
+            published={published}
+            author={author}
+            authorImage={authorImage}
+            authorLink={authorLink}
+        />
+    )}
+    <section class:list={["blog-post", { "blog-post--cover": cover != null }]}>
+        <article class="docs-article">
+            <div class="article-top">
+                <PostBreadcrumb route={route} title={heading} />
+                <time class="blog-published" datetime={published}>
+                    {publishedLabel}
+                </time>
+            </div>
+            <Text.Text
+                className="article-title"
+                el="h1"
+                level={headline.length > 30 ? "h2" : "h1"}
+            >
+                <span>
+                    <InlineCode text={heading} />
+                </span>
+            </Text.Text>
+            <p class="article-description">{description}</p>
+            {author != null && (
+                <a
+                    class="blog-author"
+                    href={authorLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    {authorImage != null && (
+                        <img
+                            class="blog-author__photo"
+                            src={authorImage}
+                            alt={author}
+                        />
+                    )}
+                    <span class="blog-author__name">
+                        Written by <strong>{author}</strong>
+                    </span>
+                </a>
+            )}
+            <Contact location="blog_intro" narrow />
+            <slot />
+            <aside class="blog-download">
+                <div class="blog-download__text">
+                    <Text.Text level="h3" el="p">
+                        Try Synnax Desktop
+                    </Text.Text>
+                    <Text.Text level="p" color={9} className="blog-download__body">
+                        Free for any use, including commercial use, up to 50 channels.
+                        On macOS and Windows.
+                    </Text.Text>
+                    <Button.Button
+                        variant="filled"
+                        size="large"
+                        className="blog-download__button"
+                        href="https://docs.synnaxlabs.com/releases/desktop/download"
+                        data-event="desktop_download_clicked"
+                        data-location="blog"
+                    >
+                        Download Synnax Desktop
+                    </Button.Button>
+                    <p class="blog-download__contact">
+                        Larger system?{" "}
+                        <a
+                            href="/#contact"
+                            data-event="contact_clicked"
+                            data-location="blog"
+                        >
+                            Talk to an engineer
+                        </a>
+                    </p>
+                </div>
+                <div class="blog-download__window">
+                    <Image
+                        id={`console/visualize/hero/${still.version}/window`}
+                        extension="webp"
+                        alt="The Synnax Console"
+                    />
+                </div>
+            </aside>
+        </article>
+        <OnThisPage headings={shown} outline={outline}>
+            <Contact location="blog_outline" />
+            <div class="blog-human-note">
+                All of our blog posts were written and edited carefully by humans
+            </div>
+        </OnThisPage>
+    </section>
+    <Lightbox />
+</Blog>
+
+<script>
+    import { addCodeButtonListeners } from "@synnaxlabs/site-common/code/codeUtil";
+    import { lightbox } from "@synnaxlabs/site-common/media/lightbox";
+    import { playback } from "@synnaxlabs/site-common/media/playback";
+    import { onThisPage } from "@synnaxlabs/site-common/outline/onThisPage";
+    import { bindHeadingAnchors } from "@synnaxlabs/site-common/util/headingAnchor";
+    import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
+
+    playback.start();
+    lightbox.start();
+    onThisPage.start();
+    addCodeButtonListeners();
+    bindHeadingAnchors();
+    startPinningHashTarget();
+</script>
+
+<style is:global>
+    /* Width spare beside the 1100 px section widens the gap to the outline, so wide media
+       in the article keeps clear of it. */
+    .blog-page > .blog-post {
+        --docs-outline-gap: clamp(2rem, (100vw - 1100px) / 2, 8rem);
+
+        display: flex;
+        justify-content: center;
+        gap: var(--docs-outline-gap);
+        max-width: calc(1100px - 2rem + var(--docs-outline-gap));
+        padding: 0 2rem;
+        overflow-x: clip;
+
+        @media (width <= 800px) {
+            padding: 0 1rem;
+        }
+    }
+
+    /* Where the right gutter fits the outline, the text column centers on the page
+       and the outline hangs in the gutter. */
+    @media (width >= 1440px) {
+        .blog-page > .blog-post {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 138rem minmax(0, 1fr);
+            gap: 0;
+            max-width: none;
+
+            & > article {
+                grid-column: 2;
+            }
+
+            & > nav.on-this-page {
+                grid-column: 3;
+                margin-left: clamp(4rem, 50vw - 700px, 8rem);
+            }
+        }
+    }
+
+    /* The cover holds the title block, so the article keeps it only for the Markdown
+       copy of the page. */
+    .blog-post--cover {
+        &
+            > article
+            > :is(.article-top, .article-title, .article-description, .blog-author) {
+            display: none;
+        }
+
+        & > article {
+            padding-top: 8rem;
+        }
+
+        /* The outline starts level with the first line of text. */
+        & > nav.on-this-page {
+            margin-top: 11rem;
+        }
+    }
+
+    .blog-human-note {
+        color: var(--pluto-gray-l7);
+        font-family: var(--pluto-font-family);
+        font-style: italic;
+        font-size: var(--pluto-small-size);
+        font-weight: 400;
+        line-height: 160%;
+        border-top: var(--pluto-border);
+        padding-top: 2rem;
+    }
+
+    .blog-download {
+        position: relative;
+        overflow: hidden;
+        container-type: inline-size;
+        min-height: 42rem;
+        margin-top: 6rem;
+        border: var(--pluto-border);
+        border-radius: 2rem;
+        background:
+            radial-gradient(
+                80% 110% at 100% 0%,
+                rgb(55 116 208 / 30%),
+                transparent 70%
+            ),
+            #181b27;
+    }
+
+    .blog-download__text {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        width: 50%;
+        padding: 6rem 3rem 6rem 6rem;
+    }
+
+    .blog-download__body {
+        line-height: 1.5;
+    }
+
+    .blog-download__contact {
+        margin: 0;
+        color: var(--pluto-gray-l9);
+
+        a {
+            color: var(--pluto-primary-z);
+            font-weight: 500;
+        }
+    }
+
+    .blog-download__button {
+        align-self: flex-start;
+        margin-top: 2rem;
+    }
+
+    .blog-download__window {
+        position: absolute;
+        top: 7rem;
+        left: 52%;
+        width: 92rem;
+        overflow: hidden;
+        border-radius: 1rem;
+        box-shadow:
+            0 0 0 1px var(--pluto-gray-l4),
+            0 16px 40px -20px rgb(0 0 0 / 30%);
+    }
+
+    .blog-download__window img {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    /* Narrow posts stack the window under the text, running off the right edge. */
+    @container (width < 90rem) {
+        .blog-download__text {
+            width: 100%;
+            padding: 5rem 4rem 0;
+        }
+
+        .blog-download__window {
+            position: relative;
+            top: auto;
+            left: auto;
+            height: 34rem;
+            margin: 5rem 0 0 4rem;
+            border-bottom-left-radius: 0;
+        }
+    }
+
+    .blog-author {
+        margin-bottom: 4rem;
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        text-decoration: none;
+    }
+
+    .blog-author__photo {
+        width: 5rem;
+        height: 5rem;
+        border-radius: 50%;
+        object-fit: cover;
+        object-position: center 20%;
+        border: var(--pluto-border);
+        box-shadow: none;
+        margin: 0;
+    }
+
+    .blog-author__name {
+        color: var(--pluto-gray-l9);
+        font-family: var(--pluto-font-family);
+        font-size: var(--pluto-small-size);
+        font-weight: 450;
+    }
+
+    .blog-author:hover .blog-author__name {
+        color: var(--pluto-gray-l10);
+    }
+
+    /* The title stands right below, so the breadcrumb cuts it off instead of wrapping. */
+    .blog-post .docs-breadcrumb > * {
+        flex-wrap: nowrap;
+
+        /* Only the title gives way on a narrow screen. */
+        & > :not(:last-child) {
+            flex-shrink: 0;
+        }
+    }
+
+    /* Beside the breadcrumb, or under it where the two do not fit on one line. */
+    .blog-published {
+        margin-left: auto;
+        line-height: normal;
+        color: var(--pluto-gray-l8);
+        font-family: var(--pluto-font-family);
+        font-size: var(--pluto-small-size);
+        font-weight: 400;
+        background-color: var(--pluto-gray-l2);
+        border: var(--pluto-border);
+        border-radius: 1rem;
+        padding: 0.5rem 1.5rem;
+
+        @media (width <= 800px) {
+            margin-left: 0;
+        }
+    }
+</style>

@@ -12,6 +12,7 @@ import { getImage } from "astro:assets";
 import type { HTMLAttributes } from "astro/types";
 
 import { image } from "./image";
+import { fixed } from "./scheme/fixed";
 
 interface Props extends Omit<
     HTMLAttributes<"img">,
@@ -37,8 +38,8 @@ const WIDTHS = [640, 960, 1280, 1920, 2560];
 const DARK = "(prefers-color-scheme: dark)";
 
 const {
-    src,
-    dark,
+    src: light,
+    dark: themed,
     sizes,
     priority = false,
     pictureClass,
@@ -47,7 +48,11 @@ const {
     decoding = priority ? "sync" : "async",
     ...rest
 } = Astro.props;
-const size = image.size(src);
+// A site with one scheme ships only the version it shows.
+const scheme = fixed();
+const src = scheme === "dark" ? (themed ?? light) : light;
+const dark = scheme == null ? themed : undefined;
+const size = image.size(light);
 // Sharp enlarges past the source width, which only adds bytes.
 const width = Math.min(size.width, WIDTHS[WIDTHS.length - 1]);
 const height = Math.round((size.height * width) / size.width);

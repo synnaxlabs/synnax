@@ -179,7 +179,6 @@
     "site/common/src/note/Note.css": ["lyra--error", "lyra--info", "lyra--warning"],
     "site/common/src/text/Step.astro": ["lyra-text"],
     "site/docs/src/components/article/NextPrev.astro": ["lyra-icon"],
-    "site/docs/src/components/blog/OneBillionRowsTile.astro": ["lyra-text--h1"],
     "site/docs/src/components/channel/Type.astro": ["lyra-icon"],
     "site/docs/src/components/channel/Types.astro": [
       "lyra-tabs",
@@ -231,6 +230,7 @@
       "lyra-tag"
     ],
     "site/www/src/components/Header.astro": ["lyra-btn", "lyra-btn--text", "lyra-icon"],
+    "site/www/src/components/blog/OneBillionRowsTile.astro": ["lyra-text--h1"],
     "site/www/src/components/contact/Contact.astro": ["lyra-btn--filled"],
     "site/www/src/styles/base.css": ["lyra-btn"]
   },
@@ -247,8 +247,6 @@
     "site/common/src/rule/Item.astro",
     "site/common/src/text/Step.astro",
     "site/docs/src/components/article/NextPrev.astro",
-    "site/docs/src/components/blog/ArcTile.astro",
-    "site/docs/src/components/blog/OneBillionRowsTile.astro",
     "site/docs/src/components/channel/Type.astro",
     "site/docs/src/components/channel/Types.astro",
     "site/docs/src/components/edition/Compare.astro",
@@ -270,11 +268,12 @@
     "site/docs/src/components/reliability/Wall.astro",
     "site/docs/src/components/search/Search.astro",
     "site/docs/src/components/term/Term.astro",
-    "site/docs/src/pages/blog/index.astro",
     "site/docs/src/pages/reliability.astro",
     "site/foundation/src/components/Header.astro",
     "site/www/src/components/Header.astro",
     "site/www/src/components/automate/Automate.astro",
+    "site/www/src/components/blog/ArcTile.astro",
+    "site/www/src/components/blog/OneBillionRowsTile.astro",
     "site/www/src/components/company/Company.astro",
     "site/www/src/components/contact/Contact.astro",
     "site/www/src/components/hero/Hero.astro",
@@ -286,6 +285,7 @@
     "site/www/src/components/stream/Alarms.astro",
     "site/www/src/components/stream/CalcChannels.astro",
     "site/www/src/components/visualize/Visualize.astro",
-    "site/www/src/pages/404.astro"
+    "site/www/src/pages/404.astro",
+    "site/www/src/pages/blog/index.astro"
   ]
 }

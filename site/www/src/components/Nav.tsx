@@ -110,7 +110,7 @@ export const Nav = (): ReactElement => (
     <Button.Button variant="text" className="nav-link" href="/company">
       Company
     </Button.Button>
-    <Divider.Divider y color={4} className="nav-divider" />
+    <Divider.Divider y className="nav-divider" />
     <Button.Button
       variant="text"
       className="nav-link"
@@ -118,11 +118,7 @@ export const Nav = (): ReactElement => (
     >
       Docs
     </Button.Button>
-    <Button.Button
-      variant="text"
-      className="nav-link"
-      href="https://docs.synnaxlabs.com/blog"
-    >
+    <Button.Button variant="text" className="nav-link" href="/blog">
       Blog
     </Button.Button>
   </Flex.Box>

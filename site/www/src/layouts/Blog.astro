@@ -1,0 +1,44 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// The shell of every blog page: the site layout, with the type scale of an article.
+
+import "@/styles/blog.css";
+import Layout from "@/layouts/Layout.astro";
+import type { ComponentProps } from "astro/types";
+
+type Props = ComponentProps<typeof Layout>;
+---
+
+<Layout {...Astro.props}>
+    <slot name="head" slot="head" />
+    <div class="blog-page article-theme">
+        <slot />
+    </div>
+</Layout>
+
+<style is:global>
+    .blog-page {
+        /* The outline bar and the cover line up with the header content. */
+        --header-inset: var(--content-padding);
+
+        /* The site's own step is too dark for small text on a post. */
+        --pluto-gray-l8: #838383;
+        --pluto-shadow-v1: none;
+
+        font-size: var(--pluto-p-size);
+        line-height: var(--pluto-p-line-height);
+
+        /* A link to a heading lands clear of the header. */
+        & [id] {
+            scroll-margin-top: 20rem;
+        }
+    }
+</style>

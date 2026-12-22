@@ -6,8 +6,13 @@
   },
   "redirects": [
     {
+      "source": "/blog/:path*",
+      "destination": "https://www.synnaxlabs.com/blog/:path*",
+      "permanent": true
+    },
+    {
       "source": "/guides/comparison/performance/one-billion-rows",
-      "destination": "/blog/one-billion-rows",
+      "destination": "https://www.synnaxlabs.com/blog/one-billion-rows",
       "permanent": true
     },
     {

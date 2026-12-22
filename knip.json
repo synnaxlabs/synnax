@@ -108,8 +108,12 @@
       "project": ["src/**/*.{ts,tsx,astro}!", "scripts/*.ts!"]
     },
     "site/www": {
-      "entry": ["src/pages/**/*.astro!"],
-      "project": ["src/**/*.{ts,tsx,astro}!"]
+      "entry": [
+        "src/pages/**/*.astro!",
+        "src/blog/*/index.mdx!",
+        "src/components/blog/hmi/sources/index.ts!"
+      ],
+      "project": ["src/**/*.{ts,tsx,astro,mdx}!"]
     },
     "configs/bench": {
       "project": ["*.ts!"]

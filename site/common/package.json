@@ -95,6 +95,7 @@
     "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "jsdom": "catalog:",
+    "postcss": "catalog:",
     "satteri": "catalog:",
     "stylelint": "catalog:",
     "typescript": "catalog:ts6",

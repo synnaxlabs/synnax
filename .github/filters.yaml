@@ -302,6 +302,7 @@ foundation:
   - *lyra
   - *site_common
   - *ts
+  - *x_ts
   - .github/workflows/build.site.yaml
   - site/foundation/**
 

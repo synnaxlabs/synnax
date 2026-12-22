@@ -15,18 +15,18 @@
 import type { GetStaticPaths } from "astro";
 import { type CollectionEntry, getCollection, render } from "astro:content";
 
-import Blog from "@/layouts/Blog.astro";
 import Reference from "@/layouts/Reference.astro";
 import { FIRST_PAGES } from "@/pages/_nav";
 
 type Props =
-    | { entry: CollectionEntry<"reference" | "blog">; first?: undefined }
+    | { entry: CollectionEntry<"reference">; first?: undefined }
     | { entry?: undefined; first: string };
 
 export const getStaticPaths = (async () => [
-    ...[...(await getCollection("reference")), ...(await getCollection("blog"))].map(
-        (entry) => ({ params: { slug: entry.id }, props: { entry } }),
-    ),
+    ...(await getCollection("reference")).map((entry) => ({
+        params: { slug: entry.id },
+        props: { entry },
+    })),
     ...[...FIRST_PAGES].map(([route, first]) => ({
         params: { slug: route.slice(1) },
         props: { first },
@@ -39,15 +39,9 @@ const { Content, headings, remarkPluginFrontmatter } = await render(entry);
 const { outline, clients } = remarkPluginFrontmatter;
 ---
 
-{entry.collection === "reference" ? (
-    <Reference
-        frontmatter={{ ...entry.data, url: `/${entry.id}`, outline, clients }}
-        headings={headings}
-    >
-        <Content />
-    </Reference>
-) : (
-    <Blog frontmatter={{ ...entry.data, outline }} headings={headings}>
-        <Content />
-    </Blog>
-)}
+<Reference
+    frontmatter={{ ...entry.data, url: `/${entry.id}`, outline, clients }}
+    headings={headings}
+>
+    <Content />
+</Reference>

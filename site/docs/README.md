@@ -21,10 +21,11 @@ a release set, a broken external link fails too.
 
 ## Pages
 
-The pages live in `src/docs`: the reference under `reference/` and the blog under
-`blog/`. The `reference` and `blog` collections in `src/content.config.ts` set the
-frontmatter fields of each, and `src/pages/[...slug].astro` renders every page at its
-path. A file that starts with an underscore is a partial, not a page.
+The pages live in `src/docs/reference`. The `reference` collection in
+`src/content.config.ts` sets their frontmatter fields, and `src/pages/[...slug].astro`
+renders every page at its path. The blog lives on the website, in `site/www/src/blog`,
+and `vercel.json` sends its old URLs there. A file that starts with an underscore is a
+partial, not a page.
 
 ## Release lookups
 
@@ -95,11 +96,11 @@ for `main`. Trains before 0.60 predate versioned docs and have no site. The newe
 with a stable Core release is the latest and lives at `docs.synnaxlabs.com`. An earlier
 train lives at `v0-60.docs.synnaxlabs.com`, and `next` at `next.docs.synnaxlabs.com`.
 Old and next builds show a banner, ask search engines not to index them, and send the
-blog, release notes, reliability, and legal pages to the root. Download links keep to
-the build's train. Each version has its own search index. A build without
-`DOCS_VERSION`, such as a dev server or a preview, shows no menu and searches the index
-of `next`. A site other than the newest names the root as Latest, not by its train,
-because a newer train does not always rebuild it.
+release notes, reliability, and legal pages to the root. Download links keep to the
+build's train. Each version has its own search index. A build without `DOCS_VERSION`,
+such as a dev server or a preview, shows no menu and searches the index of `next`. A
+site other than the newest names the root as Latest, not by its train, because a newer
+train does not always rebuild it.
 
 To see a version locally, run `DOCS_VERSION=0.60 pnpm dev`.
 
@@ -123,11 +124,11 @@ the deploy waited, so dispatch the deploy again. Set `force` to replace the page
 anyway, such as to roll back a bad deploy. A ref that holds the same changes under other
 commits, such as a cherry-pick of a branch that a deploy built, also needs `force`.
 
-To change the docs of a released train, such as to add a blog post, merge the change
-into `main`, then cherry-pick it onto the train's release branch in a pull request. The
-merge deploys the train. If the branch does not exist, first cut `release/X.Y` from the
+To change the docs of a released train, such as to fix a page, merge the change into
+`main`, then cherry-pick it onto the train's release branch in a pull request. The merge
+deploys the train. If the branch does not exist, first cut `release/X.Y` from the
 train's newest stable Core tag. A push deploys only from the branch, so it fails while
 the branch lacks that tag, such as when the Core's `X.Y.0` shipped from `main` after
 another product cut the branch. Merge the tag into the branch, and the next push
-deploys. Only the root serves the blog and release notes, so a post or a note for a
-patch of an older train also goes onto the newest train's branch.
+deploys. Only the root serves the release notes, so a note for a patch of an older train
+also goes onto the newest train's branch.

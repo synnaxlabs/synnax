@@ -16,6 +16,7 @@ import type {
   InjectedRoute,
   InjectedType,
 } from "astro";
+import postcss from "postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { integration } from "./integration";
@@ -85,6 +86,40 @@ describe("integration", () => {
     it("should sort the Lyra styles into cascade layers", () => {
       const { postcss } = vite()?.css ?? {};
       expect(typeof postcss === "object" ? postcss.plugins : []).toHaveLength(1);
+    });
+
+    it("should declare the layers of the site below the Lyra layers", async () => {
+      const configs: Pick<AstroUserConfig, "vite">[] = [];
+      integration({
+        layersBelow: [{ name: "reset", files: /reset\.css$/ }],
+      }).hooks["astro:config:setup"]({
+        injectRoute: () => {},
+        addClientDirective: () => {},
+        updateConfig: (config) => configs.push(config),
+      });
+      const options = configs[0].vite?.css?.postcss;
+      if (typeof options !== "object") throw new Error("no PostCSS options");
+      const { css } = await postcss(options.plugins).process("* { margin: 0; }", {
+        from: "/site/reset.css",
+      });
+      expect(css).toBe(
+        "@layer reset, lyra.base, lyra.components;@layer reset {* { margin: 0; } }",
+      );
+    });
+
+    it("should fix the color scheme only of a site that names one", () => {
+      expect(vite()?.define).toEqual({});
+      const fixed: Pick<AstroUserConfig, "vite">[] = [];
+      integration({ scheme: "dark" }).hooks["astro:config:setup"]({
+        injectRoute: () => {},
+        addClientDirective: () => {},
+        updateConfig: (config) => fixed.push(config),
+      });
+      expect(fixed[0].vite?.define).toEqual({
+        "import.meta.env.COLOR_SCHEME": '"dark"',
+      });
+      const { postcss } = fixed[0].vite?.css ?? {};
+      expect(typeof postcss === "object" ? postcss.plugins : []).toHaveLength(2);
     });
 
     it("should never inline a font", () => {
