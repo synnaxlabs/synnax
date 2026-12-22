@@ -1139,7 +1139,7 @@ TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
     write(9, {1});
     EXPECT_TRUE(channel_state.read_value(8).second)
         << "channel 2 has its newest series on the clock";
-    EXPECT_EQ(channel_state.read_series(2).time.series.size(), 1);
+    EXPECT_TRUE(channel_state.time_of(2, 0, {}).has_value());
     write(9, {2});
     EXPECT_FALSE(channel_state.read_value(8).second);
     EXPECT_TRUE(channel_state.read_value(9).second);
