@@ -323,16 +323,9 @@ func encodeTimed(
 	slices.SortFunc(all, func(a, b stamped) int {
 		return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.alignment, b.alignment))
 	})
-	newBatch := func() batch {
-		return batch{
-			timed:    true,
-			channels: f.channels,
-			last:     make([]telem.TimeStamp, len(f.channels)),
-		}
-	}
-	b := newBatch()
+	b := newTimedBatch(f.channels)
 	for _, s := range all {
-		values := b.take(s, clocks[s.clock], starts)
+		values := take(&b, s, clocks[s.clock], starts)
 		if values == nil {
 			continue
 		}
@@ -348,7 +341,7 @@ func encodeTimed(
 		if err := emit(b); err != nil {
 			return err
 		}
-		b = newBatch()
+		b = newTimedBatch(f.channels)
 	}
 	if len(b.requests) == 0 {
 		return nil
@@ -424,9 +417,19 @@ func appendStamps(
 	return out
 }
 
+// newTimedBatch returns an empty batch of channels, which have no index.
+func newTimedBatch(channels []channel.Channel) batch {
+	return batch{
+		timed:    true,
+		channels: channels,
+		last:     make([]telem.TimeStamp, len(channels)),
+	}
+}
+
 // take counts the values of columns at s in b and returns them, or nil when there are
 // none. A column gives no value before its time in starts.
-func (b *batch) take(
+func take(
+	b *batch,
 	s stamped,
 	columns []*column,
 	starts []telem.TimeStamp,
