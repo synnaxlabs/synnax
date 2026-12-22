@@ -434,6 +434,7 @@ var _ = Describe("Check: use cases of calculations", func() {
 			Expect(outputs).To(Equal(want), "live")
 			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
 				To(Equal(want), "history")
+			c.expectPagesBack(ctx, output, from, want)
 			all := c.storedNumbers(ctx, output)
 			Expect(slices.Equal(numbers, all[len(all)-len(numbers):])).
 				To(BeTrue(), "the numbers live and in history")
