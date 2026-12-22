@@ -809,8 +809,10 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   stored data. A group that also writes a channel that the old holder did not moves
   nothing: its write fails where it overlaps stored samples, and keeps its own stamps in
   a gap. The move also ends when a channel that the writer lost comes back with newer
-  samples. A pause move is no handoff. Rejected: a cap on the move, which would lose the
-  commands past it.
+  samples. A pause move is no handoff. Nothing moves when the first sample after the
+  handoff arrives more than 90 minutes after its stamp: that is history, such as from a
+  script that waited for the channel. Rejected: a cap on the size of the move, which
+  would lose the commands past it.
 - **Arc**: The compiler fills the groups of a program (`time_groups` in
   `schemas/arc/ir.oracle`, NEW). Each output channel has a group of its own, so from
   Phase 50, and before it for outputs with their own index, a cycle that writes part of

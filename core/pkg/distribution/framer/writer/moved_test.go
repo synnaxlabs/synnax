@@ -10,9 +10,12 @@
 package writer_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -22,9 +25,13 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -34,8 +41,10 @@ var _ = Describe("The moved samples of a writer", func() {
 	var (
 		host testutil.Node
 		logs *observer.ObservedLogs
+		base telem.TimeStamp
 	)
 	BeforeEach(func(ctx SpecContext) {
+		base = telem.Now()
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -77,14 +86,14 @@ var _ = Describe("The moved samples of a writer", func() {
 		}
 	}
 	// frameOf returns a sample of each of keys, pairs of an index and its data channel,
-	// at second s.
-	frameOf := func(s telem.TimeStamp, keys channel.Keys) frame.Frame {
+	// s seconds after base.
+	frameOf := func(s int64, keys channel.Keys) frame.Frame {
 		series := make([]telem.Series, 0, len(keys))
 		for range len(keys) / 2 {
 			series = append(
 				series,
-				telem.NewSeriesSecondsTSV(s),
-				telem.NewSeriesV(int64(s)),
+				telem.NewSeriesV(base.Add(telem.TimeSpan(s)*telem.Second)),
+				telem.NewSeriesV(s),
 			)
 		}
 		return frame.NewMulti(keys, series)
@@ -265,4 +274,72 @@ var _ = Describe("The moved samples of a writer", func() {
 		Expect(do(commit).Moved).To(HaveLen(1))
 		stop()
 	})
+})
+
+var _ = Describe("The oldest sample that moves", func() {
+	DescribeTable("Should be 90 minutes behind its arrival", func(
+		ctx SpecContext,
+		behind telem.TimeSpan,
+		moves bool,
+	) {
+		var (
+			db        = mustOpenDBOnFS(ctx, fs.NewMem())
+			idx, data = channel.NewKey(1, 1), channel.NewKey(1, 2)
+			now       = 1000 * telem.HourTS
+			first     = now.Add(-3 * telem.Hour)
+		)
+		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+		Expect(db.CreateChannel(ctx, dataChannel(data, idx))).To(Succeed())
+		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
+			TS:           db.DB,
+			Writes:       db.writes,
+			RelayStopped: make(chan struct{}),
+			Clock:        timetestutil.NewClock(now.Time()),
+		}))
+		svc.SetChannelResolver(db)
+		open := func(name string, auth control.Authority) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject:   control.Subject{Key: name, Name: name},
+				Keys:             channel.Keys{idx, data},
+				Start:            first,
+				Authorities:      []control.Authority{auth},
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+		}
+		frameOf := func(stamps ...telem.TimeStamp) frame.Frame {
+			return frame.NewMulti(channel.Keys{idx, data}, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeries(make([]int64, len(stamps))),
+			})
+		}
+		ahead, late := open("ahead", 100), open("late", 50)
+		Expect(MustSucceed(ahead.Write(frameOf(first, now)))).To(BeTrue())
+		MustCommit(ahead)
+		Expect(ahead.Close()).To(Succeed())
+		_, err := late.Write(frameOf(now.Add(-behind)))
+		if err == nil {
+			_, _, err = late.Commit()
+		}
+		err = errors.Join(err, late.Close())
+		want := []telem.TimeStamp{first, now}
+		if moves {
+			want = append(want, now+1)
+			Expect(err).ToNot(HaveOccurred())
+		} else {
+			Expect(err).To(MatchError(validate.ErrValidation))
+		}
+		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(idx)))
+		var stamps []telem.TimeStamp
+		for s := range stored.Series() {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(stamps).To(Equal(want))
+	},
+		Entry("at 89 minutes", 89*telem.Minute, true),
+		Entry("at 90 minutes", 90*telem.Minute, true),
+		Entry("at 90 minutes and 1 nanosecond", 90*telem.Minute+1, false),
+		Entry("at 91 minutes", 91*telem.Minute, false),
+	)
 })

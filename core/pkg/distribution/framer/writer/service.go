@@ -326,7 +326,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
+	// Clock times the AutoIndexPersistInterval of each writer, and the arrival of its
+	// samples. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock

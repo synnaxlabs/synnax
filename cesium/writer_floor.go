@@ -93,12 +93,21 @@ func (w *logWriter) setFloor(gained []ChannelKey) {
 		return
 	}
 	if end := w.gainedEnd(gained); end != 0 {
-		w.floor = max(w.floor, end)
+		w.floor, w.judge = max(w.floor, end), w.mayMove != nil
 	} else if slices.ContainsFunc(gained, func(k ChannelKey) bool {
 		return w.st.Gained(k).End > w.floor
 	}) {
 		w.floor = 0
 	}
+}
+
+// judgeFloor drops the floor of w when first, the first stamp that the caller sent
+// since the handoff, is not movable. Call it before checkOrder, which reads the floor.
+func (w *logWriter) judgeFloor(first telem.TimeStamp) {
+	if w.judge && !w.mayMove(first) {
+		w.floor = 0
+	}
+	w.judge = false
 }
 
 // gainedEnd returns the end of the last commit of the session that gave w gained, or

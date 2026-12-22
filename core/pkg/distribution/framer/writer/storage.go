@@ -407,6 +407,7 @@ func (s *Service) openShared(
 		Streamed:   cfg.Mode.stream(),
 		Holder:     cfg.ControlSubject,
 		Types:      types,
+		Movable:    s.movable,
 	})
 	for _, c := range ws {
 		c.entry.mu.Lock()

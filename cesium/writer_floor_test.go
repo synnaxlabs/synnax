@@ -305,8 +305,7 @@ var _ = Describe(
 		})
 
 		// closedFirst returns a writer that opened after a writer stored 7 s and 10 s
-		// and
-		// closed, and that waited for one that stored nothing.
+		// and closed, and that waited for one that stored nothing.
 		closedFirst := func(ctx SpecContext) *cesium.Writer {
 			GinkgoHelper()
 			ahead := open(ctx, clock, data)
@@ -618,6 +617,106 @@ var _ = Describe(
 			start(ctx)
 			Expect(stampsOf(ctx, clock)).To(Equal(at(10*s, 10*s+1, 10*s+2)))
 			Expect(valuesOf(ctx, data)).To(Equal([]int64{10000, 8000, 9000}))
+		})
+
+		Context("with a Movable", func() {
+			// takeBy returns a writer that asks movable. It took the clock by give
+			// from a writer that stored 7 s and 10 s.
+			takeBy := func(
+				ctx SpecContext,
+				movable func(telem.TimeStamp) bool,
+				give func(ctx SpecContext, ahead, behind *cesium.Writer),
+			) *cesium.Writer {
+				GinkgoHelper()
+				ahead := open(ctx, clock, data)
+				behind := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels:   []cesium.ChannelKey{clock, data},
+					Types:      chTypes,
+					Clock:      clock,
+					Start:      1 * s,
+					Inheriting: true,
+					Movable:    movable,
+				}))
+				put(ctx, ahead, clock, at(7*s, 10*s), data)
+				give(ctx, ahead, behind)
+				Expect(ahead.Close(ctx)).To(Succeed())
+				return behind
+			}
+			handOff := func(ctx SpecContext, ahead, behind *cesium.Writer) {
+				GinkgoHelper()
+				Expect(db.Handoff(ctx, clock, ahead, behind)).To(Succeed())
+			}
+			// closeOnly gives nothing, so the next write claims the clock after the
+			// close.
+			closeOnly := func(SpecContext, *cesium.Writer, *cesium.Writer) {}
+			never := func(telem.TimeStamp) bool { return false }
+
+			It("Should ask once for each handoff, with the first stamp of the writer",
+				func(ctx SpecContext) {
+					var asked []telem.TimeStamp
+					behind := takeBy(ctx, func(first telem.TimeStamp) bool {
+						asked = append(asked, first)
+						return true
+					}, handOff)
+					put(ctx, behind, clock, at(8*s, 9*s), data)
+					put(ctx, behind, clock, at(9500*ms), data)
+					Expect(asked).To(Equal(at(8 * s)))
+					Expect(movedOf(behind)).To(HaveLen(1))
+					Expect(behind.Close(ctx)).To(Succeed())
+				})
+
+			DescribeTable(
+				"Should store samples that are not movable at their own stamps in free time",
+				func(
+					ctx SpecContext,
+					give func(ctx SpecContext, ahead, behind *cesium.Writer),
+				) {
+					behind := takeBy(ctx, never, give)
+					put(ctx, behind, clock, at(5*s, 6*s), data)
+					Expect(stampsOf(ctx, clock)).To(Equal(at(5*s, 6*s, 7*s, 10*s)))
+					Expect(movedOf(behind)).To(BeEmpty())
+					Expect(behind.Close(ctx)).To(Succeed())
+				},
+				Entry("after a handoff", handOff),
+				Entry("after a close", closeOnly),
+			)
+
+			DescribeTable("Should refuse samples over stored ones that are not movable",
+				func(
+					ctx SpecContext,
+					give func(ctx SpecContext, ahead, behind *cesium.Writer),
+				) {
+					behind := takeBy(ctx, never, give)
+					expectRefused(ctx, behind, frame(clock, at(8*s), data))
+					Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s)))
+				},
+				Entry("after a handoff", handOff),
+				Entry("after a close", closeOnly),
+			)
+
+			It(
+				"Should treat samples that are not movable the same after a takeover",
+				func(
+					ctx SpecContext,
+				) {
+					ahead := openPicked(ctx, data)
+					behind := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:      chTypes,
+						Groups:     []cesium.Group{{Keys: []cesium.ChannelKey{data}}},
+						Start:      1 * s,
+						Inheriting: true,
+						Movable:    never,
+					}))
+					put(ctx, ahead, ahead.Clocks()[0], at(7*s, 10*s), data)
+					Expect(db.Takeover(ctx, ahead, behind, data)).To(Succeed())
+					Expect(ahead.Close(ctx)).To(Succeed())
+					own := behind.Clocks()[0]
+					put(ctx, behind, own, at(5*s), data)
+					Expect(stampsOf(ctx, own)).To(Equal(at(5 * s)))
+					expectRefused(ctx, behind, frame(own, at(8*s), data))
+					Expect(valuesOf(ctx, data)).To(Equal([]int64{5000, 7000, 10_000}))
+				},
+			)
 		})
 
 		Context("on another clock", func() {

@@ -182,6 +182,14 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
+	// Movable decides whether the writer may store samples later than their stamps, as
+	// TakeMoved describes. The first Write after each handoff calls it with the first
+	// stamp of its frame. When it returns false, the writer moves nothing until the
+	// next handoff, and Write refuses samples that overlap stored ones. It runs under
+	// the lock of the writer, so it must not call the writer.
+	//
+	// [OPTIONAL] - Defaults to a function that returns true.
+	Movable func(first telem.TimeStamp) bool
 }
 
 var _ config.Config[WriterConfig] = WriterConfig{}
@@ -252,6 +260,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Streamed = c.Streamed || other.Streamed
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
+	c.Movable = override.Nil(c.Movable, other.Movable)
 	return c
 }
 

@@ -636,9 +636,9 @@ describe("Writer", () => {
     test("commitResult reports moved samples at one commit only", async () => {
       const channels = await newIndexedPair(client);
       const [index, data] = channels;
-      const start = TimeStamp.seconds(1);
+      const start = TimeStamp.now();
       const frame = (second: number) => ({
-        [index.key]: secondsLinspace(second, 1),
+        [index.key]: [start.add(TimeSpan.seconds(second))],
         [data.key]: randomSeries(1, data.dataType),
       });
       await using behind = await client.openWriter({

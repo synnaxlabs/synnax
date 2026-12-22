@@ -20,7 +20,8 @@ import (
 // MovedSamples counts the samples of a channel that the Core stored later than their
 // stamps. A writer that takes a channel over from another writer, and whose clock is
 // behind the last sample of that writer, gets each sample stored at the next free
-// nanosecond after it, until its stamps pass that sample.
+// nanosecond after it, until its stamps pass that sample. A sample that arrives long
+// after its stamp does not move.
 type MovedSamples struct {
 	// Key is the key of the channel.
 	Key channel.Key
@@ -28,6 +29,18 @@ type MovedSamples struct {
 	Count uint64
 	// Largest is the largest move of one of them.
 	Largest telem.TimeSpan
+}
+
+// maxBehind is the longest time from the stamp of a sample to its arrival at which the
+// sample still counts as one of a clock that is behind. A clock with a wrong daylight
+// saving setting is one hour off. An older sample is history, such as that of a script
+// that waited for the channel, and keeps its stamp.
+const maxBehind = 90 * telem.Minute
+
+// movable reports whether samples from first on, which arrive now, may move past the
+// last sample of the writer that had the channels before.
+func (s *Service) movable(first telem.TimeStamp) bool {
+	return first.AfterEq(telem.NewTimeStamp(s.cfg.Clock.Now()).Add(-maxBehind))
 }
 
 // addMoved adds each count of more to the count of its channel in moved.

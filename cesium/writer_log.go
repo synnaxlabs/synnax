@@ -128,6 +128,10 @@ type logWriter struct {
 	// w its keys, or zero with no floor. raise moves the stamps before it. sent is the
 	// last stamp that the caller of Write sent, which raise can have moved.
 	floor, sent telem.TimeStamp
+	// mayMove is the Movable of the config, and judge is true from a handoff that gave
+	// w a floor until mayMove judged the next stamp.
+	mayMove func(first telem.TimeStamp) bool
+	judge   bool
 	// raised is true when a commit stored a moved sample since the last takeMoved.
 	raised bool
 	// idle is true until the first write of a writer with no start, which starts its
@@ -361,6 +365,7 @@ func (db *DB) newLogGroup(
 		history:    db.historyChanges.Notify,
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
+		mayMove:    cfg.Movable,
 		streamed:   cfg.Streamed,
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
@@ -742,8 +747,11 @@ func (w *logWriter) check(fr Frame) error {
 	if n > 0 && (w.stamps == nil || in.taking) {
 		if in.skip != nil && in.skip(w.clock) {
 			in.held, in.taking = true, false
-		} else if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
-			return err
+		} else {
+			w.judgeFloor(clock.ValueAt[telem.TimeStamp](0))
+			if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
+				return err
+			}
 		}
 	}
 	w.in = in

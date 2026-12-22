@@ -889,21 +889,22 @@ class TestWriter:
         timestamps are later, at one commit only."""
         idx, data = indexed_pair
         second = sy.TimeSpan.SECOND
+        now = sy.TimeStamp.now()
         with client.open_writer(
             second, indexed_pair, authorities=100, enable_auto_commit=False
         ) as behind:
             with client.open_writer(second, indexed_pair, authorities=200) as ahead:
-                ahead.write({idx.key: 5 * second, data.key: 1.0})
+                ahead.write({idx.key: now + 5 * second, data.key: 1.0})
                 ahead.commit()
-            behind.write({idx.key: 3 * second, data.key: 2.0})
+            behind.write({idx.key: now + 3 * second, data.key: 2.0})
             (moved,) = behind.commit_result().moved
             assert moved.key == data.key
             assert moved.count == 1
             assert moved.largest == sy.TimeSpan(2 * second.nanoseconds + 1)
-            behind.write({idx.key: 6 * second, data.key: 3.0})
+            behind.write({idx.key: now + 6 * second, data.key: 3.0})
             assert behind.commit_result().moved == []
         stamps = client.read(sy.TimeRange.MAX, idx.key)
-        assert list(stamps) == [
+        assert [int(stamp) - int(now) for stamp in stamps] == [
             5 * second.nanoseconds,
             5 * second.nanoseconds + 1,
             6 * second.nanoseconds,
