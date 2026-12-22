@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -500,7 +501,7 @@ var _ = Describe("Path upgrade", func() {
 				pt        channel.Key
 				rig       groupv1.Group
 				reference = func(path string) string {
-					return fmt.Sprintf(program, path)
+					return strings.ReplaceAll(program, "CHANNEL", path)
 				}
 			)
 			open := func(ctx SpecContext, place *groupv1.Group) {
@@ -560,6 +561,25 @@ var _ = Describe("Path upgrade", func() {
 				MustSucceed(l.Arc.CompileProgram(ctx, key))
 			})
 
+			It("Should keep the local at a rename of the folder", func(
+				ctx SpecContext,
+			) {
+				plant := folder("plant")
+				open(ctx, &plant)
+				plan := MustSucceed(l.Tree.PlanRenameGroup(
+					ctx, n.DB, plant.Key, "stand", nil, impact.PlanOptions{},
+				))
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Tree.ApplyRenameGroup(
+						ctx, tx, plant.Key, "stand", nil,
+						impact.ApplyOptions{Token: plan.Token},
+					)
+					return err
+				})).To(Succeed())
+				Expect(sourceOf(ctx, n, key)).To(Equal(reference("stand.pt")))
+				MustSucceed(l.Arc.CompileProgram(ctx, key))
+			})
+
 			It("Should keep the local at a move of the channel", func(ctx SpecContext) {
 				open(ctx, nil)
 				keys := []channel.Key{pt}
@@ -580,13 +600,13 @@ var _ = Describe("Path upgrade", func() {
 		func() []TableEntry {
 			const (
 				stage = " {\n\tstage a {\n\t\tpt := 2.0\n\t\tpt -> out\n\t}\n}\n"
-				start = "trig => main\n%s -> copy"
-				call  = "trig => main()\n%s -> copy"
+				start = "trig => main\nCHANNEL -> copy"
+				call  = "trig => main()\nCHANNEL -> copy"
 			)
 			storeText := func(raw string) func(context.Context, testutil.Node) arc.Key {
 				return func(ctx context.Context, n testutil.Node) arc.Key {
 					return storeArcs(
-						ctx, n, []string{fmt.Sprintf(raw, "pt")}, nil,
+						ctx, n, []string{strings.ReplaceAll(raw, "CHANNEL", "pt")}, nil,
 					)[0]
 				}
 			}
@@ -598,7 +618,10 @@ var _ = Describe("Path upgrade", func() {
 					"in a stage of the sequence form of v0.62",
 					func(ctx context.Context, n testutil.Node) arc.Key {
 						return storeArcV062(
-							ctx, n, "sequence main"+stage+fmt.Sprintf(start, "pt"),
+							ctx,
+							n,
+							"sequence main"+stage+
+								strings.ReplaceAll(start, "CHANNEL", "pt"),
 						)
 					},
 					"main := sequence"+stage+start,
@@ -626,8 +649,24 @@ var _ = Describe("Path upgrade", func() {
 						"\t\tpt -> out\n\t}\n}\n"+start,
 				),
 				entry(
+					"as a stage of a sequence that a variable declares",
+					"main := sequence {\n\tstage a {\n\t\ttrig => pt\n\t}\n"+
+						"\tstage pt {\n\t\t2.0 -> out\n\t}\n}\n"+start,
+				),
+				entry(
+					"as an input of a stage",
+					"stage hold(pt f64) {\n\tpt -> out\n}\n"+
+						"trig => hold(2.0)\nCHANNEL -> copy",
+				),
+				entry(
+					"as a function that a stage of a variable calls",
+					"func pt(v f64) f64 {\n\treturn v\n}\n"+
+						"main := sequence {\n\tstage a {\n\t\tcopy -> pt() -> out\n"+
+						"\t}\n}\ntrig => main",
+				),
+				entry(
 					"as a parameter of a function",
-					"func double(pt f64) f64 {\n\treturn pt * 2.0\n}\n%s -> copy",
+					"func double(pt f64) f64 {\n\treturn pt * 2.0\n}\nCHANNEL -> copy",
 				),
 			}
 		}(),
