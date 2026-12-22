@@ -635,14 +635,22 @@ func (j *Join) pass(stamp telem.TimeStamp) {
 // later reports whether the next sample of in belongs to a primary sample after the
 // next one: that one has the same alignment and stamp.
 func (j *Join) later(in *input) bool {
-	p, k := j.inputs[j.primary], in.first
-	if j.live || in.stamps[k] != p.stamps[p.first] ||
-		in.alignments[k] <= p.alignments[p.first] {
+	// A live input keeps no alignments.
+	if j.live {
 		return false
 	}
-	// Only converted data repeats a stamp, and later data has higher alignments.
-	ahead, ok := slices.BinarySearch(p.alignments[p.first:], in.alignments[k])
-	return ok && p.stamps[p.first+ahead] == in.stamps[k]
+	p, k := j.inputs[j.primary], in.first
+	stamp, alignment := in.stamps[k], in.alignments[k]
+	if stamp != p.stamps[p.first] || alignment == p.alignments[p.first] {
+		return false
+	}
+	// Alignments can fall between two samples, so this scans the repeats of the stamp.
+	for d := p.first + 1; d < len(p.stamps) && p.stamps[d] == stamp; d++ {
+		if p.alignments[d] == alignment {
+			return true
+		}
+	}
+	return false
 }
 
 // skip moves the held sample of in over its next n added samples.
