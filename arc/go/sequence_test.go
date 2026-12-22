@@ -13612,4 +13612,230 @@ abort_cmd => ox.shutdown`, modules, resolver, digests...)
 			)
 		})
 	})
+
+	Describe("A condition on several samples of one series", func() {
+		const (
+			p uint32 = iota + 100
+			q
+			limit
+			startCmd
+			fired
+			out
+		)
+		const over = "func over() {v f64} bool { return v > 500.0 }\n"
+		open := func(ctx SpecContext, source string) *runtimeHarness {
+			GinkgoHelper()
+			h := newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
+				"p":     {types.F64(), int(p)},
+				"q":     {types.F64(), int(q)},
+				"limit": {types.F64(), int(limit)},
+				"start": {types.U8(), int(startCmd)},
+				"fired": {types.U8(), int(fired)},
+				"out":   {types.F64(), int(out)},
+			}),
+				channels.Digest{Key: p, DataType: telem.Float64T, Index: 99},
+				channels.Digest{Key: q, DataType: telem.Float64T},
+				channels.Digest{Key: limit, DataType: telem.Float64T},
+				channels.Digest{Key: startCmd, DataType: telem.Uint8T},
+				channels.Digest{Key: fired, DataType: telem.Uint8T},
+				channels.Digest{Key: out, DataType: telem.Float64T},
+			)
+			DeferCleanup(h.Close)
+			trigger(h, ctx, startCmd)
+			h.Flush()
+			return h
+		}
+		// send ingests values of p, taken a millisecond apart from first on, and
+		// returns what the next cycle writes.
+		send := func(
+			ctx SpecContext,
+			h *runtimeHarness,
+			first telem.TimeStamp,
+			values ...float64,
+		) telem.Frame[uint32] {
+			GinkgoHelper()
+			stamps := make([]telem.TimeStamp, len(values))
+			for i := range stamps {
+				stamps[i] = first.Add(telem.TimeSpan(i) * telem.Millisecond)
+			}
+			h.IngestIndexed(99, telem.NewSeries(stamps), p, telem.NewSeries(values))
+			advance(h, ctx, telem.Millisecond)
+			fr, _ := h.Flush()
+			return fr
+		}
+		watch := func(line string) string {
+			return `
+			sequence main() {
+			    stage watch {
+			        ` + line + `
+			    }
+			    stage abort {
+			        1 -> fired
+			    }
+			    stage low {
+			        2 -> fired
+			    }
+			}
+			start => main()`
+		}
+
+		DescribeTable("Should start what it leads to on any true sample",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 490, 490), fired)).
+					To(BeEmpty())
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 510, 490), fired)).
+					To(Equal([]uint8{1}))
+			},
+			Entry("a stage", watch("p > 500 => abort")),
+			Entry("the next step", watch("p > 500 => next")),
+			Entry("an anonymous stage",
+				watch("p > 500 => stage { 1 -> fired }")),
+			Entry("a sequence", `
+				sequence vent() {
+				    1 -> fired
+				}
+				p > 500 => vent()`),
+			Entry("a stage, on two limits", watch("p > 500 or p < 0 => abort")),
+			Entry("a stage, on a call of the channel's value",
+				"func high(v f64) bool { return v > 500.0 }\n"+
+					watch("high(p) => abort")),
+			Entry("a stage, on a parameter", `
+				sequence main(x chan f64) {
+				    stage watch {
+				        x > 500 => abort
+				    }
+				    stage abort {
+				        1 -> fired
+				    }
+				}
+				start => main(p)`),
+			Entry("a stage, on a limit that takes a value",
+				"max $= 0.0\n500.0 -> max\n"+watch("p > max => abort")),
+			Entry("a stage, on a limit that is a parameter", `
+				sequence main(high f64) {
+				    stage watch {
+				        p > high => abort
+				    }
+				    stage abort {
+				        1 -> fired
+				    }
+				}
+				start => main(500)`),
+			Entry("a stage, on an alias", "x := p\n"+watch("x > 500 => abort")),
+			Entry("a stage, on the output of a function",
+				over+watch("p -> over() => abort")),
+			Entry("a stage, on an entry of a routing table",
+				over+watch("p -> over() -> select() -> { true: abort }")),
+		)
+
+		It("Should not start on a sample from before the stage", func(ctx SpecContext) {
+			h := open(ctx, watch("p > 500 => abort"))
+			now := telem.Now()
+			before := now.Add(-telem.Minute)
+			h.IngestIndexed(
+				99,
+				telem.NewSeriesV(before, now),
+				p,
+				telem.NewSeriesV[float64](510, 490),
+			)
+			advance(h, ctx, telem.Millisecond)
+			fr, _ := h.Flush()
+			Expect(readAll[uint8](fr, fired)).To(BeEmpty())
+			Expect(readAll[uint8](send(ctx, h, telem.Now(), 510, 490), fired)).
+				To(Equal([]uint8{1}))
+		})
+
+		DescribeTable("Should start the first line in the code of two that are true",
+			func(ctx SpecContext, lines string, want uint8) {
+				h := open(ctx, watch(lines))
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 50, 510, 490), fired)).
+					To(Equal([]uint8{want}))
+			},
+			Entry("the high one", "p > 500 => abort\np < 100 => low", uint8(1)),
+			Entry("the low one", "p < 100 => low\np > 500 => abort", uint8(2)),
+		)
+
+		DescribeTable("Should check only the newest sample",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				h.Step(ctx, q, telem.NewSeriesV[float64](1))
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 510, 490), fired)).
+					To(BeEmpty())
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 490, 510), fired)).
+					To(Equal([]uint8{1}))
+			},
+			Entry("on two channels", watch("p > 500 and q > 0 => abort")),
+			Entry("before select()", watch("p > 500 -> select() -> { true: abort }")),
+			Entry("in the body of a function",
+				"func high() {v f64} bool { return p > 500.0 }\n"+
+					watch("p -> high() => abort")),
+			Entry("before a write", "p > 500 => fired"),
+		)
+
+		// gate waits for the condition in line, then writes.
+		gate := func(line string) string {
+			return "sequence main() {\n" + line + "\n1 -> fired\n}\nstart => main()"
+		}
+
+		It("Should pass a gate with no => on the value from before it",
+			func(ctx SpecContext) {
+				h := newProgramHarness(
+					ctx,
+					compileWithModules(ctx, gate("p > 500"), nil,
+						channelSymbols(map[string]channelDef{
+							"p":     {types.F64(), int(p)},
+							"start": {types.U8(), int(startCmd)},
+							"fired": {types.U8(), int(fired)},
+						})),
+					channels.Digest{Key: p, DataType: telem.Float64T},
+					channels.Digest{Key: startCmd, DataType: telem.Uint8T},
+					channels.Digest{Key: fired, DataType: telem.Uint8T},
+				)
+				DeferCleanup(h.Close)
+				h.Step(ctx, p, telem.NewSeriesV(510.0))
+				trigger(h, ctx, startCmd)
+				fr, _ := h.Flush()
+				Expect(readAll[uint8](fr, fired)).To(Equal([]uint8{1}))
+			},
+		)
+
+		DescribeTable("Should pass a gate on a peak after it starts",
+			func(ctx SpecContext, line string) {
+				h := open(ctx, gate(line))
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 490, 490), fired)).
+					To(BeEmpty())
+				first := send(ctx, h, telem.Now(), 510, 490)
+				advance(h, ctx, telem.Millisecond)
+				second, _ := h.Flush()
+				Expect(append(
+					readAll[uint8](first, fired),
+					readAll[uint8](second, fired)...,
+				)).To(Equal([]uint8{1}))
+			},
+			Entry("with => next", "p > 500 => next"),
+			Entry("with no =>", "p > 500"),
+		)
+
+		It("Should not check old samples again when a variable changes",
+			func(ctx SpecContext) {
+				h := open(ctx, "max $= 600.0\nlimit -> max\n"+
+					watch("p > max => abort"))
+				Expect(readAll[uint8](send(ctx, h, telem.Now(), 510, 490), fired)).
+					To(BeEmpty())
+				h.Step(ctx, limit, telem.NewSeriesV(500.0))
+				advance(h, ctx, telem.Millisecond)
+				fr, _ := h.Flush()
+				Expect(readAll[uint8](fr, fired)).To(BeEmpty())
+			},
+		)
+
+		It("Should write one value for the samples of an expression before a write",
+			func(ctx SpecContext) {
+				h := open(ctx, "p * 2 -> out")
+				Expect(readAll[float64](send(ctx, h, telem.Now(), 1, 2, 3), out)).
+					To(Equal([]float64{6}))
+			},
+		)
+	})
 })
