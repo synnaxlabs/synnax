@@ -1201,19 +1201,15 @@ TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
 TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    ctx->statuses.push_back({
-        .details = {.running = true},
-        .owner = synnax::task::resource_id(task.key),
-    });
     configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
         task::REDEPLOY
     );
-    ASSERT_EQ(ctx->snapshot().size(), 2);
-    EXPECT_EQ(ctx->snapshot()[1].message, "Failed to deploy changes");
-    EXPECT_TRUE(ctx->snapshot()[1].details.cmd.empty());
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
+    EXPECT_TRUE(ctx->snapshot()[0].details.cmd.empty());
 }
 
 /// @brief it should report a task whose instance stopped before its deploy failed as
@@ -1240,7 +1236,7 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
     EXPECT_FALSE(ctx->snapshot()[2].details.running);
 }
 
-/// @brief it should not start a redeploy on its own, since the task manager starts it.
+/// @brief it should not start a redeploy, which replaces a stopped task.
 TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};

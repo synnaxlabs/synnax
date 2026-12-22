@@ -59,4 +59,16 @@ var _ = Describe("Staged renames", func() {
 		Expect(v1.ClearRenames(ctx, kv)).To(Succeed())
 		Expect(MustSucceed(v1.StagedRenames(kv))).To(BeEmpty())
 	})
+
+	It("Should delete only the staged rename of one resource", func(ctx SpecContext) {
+		kv := DeferClose(memkv.New())
+		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonSeparator)).
+			To(Succeed())
+		Expect(v1.StageRename(ctx, kv, stand, "Stand A", v1.ReasonRepeat)).To(Succeed())
+		Expect(v1.UnstageRename(ctx, kv, pressure)).To(Succeed())
+		Expect(v1.UnstageRename(ctx, kv, pressure)).To(Succeed())
+		Expect(MustSucceed(v1.StagedRenames(kv))).To(Equal([]v1.StagedRename{
+			{ID: stand, From: "Stand A", Reason: v1.ReasonRepeat},
+		}))
+	})
 })

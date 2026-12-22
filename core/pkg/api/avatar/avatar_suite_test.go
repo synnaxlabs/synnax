@@ -50,6 +50,7 @@ var (
 	// These handlers run their routes as the API layer binds them.
 	setAvatar       freighter.UnaryHandler[apiavatar.SetRequest, struct{}]
 	removeAvatar    freighter.UnaryHandler[apiavatar.RemoveRequest, struct{}]
+	resetAvatar     freighter.UnaryHandler[apiavatar.ResetRequest, struct{}]
 	retrieveAvatars freighter.UnaryHandler[
 		apiavatar.RetrieveRequest,
 		apiavatar.RetrieveResponse,
@@ -70,6 +71,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	binder := services.NewBinder()
 	setAvatar = bind.WritePrepared(binder, svc.PrepareSet, svc.Set)
 	removeAvatar = bind.Write(binder, svc.Remove)
+	resetAvatar = bind.Write(binder, svc.Reset)
 	retrieveAvatars = bind.Read(binder, svc.Retrieve)
 })
 

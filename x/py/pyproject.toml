@@ -49,9 +49,9 @@ dev = [
     "mypy>=2.4.1,<3",
     "pytest-cov>=7.1.0,<8",
     "pytest-timeout>=2.4.0,<3",
-    "pandas-stubs>=3.1.0.261029,<4",
+    "pandas-stubs>=3.1.2.261202,<4",
     "pytest>=9.2.0,<10",
-    "ruff>=0.17.6,<1",
+    "ruff>=0.17.7,<1",
     "hypothesis>=6.170.15,<7",
 ]
 # Only the CI dependency check installs it: it has no free-threaded wheel.
