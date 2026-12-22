@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, lineplot, log, type panel } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  lineplot,
+  log,
+  type panel,
+  video,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -39,7 +46,7 @@ const isResourceOf =
   (tab: panel.Tab): boolean =>
     tab.variant === "resource" && tab.resource.type === type;
 
-describe("Open.opensInLog", () => {
+describe("Open.viewOf", () => {
   it("should open a calculated channel in a plot", () => {
     const calculated = {
       virtual: true,
@@ -47,7 +54,7 @@ describe("Open.opensInLog", () => {
       isIndex: false,
       dataType: DataType.FLOAT32,
     };
-    expect(Open.opensInLog(calculated)).toBe(false);
+    expect(Open.viewOf(calculated)).toBe("plot");
   });
 
   it("should open a virtual channel that no calculation writes in a log", () => {
@@ -57,7 +64,7 @@ describe("Open.opensInLog", () => {
       isIndex: false,
       dataType: DataType.FLOAT32,
     };
-    expect(Open.opensInLog(unwritten)).toBe(true);
+    expect(Open.viewOf(unwritten)).toBe("log");
   });
 });
 
@@ -108,6 +115,33 @@ describe("Open.use", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     const opened = await client.logs.retrieve({ key: tab.resource.key });
     expect(opened.channels.map((c) => c.channel)).toEqual([index.key]);
+  });
+
+  it("should open a video channel in a video view, even with a log in focus", async () => {
+    const { index } = await createIndexed();
+    const camera = await client.channels.create({
+      name: uniqueName("camera"),
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
+    const { wrapper, store } = await createConsoleWrapper({ client });
+    await selectTestProject(store, client);
+    const { result } = renderHook(Open.use, { wrapper });
+    act(() => {
+      result.current(createResource(channel.resourceID(index.key), index.name));
+    });
+    await resolveFocusedTab(store, client, isResourceOf(log.TYPE_RESOURCE_ID));
+    act(() => {
+      result.current(createResource(channel.resourceID(camera.key), camera.name));
+    });
+    const tab = await resolveFocusedTab(
+      store,
+      client,
+      isResourceOf(video.TYPE_RESOURCE_ID),
+    );
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    const opened = await client.videos.retrieve(tab.resource.key);
+    expect(opened.channel).toBe(camera.key);
   });
 
   it("should add to the focused plot, and create a new one with newView", async () => {
