@@ -887,9 +887,14 @@ var _ = Describe("Source", func() {
 			Expect(checker.Read(rd, nil)).To(Succeed())
 			src := MustSucceed(checker.Bind(rd))
 			for _, p := range c.Payloads {
-				// The error names a field with no value, which the groups show.
-				samples, ok, _ := src.Decode([]byte(p.JSON))
+				samples, ok, err := src.Decode([]byte(p.JSON))
 				Expect(ok).To(BeTrue())
+				// The first payload has a valid time, so it writes every group.
+				if len(p.Groups) < len(c.Payloads[0].Groups) {
+					Expect(err).To(MatchError(HavePrefix("field at: ")), p.JSON)
+				} else {
+					Expect(err).To(Succeed(), p.JSON)
+				}
 				written := []timedGroup{}
 				for _, sample := range samples {
 					g := src.Groups()[sample.Group]
