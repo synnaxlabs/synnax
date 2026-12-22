@@ -159,6 +159,47 @@ describe("StreamMultiChannelLog", () => {
     expect(stampsOf(live)).toEqual(timesOf(core, 10));
   });
 
+  const FIRST = 9n << 32n;
+  const stampAt = (s: number): TimeStamp => NOW.add(TimeSpan.seconds(s));
+  const send = (core: SyntheticCore, alignment: bigint, s: number, value: number) =>
+    core.stream(
+      new framer.Frame(
+        core.virtual!.key,
+        new Series({
+          data: new Float32Array([value]),
+          dataType: DataType.FLOAT32,
+          alignment,
+          timeRange: stampAt(s).spanRange(TimeSpan.NANOSECOND),
+        }),
+      ),
+    );
+  it.each([
+    ["one sample", 1, 0n],
+    ["more samples than before", 8, 0n],
+    ["samples after a hole in the same writer", 3, 20n],
+  ])("should show each line once at its time over a restart: %s", async (_, n, at) => {
+    const core = createCore({ derived: true });
+    const { key } = core.virtual!;
+    const log = open(core, connect(core), { channels: [key] });
+    log.value();
+    await expect.poll(() => core.streams(key), POLL).toBe(true);
+    for (let i = 0; i < 5; i++) send(core, FIRST + BigInt(i), i, i);
+    await settle(log, 5);
+    core.restart();
+    await sleep.sleep(TimeSpan.milliseconds(100));
+    await expect.poll(() => core.streams(key), POLL).toBe(true);
+    for (let i = 0; i < n; i++) send(core, FIRST + at + BigInt(i), 100 + i, 50 + i);
+    await expect.poll(() => entriesOf(log).at(-1)?.value, POLL).toBe(String(49 + n));
+    await sleep.sleep(TimeSpan.milliseconds(200));
+    expect(entriesOf(log).map((e) => [e.value, e.timestamp.valueOf()])).toEqual([
+      ...[0, 1, 2, 3, 4].map((i) => [String(i), stampAt(i).valueOf()]),
+      ...Array.from({ length: n }, (__, i) => [
+        String(50 + i),
+        stampAt(100 + i).valueOf(),
+      ]),
+    ]);
+  });
+
   it("should report lines that stream in after the first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
