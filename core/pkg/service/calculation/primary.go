@@ -34,7 +34,9 @@ const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
 // exist, with the stamps of its index: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
+// first stamp, which rate ch by their 16 intervals. The samples have the data type of
+// ch, also those from before a change of it. It returns only the samples after the last
+// segment that does not convert to that type. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -48,7 +50,39 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(fr.Get(ch.Key())), flatten(fr.Get(ch.Index())), nil
+	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
+	return data, lastOf(flatten(fr.Get(ch.Index())), data.Len()), nil
+}
+
+// newestOf returns the series of m after the last one that does not convert to dt,
+// converted to dt: a read gives each segment in its stored type, and a join takes one
+// type.
+func newestOf(m telem.MultiSeries, dt telem.DataType) telem.MultiSeries {
+	first := len(m.Series)
+	for ; first > 0; first-- {
+		converted, err := telem.Convert(m.Series[first-1], dt)
+		if err != nil {
+			break
+		}
+		m.Series[first-1] = converted
+	}
+	m.Series = m.Series[first:]
+	return m
+}
+
+// lastOf returns the last n samples of s, a series of stamps, or s when it holds no
+// more than n.
+func lastOf(s telem.Series, n int64) telem.Series {
+	drop := s.Len() - n
+	if drop <= 0 {
+		return s
+	}
+	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
+	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
+	if n > 0 {
+		s.TimeRange.Start = s.ValueAt[telem.TimeStamp](0)
+	}
+	return s
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
