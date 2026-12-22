@@ -108,6 +108,8 @@ private:
         /// the first and after a series that has the time of its group instead. With
         /// no primary, the calculation's own clock, or 0 for one that has none.
         ::arc::types::ChannelKey clock = 0;
+        /// @brief true when the newest series of primary has the time of its group.
+        bool grouped = false;
         /// @brief the time at which the join of the calculation has an output to make
         /// with no further sample, or none. Shared with the join.
         std::shared_ptr<std::optional<std::int64_t>>
@@ -479,39 +481,31 @@ private:
         return {"Input has no value", description};
     }
 
-    /// @brief moves the clock of m to that of the newest series of its primary input in
-    /// frame.
-    /// @returns whether that series has the time of its group instead of a clock, as a
-    /// frame that a local writer published.
-    static bool follow_primary(Module &m, const x::telem::Frame &frame) {
-        if (m.primary == 0) return false;
-        auto grouped = false;
+    /// @brief sets how the newest series of the primary input of m in frame is timed:
+    /// by its clock, by its group, as in a frame that a local writer published, or not.
+    static void follow_primary(Module &m, const x::telem::Frame &frame) {
+        if (m.primary == 0) return;
         for (size_t i = 0; i < frame.size(); i++) {
             if (frame.channels->at(i) != m.primary) continue;
-            if (const auto clock = frame.series->at(i).clock; clock != 0) {
+            m.grouped = false;
+            if (const auto clock = frame.series->at(i).clock; clock != 0)
                 m.clock = clock;
-                grouped = false;
-            } else if (
+            else if (
                 frame.groups != nullptr && frame.groups->at(i) != x::telem::NO_GROUP
             ) {
                 m.clock = 0;
-                grouped = true;
+                m.grouped = true;
             }
         }
-        return grouped;
     }
 
     /// @brief adds to frame the result that the runtime of m wrote to out, with its
-    /// time beside the channels: on the clock of m, or as a group of its own when
-    /// grouped. The stamps repeat stamps of the primary input, so an Arc must not read
-    /// them as samples of a channel. A result with neither has no time.
+    /// time beside the channels: on the clock of m, or as a group of its own when m
+    /// is grouped. The stamps repeat stamps of the primary input, so an Arc must not
+    /// read them as samples of a channel. A result with neither has no time.
     /// @returns whether out holds samples of the result.
-    static bool add_result(
-        const Module &m,
-        x::telem::Frame &frame,
-        x::telem::Frame out,
-        const bool grouped
-    ) {
+    static bool
+    add_result(const Module &m, x::telem::Frame &frame, x::telem::Frame out) {
         auto output = false;
         for (auto [key, series]: out) {
             if (key != m.channel) continue;
@@ -519,10 +513,10 @@ private:
             output = output || !series.empty();
             frame.emplace(key, std::move(series));
         }
-        if (!output || out.times == nullptr || (m.clock == 0 && !grouped))
+        if (!output || out.times == nullptr || (m.clock == 0 && !m.grouped))
             return output;
         auto group = x::telem::NO_GROUP;
-        if (grouped) {
+        if (m.grouped) {
             group = 0;
             if (frame.groups == nullptr)
                 frame.groups = std::make_unique<std::vector<std::uint32_t>>(
@@ -683,17 +677,14 @@ public:
                     break;
                 }
             if (!read) continue;
-            // An output that waited can come with no sample of its primary. Its time is
-            // then of a group too when the primary has no clock.
-            const auto grouped = follow_primary(m, frame) ||
-                                 (m.primary != 0 && m.clock == 0 && !m.joined.empty());
+            follow_primary(m, frame);
             auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
             if (m.primary == 0 && m.clock != 0) this->name_groups(in);
             auto &missing = (*this->missing)[i];
             missing.clear();
-            const auto output = add_result(m, frame, m.runtime->compute(in), grouped);
+            const auto output = add_result(m, frame, m.runtime->compute(in));
             if (m.joined.empty()) continue;
             any_output = any_output || output;
             if (output) {

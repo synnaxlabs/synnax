@@ -1469,6 +1469,38 @@ TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
     EXPECT_FALSE(joined.empty());
 }
 
+/// @brief it should send no time for an output of a primary that has neither a clock
+/// nor a group, live and after a wait for a read.
+TEST(CalculatorJoinTest, SendsNoTimeForAPrimaryWithNoTime) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &, x::telem::Timestamp, size_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            return std::pair{b_stored({7}, {1}), x::errors::NIL};
+        }
+    );
+    x::telem::Frame first(A, x::telem::Series(std::vector<double>{5}));
+    calculator.compute(first);
+    ASSERT_TRUE(joined_of(first).empty());
+    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+    x::telem::Frame woken;
+    while (joined_of(woken).empty() && Calculator::now() < end) {
+        woken = x::telem::Frame();
+        calculator.compute(woken);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(joined_of(woken), std::vector<double>{7});
+    EXPECT_EQ(woken.times, nullptr);
+    EXPECT_EQ(woken.groups, nullptr);
+    x::telem::Frame live(A, x::telem::Series(std::vector<double>{6}));
+    calculator.compute(live);
+    EXPECT_EQ(joined_of(live), std::vector<double>{7});
+    EXPECT_EQ(live.times, nullptr);
+    EXPECT_EQ(live.groups, nullptr);
+}
+
 /// @brief it should give an output that waited for a read, of a primary that a local
 /// writer timed by its group, a group with its time.
 TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
