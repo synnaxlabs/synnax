@@ -476,9 +476,10 @@ func numberOf(counted map[uint32]uint64, clocks ...uint32) telem.Alignment {
 	return telem.Alignment(leading | domain>>33<<32 | sum%(1<<32))
 }
 
-// fastAt returns the median of the last 16 intervals up to ts[k], the last sample at or
-// before t, and false when the input is slow or does not run at t.
-func fastAt(ts []telem.TimeStamp, k int, t telem.TimeStamp) (telem.TimeStamp, bool) {
+// medianAt returns the median of the last 16 intervals up to ts[k], and false when
+// there
+// are fewer than 2 or the input is slow.
+func medianAt(ts []telem.TimeStamp, k int) (telem.TimeStamp, bool) {
 	if k < 2 {
 		return 0, false
 	}
@@ -489,19 +490,77 @@ func fastAt(ts []telem.TimeStamp, k int, t telem.TimeStamp) (telem.TimeStamp, bo
 	slices.Sort(gaps)
 	n := len(gaps)
 	m := (gaps[(n-1)/2] + gaps[n/2]) / 2
-	runs := ts[k] == t ||
-		k+1 < len(ts) && ts[k+1]-ts[k] <= telem.TimeStamp(join.Stop)
-	return m, m <= 750*ms && runs
+	return m, m <= 750*ms
+}
+
+// fastAt returns the median up to ts[k], the last sample at or before t, and false when
+// the input is slow or does not run at t.
+func fastAt(ts []telem.TimeStamp, k int, t telem.TimeStamp) (telem.TimeStamp, bool) {
+	m, ok := medianAt(ts, k)
+	return m, ok && (ts[k] == t ||
+		k+1 < len(ts) && ts[k+1]-ts[k] <= telem.TimeStamp(join.Stop))
+}
+
+// fast is a fast input that runs at a stamp.
+type fast struct {
+	place  int
+	median telem.TimeStamp
+}
+
+// leadOf returns the place of the input of running that leads, or -1 for none.
+func leadOf(running []fast) int {
+	if len(running) == 0 {
+		return -1
+	}
+	least := slices.MinFunc(running, func(a, b fast) int {
+		return int(a.median - b.median)
+	}).median
+	return running[slices.IndexFunc(running, func(f fast) bool {
+		return 5*f.median <= 7*least
+	})].place
+}
+
+// numberAt returns the number of the output of samples that the input at place leads,
+// or of one with no lead for -1. clocks is the number of clocks that samples are on.
+func numberAt(
+	inputs []leadInput,
+	samples []int,
+	place int,
+) (number telem.Alignment, clocks int) {
+	// newest holds the newest sample on each clock, and of those at one stamp the one
+	// with the lowest number.
+	type held struct {
+		stamp  telem.TimeStamp
+		number telem.Alignment
+	}
+	newest, each := map[uint32]held{}, make([]uint32, len(inputs))
+	for i, in := range inputs {
+		k := samples[i]
+		h := held{stamp: in.stamps[k], number: in.numbers[k]}
+		other, ok := newest[in.clocks[k]]
+		if !ok || h.stamp > other.stamp ||
+			h.stamp == other.stamp && h.number < other.number {
+			newest[in.clocks[k]] = h
+		}
+		each[i] = in.clocks[k]
+	}
+	if place >= 0 {
+		clock := inputs[place].clocks[samples[place]]
+		return numberOf(
+			map[uint32]uint64{clock: uint64(newest[clock].number)},
+		), len(newest)
+	}
+	counted := map[uint32]uint64{}
+	for clock, h := range newest {
+		counted[clock] = uint64(h.number)
+	}
+	return numberOf(counted, each...), len(newest)
 }
 
 // leadReference is the rule of join.Automatic as a function of all stamps.
 func leadReference(
 	inputs []leadInput,
 ) []leadOutput {
-	type fast struct {
-		place  int
-		median telem.TimeStamp
-	}
 	var out []leadOutput
 	for _, t := range leadStamps(inputs) {
 		o := leadOutput{Stamp: t, Samples: make([]int, len(inputs))}
@@ -517,48 +576,19 @@ func leadReference(
 		if slices.Contains(o.Samples, -1) {
 			continue
 		}
-		// newest holds the newest sample on each clock, and of those at one stamp the
-		// one with the lowest number.
-		type held struct {
-			stamp  telem.TimeStamp
-			number telem.Alignment
+		place := leadOf(running)
+		if _, clocks := numberAt(
+			inputs,
+			o.Samples,
+			-1,
+		); clocks == 1 &&
+			len(inputs) > 1 {
+			place = -1
 		}
-		newest, clocks := map[uint32]held{}, make([]uint32, len(inputs))
-		for i, in := range inputs {
-			k := o.Samples[i]
-			h := held{stamp: in.stamps[k], number: in.numbers[k]}
-			other, ok := newest[in.clocks[k]]
-			if !ok || h.stamp > other.stamp ||
-				h.stamp == other.stamp && h.number < other.number {
-				newest[in.clocks[k]] = h
-			}
-			clocks[i] = in.clocks[k]
+		if place >= 0 && inputs[place].stamps[o.Samples[place]] != t {
+			continue
 		}
-		n := uint64(len(inputs))
-		if len(newest) == 1 && n > 1 {
-			running = nil
-		}
-		if len(running) > 0 {
-			least := slices.MinFunc(running, func(a, b fast) int {
-				return int(a.median - b.median)
-			}).median
-			place := running[slices.IndexFunc(running, func(f fast) bool {
-				return 5*f.median <= 7*least
-			})].place
-			in, k := inputs[place], o.Samples[place]
-			if in.stamps[k] != t {
-				continue
-			}
-			o.Number = numberOf(map[uint32]uint64{
-				in.clocks[k]: uint64(newest[in.clocks[k]].number),
-			})
-		} else {
-			counted := map[uint32]uint64{}
-			for clock, h := range newest {
-				counted[clock] = uint64(h.number)
-			}
-			o.Number = numberOf(counted, clocks...)
-		}
+		o.Number, _ = numberAt(inputs, o.Samples, place)
 		out = append(out, o)
 	}
 	return out
@@ -614,6 +644,68 @@ func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 		in.numbers = append(in.numbers, a)
 	}
 	return in
+}
+
+// randomInputs returns 1 to 4 random inputs, some of them on the clock of another.
+func randomInputs(r *rand.Rand) []leadInput {
+	inputs := make([]leadInput, 1+r.IntN(4))
+	steps := []telem.TimeStamp{10, 14, 15, 100, 150, 500, 750, 760, 1000, 5000}
+	for i := range inputs {
+		if i > 0 && r.IntN(2) == 0 {
+			// An input on the clock of another, which can miss samples of it.
+			other := inputs[r.IntN(i)]
+			misses := r.IntN(2) == 0
+			// The input can also have the stamps of the other on a clock of
+			// its own, as a calculation that the other leads does.
+			alone := r.IntN(2) == 0
+			// The input can also give each repeat of a stamp 1 ns after the one
+			// before, as a calculation that names the other as primary does.
+			apart := r.IntN(2) == 0
+			last := telem.TimeStampMin
+			for k, t := range other.stamps {
+				if misses && k > 0 && r.IntN(4) == 0 {
+					continue
+				}
+				if apart {
+					t = max(t, last+1)
+				}
+				last = t
+				in := &inputs[i]
+				in.stamps = append(in.stamps, t)
+				if alone {
+					in.clocks = append(in.clocks, uint32(i+1))
+					in.numbers = append(
+						in.numbers,
+						telem.NewAlignment(uint32(i+20), uint32(k)),
+					)
+					continue
+				}
+				in.clocks = append(in.clocks, other.clocks[k])
+				in.numbers = append(in.numbers, other.numbers[k])
+			}
+		} else {
+			inputs[i] = random(r, uint32(i+1), steps[r.IntN(len(steps))]*ms)
+		}
+		if r.IntN(3) == 0 {
+			// The input leaves its clock, and can come back.
+			in := &inputs[i]
+			from := r.IntN(len(in.stamps))
+			for k := from; k < min(len(in.stamps), from+1+r.IntN(80)); k++ {
+				in.clocks[k] = 9
+			}
+		}
+	}
+	// Clock 9 counts the stamps of all inputs, so each of its numbers has one.
+	all := leadStamps(inputs)
+	for _, in := range inputs {
+		for k, clock := range in.clocks {
+			if clock == 9 {
+				at, _ := slices.BinarySearch(all, in.stamps[k])
+				in.numbers[k] = telem.NewAlignment(4, uint32(at))
+			}
+		}
+	}
+	return inputs
 }
 
 var _ = Describe("Join with no primary", func() {
@@ -679,63 +771,7 @@ var _ = Describe("Join with no primary", func() {
 	for run := range uint64(200) {
 		It("Should read, read in part, and stream what the rule says", func() {
 			r := rand.New(rand.NewPCG(run, run^0x9e3779b97f4a7c15))
-			inputs := make([]leadInput, 1+r.IntN(4))
-			steps := []telem.TimeStamp{10, 14, 15, 100, 150, 500, 750, 760, 1000, 5000}
-			for i := range inputs {
-				if i > 0 && r.IntN(2) == 0 {
-					// An input on the clock of another, which can miss samples of it.
-					other := inputs[r.IntN(i)]
-					misses := r.IntN(2) == 0
-					// The input can also have the stamps of the other on a clock of
-					// its own, as a calculation that the other leads does.
-					alone := r.IntN(2) == 0
-					// The input can also give each repeat of a stamp 1 ns after the one
-					// before, as a calculation that names the other as primary does.
-					apart := r.IntN(2) == 0
-					last := telem.TimeStampMin
-					for k, t := range other.stamps {
-						if misses && k > 0 && r.IntN(4) == 0 {
-							continue
-						}
-						if apart {
-							t = max(t, last+1)
-						}
-						last = t
-						in := &inputs[i]
-						in.stamps = append(in.stamps, t)
-						if alone {
-							in.clocks = append(in.clocks, uint32(i+1))
-							in.numbers = append(
-								in.numbers,
-								telem.NewAlignment(uint32(i+20), uint32(k)),
-							)
-							continue
-						}
-						in.clocks = append(in.clocks, other.clocks[k])
-						in.numbers = append(in.numbers, other.numbers[k])
-					}
-				} else {
-					inputs[i] = random(r, uint32(i+1), steps[r.IntN(len(steps))]*ms)
-				}
-				if r.IntN(3) == 0 {
-					// The input leaves its clock, and can come back.
-					in := &inputs[i]
-					from := r.IntN(len(in.stamps))
-					for k := from; k < min(len(in.stamps), from+1+r.IntN(80)); k++ {
-						in.clocks[k] = 9
-					}
-				}
-			}
-			// Clock 9 counts the stamps of all inputs, so each of its numbers has one.
-			all := leadStamps(inputs)
-			for _, in := range inputs {
-				for k, clock := range in.clocks {
-					if clock == 9 {
-						at, _ := slices.BinarySearch(all, in.stamps[k])
-						in.numbers[k] = telem.NewAlignment(4, uint32(at))
-					}
-				}
-			}
+			inputs := randomInputs(r)
 			want := leadReference(inputs)
 			if len(want) == 0 {
 				return
