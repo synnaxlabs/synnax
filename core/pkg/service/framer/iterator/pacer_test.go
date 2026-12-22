@@ -1449,7 +1449,8 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(time[i].AlignmentBounds()).To(Equal(d.AlignmentBounds()))
 				stamps := time[i].Unmarshal[telem.TimeStamp]()
 				Expect(d.TimeRange).To(Equal(time[i].TimeRange))
-				Expect(d.TimeRange.Start).To(Equal(stamps[0]))
+				// A series keeps its range when the one before takes its first group.
+				Expect(d.TimeRange.Start).To(BeNumerically("<=", stamps[0]))
 				for k, v := range d.Unmarshal[float32]() {
 					out = append(out, output{
 						stamp:  stamps[k],
@@ -1825,6 +1826,43 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 			Entry("of equal stamps", "reduced_equal", 0.0),
 			Entry("of inputs out of step", "reduced_apart", 0.5),
+		)
+
+		DescribeTable("Should read a calculation with no time as it does with its time",
+			func(ctx SpecContext, prefix string, reduction telem.Reduction) {
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{every(1, 1, 40)},
+					[][]float64{every(1, 1, 40)},
+				)
+				read := func(untimed ...channel.Key) framer.Frame {
+					GinkgoHelper()
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:        []channel.Key{calc.Key()},
+						UntimedKeys: untimed,
+						Bounds:      telem.TimeRangeMax,
+						Reduction:   reduction,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					fr := iter.Value()
+					Expect(iter.Close()).To(Succeed())
+					return fr
+				}
+				timed, untimed := read(), read(calc.Key())
+				Expect(len(timed.Get(calc.Key()).Series)).To(BeNumerically(">", 1))
+				Expect(untimed.Get(calc.Key()).Series).
+					To(Equal(timed.Get(calc.Key()).Series))
+				Expect(untimed.Get(compiler.OwnClock(calc.Key())).Series).To(BeEmpty())
+			},
+			Entry("in full", "untimed_full", telem.Reduction{}),
+			Entry("reduced", "untimed_reduced", telem.Reduction{
+				Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationMinMax,
+					PointLimit:  30,
+				},
+			}),
 		)
 
 		It(

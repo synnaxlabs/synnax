@@ -22,7 +22,7 @@ import (
 var _ = Describe("Apart", func() {
 	numbers := telem.Alignments{
 		{First: telem.NewAlignment(3, 2), Step: 2, Count: 2},
-		{First: telem.NewAlignment(3, 5), Step: 1, Count: 2},
+		{First: telem.NewAlignment(3, 6), Step: 1, Count: 2},
 	}
 
 	It("Should start a series at each alignment that does not follow", func() {
@@ -37,7 +37,7 @@ var _ = Describe("Apart", func() {
 		for i, want := range [][]int64{{1}, {2}, {3, 4}} {
 			Expect(values[i]).To(MatchSeriesDataV(want...))
 			Expect(values[i].Alignment).
-				To(Equal(telem.NewAlignment(3, []uint32{2, 4, 5}[i])))
+				To(Equal(telem.NewAlignment(3, []uint32{2, 4, 6}[i])))
 			Expect(values[i].Clock).To(Equal(uint32(clock)))
 			Expect(values[i].TimeRange).To(Equal(telem.TimeRange{
 				Start: telem.TimeStamp(want[0]) * telem.SecondTS,
@@ -55,12 +55,13 @@ var _ = Describe("Apart", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3, 4)
 		fr = timed(fr, other, otherClock, 0, 5)
 		out := split.Apart(
-			fr.KeepKeys(set.New(value, other)),
+			fr.KeepKeys(set.New(value, clock, other)),
 			[]telem.Alignments{numbers, numbers, nil, nil},
 		)
 		Expect(out.Get(value).Series).To(HaveLen(3))
 		Expect(out.Get(other).Series).To(Equal(fr.Get(other).Series))
-		Expect(out.Get(clock).Series).To(BeEmpty())
+		Expect(out.Get(clock).Series).To(HaveLen(3))
+		Expect(out.Get(otherClock).Series).To(BeEmpty())
 		Expect(split.Apart(fr, nil)).To(Equal(fr))
 	})
 })
