@@ -10,8 +10,6 @@
 package calculation_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -19,31 +17,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // openChannels opens a channel service and its status and group services over node.
-func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
-	GinkgoHelper()
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: NameRules(),
-	}))
-	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statuses,
-		Group:   groups,
-	}))
-}
-
 var _ = Describe("Service", func() {
 	var (
 		db       *gorp.DB
@@ -54,11 +32,7 @@ var _ = Describe("Service", func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		channels = openChannels(ctx, node)
-		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
+		svc = openCalculations(ctx, node, channels)
 	})
 	// createChannel creates ch, and the calculation of expression and ops that writes
 	// it when expression is not empty.

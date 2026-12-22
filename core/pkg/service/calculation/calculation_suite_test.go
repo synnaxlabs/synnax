@@ -48,10 +48,36 @@ func openService(
 ) (disttestutil.Node, *channel.Service, *calculation.Service) {
 	GinkgoHelper()
 	node, channels := openNode(ctx)
-	svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	return node, channels, openCalculations(ctx, node, channels)
+}
+
+// openChannels opens a channel service on node that does not run. It closes when the
+// spec ends.
+func openChannels(ctx SpecContext, node disttestutil.Node) *channel.Service {
+	GinkgoHelper()
+	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statuses,
+		Group:   channeltestutil.OpenGroups(ctx, node.DB),
+	}))
+}
+
+// openCalculations opens a calculation service on node and channels. It closes when the
+// spec ends.
+func openCalculations(
+	ctx SpecContext,
+	node disttestutil.Node,
+	channels *channel.Service,
+) *calculation.Service {
+	GinkgoHelper()
+	return MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
 		Framer:  node.Framer,
 	}))
-	return node, channels, svc
 }
