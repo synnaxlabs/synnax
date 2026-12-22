@@ -541,6 +541,59 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should store a channel with no index beside a channel with an index",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx, telem.Float64T)
+				before := telem.Now()
+				t := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/bare1", field("v", data[0], "/v"), field("w", bare, "/w"),
+				)))
+				broker.publish("plant/bare1", `{"v":1.5,"w":2.5}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, bare)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, data[0])).
+					To(MatchSeriesData(telem.NewSeriesV(1.5)))
+				Expect(storedTimes(ctx, bare)).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should keep the payload time of a channel with no index, and skip a "+
+			"retained message that its stored data holds",
+			func(ctx SpecContext) {
+				bare := createBare(ctx, telem.Float64T)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				time := field("time", stamp, "/ts")
+				time["time_format"] = "unix_sec"
+				entry := plainEntry("plant/bare2", time, field("v", bare, "/v"))
+				entry["index"] = "time"
+				t := newTask(
+					ctx, rackKey, mqtt.ReadTaskType, readConfig(ctx, dev, entry),
+				)
+				first := run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":10,"v":1}`, false)
+				broker.publish("plant/bare2", `{"ts":20,"v":2}`, true)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":30,"v":3}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(3))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2, 3)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 20 * telem.SecondTS, 30 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should skip a retained message that the stored data holds when another "+
 			"index has no data",
 			func(ctx SpecContext) {

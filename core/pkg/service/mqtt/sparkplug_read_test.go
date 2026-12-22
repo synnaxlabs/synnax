@@ -208,6 +208,28 @@ var _ = Describe("Sparkplug B read entries", func() {
 		)
 	})
 
+	It("Should skip a birth value that a channel with no index already holds",
+		func(ctx SpecContext) {
+			bare := createBare(ctx, telem.Float64T)
+			node.setTags("", tagValue{
+				name: "temperature", alias: 1, value: 5.0, timestamp: 1700000000000,
+			})
+			t := start(ctx, readConfig(
+				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
+			))
+			Eventually(func() int64 { return stored(ctx, bare).Len() }).
+				Should(BeEquivalentTo(1))
+			before := node.births()
+			node.birth()
+			Expect(node.births()).To(Equal(before + 1))
+			Consistently(func() status.Variant {
+				return taskStatus(ctx, t).Variant
+			}, 200*time.Millisecond).Should(Equal(status.VariantSuccess))
+			Expect(storedTimes(ctx, bare)).
+				To(Equal([]telem.TimeStamp{1700000000 * telem.SecondTS}))
+		},
+	)
+
 	Describe("Historical values", func() {
 		const (
 			baseMillis = 1700000000000
@@ -307,6 +329,28 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should fill an outage of a channel with no index", func(ctx SpecContext) {
+			bare := createBare(ctx, telem.Float64T)
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(
+				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
+			))
+			expectStored(ctx, bare, 1)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, bare, 1, 2, 3, 4)
+			base := baseMillis * telem.MillisecondTS
+			Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+				base + 1*telem.SecondTS,
+				base + 2*telem.SecondTS,
+				base + 3*telem.SecondTS,
+				base + 4*telem.SecondTS,
+			}))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
 
 		It("Should fill an outage whose death never arrived", func(ctx SpecContext) {
 			data, _ := startTemperature(ctx)

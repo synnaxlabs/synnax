@@ -363,6 +363,16 @@ func createIndexed(
 	return index, data
 }
 
+// createBare creates a stored channel of dt with no index channel.
+func createBare(ctx context.Context, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: "bare_" + uuid.New().String()[:8], DataType: dt}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
 // newTask stores and returns a task of typ holding cfg. It leaves out each zero struct
 // field, so the factory's decode gives that field its default as it does an absent one.
 // To send an explicit zero, pass cfg as a map. newTask skips task.Writer, which writes
@@ -563,6 +573,29 @@ func stored(ctx context.Context, key channel.Key) telem.Series {
 	}
 	Expect(it.Error()).To(Succeed())
 	return s
+}
+
+// storedTimes returns the time of every sample persisted in key.
+func storedTimes(ctx context.Context, key channel.Key) []telem.TimeStamp {
+	GinkgoHelper()
+	it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   channel.Keys{key},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(it.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	for ok := it.SeekFirst() && it.Next(iterator.AutoSpan); ok; {
+		fr := it.Value()
+		for i, k := range fr.RawKeys() {
+			if k == key && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOk(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+		ok = it.Next(iterator.AutoSpan)
+	}
+	Expect(it.Error()).To(Succeed())
+	return times
 }
 
 // decode returns the JSON value of rec.

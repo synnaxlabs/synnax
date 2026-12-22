@@ -337,6 +337,16 @@ func createFree(
 	return idx, data
 }
 
+// createBare creates a stored channel with no index channel.
+func createBare(ctx context.Context, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
@@ -532,6 +542,28 @@ func brokerStatus(ctx context.Context, b mqttbroker.Broker) mqttbroker.Status {
 		query.ErrNotFound,
 	)).To(Succeed())
 	return stat
+}
+
+// storedTimes returns the time of every sample stored in ch.
+func storedTimes(ctx context.Context, ch channel.Channel) []telem.TimeStamp {
+	GinkgoHelper()
+	iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   []channel.Key{ch.Key()},
+		Bounds: telem.TimeRangeMax,
+	}))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	var times []telem.TimeStamp
+	next := func() bool { return iter.Next(iterator.AutoSpan) }
+	for ok := iter.SeekFirst() && next(); ok; ok = next() {
+		fr := iter.Value()
+		for i, key := range fr.RawKeys() {
+			if key == ch.Key() && !fr.ShouldExcludeRaw(i) {
+				s := MustBeOk(fr.Time(i))
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	}
+	return times
 }
 
 // stored returns every sample stored in ch.
