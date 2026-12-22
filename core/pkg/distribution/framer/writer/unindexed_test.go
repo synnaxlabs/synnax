@@ -178,6 +178,40 @@ var _ = Describe("Channels with no index", func() {
 		Expect(series[0].Clock).To(Equal(uint32(clock)))
 	})
 
+	DescribeTable("Should end the domain of a picked clock, so that late data lands",
+		func(ctx SpecContext, groups int) {
+			keys := make(channel.Keys, groups)
+			cfg := writer.Config{Start: 10 * telem.SecondTS}
+			for i := range keys {
+				keys[i] = data(ctx)
+				cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{keys[i]})
+			}
+			cfg.Keys = keys
+			w := mustOpen(ctx, cfg)
+			key := keys[0]
+			clock := w.Clocks()[key]
+			Expect(w.Write(timed(clock, key, seconds(10, 11), 10, 11))).To(BeTrue())
+			commit(w)
+			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
+			Expect(w.Write(timed(clock, key, seconds(20, 21), 20, 21))).To(BeTrue())
+			commit(w)
+			fill := MustSucceed(open(ctx, writer.Config{
+				ControlSubject: control.Subject{Key: "fill", Name: "fill"},
+				Keys:           channel.Keys{key},
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+			}))
+			late := timed(fill.Clocks()[key], key, seconds(12, 13), 12, 13)
+			Expect(fill.Write(late)).To(BeTrue())
+			commit(fill)
+			Expect(fill.Close()).To(Succeed())
+			samples, _ := read(ctx, key)
+			Expect(samples).To(Equal([]int64{10, 11, 12, 13, 20, 21}))
+		},
+		Entry("with one time group", 1),
+		Entry("with two time groups", 2),
+	)
+
 	Describe("NewTimedStream", func() {
 		It("Should return the clock that storage picked for each channel with no "+
 			"index", func(ctx SpecContext) {
