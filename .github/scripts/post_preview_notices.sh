@@ -30,8 +30,9 @@ run_on_host() {
         || code=$?
     if ((code == 0)); then return; fi
     echo "$output"
-    # The host never finished the command, so it is behind a queue of deploys.
-    if grep -qE '^Status: (Pending|InProgress|Delayed)$' <<< "$output"; then
+    # The host did not finish the command, so it is behind a queue of deploys. SSM ends a
+    # command that the host never took as TimedOut.
+    if grep -qE '^Status: (Pending|InProgress|Delayed|TimedOut)$' <<< "$output"; then
         echo "::warning::The preview host is busy, so the next run posts the notices."
         exit 0
     fi

@@ -1438,7 +1438,7 @@ class TestPostNotices:
         assert poster.run().returncode != 0
         assert poster.acks() == []
 
-    @pytest.mark.parametrize("status", ["Pending", "InProgress", "Delayed"])
+    @pytest.mark.parametrize("status", ["Pending", "InProgress", "Delayed", "TimedOut"])
     @pytest.mark.parametrize("command", ["notices", "ack"])
     def test_should_pass_with_a_warning_when_the_host_is_busy(
         self, poster: Poster, command: str, status: str
