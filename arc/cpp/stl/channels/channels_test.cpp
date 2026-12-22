@@ -1212,6 +1212,42 @@ TEST(ChannelStateTest, TimeOf_SlicesTheTimeSeriesThatHoldsTheSeries) {
     EXPECT_EQ(time.value().series.alignment, ::x::telem::Alignment(1));
 }
 
+/// @brief it should give a sample that no cycle asked about the stamp of the cycle that
+/// ingested it, and a newer sample its own.
+TEST(ChannelStateTest, ReadStamp_GivesTheCycleOfTheArrival) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .is_virtual = true}
+        }
+    );
+    const auto flush = [&channel_state](const std::int64_t now) {
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, ::x::telem::Timestamp(now));
+    };
+    channel_state.set_reserve_stamps(
+        runtime::testutil::reserve_stamps(::x::telem::Timestamp(900))
+    );
+    channel_state.ingest(
+        ::x::telem::Frame(1, ::x::telem::Series(std::vector<float>{1.0f, 2.0f}))
+    );
+    flush(100);
+    flush(200);
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(100));
+    flush(300);
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(100));
+    channel_state.ingest(
+        ::x::telem::Frame(1, ::x::telem::Series(std::vector<float>{3.0f}))
+    );
+    flush(400);
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(400));
+    channel_state.ingest(
+        ::x::telem::Frame(1, ::x::telem::Series(std::vector<float>{4.0f}))
+    );
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(900));
+    flush(950);
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(900));
+}
+
 /// @brief it should make the arrival stamps of a series once and give the same ones on
 /// each ask, until a reset drops the series.
 TEST(ChannelStateTest, TimeOf_MakesArrivalStampsOnce) {

@@ -111,6 +111,9 @@ class State {
         /// @brief the stamps of the arrival of data when it has no clock and no group
         /// time, made on the first ask, else null.
         Series arrival;
+        /// @brief the stamp of the cycle that ingested data, when it has no clock and
+        /// no group time and no read asked for arrival in that cycle.
+        std::optional<x::telem::Timestamp> arrived;
     };
 
     /// @brief where the stamps of a buffered series are: the index of the stamp of its
@@ -206,8 +209,9 @@ class State {
 
     /// @brief drops each buffered series but the newest of its channel and those that
     /// time the newest series of another channel. It drops a clock that the program
-    /// does not name once it times no such series.
-    void clear_reads();
+    /// does not name once it times no such series. now is the stamp of the cycle, which
+    /// each series with no time that it keeps takes as its arrival.
+    void clear_reads(x::telem::Timestamp now);
 
     /// @brief the number of a group that no key is in.
     static constexpr auto NO_GROUP = std::numeric_limits<size_t>::max();
@@ -383,7 +387,8 @@ public:
 
     /// @brief returns the stamp of the sample that a read of key gives, as time_of
     /// times it, or zero when key has no sample or its time is not buffered. Stamps of
-    /// an arrival are made with the function of set_reserve_stamps.
+    /// an arrival are made with the function of set_reserve_stamps. The arrival of a
+    /// sample from an earlier cycle is the stamp of that cycle.
     [[nodiscard]] x::telem::Timestamp read_stamp(types::ChannelKey key);
 
     /// @brief sets the function that read_stamp makes stamps of an arrival with. Call

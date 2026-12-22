@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels
+from framework.utils import create_indexed_pair, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -17,6 +17,8 @@ VALUES = [1.0, 2.0, 3.0]
 # A virtual channel has no index, so its stamps come from its arrival at the runtime.
 # The stamps the test reads must fall this close to the time of the write.
 ARRIVAL_TOLERANCE = 5 * SECOND
+# A function reads the stamp this long after the sample arrived.
+LATE_READ = 3 * SECOND
 
 
 class StlTimeOf(ArcCase):
@@ -24,7 +26,8 @@ class StlTimeOf(ArcCase):
 
     - The flow form writes the stamp of each sample of an indexed channel.
     - A function body writes the stamp of the sample that a read of the channel gives.
-    - A virtual channel gives the stamps of its arrival.
+    - A virtual channel gives the stamps of its arrival, also to a function that another
+      channel starts later.
     """
 
     arc_name_prefix = "ArcStlTimeOf"
@@ -37,6 +40,9 @@ class StlTimeOf(ArcCase):
         self.fn_out = f"tof_fn_out_{tag}"
         self.virtual = f"tof_virtual_{tag}"
         self.virtual_out = f"tof_virtual_out_{tag}"
+        self.held = f"tof_held_{tag}"
+        self.held_out = f"tof_held_out_{tag}"
+        self.late = f"tof_late_{tag}"
         self.arc_source = f"""
 import time
 // ──────────────────────────── flow ───────────────────────────────
@@ -50,8 +56,18 @@ func write_stamp() {{
 {self.pressure} -> write_stamp()
 // ─────────────────────────── virtual ─────────────────────────────
 time.of({self.virtual}) -> {self.virtual_out}
+// ─────────────────────────── late read ───────────────────────────
+func write_held() {{
+    {self.held_out} = time.of({self.held})
+}}
+{self.late} -> write_held()
 """
-        self.subscribe_channels = [self.flow_out, self.fn_out, self.virtual_out]
+        self.subscribe_channels = [
+            self.flow_out,
+            self.fn_out,
+            self.virtual_out,
+            self.held_out,
+        ]
         create_indexed_pair(self.client, self.pressure, data_type=sy.DataType.FLOAT64)
         for name in (self.flow_out, self.fn_out):
             create_indexed_pair(self.client, name, data_type=sy.DataType.TIMESTAMP)
@@ -60,6 +76,9 @@ time.of({self.virtual}) -> {self.virtual_out}
             [
                 (self.virtual, sy.DataType.FLOAT64),
                 (self.virtual_out, sy.DataType.TIMESTAMP),
+                (self.held, sy.DataType.FLOAT64),
+                (self.held_out, sy.DataType.TIMESTAMP),
+                (self.late, sy.DataType.UINT8),
             ],
         )
         super().setup()
@@ -90,13 +109,28 @@ time.of({self.virtual}) -> {self.virtual_out}
     def _verify_virtual(self) -> None:
         self.log("=== time.of [Virtual] ===")
         written = sy.Timestamp.now()
-        self.writer.write(self.virtual, 1.0)
+        self.writer.write({self.virtual: 1.0, self.held: 1.0})
         self.wait_for_gt(self.virtual_out, int(written - ARRIVAL_TOLERANCE))
         stamp = sy.Timestamp(int(self.read_tlm(self.virtual_out, 0)))
         drift = abs(stamp - written)
         if drift > ARRIVAL_TOLERANCE:
             self.fail(
                 f"{self.virtual_out} gave {stamp}, {drift} from the write at {written}"
+            )
+
+    def _verify_late_read(self) -> None:
+        self.log("=== time.of [Late read] ===")
+        # Both samples arrived in one frame, and the flow form gave the stamp of the
+        # first at once, so the load of the host cannot move the two stamps apart.
+        arrival = sy.Timestamp(int(self.read_tlm(self.virtual_out, 0)))
+        hold(LATE_READ, reason="the function must read the sample after its arrival")
+        self.writer.write(self.late, 1)
+        self.wait_for_gt(self.held_out, 0)
+        stamp = sy.Timestamp(int(self.read_tlm(self.held_out, 0)))
+        drift = abs(stamp - arrival)
+        if drift > sy.TimeSpan.MILLISECOND:
+            self.fail(
+                f"{self.held_out} gave {stamp}, {drift} from the arrival at {arrival}"
             )
 
     def verify_sequence_execution(self) -> None:
@@ -114,3 +148,4 @@ time.of({self.virtual}) -> {self.virtual_out}
         self._verify_flow(since, stamps)
         self._verify_body(since, stamps)
         self._verify_virtual()
+        self._verify_late_read()

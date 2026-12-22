@@ -62,8 +62,8 @@ type Config struct {
 	// a frame left with no samples. Values below 2 keep every sample. A factor above 1
 	// takes no video channel, since a video frame needs each frame before it.
 	DownsampleFactor uint32 `json:"downsample_factor"`
-	// ThrottleRate caps the rate at which frames are delivered. Zero disables
-	// throttling.
+	// ThrottleRate caps the rate at which frames are delivered. A period sends at most
+	// one frame of writers and one frame of calculations. Zero disables throttling.
 	ThrottleRate telem.Rate `json:"throttle_rate"`
 	// ExcludeGroups are writer group IDs whose frames are filtered out before delivery
 	// (see relay ExcludeGroups).

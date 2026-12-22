@@ -269,9 +269,10 @@ of each channel, counted across writes. The Core drops the other samples and doe
 average them. When a write holds no sample that the Core keeps, the Core sends nothing
 for it. A factor above 1 is an error for a `video` channel, because a video frame needs
 the frames before it.
-- <Client.Var py="throttle_rate" ts="throttleRate" /> -> send at most this many frames
-each second. The Core joins the samples between two sends into one frame, so the
-streamer gets all samples in fewer frames.
+- <Client.Var py="throttle_rate" ts="throttleRate" /> -> send frames at most this many
+times each second. The Core joins the samples between two sends into one frame, so the
+streamer gets all samples in fewer frames. The samples of calculated channels come in a
+frame of their own, so one send can hold two frames.
 
 <Divider.Divider x />
 
@@ -333,7 +334,8 @@ declared with `await using` closes when its block ends.
 </Field.Item>
 
 <Field.Item name="throttle_rate" id="python-throttle-rate" type="float" default="0">
-  The largest number of frames each second, in Hz. With 0, the Core sends each frame
+  The largest number of sends each second, in Hz. A send holds at most one frame of
+  written samples and one frame of calculated samples. With 0, the Core sends each frame
   when it receives it.
 </Field.Item>
 
@@ -366,7 +368,8 @@ declared with `await using` closes when its block ends.
 </Field.Item>
 
 <Field.Item name="throttleRate" id="typescript-throttle-rate" type="Rate" default="0">
-  The largest number of frames each second. With 0, the Core sends each frame when it
+  The largest number of sends each second. A send holds at most one frame of written
+  samples and one frame of calculated samples. With 0, the Core sends each frame when it
   receives it.
 </Field.Item>
 

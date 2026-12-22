@@ -502,6 +502,7 @@ x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
         return x::telem::Timestamp(0);
     auto &last = it->second.series.back();
     if (last.data->empty()) return x::telem::Timestamp(0);
+    if (last.arrived.has_value()) return *last.arrived;
     const auto stamps = this->find_stamps(last, this->reserve);
     if (stamps.series == nullptr) return x::telem::Timestamp(0);
     const auto at = stamps.offset + last.data->size() - 1;
@@ -749,7 +750,7 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
     return false;
 }
 
-void State::clear_reads() {
+void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
     for (const auto &[key, buf]: this->reads) {
         if (buf.series.empty()) continue;
@@ -763,7 +764,12 @@ void State::clear_reads() {
     });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
-        if (series.size() <= 1) continue;
+        if (series.empty()) continue;
+        auto &last = series.back();
+        if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
+            !last.arrived.has_value())
+            last.arrived = now;
+        if (series.size() == 1) continue;
         size_t kept = 0;
         for (size_t i = 0; i < series.size(); i++) {
             if (i + 1 < series.size() && !this->times_kept(key, series[i].data))
@@ -777,7 +783,7 @@ void State::clear_reads() {
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    this->clear_reads();
+    this->clear_reads(now);
     this->stamp_named();
     const auto highest = this->stamp_indexes(now);
     for (const auto key: this->active_write_keys)
