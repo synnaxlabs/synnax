@@ -226,55 +226,82 @@ private:
         return inputs;
     }
 
-    /// @brief reads the stored samples of each input in reads with read. Any failure,
-    /// thrown ones included, becomes the error of the input.
+    /// @brief reads the stored samples of ch and their stamps with read. Any failure,
+    /// thrown ones included, becomes the error of the result.
+    static ::arc::stl::join::Stored read_one(
+        const ReadStored &read,
+        const ::arc::runtime::state::ChannelDigest &ch,
+        const x::telem::Timestamp at,
+        const x::telem::Timestamp before,
+        const size_t count
+    ) {
+        ::arc::stl::join::Stored s;
+        try {
+            auto [frame, err] = read(ch, at, before, count);
+            // A calculation of a channel that stores no samples has no history.
+            if (err.matches(x::errors::UNSUPPORTED)) return s;
+            if (err) {
+                s.err = err;
+                const auto kind = synnax::errors::classify(err);
+                s.retry = kind == synnax::errors::Kind::TRANSIENT ||
+                          kind == synnax::errors::Kind::INTERRUPTED;
+                return s;
+            }
+            for (const auto &[key, series]: frame) {
+                if (key != ch.key || series.empty()) continue;
+                auto [data, convert_err] = x::telem::convert(series, ch.data_type);
+                if (convert_err) {
+                    // An older sample would hide that this one has no value.
+                    s.parts.clear();
+                    continue;
+                }
+                auto time = common::stamps_of(frame, ch.key, series);
+                if (!time.has_value()) {
+                    s.parts.clear();
+                    s.err = x::errors::Error(
+                        x::errors::VALIDATION,
+                        "The Core sent stored samples of " + ch.name +
+                            " without their time."
+                    );
+                    break;
+                }
+                s.parts.push_back({std::move(data), std::move(*time)});
+            }
+        } catch (const std::exception &e) {
+            s.err = x::errors::Error(x::errors::INTERNAL, e.what());
+        }
+        return s;
+    }
+
+    /// @brief reads the stored samples of each input in reads with read. The inputs
+    /// that read one channel share one read, so its samples and its stamps match.
     static std::vector<::arc::stl::join::Stored> read_all(
         const ReadStored &read,
         const std::vector<std::pair<::arc::stl::join::Load, StoredInput>> &reads,
         const x::telem::Timestamp at,
         const size_t count
     ) {
+        std::map<
+            std::pair<::arc::types::ChannelKey, std::int64_t>,
+            ::arc::stl::join::Stored>
+            done;
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
         for (const auto &[load, in]: reads) {
-            const auto &ch = in.channel;
+            const auto [it, first] = done.try_emplace(
+                {in.channel.key, load.before.nanoseconds()}
+            );
+            const auto &held = it->second;
+            if (first) it->second = read_one(read, in.channel, at, load.before, count);
             auto &s = out.emplace_back();
             s.input = load.input;
-            try {
-                auto [frame, err] = read(ch, at, load.before, count);
-                // A calculation of a channel that stores no samples has no history.
-                if (err.matches(x::errors::UNSUPPORTED)) continue;
-                if (err) {
-                    s.err = err;
-                    const auto kind = synnax::errors::classify(err);
-                    s.retry = kind == synnax::errors::Kind::TRANSIENT ||
-                              kind == synnax::errors::Kind::INTERRUPTED;
-                    continue;
-                }
-                for (const auto &[key, series]: frame) {
-                    if (key != ch.key || series.empty()) continue;
-                    auto [data, convert_err] = x::telem::convert(series, ch.data_type);
-                    if (convert_err) {
-                        // An older sample would hide that this one has no value.
-                        s.parts.clear();
-                        continue;
-                    }
-                    auto time = common::stamps_of(frame, ch.key, series);
-                    if (!time.has_value()) {
-                        s.parts.clear();
-                        s.err = x::errors::Error(
-                            x::errors::VALIDATION,
-                            "The Core sent stored samples of " + ch.name +
-                                " without their time."
-                        );
-                        break;
-                    }
-                    if (in.times) data = time->deep_copy();
-                    s.parts.push_back({std::move(data), std::move(*time)});
-                }
-            } catch (const std::exception &e) {
-                s.err = x::errors::Error(x::errors::INTERNAL, e.what());
-            }
+            s.err = held.err;
+            s.retry = held.retry;
+            for (const auto &part: held.parts)
+                s.parts.push_back(
+                    {(in.times ? part.time : part.data).shallow_copy(),
+                     part.time.shallow_copy()}
+                );
         }
         return out;
     }
@@ -369,21 +396,23 @@ private:
                            calculated,
                            names,
                            causes,
-                           logged = MissingInputs()](
+                           logged = std::map<std::string, std::string>(),
+                           warned = std::set<std::string>()](
                               const size_t input,
                               const x::errors::Error &err,
                               const bool retry
                           ) mutable {
             if (retry) {
                 (*causes)[input] = err.data();
-                auto &last = logged[input];
+                auto &last = logged[names[input]];
                 if (last == err.message()) return;
                 last = err.message();
                 LOG(WARNING) << "[arc] failed to load the stored samples of "
                              << names[input] << " for " << calculated << ": " << err;
                 return;
             }
-            if (!warn) return;
+            // The samples and the stamps of one channel are two inputs.
+            if (!warn || !warned.insert(names[input]).second) return;
             auto description = calculated + " holds no stored sample of " +
                                names[input] + " until its first live sample.";
             if (!err.data().empty()) description += " " + err.data();
