@@ -54,6 +54,9 @@ type logWriter struct {
 	streamed bool
 	// skipsLate is WriterConfig.SkipsLate.
 	skipsLate bool
+	// room is the stamp of the first stored sample after the stretch of a writer with
+	// skipsLate.
+	room telem.TimeStamp
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
@@ -762,8 +765,8 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 	}
-	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil && w.number == 0 {
-		return w.claimLate(ctx)
+	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil {
+		return w.claimRoom(ctx)
 	}
 	if w.idle {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
@@ -779,16 +782,32 @@ func (w *logWriter) claim(ctx context.Context) error {
 	return nil
 }
 
-// claimLate claims the time of the checked frame, the first one of a stretch. It fails
-// with a LateError, and claims nothing, when stored data reaches that time.
-func (w *logWriter) claimLate(ctx context.Context) error {
+// claimRoom claims the time of the checked frame. A frame that comes after stored
+// samples that w has not passed ends the stretch, since the time of a stretch holds no
+// sample of another one. claimRoom fails with a LateError, and claims nothing, when
+// stored data reaches the time of the frame.
+func (w *logWriter) claimRoom(ctx context.Context) error {
 	first, last := w.in.first, w.in.last
-	err := w.st.ClaimFor(ctx, first, last)
+	if w.number != 0 && last < w.room {
+		return nil
+	}
+	room, err := w.st.ClaimFor(ctx, first, last)
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
 		return newLate(w.clock, first, taken.Last, err)
 	} else if err != nil {
 		return err
 	}
+	if w.number != 0 {
+		refused, err := w.endStretch(ctx, w.in.skip, nil)
+		if err != nil {
+			return err
+		}
+		if refused {
+			w.in.held = true
+			return nil
+		}
+	}
+	w.room = room
 	if w.idle || first < w.start {
 		w.idle, w.start = false, first
 	}

@@ -1124,7 +1124,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext, first, last telem.TimeStamp) {
 				stored()
 				w := open(clockWriter(300, false, 5))
-				Expect(w.ClaimFor(ctx, first, last)).To(SatisfyAll(
+				Expect(w.ClaimFor(ctx, first, last)).Error().To(SatisfyAll(
 					MatchError(state.ErrWriteConflict),
 					Equal(state.TakenError{Key: 5, First: 200, Last: 210}),
 				))
@@ -1136,15 +1136,21 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable("Should claim a time that no stored data reaches",
-			func(ctx SpecContext, first, last telem.TimeStamp) {
+			func(ctx SpecContext, first, last, room telem.TimeStamp) {
 				stored()
 				w := open(clockWriter(300, false, 5))
-				Expect(w.ClaimFor(ctx, first, last)).To(Succeed())
+				Expect(w.ClaimFor(ctx, first, last)).To(Equal(room))
 				Expect(s.OpenWriter(ctx, clockWriter(int64(first), false, 5))).Error().
 					To(MatchError(claim.ErrHeld))
 			},
-			Entry("before it", telem.TimeStamp(100), telem.TimeStamp(199)),
-			Entry("after it", telem.TimeStamp(211), telem.TimeStamp(220)),
+			Entry(
+				"before it",
+				telem.TimeStamp(100), telem.TimeStamp(199), telem.TimeStamp(200),
+			),
+			Entry(
+				"after it",
+				telem.TimeStamp(211), telem.TimeStamp(220), telem.TimeStampMax,
+			),
 		)
 	})
 

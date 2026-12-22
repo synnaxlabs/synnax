@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -160,6 +161,41 @@ var _ = Describe("Late samples", func() {
 		Expect(w.Write(at(21 * s))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 20, 21}))
+	})
+
+	It("Should store and stream samples on both sides of one of another writer", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, writer.Config{
+			Keys:        keys[:2],
+			Authorities: []control.Authority{100},
+			SkipsLate:   new(true),
+		})
+		streamed := func(want telem.TimeStamp) {
+			GinkgoHelper()
+			var rel relay.Response
+			Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
+			Expect(rel.Frame.Get(valves[0]).Series).To(HaveLen(1))
+			Expect(rel.Frame.Get(clocks[0]).Series).To(HaveExactElements(
+				MatchSeriesDataV(want),
+			))
+		}
+		Expect(w.Write(at(7 * s))).To(BeTrue())
+		streamed(7 * s)
+		person := open(ctx, writer.Config{
+			Keys:           keys[:2],
+			Start:          10 * s,
+			ControlSubject: control.Subject{Key: "person", Name: "person"},
+		})
+		Expect(person.Write(at(10 * s))).To(BeTrue())
+		streamed(10 * s)
+		Expect(person.Close()).To(Succeed())
+		for _, stamp := range []telem.TimeStamp{8 * s, 9 * s, 11 * s, 12 * s} {
+			Expect(w.Write(at(stamp))).To(BeTrue())
+			streamed(stamp)
+		}
+		Expect(w.Close()).To(Succeed())
+		Expect(stored(ctx, valves[0])).To(Equal([]uint8{7, 8, 9, 10, 11, 12}))
 	})
 
 	It("Should fail every write after a late one without the option", func(

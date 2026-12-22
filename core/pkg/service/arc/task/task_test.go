@@ -4557,6 +4557,10 @@ var _ = Describe("Task", func() {
 					"at the stamp of the click",
 					telem.TimeSpanZero, []uint8{1, 9, 3, 4},
 				),
+				Entry(
+					"in the gap before the click",
+					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
+				),
 			)
 
 			It(

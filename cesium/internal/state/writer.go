@@ -2335,6 +2335,7 @@ func (TakenError) Unwrap() error { return errConflict }
 type claimForRequest struct {
 	w           *Writer
 	first, last telem.TimeStamp
+	room        telem.TimeStamp
 	// released is as in claimFromRequest.
 	released <-chan struct{}
 }
@@ -2342,47 +2343,58 @@ type claimForRequest struct {
 func (r *claimForRequest) fail(err error) { r.w.done <- err }
 
 func (r *claimForRequest) run(s *State) {
-	err := s.taken(r.w, r.first, r.last)
-	if err == nil {
+	var err error
+	if r.room, err = s.room(r.w, r.first, r.last); err == nil {
 		r.released, err = s.claimFrom(r.w, r.first)
 	}
 	r.w.done <- err
 }
 
-// taken returns a TakenError when stored data of a key of w reaches the range from
-// first to last.
-func (s *State) taken(w *Writer, first, last telem.TimeStamp) error {
+// room returns the first stamp after last that stored data of a key of w holds, or
+// telem.TimeStampMax when there is none. It returns a TakenError when stored data
+// reaches the range from first to last.
+func (s *State) room(w *Writer, first, last telem.TimeStamp) (telem.TimeStamp, error) {
+	room := telem.TimeStampMax
 	for key := range w.claims {
 		ch := s.core.channels[key]
 		if ch == nil || ch.last() < first {
 			continue
 		}
 		if p, ok := w.pre.overlaps(ch, first, last); ok {
-			return s.missingFirst(w, TakenError{Key: key, First: p.First, Last: p.Last})
+			return 0, s.missingFirst(w, TakenError{
+				Key: key, First: p.First, Last: p.Last,
+			})
 		}
+		room = min(room, w.pre.next(ch, first, last))
 	}
-	return s.missingFirst(w, nil)
+	return room, s.missingFirst(w, nil)
 }
 
-// ClaimFor is ClaimFrom for a write of samples from first to last. It fails with a
-// TakenError, and moves no claim, when stored data reaches that time.
-func (w *Writer) ClaimFor(ctx context.Context, first, last telem.TimeStamp) error {
+// ClaimFor is ClaimFrom for a write of samples from first to last. It returns the first
+// stamp after last that stored data of a key of w holds, or telem.TimeStampMax. While w
+// holds its claims, no other writer that is not bounded stores data before that stamp.
+// ClaimFor fails with a TakenError, and moves no claim, when stored data reaches the
+// time of the write.
+func (w *Writer) ClaimFor(
+	ctx context.Context,
+	first, last telem.TimeStamp,
+) (telem.TimeStamp, error) {
 	for {
 		r := &claimForRequest{w: w, first: first, last: last}
 		if err := w.s.preloaded(
 			&w.pre,
 			func() error { return waitFor(ctx, w.s, r, w.done) },
 		); err != nil {
-			return err
+			return 0, err
 		}
 		if r.released == nil {
-			return nil
+			return r.room, nil
 		}
 		select {
 		case <-r.released:
 		case <-w.s.exit:
 		case <-ctx.Done():
-			return ctx.Err()
+			return 0, ctx.Err()
 		}
 	}
 }

@@ -135,6 +135,38 @@ var _ = Describe("Writer that skips late samples", func() {
 					[]telem.TimeStamp{11 * s}, 11*s, 11*s, 10*s, 11*s),
 			)
 
+			It("Should go on after stored samples that it has not passed", func(
+				ctx SpecContext,
+			) {
+				Expect(write(ctx, db, 13*s, at(13*s), chs()...)).To(Succeed())
+				w := openLive(ctx, true)
+				for _, stamp := range []telem.TimeStamp{8, 9, 11, 12, 14, 15} {
+					mustWrite(ctx, w, at(stamp*s))
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
+					8 * s, 9 * s, 10 * s, 11 * s, 12 * s, 13 * s, 14 * s, 15 * s,
+				}))
+			})
+
+			DescribeTable(
+				"Should refuse a write that reaches stored data ahead of its stretch",
+				func(ctx SpecContext, late ...telem.TimeStamp) {
+					w := openLive(ctx, true)
+					mustWrite(ctx, w, at(8*s))
+					Expect(w.Write(ctx, at(late...), nil)).Error().
+						To(matchLate(late[0], 10*s))
+					mustWrite(ctx, w, at(9*s))
+					mustWrite(ctx, w, at(12*s))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal(
+						[]telem.TimeStamp{8 * s, 9 * s, 10 * s, 12 * s},
+					))
+				},
+				Entry("at its stamp", 10*s),
+				Entry("on both sides of it", 9*s, 11*s),
+			)
+
 			It("Should go on after a sample that another writer stored in between",
 				func(ctx SpecContext) {
 					cfg := config(5 * s)
