@@ -819,6 +819,23 @@ TEST(Reader, WritesReadOfOnlyTimeAsSeries) {
     ASSERT_EQ(time_count(fr), 0U);
 }
 
+/// @brief it should time a stored channel with no index channel with a time field that
+/// writes an index channel with no other channel, which takes the time as a series.
+TEST(Reader, StampsStoredChannelWithTimeOfIndexAlone) {
+    auto e = message("reading", synnax::icd::JSONPayload{});
+    const auto t = time_field();
+    e.bind(t, channel(1, x::telem::TIMESTAMP_T));
+    e.reads[0].time = t.key;
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 0));
+    auto r = ASSERT_NIL_P(e.create());
+    ASSERT_EQ(r.time_groups(), (std::vector<std::vector<synnax::channel::Key>>{{3}}));
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 2, "t": 5})"), RECEIVED, fr));
+    ASSERT_EQ(fr.at<x::telem::Timestamp>(1, 0), x::telem::Timestamp(5));
+    ASSERT_EQ(fr.at<double>(3, 0), 2.0);
+    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
+}
+
 /// @brief it should number its time groups from the first group it takes.
 TEST(Reader, NumbersGroupsFromFirstGroup) {
     auto r = ASSERT_NIL_P(two_indexes().create(3));
