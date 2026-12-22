@@ -473,7 +473,7 @@ func (i *Iterator) read(
 		}
 	}
 	if i.stamps != nil {
-		fr = fr.Extend(stamps)
+		fr = addStamps(fr, stamps)
 	}
 	if err := emitFrame(emit, fr, false); err != nil {
 		return false, err
@@ -532,7 +532,7 @@ func (i *Iterator) readInChunks(
 			}
 		}
 		if i.stamps != nil {
-			chunk = chunk.Extend(stamps)
+			chunk = addStamps(chunk, stamps)
 		}
 		if err = emitFrame(emit, chunk, end < last); err != nil {
 			return false, err
@@ -622,20 +622,21 @@ func (i *Iterator) startChunks(
 	return ends, last
 }
 
-// addStamps adds to stamps each series of src that no series of the same clock in
-// stamps covers.
-func addStamps(stamps, src Frame) Frame {
+// addStamps adds to dst each series of src that no series of the same clock in dst
+// covers. dst holds the read series of a clock that is a channel of the read, so its
+// samples come once.
+func addStamps(dst, src Frame) Frame {
 	for clock, s := range src.Entries() {
-		if !holdsStamps(stamps, clock, s) {
-			stamps = stamps.Append(clock, s)
+		if !holdsStamps(dst, clock, s) {
+			dst = dst.Append(clock, s)
 		}
 	}
-	return stamps
+	return dst
 }
 
-// holdsStamps reports whether stamps holds a series of clock that covers s.
-func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
-	for key, held := range stamps.Entries() {
+// holdsStamps reports whether fr holds a series of clock that covers s.
+func holdsStamps(fr Frame, clock channel.Key, s telem.Series) bool {
+	for key, held := range fr.Entries() {
 		if key == clock && covers(held, s) {
 			return true
 		}

@@ -168,6 +168,54 @@ func limitTo(limit uint32, aggregation telem.Aggregation) telem.Reduction {
 }
 
 var _ = Describe("Timed read", func() {
+	DescribeTable("Should give each stamp of an index once beside a timed channel "+
+		"that moved from it to another clock", func(
+		ctx SpecContext,
+		backward bool,
+		channels ...cesium.ChannelKey,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		createTimed(ctx, db, 10, 10, 30)
+		const moved cesium.ChannelKey = 4
+		types := timedTypes()
+		types[moved] = telem.TimestampT
+		keys := []cesium.ChannelKey{moved, timedData}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
+			Channels: keys,
+			Clock:    moved,
+			Start:    50 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(50, 51),
+			telem.NewSeriesV[int64](50, 51),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		clock := readSpan(ctx, db, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{timedIdx},
+		}, backward)
+		fr := readSpan(ctx, db, cesium.IteratorConfig{
+			Channels: channels,
+			Timed:    []cesium.ChannelKey{timedData},
+		}, backward)
+		Expect(fr.Get(timedIdx).Data()).To(Equal(clock.Get(timedIdx).Data()))
+		Expect(fr.Get(moved).Data()).
+			To(Equal(telem.NewSeriesSecondsTSV(50, 51).Data))
+		data := fr.Get(timedData)
+		Expect(data.Len()).To(Equal(int64(22)))
+		for _, s := range data.Series {
+			Expect(fr.Get(s.Clock).Series).To(ContainElement(HaveField(
+				"AlignmentBounds()",
+				Equal(s.AlignmentBounds()),
+			)))
+		}
+	},
+		Entry("when the read holds the index first", false, timedIdx, timedData),
+		Entry("when the read holds the index last", false, timedData, timedIdx),
+		Entry("in a backward read", true, timedIdx, timedData),
+	)
+
 	for name, opts := range map[string][]cesium.Option{
 		"old layout":  nil,
 		"pointer log": {cesium.WithPointerLog()},
