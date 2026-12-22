@@ -278,16 +278,22 @@ describe("lib", () => {
       expect(read(root, "index.js")).toContain('export * from "./Count.js";');
     });
 
-    it("should keep the parentheses of a cast before a less-than sign", async () => {
+    it.each([
+      ["as", "<"],
+      ["as", "<="],
+      ["satisfies", "<"],
+      ["satisfies", "<="],
+    ])("should compile a cast with %s on the left of %s", async (cast, operator) => {
       const code = await buildBundle({
         "src/index.ts":
           'import { useState } from "react";\n' +
-          "export const useBelow = (limit: unknown, value: number) => {\n" +
+          "export const useBelow = (limit: number, value: number) => {\n" +
           "  const [offset] = useState(0);\n" +
-          "  return { below: (limit as number) < value, offset };\n" +
+          `  return { below: (limit ${cast} number) ${operator} value, offset };\n` +
           "};\n",
       });
-      expect(code).toContain("limit < value");
+      expect(code).toContain(COMPILED);
+      expect(code).toContain(`limit ${operator} value`);
     });
 
     it("should fail on a hook that the compiler cannot compile", async () => {
