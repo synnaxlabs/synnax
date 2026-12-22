@@ -648,7 +648,6 @@ func (ps *ProgramState) ClearReads() {
 	}
 	for _, t := range ps.timed {
 		if !ps.named.Contains(t.clock) && !ps.inUse.Contains(t.clock) {
-			delete(ps.reads, t.clock)
 			continue
 		}
 		if len(ps.held) == 0 {
