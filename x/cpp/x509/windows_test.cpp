@@ -8,44 +8,54 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
-#include <string>
 
 #include "gtest/gtest.h"
 #include <openssl/conf.h>
 #include <openssl/crypto.h>
+#include <openssl/provider.h>
 #include <openssl/x509.h>
+#include <openssl/x509_vfy.h>
 
 #include "x/cpp/env/env.h"
 
 namespace x::x509 {
-namespace {
-/// @brief the folder that holds OpenSSL's config file and default certificates.
-const std::string DEFAULT_FOLDER = R"(C:\Program Files\Common Files\SSL\)";
+/// @brief it should read its folders from the registry key of Synnax.
+TEST(OpenSSLFoldersTest, RegistryContext) {
+    EXPECT_STREQ(OPENSSL_info(OPENSSL_INFO_WINDOWS_CONTEXT), "Synnax");
 }
 
-/// @brief it should find the default certificates in the Program Files folder.
-TEST(OpenSSLFoldersTest, Certificates) {
-    EXPECT_EQ(X509_get_default_cert_area(), DEFAULT_FOLDER);
-    EXPECT_EQ(X509_get_default_cert_dir(), DEFAULT_FOLDER + "certs");
-    EXPECT_EQ(X509_get_default_cert_file(), DEFAULT_FOLDER + "cert.pem");
+/// @brief it should have no default folders without the registry key.
+TEST(OpenSSLFoldersTest, NoDefaultFolders) {
+    EXPECT_EQ(X509_get_default_cert_area(), nullptr);
+    EXPECT_EQ(X509_get_default_cert_dir(), nullptr);
+    EXPECT_EQ(X509_get_default_cert_file(), nullptr);
+    EXPECT_EQ(OPENSSL_info(OPENSSL_INFO_MODULES_DIR), nullptr);
 }
 
-/// @brief it should find the config file in the Program Files folder.
-TEST(OpenSSLFoldersTest, ConfigFile) {
+/// @brief it should load the default config when there is no config file.
+TEST(OpenSSLFoldersTest, LoadDefaultConfig) {
     ASSERT_EQ(env::unset("OPENSSL_CONF"), 0);
     const auto free_path = [](char *path) { OPENSSL_free(path); };
     const std::unique_ptr<char, decltype(free_path)> path(
         CONF_get1_default_config_file(),
         free_path
     );
-    ASSERT_NE(path, nullptr);
-    EXPECT_TRUE(std::string(path.get()).starts_with(DEFAULT_FOLDER)) << path.get();
+    EXPECT_STREQ(path.get(), "");
+    EXPECT_EQ(OSSL_LIB_CTX_load_config(nullptr, nullptr), 1);
 }
 
-/// @brief it should find engines and providers in the Program Files folder.
-TEST(OpenSSLFoldersTest, Libraries) {
-    const std::string dir = R"(C:\Program Files\OpenSSL\lib\)";
-    EXPECT_EQ(OPENSSL_info(OPENSSL_INFO_ENGINES_DIR), dir + "engines-3");
-    EXPECT_EQ(OPENSSL_info(OPENSSL_INFO_MODULES_DIR), dir + "ossl-modules");
+/// @brief it should accept the default certificate paths when there are none.
+TEST(OpenSSLFoldersTest, SetDefaultCertificatePaths) {
+    const std::unique_ptr<X509_STORE, decltype(&X509_STORE_free)> store(
+        X509_STORE_new(),
+        X509_STORE_free
+    );
+    ASSERT_NE(store, nullptr);
+    EXPECT_EQ(X509_STORE_set_default_paths(store.get()), 1);
+}
+
+/// @brief it should return an error for a provider that does not exist.
+TEST(OpenSSLFoldersTest, LoadMissingProvider) {
+    EXPECT_EQ(OSSL_PROVIDER_try_load(nullptr, "synnax-missing", 1), nullptr);
 }
 }

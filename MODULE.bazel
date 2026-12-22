@@ -158,9 +158,8 @@ single_version_override(
     module_name = "openssl",
     patch_strip = 1,
     patches = [
-        # The module gives Windows the Unix config and certificate folders. Use OpenSSL's
-        # own defaults on Windows, which only an administrator can write.
-        "//patches:openssl-windows-folders.patch",
+        # When its registry key is missing, OpenSSL closes a handle that it never set.
+        "//patches:openssl-windows-registry-handle.patch",
     ],
     version = "3.5.10.bcr.1",
 )
