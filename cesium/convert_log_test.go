@@ -566,8 +566,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			)
 			for i, files := range []map[uint16]telem.Series{stamps, values} {
 				// A data pointer that ends well past its last stamp makes the
-				// conversion
-				// count the samples of a variable type from their file.
+				// conversion count the samples of a variable type from their file.
 				span := 2*telem.SecondTS + 1 + telem.TimeStamp(i)*telem.SecondTS
 				root[i].Counter = 2
 				root[i].Files = make(map[uint16][]byte, len(files))
