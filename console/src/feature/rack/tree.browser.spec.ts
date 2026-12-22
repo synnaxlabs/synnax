@@ -279,15 +279,15 @@ describe("rack tree item", () => {
 
   it("should toggle the NI scanner's disabled flag from the rack context menu", async () => {
     const { rack: r, scanTask } = await createNIRackWithScanner();
-    const { answered } = await answerNextCommand(client, scanTask, { type: "start" });
     await renderMenu([r]);
     fireEvent.click(await screen.findByText("Toggle NI device scanner"));
-    await answered;
-    const after = await client.tasks.retrieve({
-      key: scanTask.key,
-      schemas: NI.Task.SCAN_SCHEMAS,
+    await waitFor(async () => {
+      const after = await client.tasks.retrieve({
+        key: scanTask.key,
+        schemas: NI.Task.SCAN_SCHEMAS,
+      });
+      expect(after.config.disabled).toBe(!scanTask.config.disabled);
     });
-    expect(after.config.disabled).toBe(!scanTask.config.disabled);
   });
 });
 

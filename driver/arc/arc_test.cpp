@@ -1566,15 +1566,11 @@ TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
-    auto rack = ASSERT_NIL_P(
-        client->racks.create(make_unique_channel_name("arc_type_compare_rack"))
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_type_compare_test",
+        arc_prog
     );
-    synnax::task::Task task_meta{
-        .rack = rack.key,
-        .name = "arc_type_compare_test",
-        .type = "arc_runtime",
-    };
-    auto task_cfg = configure_task(client, task_meta, arc_prog);
     const auto now = x::telem::Timestamp::now();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     input_frames->push_back(
@@ -1589,17 +1585,14 @@ TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
     ));
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     auto ctx = create_context(client);
-    auto task = ASSERT_NIL_P(
-        arc::Task::create(
-            task_meta,
-            ctx,
-            task_cfg,
-            test_keys(),
-            mock_writer,
-            driver::pipeline::testutil::simple_streamer_factory(
-                {io.input_idx.key, io.input_ch.key},
-                input_frames
-            )
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        mock_writer,
+        pipeline::testutil::simple_streamer_factory(
+            {io.input_idx.key, io.input_ch.key},
+            input_frames
         )
     );
     x::defer::defer stop([&] { task->stop("test_stop", true); });

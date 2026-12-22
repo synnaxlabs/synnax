@@ -1303,16 +1303,13 @@ TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
 TEST_F(OutageTest, ScannerDisabledDuringTheOutageRunsOnUntilItsNextStart) {
     const synnax::task::Where where{.type = opcua::SCAN_TASK_TYPE};
     const synnax::task::RetrieveOptions options{.include_status = true};
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        [&] {
-            const auto [found, err] = rack.tasks.retrieve(where, options);
-            EXPECT_NIL(err);
-            return found.size() == 1 && found[0].status.has_value() &&
-                   found[0].status->details.running;
-        }(),
-        TIMEOUT,
-        INTERVAL
-    );
+    const auto is_running = [&] {
+        const auto [found, err] = rack.tasks.retrieve(where, options);
+        EXPECT_NIL(err);
+        return found.size() == 1 && found[0].status.has_value() &&
+               found[0].status->details.running;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(is_running(), TIMEOUT, INTERVAL);
     const auto scanner = ASSERT_NIL_P(rack.tasks.retrieve(where)).at(0);
     pipe->pause();
     ASSERT_NIL(client.tasks.dispatch(
