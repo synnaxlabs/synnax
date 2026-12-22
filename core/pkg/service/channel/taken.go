@@ -44,8 +44,11 @@ func (s *Service) CheckMove(
 		return err
 	}
 	var moving []Channel
+	// A repeated key matches once, so the channels keep the order of keys, as the move
+	// writes them, with the indexes that they take along after them.
+	order := slices.Concat(keys, slices.Sorted(maps.Keys(moves)))
 	if err = s.NewRetrieve().
-		Where(MatchKeys(slices.Sorted(maps.Keys(moves))...)).
+		Where(MatchKeys(order...)).
 		Entries(&moving).
 		Exec(ctx, snap); err != nil {
 		return err
@@ -78,7 +81,7 @@ func (s *Service) CheckMove(
 
 // targetOf returns the target that names the channel with key k as a holder.
 func targetOf(k Key) gorp.Target {
-	return gorp.NewTarget(string(resource.TypeChannel), k)
+	return gorp.NewTarget(tableName, k)
 }
 
 // checkHolder returns the error of a write of a channel to place, which holder holds,

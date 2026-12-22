@@ -200,7 +200,7 @@ func (s *Service) CheckMove(
 		if !ok {
 			continue
 		}
-		self := gorp.NewTarget(string(resource.TypeGroup), g.Key)
+		self := gorp.NewTarget(tableName, g.Key)
 		holder, found := arrived[place]
 		if !found {
 			arrived[place] = self

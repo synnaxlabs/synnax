@@ -131,6 +131,21 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		Expect(move(ctx, to, a.Key(), b.Key())).To(refused)
 	})
 
+	It("Should name the clash of the first channel of the request", func(
+		ctx SpecContext,
+	) {
+		to, first, second := folder(ctx), UniqueChannelName(), UniqueChannelName()
+		createIn(ctx, first, to)
+		createIn(ctx, second, to)
+		// The channel that comes second in the request has the lower key.
+		b, a := createIn(ctx, second, nil), createIn(ctx, first, nil)
+		refused := MatchError(
+			"0.name: a channel named " + first + " already exists in the same group",
+		)
+		Expect(check(ctx, to, a.Key(), b.Key())).To(refused)
+		Expect(move(ctx, to, a.Key(), b.Key())).To(refused)
+	})
+
 	It("Should refuse a name that the index of a calculated channel takes along", func(
 		ctx SpecContext,
 	) {

@@ -1475,7 +1475,7 @@ func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) e
 		if k, ok := held[s]; ok && k != keys[i] {
 			return gorp.UniqueError{
 				Space:  group.SiblingSpace(resource.TypeChannel),
-				Holder: gorp.NewTarget(tableName, k),
+				Holder: targetOf(k),
 				Value:  s,
 			}
 		}
