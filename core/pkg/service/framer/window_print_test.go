@@ -30,9 +30,13 @@ var _ = Describe("Print: an average with a window", func() {
 		offset := c.stored(ctx, "offset", telem.Float64T)
 		average := MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
 			Name: "average", Expression: "return offset",
-			Operations: []calculation.Operation{{
-				Variant: calculation.AvgOperation{Duration: new(telem.Minute)},
-			}},
+			Operations: []calculation.Operation{
+				{
+					Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(telem.Minute)},
+					},
+				},
+			},
 		}))
 		sum := c.calculation(ctx, "use_out", "pressure + average")
 		w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
