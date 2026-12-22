@@ -145,6 +145,15 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 		if clock == 0 {
 			clock = channel.Key(d.Clock)
 		}
+		// A reader can pair the series of a channel and of its clock by position.
+		Expect(slices.IsSortedFunc(
+			fr.Get(clock).Series,
+			func(a, b telem.Series) int {
+				return cmp.Compare(
+					a.ValueAt[telem.TimeStamp](0), b.ValueAt[telem.TimeStamp](0),
+				)
+			},
+		)).To(BeTrue(), "the stamps in the order of time: %v", fr.Get(clock).Series)
 		var (
 			bounds = d.AlignmentBounds()
 			stamps []telem.TimeStamp
