@@ -1,14 +1,65 @@
 {
   "cases": [
     {
+      "name": "hold a value pushed once while the primary goes on",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 0, "values": [1], "seconds": [2] } },
+        { "next": { "until": 2, "out": [{ "seconds": 2, "values": [1, 10] }] } },
+        { "push": { "input": 0, "values": [2], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [2, 10] }] } },
+        { "push": { "input": 0, "values": [3], "seconds": [7200] } },
+        { "next": { "until": 7200, "out": [{ "seconds": 7200, "values": [3, 10] }] } }
+      ]
+    },
+    {
+      "name": "hold the last value of an input that had a steady rate and stopped",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [10, 20, 30], "seconds": [1, 2, 3] } },
+        { "push": { "input": 0, "values": [1], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [1, 30] }] } },
+        { "push": { "input": 0, "values": [2], "seconds": [4] } },
+        { "next": { "until": 4, "out": [{ "seconds": 4, "values": [2, 30] }] } },
+        { "push": { "input": 0, "values": [3], "seconds": [7200] } },
+        { "next": { "until": 7200, "out": [{ "seconds": 7200, "values": [3, 30] }] } }
+      ]
+    },
+    {
+      "name": "hold a loaded sample of any age",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "load": { "input": 1, "values": [10, 20, 30], "seconds": [1, 2, 3] } },
+        { "push": { "input": 0, "values": [1], "seconds": [7200] } },
+        { "next": { "until": 7200, "out": [{ "seconds": 7200, "values": [1, 30] }] } }
+      ]
+    },
+    {
+      "name": "hold the last sample of an arrival-timed input pushed once",
+      "inputs": [{}, { "arrival_timed": true }],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 0, "values": [1], "seconds": [1] } },
+        { "next": { "until": 1, "out": [{ "seconds": 1, "values": [1, 10] }] } },
+        { "push": { "input": 0, "values": [2], "seconds": [2] } },
+        { "next": { "until": 2, "out": [{ "seconds": 2, "values": [2, 10] }] } },
+        { "push": { "input": 0, "values": [3], "seconds": [7200] } },
+        { "next": { "until": 7200, "out": [{ "seconds": 7200, "values": [3, 10] }] } }
+      ]
+    },
+    {
       "name": "take the stamps of a primary that is not the first input",
       "inputs": [{}, {}],
       "primary": 1,
       "steps": [
-        { "now": 1, "push": { "input": 0, "values": [10, 20], "seconds": [1, 2] } },
-        { "now": 1, "push": { "input": 1, "values": [5, 6], "seconds": [1.5, 2] } },
+        { "push": { "input": 0, "values": [10, 20], "seconds": [1, 2] } },
+        { "push": { "input": 1, "values": [5, 6], "seconds": [1.5, 2] } },
         {
-          "now": 1,
           "next": {
             "until": 2,
             "out": [
@@ -24,13 +75,29 @@
       "inputs": [{}, {}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 0, "values": [1, 2, 3], "seconds": [1, 2, 3] } },
-        { "now": 1, "push": { "input": 1, "values": [10], "seconds": [1] } },
-        { "now": 1, "push": { "input": 2, "values": [100], "seconds": [3] } },
+        { "push": { "input": 0, "values": [1, 2, 3], "seconds": [1, 2, 3] } },
+        { "push": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 2, "values": [100], "seconds": [3] } },
         {
-          "now": 1,
-          "next": { "until": 3, "out": [{ "seconds": 3, "values": [3, 10, 100] }] }
+          "next": {
+            "until": 3,
+            "out": [{ "seconds": 3, "values": [3, 10, 100] }],
+            "missing": [2]
+          }
         }
+      ]
+    },
+    {
+      "name": "name each input with no sample at a stamp once, in input order",
+      "inputs": [{}, {}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
+        { "push": { "input": 1, "values": [10], "seconds": [2] } },
+        { "next": { "until": 2, "out": [], "missing": [1, 2] } },
+        { "push": { "input": 2, "values": [100], "seconds": [3] } },
+        { "push": { "input": 0, "values": [3], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [3, 10, 100] }] } }
       ]
     },
     {
@@ -38,18 +105,12 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 1, "values": [10], "seconds": [1] } },
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [2] } },
-        {
-          "now": 1,
-          "next": { "until": 2, "out": [{ "seconds": 2, "values": [1, 10] }] }
-        },
-        { "now": 2, "push": { "input": 1, "values": [15], "seconds": [1.5] } },
-        { "now": 2, "push": { "input": 0, "values": [2], "seconds": [3] } },
-        {
-          "now": 2,
-          "next": { "until": 3, "out": [{ "seconds": 3, "values": [2, 15] }] }
-        }
+        { "push": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 0, "values": [1], "seconds": [2] } },
+        { "next": { "until": 2, "out": [{ "seconds": 2, "values": [1, 10] }] } },
+        { "push": { "input": 1, "values": [15], "seconds": [1.5] } },
+        { "push": { "input": 0, "values": [2], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [2, 15] }] } }
       ]
     },
     {
@@ -57,11 +118,10 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
-        { "now": 1, "push": { "input": 1, "values": [98, 99], "seconds": [1.5, 2] } },
-        { "now": 1, "push": { "input": 0, "values": [1, 2], "seconds": [1.5, 2] } },
+        { "push": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
+        { "push": { "input": 1, "values": [98, 99], "seconds": [1.5, 2] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [1.5, 2] } },
         {
-          "now": 1,
           "next": {
             "until": 2,
             "out": [
@@ -77,12 +137,9 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "load": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [2.5] } },
-        {
-          "now": 1,
-          "next": { "until": 2.5, "out": [{ "seconds": 2.5, "values": [1, 20] }] }
-        }
+        { "load": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
+        { "push": { "input": 0, "values": [1], "seconds": [2.5] } },
+        { "next": { "until": 2.5, "out": [{ "seconds": 2.5, "values": [1, 20] }] } }
       ]
     },
     {
@@ -90,14 +147,10 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "load": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
+        { "load": { "input": 1, "values": [10, 20], "seconds": [1, 2] } },
+        { "push": { "input": 1, "values": [98, 99, 30], "seconds": [1, 2, 3] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [2, 3] } },
         {
-          "now": 1,
-          "push": { "input": 1, "values": [98, 99, 30], "seconds": [1, 2, 3] }
-        },
-        { "now": 1, "push": { "input": 0, "values": [1, 2], "seconds": [2, 3] } },
-        {
-          "now": 1,
           "next": {
             "until": 3,
             "out": [
@@ -113,13 +166,10 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "load": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
-        { "now": 1, "load": { "input": 1, "values": [10], "seconds": [1] } },
-        { "now": 1, "push": { "input": 0, "values": [99, 3], "seconds": [2, 3] } },
-        {
-          "now": 1,
-          "next": { "until": 3, "out": [{ "seconds": 3, "values": [3, 10] }] }
-        }
+        { "load": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
+        { "load": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 0, "values": [99, 3], "seconds": [2, 3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [3, 10] }] } }
       ]
     },
     {
@@ -127,14 +177,11 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [2] } },
-        { "now": 1, "next": { "until": 2, "out": [] } },
-        { "now": 2, "load": { "input": 1, "values": [10], "seconds": [2.5] } },
-        { "now": 2, "push": { "input": 0, "values": [2], "seconds": [3] } },
-        {
-          "now": 2,
-          "next": { "until": 3, "out": [{ "seconds": 3, "values": [2, 10] }] }
-        }
+        { "push": { "input": 0, "values": [1], "seconds": [2] } },
+        { "next": { "until": 2, "out": [], "missing": [1] } },
+        { "load": { "input": 1, "values": [10], "seconds": [2.5] } },
+        { "push": { "input": 0, "values": [2], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [2, 10] }] } }
       ]
     },
     {
@@ -142,27 +189,20 @@
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 1, "values": [30], "seconds": [3] } },
-        {
-          "now": 1,
-          "load": { "input": 1, "values": [99], "seconds": [3.5], "refused": true }
-        },
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [4] } },
-        {
-          "now": 1,
-          "next": { "until": 4, "out": [{ "seconds": 4, "values": [1, 30] }] }
-        }
+        { "push": { "input": 1, "values": [30], "seconds": [3] } },
+        { "load": { "input": 1, "values": [99], "seconds": [3.5], "refused": true } },
+        { "push": { "input": 0, "values": [1], "seconds": [4] } },
+        { "next": { "until": 4, "out": [{ "seconds": 4, "values": [1, 30] }] } }
       ]
     },
     {
-      "name": "hold the last pushed sample of an arrival-timed input, whatever its stamp",
+      "name": "hold the last pushed sample of an arrival-timed input at any stamp",
       "inputs": [{}, { "arrival_timed": true }],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 1, "values": [10, 20], "seconds": [100, 50] } },
-        { "now": 1, "push": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
+        { "push": { "input": 1, "values": [10, 20], "seconds": [100, 50] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
         {
-          "now": 1,
           "next": {
             "until": 2,
             "out": [
@@ -178,14 +218,11 @@
       "inputs": [{}, { "arrival_timed": true }],
       "primary": 0,
       "steps": [
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [1] } },
-        { "now": 1, "next": { "until": 1, "out": [] } },
-        { "now": 2, "push": { "input": 1, "values": [10], "seconds": [0] } },
-        { "now": 2, "push": { "input": 0, "values": [2], "seconds": [2] } },
-        {
-          "now": 2,
-          "next": { "until": 2, "out": [{ "seconds": 2, "values": [2, 10] }] }
-        }
+        { "push": { "input": 0, "values": [1], "seconds": [1] } },
+        { "next": { "until": 1, "out": [], "missing": [1] } },
+        { "push": { "input": 1, "values": [10], "seconds": [0] } },
+        { "push": { "input": 0, "values": [2], "seconds": [2] } },
+        { "next": { "until": 2, "out": [{ "seconds": 2, "values": [2, 10] }] } }
       ]
     },
     {
@@ -193,12 +230,9 @@
       "inputs": [{}, { "arrival_timed": true }],
       "primary": 0,
       "steps": [
-        {
-          "now": 1,
-          "load": { "input": 1, "values": [99], "seconds": [1], "refused": true }
-        },
-        { "now": 1, "push": { "input": 0, "values": [1], "seconds": [2] } },
-        { "now": 1, "next": { "until": 2, "out": [] } }
+        { "load": { "input": 1, "values": [99], "seconds": [1], "refused": true } },
+        { "push": { "input": 0, "values": [1], "seconds": [2] } },
+        { "next": { "until": 2, "out": [], "missing": [1] } }
       ]
     }
   ]
