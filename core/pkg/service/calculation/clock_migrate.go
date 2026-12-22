@@ -313,26 +313,9 @@ func (p *clockPass) explain(
 	if err != nil {
 		return err
 	}
-	variant, wakes := status.VariantInfo, ""
-	if len(woken) > 0 {
+	variant, wakes := status.VariantInfo, describeWakes(name, woken, both)
+	if wakes != "" {
 		variant = status.VariantWarning
-		wakes = fmt.Sprintf(
-			" An earlier version sent these times only while something read `%s`. "+
-				"These do not read it, so they can act more often now: %s. Each now "+
-				"acts on every sample, also when another statement calls the same "+
-				"function.",
-			name,
-			strings.Join(woken, ", "),
-		)
-	}
-	if len(both) > 0 {
-		variant = status.VariantWarning
-		wakes += fmt.Sprintf(
-			" These use `%s` too: %s. The two channels now come one after the other, "+
-				"so a statement that waits for both can act twice for each sample.",
-			name,
-			strings.Join(both, ", "),
-		)
 	}
 	return p.statuses.Set(ctx, &Status{
 		Name:    r.index.Name,
@@ -349,6 +332,32 @@ func (p *clockPass) explain(
 		),
 		Time: telem.Now(),
 	})
+}
+
+// describeWakes returns the sentences that name the users of a kept time channel that
+// can act more often, or an empty string. woken and both are as woken returns them, and
+// name is the channel that the kept one timed.
+func describeWakes(name string, woken, both []string) string {
+	var text string
+	if len(woken) > 0 {
+		text = fmt.Sprintf(
+			" An earlier version sent these times only while something read `%s`. "+
+				"These do not read it, so they can act more often now: %s. Each now "+
+				"acts on every sample, also when another statement calls the same "+
+				"function.",
+			name,
+			strings.Join(woken, ", "),
+		)
+	}
+	if len(both) > 0 {
+		text += fmt.Sprintf(
+			" These use `%s` too: %s. The two channels now come one after the other, "+
+				"so a statement that waits for both can act twice for each sample.",
+			name,
+			strings.Join(both, ", "),
+		)
+	}
+	return text
 }
 
 // woken returns the name of each Arc and task that uses index and does not use output,
