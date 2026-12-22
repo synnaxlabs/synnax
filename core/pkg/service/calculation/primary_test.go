@@ -508,8 +508,8 @@ var _ = Describe("Stored samples of an input", func() {
 		Expect(parts[0].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 2)))
 		Expect(parts[1].Data.Unmarshal[float64]()).To(Equal(values(3, 4)))
 		Expect(parts[1].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(3, 4)))
-		Expect(parts[0].Data.Alignment.DomainIndex()).
-			ToNot(Equal(parts[1].Data.Alignment.DomainIndex()))
+		Expect(parts[1].Data.Alignment).
+			To(BeNumerically(">=", parts[0].Data.AlignmentBounds().Upper))
 	})
 
 	It("Should return at most what a live join keeps, up to the newest sample",

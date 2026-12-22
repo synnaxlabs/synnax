@@ -392,8 +392,8 @@ func cutAround(s, t telem.Series, held []telem.Series) []telem.Series {
 	return append(parts, s)
 }
 
-// joined returns series, which hold stamps of one clock, in order and with each stamp
-// once.
+// joined returns series, which hold stamps of one clock, in the order of their time and
+// with each stamp once.
 func joined(series []telem.Series) []telem.Series {
 	slices.SortFunc(series, func(a, b telem.Series) int {
 		return cmp.Compare(a.Alignment, b.Alignment)
@@ -412,5 +412,9 @@ func joined(series []telem.Series) []telem.Series {
 			last.TimeRange.End = tail.TimeRange.End
 		}
 	}
+	// The domains of the clock of a calculation are hashes, so they do not follow time.
+	slices.SortStableFunc(out, func(a, b telem.Series) int {
+		return cmp.Compare(a.TimeRange.Start, b.TimeRange.Start)
+	})
 	return out
 }

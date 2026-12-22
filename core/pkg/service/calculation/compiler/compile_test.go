@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
+	arcjoin "github.com/synnaxlabs/arc/join"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
@@ -413,7 +414,7 @@ var _ = Describe("Join", func() {
 		)
 		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
 		n := MustBeOk(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(arcjoin.Automatic))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})
@@ -580,14 +581,6 @@ var _ = Describe("Join", func() {
 			)
 			return "return " + name + "_s * 2", s, 0
 		}),
-		Entry("the primary of joined inputs", "time_joined", func(
-			ctx SpecContext,
-			name string,
-		) (string, channel.Channel, channel.Key) {
-			a := timed(ctx, name+"_a")
-			create(ctx, channel.Channel{Name: name + "_s", DataType: telem.Float32T})
-			return "return " + name + "_a + " + name + "_s", a, a.Index()
-		}),
 		Entry("inputs that pair by arrival", "time_arrival", func(
 			ctx SpecContext,
 			name string,
@@ -597,6 +590,25 @@ var _ = Describe("Join", func() {
 			return "return " + name + "_a + " + name + "_b", channel.Channel{}, 0
 		}),
 	)
+
+	It("Should time the output by a named primary of joined inputs", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_joined_a")
+		create(ctx, channel.Channel{Name: "time_joined_s", DataType: telem.Float32T})
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_joined",
+			"return time_joined_s + time_joined_a",
+			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
+		))
+		Expect(mod.Primary).To(Equal(a.Key()))
+		Expect(mod.Clock).To(Equal(a.Index()))
+		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+			Channels: []uint32{uint32(mod.Channel.Key())},
+			Clock:    uint32(a.Index()),
+		}}))
+	})
 
 	DescribeTable(
 		"Should give a calculation that names none of its inputs as its primary "+

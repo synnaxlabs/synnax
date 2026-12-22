@@ -164,8 +164,12 @@ func nextAt(ctx context.Context, n node.Node, elapsed telem.TimeSpan) pass {
 		Elapsed:         elapsed,
 		MarkChanged:     func(i int) { p.changed = append(p.changed, i) },
 		MarkSelfChanged: func() { p.woke = true },
-		SetDeadline:     func(d telem.TimeSpan) { p.timed, p.deadline = true, d },
-		ReportError:     func(err error) { p.errs = append(p.errs, err) },
+		SetDeadline: func(d telem.TimeSpan) {
+			if !p.timed || d < p.deadline {
+				p.timed, p.deadline = true, d
+			}
+		},
+		ReportError: func(err error) { p.errs = append(p.errs, err) },
 	})
 	return p
 }

@@ -1472,9 +1472,12 @@ var _ = Describe("Pacer", Ordered, func() {
 			for i, o := range got {
 				at[i], values[i] = o.stamp, o.value
 			}
-			Expect(at).To(Equal(stampsAt(every(1.25, 0.25, 12)...)))
-			want := make([]float32, 12)
-			for i, s := range every(1.25, 0.25, 12) {
+			// The fast input leads from its third sample on. Before it, each sample of
+			// both makes an output.
+			stamps := append([]float64{1.1}, every(1.25, 0.25, 12)...)
+			Expect(at).To(Equal(stampsAt(stamps...)))
+			want := make([]float32, len(stamps))
+			for i, s := range stamps {
 				held := 11.0
 				if s >= 2.1 {
 					held = 21
@@ -1482,7 +1485,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				if s >= 3.1 {
 					held = 31
 				}
-				want[i] = float32(s + held)
+				want[i] = float32(math.Floor(s*4)/4 + held)
 			}
 			Expect(values).To(Equal(want))
 		})
