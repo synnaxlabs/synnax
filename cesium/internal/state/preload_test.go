@@ -166,6 +166,8 @@ var _ = Describe("Preloads", func() {
 		records[6], loads = []state.Segment{six}, nil
 		Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
 		Expect(loads).To(BeEmpty())
+		Expect(s.HolderClock(6, 0, 30)).To(BeZero())
+		Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(5)))
 	})
 
 	It("Should load nothing for a step after the last stamp of a key", func() {
@@ -474,6 +476,8 @@ var _ = Describe("Preloads", func() {
 		Expect(to.Unclaimed(5)).To(Succeed())
 		Expect(to.Unclaimed(6)).To(Succeed())
 		Expect(loads).To(BeEmpty())
+		Expect(s.HolderClock(6, 0, 30)).To(BeZero())
+		Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(5)))
 	})
 
 	Describe("MoveTo", func() {
@@ -611,6 +615,8 @@ var _ = Describe("Preloads", func() {
 			Expect(to.Unclaimed(6)).To(Succeed())
 			Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
 			Expect(loads).To(BeEmpty())
+			Expect(s.HolderClock(6, 0, 30)).To(BeZero())
+			Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(9)))
 		})
 
 		It("Should wait for a delete that the claim of the target reaches, and move "+

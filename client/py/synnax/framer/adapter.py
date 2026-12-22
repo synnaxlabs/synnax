@@ -356,24 +356,33 @@ class WriteFrameAdapter:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
         no index channel takes the clock that is the index of no channel. When the open
-        declared groups, clocks holds the clock of each group, in their order, and an
-        index channel in no group is its own clock.
+        declared groups, clocks holds the clock of each group, in their order. A channel
+        in no group whose index channel also times a group takes the clock of that
+        group.
         """
-        if self.time_groups is not None:
-            by_group = {key: key for key, ch in self._channels.items() if ch.is_index}
-            for group, clock in zip(self.time_groups, clocks, strict=False):
-                by_group.update(dict.fromkeys(group, clock))
-            self._clocks = {
-                key: clock
-                for key, clock in by_group.items()
-                if key in self._channels and not self._channels[key].virtual
-            }
-            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
             if not ch.virtual
         }
+        if self.time_groups is not None:
+            grouped = {
+                key: clock
+                for group, clock in zip(self.time_groups, clocks, strict=False)
+                for key in group
+                if key in indexes
+            }
+            # The Core copies the time of a group under each index channel of the group,
+            # and refuses a write that holds one of them too.
+            by_index = {indexes[key]: clock for key, clock in grouped.items()}
+            by_channel = {
+                key: key
+                if self._channels[key].is_index
+                else grouped.get(key, by_index.get(index, index))
+                for key, index in indexes.items()
+            }
+            self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
+            return
         named = set(indexes.values())
         unnamed = next((c for c in clocks if c not in named), 0)
         by_channel = {key: index or unnamed for key, index in indexes.items()}

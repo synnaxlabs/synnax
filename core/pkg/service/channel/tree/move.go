@@ -36,7 +36,9 @@ import (
 // names a moved channel by its path, or by a bare name when the move puts the channel
 // in a folder, is an entry, as PlanRenameGroup lists it. A pick that no entry of its
 // record offers, or a folder that is not a channel folder, fails with a validation
-// error. pass is what PrepareMove prepared, or nil.
+// error. A move onto a name that is taken fails as channel.Service.CheckMove does, so a
+// name whose holder opts.Allowed refuses fails only at the apply. pass is what
+// PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -51,6 +53,9 @@ func (s *Service) PlanMove(
 	}
 	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen, opts.Allowed)
 	if err != nil {
+		return impact.Plan{}, err
+	}
+	if err = s.cfg.Channel.CheckMove(ctx, snap, keys, to, opts.Allowed); err != nil {
 		return impact.Plan{}, err
 	}
 	if p.Token, err = s.token(ctx, snap, moveChange, p); err != nil {

@@ -45,6 +45,14 @@ type streamer struct {
 	// the order of the frames.
 	owed    owed
 	owedFor *keySets
+	// sub is the last connection of the streamer to the delta. Only the delta's
+	// goroutine reads or writes it.
+	sub *subscriber
+	// replaced is true once another streamer replaced the streamer, which then connects
+	// no more. Only the delta's goroutine reads or writes it.
+	replaced bool
+	// replaces holds the streamers that the streamer replaces when it first connects.
+	replaces []*streamer
 }
 
 // keySets holds the channels of a streamer and the untimed ones among them.
@@ -80,6 +88,14 @@ type StreamerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	MissedRequested *bool
+	// Replaces holds streamers of the same relay that the new streamer takes the place
+	// of. Each frame reaches them or the new streamer, never both: they send the frames
+	// from before its connection and then end with no error, and it sends the later
+	// ones. Its open ack means that they get no more frames. Keep their inlets open
+	// until they end, or they lose the frames that they have not sent yet.
+	//
+	// [OPTIONAL] - Defaults to empty.
+	Replaces []Streamer
 }
 
 var _ config.Config[StreamerConfig] = StreamerConfig{}
@@ -91,6 +107,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 	c.SendOpenAck = override.Nil(c.SendOpenAck, other.SendOpenAck)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.MissedRequested = override.Nil(c.MissedRequested, other.MissedRequested)
+	c.Replaces = override.Slice(c.Replaces, other.Replaces)
 	return c
 }
 
@@ -119,6 +136,16 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 		excludeGroups:   cfg.ExcludeGroups,
 		addr:            address.Rand(),
 		relay:           r,
+	}
+	for _, replaced := range cfg.Replaces {
+		old, ok := replaced.(*streamer)
+		if !ok || old.relay != r {
+			return nil, validate.PathedError(
+				validate.Errorf("must hold only streamers of the same relay"),
+				"replaces",
+			)
+		}
+		s.replaces = append(s.replaces, old)
 	}
 	s.setKeys(cfg.Keys, cfg.UntimedKeys)
 	return s, nil
@@ -161,6 +188,27 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 	return r, false
 }
 
+// takeOwed owes s the clocks that the streamers of replaced are owed, for the channels
+// that s keeps. It does not take the stamps that they already got, since the reader of
+// s can need those for other channels. It runs on the delta's goroutine, before s
+// accepts a response.
+func (s *streamer) takeOwed(replaced []*streamer) {
+	ks := s.keys.Load()
+	s.owedFor = ks
+	for _, old := range replaced {
+		if old.owedFor != old.keys.Load() {
+			continue
+		}
+		for _, c := range old.owed.clocks {
+			s.owed.owe(
+				[]past{{key: c.by, clock: c.clock, end: c.end}},
+				ks.keys,
+				ks.untimed,
+			)
+		}
+	}
+}
+
 // dropped clears the sent stamps of each clock that the streamer was owed in r, since
 // the relay dropped r before the streamer got it.
 func (s *streamer) dropped(r Response) { s.owed.unsend(r.owed) }
@@ -186,16 +234,13 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 			return err
 		}
 		// A change below this point can deadlock the relay.
-		sub, disconnect, err := s.relay.connectToDelta(
-			ctx,
-			s.accepts,
-			s.dropped,
-			s.missedRequested,
-		)
+		sub, disconnect, err := s.relay.connectToDelta(ctx, s, s.replaces)
 		if err != nil {
 			s.relay.removeDemand(s.addr, state)
 			return err
 		}
+		// A restart after a panic connects again and replaces no streamer.
+		s.replaces = nil
 		defer func() {
 			// Disconnect and drain the responses before the demands change, or the
 			// relay can deadlock.
@@ -247,7 +292,8 @@ func (s *streamer) awaitOpenAck(ctx context.Context, ack chan struct{}) error {
 // forward applies key updates from the inlet and sends matching frames from responses
 // until the context is canceled or the inlet closes. After a value on missed, it sends
 // a missed marker once it has sent every frame buffered before the drop. Each response
-// after a request counts it in Applied. It returns errDropped when responses closes.
+// after a request counts it in Applied. When responses closes, it returns nil if
+// another streamer replaced s, and errDropped if not.
 func (s *streamer) forward(
 	ctx context.Context,
 	sub *subscriber,
@@ -316,6 +362,9 @@ func (s *streamer) forward(
 					if _, err := s.sendMissed(sub, received, send); err != nil {
 						return err
 					}
+				}
+				if sub.replaced {
+					return nil
 				}
 				return errDropped
 			}

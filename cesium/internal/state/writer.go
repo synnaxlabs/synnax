@@ -2061,11 +2061,11 @@ func (w *Writer) lists(key uint32) bool {
 // it, to to, which need not list the key. The claim starts at the start of to, or after
 // the newest stored sample of the key when that is later, or at the ClaimFrom of to
 // while it is idle. A to that pins a moved key keeps the pin until Unpin or Close.
-// HandTo waits as an open of to does, and never fails for stored data: each commit of
-// to checks it. It returns false, and moves nothing, when w or to is bounded, when w
-// does not claim one of keys, or when to claims one. After a move, Unclaimed returns
-// the refusal of a write of each moved key on w that w lists. Neither writer may be in
-// use during HandTo.
+// HandTo waits for deletes, and fails on a live delete intent, as an open of to does.
+// It never fails for stored data: each commit of to checks it. It returns false, and
+// moves nothing, when w or to is bounded, when w does not claim one of keys, or when to
+// claims one. After a move, Unclaimed returns the refusal of a write of each moved key
+// on w that w lists. Neither writer may be in use during HandTo.
 func (w *Writer) HandTo(
 	ctx context.Context,
 	to *Writer,
@@ -2116,10 +2116,10 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 // starts at the start of to, or after the newest stored sample of the key when that is
 // later, or at the ClaimFrom of to while it is idle. w keeps the open segment of each
 // key, which it still seals or releases at Close. When to holds no open segment of a
-// key, it takes one over as an open does. MoveTo waits as HandTo does. It returns
-// false, and moves nothing, when w or to is bounded, when w does not claim one of keys,
-// or when to claims one. After a move, Unclaimed returns the refusal of a write of each
-// moved key on w. Neither writer may be in use during MoveTo.
+// key, it takes one over as an open does. MoveTo waits and fails as HandTo does. It
+// returns false, and moves nothing, when w or to is bounded, when w does not claim one
+// of keys, or when to claims one. After a move, Unclaimed returns the refusal of a
+// write of each moved key on w. Neither writer may be in use during MoveTo.
 func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
 	return w.move(ctx, to, keys, true)
 }
@@ -2141,8 +2141,8 @@ func (r *claimFreeRequest) run(s *State) {
 	r.w.done <- err
 }
 
-// claimFree gives w a claim on each of keys that no other writer holds, after the
-// checks of an open of w, and renews the refusal of each other one.
+// claimFree gives w a claim on each of keys that no other writer holds, after it waits
+// as an open of w does, and renews the refusal of each other one.
 func (s *State) claimFree(
 	w *Writer,
 	keys []uint32,
@@ -2177,10 +2177,11 @@ func (s *State) claimFree(
 
 // ClaimFree claims each of keys, which w writes and does not claim, that no other
 // writer holds now, and returns those. Each claim starts at the start of w, or after
-// the newest stored sample of the key when that is later. ClaimFree waits as an open of
-// w does, and never fails for stored data: each commit of w checks it. It takes over
-// the open segment of each key that it claims, as an open does. Unclaimed then returns
-// the current refusal of each other key.
+// the newest stored sample of the key when that is later. ClaimFree waits for deletes,
+// and fails on a live delete intent, as an open of w does. It never fails for stored
+// data: each commit of w checks it. It takes over the open segment of each key that it
+// claims, as an open does. Unclaimed then returns the current refusal of each other
+// key.
 func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error) {
 	for {
 		r := &claimFreeRequest{w: w, keys: keys}

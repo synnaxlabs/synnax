@@ -45,7 +45,7 @@ describe("Check: a channel description", () => {
     it("should save 1,024 multi-byte characters from the editor", async () => {
       const ch = await newVirtualChannel(client);
       const wrapper = await createAsyncSynnaxWrapper({ client });
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           key: ch.key,
@@ -65,7 +65,7 @@ describe("Check: a channel description", () => {
     it("should save text at the cap with white space after it", async () => {
       const ch = await newVirtualChannel(client);
       const wrapper = await createAsyncSynnaxWrapper({ client });
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: ch.key, description: `${AT_CAP}\n` });
       });
@@ -109,7 +109,7 @@ describe("Check: a channel description", () => {
       const ch = await newVirtualChannel(client);
       await setDescription(ch.key, "old");
       const wrapper = await createAsyncSynnaxWrapper({ client });
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: ch.key, description: "  \n " });
       });

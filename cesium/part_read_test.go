@@ -1469,8 +1469,8 @@ var _ = Describe("Claims over parts", func() {
 	})
 
 	DescribeTable(
-		"Should start a writer that gets a handoff after the stored data of a "+
-			"part that fails to read, and check its commits against that data",
+		"Should check the commits of a writer that got a handoff against the "+
+			"stored data of a part that fails to read",
 		func(
 			ctx SpecContext,
 			again bool,
