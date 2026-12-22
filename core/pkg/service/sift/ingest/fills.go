@@ -232,19 +232,19 @@ func (f *Fills) take(
 ) (behind, ahead []takenFill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	add := func(to []takenFill, fill Fill) []takenFill {
-		if fill.TimeRange.Start >= fill.TimeRange.End {
+	add := func(to []takenFill, key channel.Key, start, end telem.TimeStamp) []takenFill {
+		if start >= end {
 			return to
 		}
+		fill := Fill{Channel: key, TimeRange: telem.TimeRange{Start: start, End: end}}
 		f.nextID++
 		f.taken[f.nextID] = fill
 		return append(to, takenFill{Fill: fill, id: f.nextID})
 	}
 	for _, p := range f.pending {
-		pos, b, a := position(p), p, p
-		b.TimeRange.End = min(b.TimeRange.End, pos)
-		a.TimeRange.Start = max(a.TimeRange.Start, pos)
-		behind, ahead = add(behind, b), add(ahead, a)
+		pos, tr := position(p), p.TimeRange
+		behind = add(behind, p.Channel, tr.Start, min(tr.End, pos))
+		ahead = add(ahead, p.Channel, max(tr.Start, pos), tr.End)
 	}
 	f.pending = nil
 	return behind, ahead

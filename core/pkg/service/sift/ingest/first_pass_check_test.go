@@ -44,7 +44,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 		other := createData(ctx, idx, telem.Float64T)
 		var (
 			late   = make([]channel.Channel, lates)
-			keys   = channel.Keys{other.Key()}
+			keys   = append(make(channel.Keys, 0, 1+lates), other.Key())
 			stamps = make([]telem.TimeStamp, count)
 			values = make([]float64, count)
 		)
