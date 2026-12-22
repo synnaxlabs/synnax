@@ -505,6 +505,54 @@ var _ = Describe("Fills", func() {
 				))
 			})
 
+		It("Should send the late values of a channel with no index that lie on the "+
+			"index of another channel", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			src := createData(ctx, idx, telem.Float64T)
+			ch := createData(ctx, channel.Channel{}, telem.Float64T)
+			put := func(s int) {
+				GinkgoHelper()
+				source := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{idx.Key(), src.Key()},
+					Start:            at(s),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+				}))
+				Expect(MustSucceed(source.Write(frame.NewMulti(
+					channel.Keys{idx.Key(), src.Key()},
+					[]telem.Series{
+						telem.NewSeriesV(at(s)),
+						telem.NewSeriesV(float64(s)),
+					},
+				)))).To(BeTrue())
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					TimeOf:           src.Key(),
+					Start:            at(s),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+				}))
+				Expect(w.Clocks()[ch.Key()]).To(Equal(idx.Key()))
+				Expect(MustSucceed(w.Write(
+					frame.NewUnary(ch.Key(), telem.NewSeriesV(float64(s))),
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Expect(source.Close()).To(Succeed())
+			}
+			put(100)
+			stream(ctx, ingest.Positions{idx.Key(): at(0), ch.Key(): at(0)}, src, ch)
+			Eventually(points(ch)).Should(ConsistOf(point(at(100), 100.0)))
+			Eventually(points(src)).Should(ConsistOf(point(at(100), 100.0)))
+			put(5)
+			want := ConsistOf(point(at(5), 5.0), point(at(100), 100.0))
+			Eventually(points(src)).Should(want)
+			// A fill goes away once Sift confirms it, so no fill is left to send ch.
+			Eventually(fills.All).Should(BeEmpty())
+			Expect(points(ch)()).To(want)
+		})
+
 		It("Should skip the values that its index does not time in a fill",
 			func(ctx SpecContext) {
 				idxA, idxB := createIndex(ctx), createIndex(ctx)
