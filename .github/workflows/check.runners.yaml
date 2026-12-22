@@ -100,6 +100,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::004704223095:role/synnax-agent-seat-auth
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       - name: Check the sign-ins
         shell: bash
@@ -219,6 +220,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::004704223095:role/synnax-runner-scaler-check
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       # The box runs scaler_check.py, which fails when the scaler is off for over 30
       # minutes. While it is off, no runner or seat starts or stops.
@@ -282,6 +284,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::004704223095:role/synnax-agent-seat-auth
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       - name: Set up uv
         uses: ./.github/actions/setup-uv
@@ -406,6 +409,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::004704223095:role/synnax-agent-seat-auth
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       - name: Check the logins
         shell: bash

@@ -71,6 +71,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::004704223095:role/github-runners-deploy
           aws-region: us-east-1
+          aws-client-timeout-ms: 10000
 
       - name: Store secrets
         if: inputs.controller || inputs.agents
