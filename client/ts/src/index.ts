@@ -100,6 +100,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
+export { rtsp } from "@/rtsp";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
 export { serial } from "@/serial";

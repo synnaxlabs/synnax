@@ -63,6 +63,8 @@ const (
 	IntegrationOpc Integration = versions.IntegrationOpc
 	// IntegrationPagerduty sends alerts to PagerDuty.
 	IntegrationPagerduty Integration = versions.IntegrationPagerduty
+	// IntegrationRTSP reads RTSP cameras.
+	IntegrationRTSP Integration = versions.IntegrationRTSP
 	// IntegrationSerial reads and writes serial ports.
 	IntegrationSerial Integration = versions.IntegrationSerial
 	// IntegrationSift uploads data to Sift.

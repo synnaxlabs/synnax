@@ -46,6 +46,7 @@ import (
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	rtspcameraversions "github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
 	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
@@ -395,6 +396,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[websocketserverversions.Key, websocketserverversions.Server](),
 				"sy_websocket_server_set",
 				"sy_websocket_server_delete",
+			),
+			Entry(
+				"rtspcamera.Camera",
+				defaultChannelNames[rtspcameraversions.Key, rtspcameraversions.Camera](),
+				"sy_rtsp_camera_set",
+				"sy_rtsp_camera_delete",
 			),
 		)
 	})

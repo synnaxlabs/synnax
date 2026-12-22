@@ -69,6 +69,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -477,6 +478,18 @@ type Transport struct {
 	]
 	WebSocketServerDelete freighter.UnaryServer[websocketserver.DeleteRequest, struct{}]
 
+	// RTSP CAMERA
+	RTSPCameraCreate freighter.UnaryServer[
+		rtspcamera.CreateRequest,
+		rtspcamera.CreateResponse,
+	]
+	RTSPCameraRetrieve freighter.UnaryServer[
+		rtspcamera.RetrieveRequest,
+		rtspcamera.RetrieveResponse,
+	]
+	RTSPCameraDispatch freighter.UnaryServer[rtspcamera.DispatchRequest, struct{}]
+	RTSPCameraDelete   freighter.UnaryServer[rtspcamera.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -600,6 +613,7 @@ type Layer struct {
 	SerialPort      *serialport.Service
 	CANBus          *canbus.Service
 	WebSocketServer *websocketserver.Service
+	RTSPCamera      *rtspcamera.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -918,6 +932,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.WebSocketServerRetrieve,
 		t.WebSocketServerDispatch,
 		t.WebSocketServerDelete,
+
+		// RTSP CAMERA
+		t.RTSPCameraCreate,
+		t.RTSPCameraRetrieve,
+		t.RTSPCameraDispatch,
+		t.RTSPCameraDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1412,6 +1432,17 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.WebSocketServerDelete.BindHandler(bind.Write(l.binder, l.WebSocketServer.Delete))
 
+	// RTSP CAMERA
+	bind.Create(
+		l.binder,
+		t.RTSPCameraCreate,
+		l.RTSPCamera.Create,
+		l.RTSPCamera.Replay(),
+	)
+	bind.Retrieve(l.binder, t.RTSPCameraRetrieve, l.RTSPCamera.Retrieve)
+	t.RTSPCameraDispatch.BindHandler(bind.Write(l.binder, l.RTSPCamera.Dispatch))
+	t.RTSPCameraDelete.BindHandler(bind.Write(l.binder, l.RTSPCamera.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1792,6 +1823,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			Status: cfg.Service.Status,
 		},
 	); err != nil {
+		return nil, err
+	}
+	if l.RTSPCamera, err = rtspcamera.NewService(rtspcamera.ServiceConfig{
+		Camera: cfg.Service.RTSPCamera,
+		Status: cfg.Service.Status,
+	}); err != nil {
 		return nil, err
 	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{

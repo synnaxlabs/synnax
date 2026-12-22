@@ -35,6 +35,7 @@ _RECORDS = [
     "ni.chassis",
     "ni.devices",
     "opcua.servers",
+    "rtsp.cameras",
     "serial.ports",
     "sift.environments",
     "tcp.servers",

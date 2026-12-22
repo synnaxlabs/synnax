@@ -74,6 +74,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
+import { rtsp } from "@/rtsp";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -361,6 +362,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   rack: changes(rack.ACTION_CHANNEL_NAME, rack.DELETE_CHANNEL_NAME),
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
+  rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -428,6 +430,7 @@ export default class Synnax extends framer.Client {
   readonly ni: ni.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly rtsp: rtsp.Client;
   readonly serial: serial.Client;
   readonly can: can.Client;
   readonly sift: sift.Client;
@@ -671,6 +674,7 @@ export default class Synnax extends framer.Client {
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
+        rtsp_camera: (keys, to) => this.rtsp.cameras.setGroupRequest(keys, to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
@@ -763,6 +767,7 @@ export default class Synnax extends framer.Client {
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
     this.can = new can.Client({
       unary,

@@ -48,6 +48,7 @@ import (
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -298,6 +299,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiwebsocketserver.DeleteRequest,
 		struct{},
 	]{}
+
+	// RTSP CAMERA
+	t.RTSPCameraCreate = noop.UnaryServer[
+		apirtspcamera.CreateRequest,
+		apirtspcamera.CreateResponse,
+	]{}
+	t.RTSPCameraRetrieve = noop.UnaryServer[
+		apirtspcamera.RetrieveRequest,
+		apirtspcamera.RetrieveResponse,
+	]{}
+	t.RTSPCameraDispatch = noop.UnaryServer[apirtspcamera.DispatchRequest, struct{}]{}
+	t.RTSPCameraDelete = noop.UnaryServer[apirtspcamera.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
