@@ -39,6 +39,7 @@ func (s *session) writeShared(
 	}
 	// Each move moves at least one key, so the moves end. A wait moves none.
 	for moves := 0; moves <= len(s.route); {
+		left := s.controls.left.Load()
 		c.entry.mu.RLock()
 		written, skipped, err := s.w.Write(ctx, st, s.skipLacked)
 		if err == nil {
@@ -52,7 +53,7 @@ func (s *session) writeShared(
 		if !ok {
 			return written, skipped, s.explain(st, err)
 		}
-		moved, hErr := s.handOff(ctx, st, held, err)
+		moved, hErr := s.handOff(ctx, st, held, left, err)
 		if hErr != nil {
 			return written, skipped, hErr
 		}
@@ -102,11 +103,14 @@ func (s *session) explain(st cesium.Frame, err error) error {
 // handOff moves to the session the keys of the clock that held, the refusal err of a
 // write of st, names, as far as st holds them and the session leads them. It returns
 // the error that the write returns, or nil when the write runs again, with true when
-// the handoff moved keys or left them out of the write, and false when it waited.
+// the handoff moved keys or left them out of the write, and false when it waited. A
+// holder that closed after the refusal gave up its keys, so the write runs again when
+// a session closed since left, the count of controls.left before the write.
 func (s *session) handOff(
 	ctx context.Context,
 	st cesium.Frame,
 	held cesium.HeldError,
+	left uint64,
 	err error,
 ) (bool, error) {
 	chErr, ok := errors.AsType[cesium.ChannelError](err)
@@ -153,10 +157,13 @@ func (s *session) handOff(
 	} else {
 		wait, members, hErr = c.entry.handOff(ctx, s.ts, c.member, held, keys)
 	}
+	closed := s.controls.left.Load() != left
 	unlock()
 	switch {
 	case hErr != nil:
 		return false, hErr
+	case !members && closed:
+		return false, nil
 	case !members:
 		return false, err
 	case wait == nil:

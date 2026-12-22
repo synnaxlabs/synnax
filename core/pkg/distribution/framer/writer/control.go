@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -47,7 +48,9 @@ type controls struct {
 	// that writes it.
 	unindexed map[cesium.ChannelKey][]*unindexedGroup
 	commands  commands
-	mu        sync.Mutex
+	// left counts the closes of shared writers, each after its session left its clocks.
+	left atomic.Uint64
+	mu   sync.Mutex
 }
 
 // controlled is the controller of one channel, with the number of gates on it.
