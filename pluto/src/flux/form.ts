@@ -527,21 +527,21 @@ export const createForm = <
       resetKeeping(pendingPaths)(next);
     };
 
-    // Form state is built once, so a query pointing at a different record has
-    // to replace it.
-    const readQuery = useRef(memoQuery);
+    // Form state is built once, so a client or query pointing at a different record
+    // has to replace it. Each replacement holds a new object.
+    const shown = useRef({ client, query: memoQuery });
     const valuesRef = useSyncedRef(values);
     const retrievedRef = useSyncedRef(retrieved);
     useLayoutEffect(() => {
-      if (readQuery.current === memoQuery) return;
-      readQuery.current = memoQuery;
+      if (shown.current.client === client && shown.current.query === memoQuery) return;
+      shown.current = { client, query: memoQuery };
       abandonedRef.current = false;
       abortRef.current = new AbortController();
       unsaved.current = new Set();
       sending.current = new Set();
       stored.current = retrievedRef.current;
       form.reset(valuesRef.current);
-    }, [memoQuery, form]);
+    }, [client, memoQuery, form]);
 
     const runSave = async (
       opts: query.FetchOptions,
@@ -552,7 +552,7 @@ export const createForm = <
         setResult(nullClientResult<undefined>(`update ${name}`));
         return false;
       }
-      const issuedFor = readQuery.current;
+      const issuedFor = shown.current;
       const sent = unsaved.current;
       sending.current = sent;
       unsaved.current = new Set();
@@ -577,11 +577,11 @@ export const createForm = <
         addStatus,
         signal,
         explicit,
-        current: () => readQuery.current === issuedFor,
+        current: () => shown.current === issuedFor,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
-      if (readQuery.current !== issuedFor) return saved;
+      if (shown.current !== issuedFor) return saved;
       if (!saved) sent.forEach((path) => unsaved.current.add(path));
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
@@ -611,12 +611,12 @@ export const createForm = <
         if (explicit) queued.request.explicit = true;
         return await queued.promise;
       }
-      const issuedFor = memoQuery;
       const request = { explicit };
       const promise = (pendingSave.current ?? Promise.resolve()).then(async () => {
         if (queuedSave.current?.promise === promise) queuedSave.current = null;
         // A queued save reads the live form, which now holds another record.
-        return readQuery.current === issuedFor
+        const { current } = shown;
+        return current.client === client && current.query === memoQuery
           ? await runSave(opts, request.explicit)
           : false;
       });

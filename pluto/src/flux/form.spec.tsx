@@ -357,8 +357,9 @@ describe("useForm", () => {
           c === client ? { key: "1", name: "Apple Cat", age: 3 } : undefined,
         update: vi.fn(),
       });
+      let form: Form.UseReturn<typeof formSchema> | undefined;
       const Display = (): ReactElement => {
-        useForm({ query: { key: "1" } });
+        form = useForm({ query: { key: "1" } }).form;
         return <div data-testid="loaded" />;
       };
       const tree = (c: typeof client): ReactElement => (
@@ -388,7 +389,7 @@ describe("useForm", () => {
           expect.objectContaining({ client: next, query: { key: "1" } }),
         ),
       );
-      await waitFor(() => expect(utils.queryByTestId("loaded")).not.toBeNull());
+      await waitFor(() => expect(form?.value().name).toBe("Banana Cat"));
       expect(utils.queryByTestId("error")).toBeNull();
     });
   });
