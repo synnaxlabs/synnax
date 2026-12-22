@@ -286,10 +286,9 @@ func (w Rewriter) rewrite(
 	}
 	base.analyze()
 	var (
-		written   []span
-		captured  bool
-		bare      []Reference
-		bareSpans []span
+		written, bareSpans []span
+		captured           bool
+		bare               []Reference
 	)
 	for i, r := range candidates {
 		if !r.Quoted {
