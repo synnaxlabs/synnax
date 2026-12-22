@@ -196,9 +196,9 @@ const CompareMenuItems = ({
       const t0 = await setT0Modal({
         name: range.label ?? "",
         timeRange,
-        value: Number(zero.valueOf()),
+        value: zero,
       });
-      if (t0 != null) applyT0(new TimeStamp(t0));
+      if (t0 != null) applyT0(t0);
     }, "Failed to set T0");
   const handleZoom = () =>
     handleError(async () => {
