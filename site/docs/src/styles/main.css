@@ -26,6 +26,9 @@
 
 /* Import our CSS into higher priority layers */
 @import url("@synnaxlabs/site-common/base.css") layer(base);
+@import url("@synnaxlabs/site-common/article/theme.css") layer(base);
+@import url("@synnaxlabs/site-common/article/elements.css") layer(base);
 @import url("./base.css") layer(base);
 @import url("./pluto.css") layer(overrides);
+@import url("@synnaxlabs/site-common/article/blocks.css") layer(overrides);
 @import url("./layout.css") layer(overrides);

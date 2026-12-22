@@ -153,6 +153,25 @@
       "lyra-list__item",
       "lyra-list__scroll"
     ],
+    "site/common/src/article/article.css": [
+      "lyra-breadcrumb",
+      "lyra-btn",
+      "lyra-divider",
+      "lyra-icon",
+      "lyra-icon--caret-right",
+      "lyra-tabs__content",
+      "lyra-text"
+    ],
+    "site/common/src/article/blocks.css": [
+      "lyra-btn",
+      "lyra-divider",
+      "lyra-progress",
+      "lyra-tabs",
+      "lyra-tabs__content",
+      "lyra-text",
+      "lyra-text--p"
+    ],
+    "site/common/src/article/elements.css": ["lyra-btn"],
     "site/common/src/base.css": ["lyra-btn"],
     "site/common/src/card/Card.astro": ["lyra-icon"],
     "site/common/src/code/Block.astro": ["lyra-icon", "lyra-tabs__content"],
@@ -189,14 +208,8 @@
       "lyra-text"
     ],
     "site/docs/src/pages/reliability.astro": ["lyra-divider", "lyra-text"],
-    "site/docs/src/styles/base.css": ["lyra-btn"],
     "site/docs/src/styles/layout.css": [
-      "lyra-btn",
       "lyra-dialog__dialog",
-      "lyra-divider",
-      "lyra-progress",
-      "lyra-tabs",
-      "lyra-tabs__content",
       "lyra-text",
       "lyra-text--p"
     ],
