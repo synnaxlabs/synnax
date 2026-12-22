@@ -336,7 +336,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 		first, second := start(0, 1, false), start(1, 1, true)
 		lead(first, high, shared)
 		write(first, 0, 1)
-		MustSucceed(first.Commit())
+		MustSucceed2(first.Commit())
 		lead(first, low, shared)
 		lead(second, high, shared)
 		write(second, 1, 2)
