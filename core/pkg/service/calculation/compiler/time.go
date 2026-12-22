@@ -62,8 +62,12 @@ func timeOfCalls(src string, cfg parser.Config) map[span]span {
 	lexer := parser.NewLexer(src, cfg)
 	lexer.RemoveErrorListeners()
 	code := lexer.GetAllTokens()
+	parts := [][]antlr.Token{code}
+	for _, p := range text.Placeholders(code, cfg) {
+		parts = append(parts, p.Tokens)
+	}
 	calls := make(map[span]span)
-	for _, tokens := range append(text.Placeholders(code, cfg), code) {
+	for _, tokens := range parts {
 		tokens = lo.Filter(tokens, func(t antlr.Token, _ int) bool {
 			return t.GetChannel() == antlr.TokenDefaultChannel
 		})
