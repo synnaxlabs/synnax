@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Text } from "@synnaxlabs/lyra/text";
 import { User } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
@@ -82,9 +83,13 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
     <Settings.Entry
       label="Picture"
       description={
-        unreadable
-          ? "That file is not a picture we can read."
-          : "Other users see this picture beside your name."
+        unreadable ? (
+          <Text.Text level="small" status="error">
+            Cannot read that file. Pick a JPEG, PNG, WebP, or GIF picture.
+          </Text.Text>
+        ) : (
+          "Other users see this picture beside your name."
+        )
       }
     >
       <div className={CSS.B("user-picture")}>

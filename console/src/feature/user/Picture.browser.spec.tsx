@@ -187,7 +187,7 @@ describe("User.ProfileSettings picture", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await press(UPLOAD);
     await pick(new Blob(["not a picture"]));
-    await screen.findByText("That file is not a picture we can read.");
+    await screen.findByText(/Cannot read that file/);
     expect(await retrieve()).toEqual([]);
     await press(UPLOAD);
     await pick(await createImage([{ color: RED, size: 200 }], "image/png"));
