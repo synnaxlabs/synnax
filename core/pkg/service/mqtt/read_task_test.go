@@ -611,6 +611,43 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should skip a retained message that only a later channel of a group with "+
+			"no index holds",
+			func(ctx SpecContext) {
+				kept := createBare(ctx, telem.Float64T)
+				added := createBare(ctx, telem.Float64T)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				config := func(fields ...map[string]any) msgpack.EncodedJSON {
+					GinkgoHelper()
+					time := field("time", stamp, "/ts")
+					time["time_format"] = "unix_sec"
+					entry := plainEntry(
+						"plant/bare4", append([]map[string]any{time}, fields...)...,
+					)
+					entry["index"] = "time"
+					return readConfig(ctx, dev, entry)
+				}
+				first := run(ctx, newTask(
+					ctx, rackKey, mqtt.ReadTaskType, config(field("v", kept, "/v")),
+				))
+				broker.publish("plant/bare4", `{"ts":20,"v":1,"w":10}`, true)
+				Eventually(func() int64 { return stored(ctx, kept).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				t := start(
+					ctx, config(field("w", added, "/w"), field("v", kept, "/v")),
+				)
+				broker.publish("plant/bare4", `{"ts":30,"v":2,"w":20}`, false)
+				Eventually(func() int64 { return stored(ctx, added).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, kept)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2)))
+				Expect(stored(ctx, added)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should skip a retained message that the stored data holds when another "+
 			"index has no data",
 			func(ctx SpecContext) {

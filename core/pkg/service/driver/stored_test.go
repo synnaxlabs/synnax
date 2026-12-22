@@ -78,6 +78,16 @@ var _ = Describe("LastStored", func() {
 			To(Equal(22 * telem.SecondTS))
 	})
 
+	It("Should return the latest time of several channels", func(ctx SpecContext) {
+		empty := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &empty)
+		})).To(Succeed())
+		write(ctx, 1, 2, 3)
+		Expect(driver.LastStored(ctx, framerSvc, empty.Key(), index.Key())).
+			To(Equal(3 * telem.SecondTS))
+	})
+
 	It("Should return zero for an index with no data", func(ctx SpecContext) {
 		Expect(driver.LastStored(ctx, framerSvc, index.Key())).
 			To(Equal(telem.TimeStamp(0)))

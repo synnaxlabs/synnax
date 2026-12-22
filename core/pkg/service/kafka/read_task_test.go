@@ -590,6 +590,55 @@ var _ = Describe("Read task", func() {
 				Expect(taskStatus(ctx, t2).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should skip a replay that only a later channel of the group holds",
+			func(ctx SpecContext) {
+				m := jsonMessage("Reading", nil,
+					jsonField(
+						"ts",
+						"/ts",
+						icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
+					),
+					jsonField("v", "/v", icd.FloatJSONField{}),
+					jsonField("w", "/w", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				kept := createBare(ctx, telem.Float64T)
+				added := createBare(ctx, telem.Float64T)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				config := func(bindings ...icd.ReadBinding) kafka.ReadConfig {
+					return kafka.ReadConfig{
+						Device: new(dev.Key),
+						Topics: oneTopic(topic, []kafka.ReadRecord{
+							record("", ic, icd.ReadMessage{
+								Message:  m.Key,
+								Time:     new(fieldKey(m, 0)),
+								Bindings: bindings,
+							}),
+						}),
+					}
+				}
+				dt, t := configure(ctx, config(bind(m, 1, kept)))
+				start(ctx, dt, t)
+				value := map[string]any{"ts": 10e9, "v": 1, "w": 10}
+				produceJSON(ctx, producer, topic, "", value)
+				expectStored(ctx, kept.Key(), 1)
+				Expect(dt.Stop(ctx)).To(Succeed())
+
+				cfg := config(bind(m, 2, added), bind(m, 1, kept))
+				cfg.Group = "fresh-" + t.Key.String()
+				dt2, t2 := configure(ctx, cfg)
+				start(ctx, dt2, t2)
+				value = map[string]any{"ts": 11e9, "v": 2, "w": 20}
+				produceJSON(ctx, producer, topic, "", value)
+				Expect(floats(expectStored(ctx, kept.Key(), 2))).
+					To(Equal([]float64{1, 2}))
+				Expect(floats(expectStored(ctx, added.Key(), 1))).
+					To(Equal([]float64{20}))
+				Expect(taskStatus(ctx, t2).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
 	})
 
 	It("Should silently skip the replay of stored records on a fresh group",

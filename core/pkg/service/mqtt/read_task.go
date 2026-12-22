@@ -195,9 +195,9 @@ type readSource struct {
 	// written by any run, by its time key.
 	lastStamp map[channel.Key]telem.TimeStamp
 	framer    *framer.Service
-	// stored holds the time keys that each run reads the stored data of. Empty when the
-	// task saves no data.
-	stored channel.Keys
+	// stored holds the channels that each run reads the last stored time of, by time
+	// key. Empty when the task saves no data.
+	stored map[channel.Key]channel.Keys
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
 	ins     alamos.Instrumentation
@@ -240,8 +240,8 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 // restart, the broker repeats values that Cesium holds, and Cesium rejects a write
 // inside stored data.
 func (s *readSource) seed(ctx context.Context) error {
-	for _, key := range s.stored {
-		last, err := driver.LastStored(ctx, s.framer, key)
+	for key, keys := range s.stored {
+		last, err := driver.LastStored(ctx, s.framer, keys...)
 		if err != nil {
 			return err
 		}

@@ -60,8 +60,9 @@ func (g Group) Keys() channel.Keys {
 	return append(keys, g.Channels...)
 }
 
-// TimeKey returns the channel whose stored samples hold the times of the group: Index,
-// or else the first of Channels. It returns zero for a virtual group.
+// TimeKey returns the channel that stands for the time of the group: Index, or else the
+// first of Channels. It returns zero for a virtual group. With no Index, each of
+// Channels can hold stored samples that the others lack.
 func (g Group) TimeKey() channel.Key {
 	switch {
 	case g.Virtual:

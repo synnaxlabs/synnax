@@ -365,7 +365,11 @@ func (t *readTask) resetGroups(ctx context.Context) error {
 		if g.Virtual {
 			continue
 		}
-		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.TimeKey())
+		keys := g.Channels
+		if g.Index != 0 {
+			keys = channel.Keys{g.Index}
+		}
+		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, keys...)
 		if err != nil {
 			return err
 		}

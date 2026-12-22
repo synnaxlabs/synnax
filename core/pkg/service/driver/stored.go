@@ -18,11 +18,27 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// LastStored returns the time of the last sample stored in key, or zero when key holds
-// no data. The last sample of an index channel is its own time. LastStored reads key
-// alone, because an iterator over channels on several Cores reports the seek result of
-// only one of them.
+// LastStored returns the latest time of the samples stored in keys, or zero when keys
+// hold no data. The last sample of an index channel is its own time. LastStored reads
+// each key alone, because an iterator over channels on several Cores reports the seek
+// result of only one of them.
 func LastStored(
+	ctx context.Context,
+	frm *framer.Service,
+	keys ...channel.Key,
+) (telem.TimeStamp, error) {
+	var last telem.TimeStamp
+	for _, key := range keys {
+		stamp, err := lastStoredIn(ctx, frm, key)
+		if err != nil {
+			return 0, err
+		}
+		last = max(last, stamp)
+	}
+	return last, nil
+}
+
+func lastStoredIn(
 	ctx context.Context,
 	frm *framer.Service,
 	key channel.Key,

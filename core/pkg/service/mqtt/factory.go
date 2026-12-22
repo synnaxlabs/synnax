@@ -484,7 +484,7 @@ func (f *Factory) configureRead(
 		subject:    control.Subject{Key: t.Key.String(), Name: t.Name},
 		ins:        f.cfg.Child(t.Key.String()),
 	}
-	var w writers
+	w := writers{stored: make(map[channel.Key]channel.Keys)}
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
@@ -508,7 +508,7 @@ func (f *Factory) openRead(
 	if dataSavingDisabled {
 		mode = framer.WriterModeStreamOnly
 	} else {
-		src.stored = w.timeKeys
+		src.stored = w.stored
 	}
 	rt, err := driver.NewReadTask(driver.ReadTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
@@ -531,23 +531,26 @@ func (f *Factory) openRead(
 // writers holds the channels that the messages and tags of a read task write to.
 type writers struct {
 	keys channel.Keys
-	// timeKeys holds the channels whose stored samples hold the times of the task.
-	timeKeys channel.Keys
+	// stored holds the channels whose stored samples hold the times of each group with
+	// a time, by its time key.
+	stored map[channel.Key]channel.Keys
 	// timeGroups holds the groups of stored channels with no index channel.
 	timeGroups []channel.Keys
 }
 
 // add adds keys, the channels of one group with the index channel index, or zero for
-// none. timeKey holds the times of the group, and is zero for a virtual group.
+// none. timeKey is the time key of the group, or zero for a virtual group.
 func (w *writers) add(keys channel.Keys, index, timeKey channel.Key) {
 	w.keys = append(w.keys, keys...)
 	if timeKey == 0 {
 		return
 	}
-	w.timeKeys = append(w.timeKeys, timeKey)
-	if index == 0 {
-		w.timeGroups = append(w.timeGroups, keys)
+	if index != 0 {
+		w.stored[timeKey] = channel.Keys{index}
+		return
 	}
+	w.stored[timeKey] = keys
+	w.timeGroups = append(w.timeGroups, keys)
 }
 
 // addEntries adds the topics and tags of the enabled entries to s, and their channels
