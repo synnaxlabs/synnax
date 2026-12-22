@@ -16,7 +16,7 @@ from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
 from freighter import (
@@ -97,6 +97,20 @@ class WriterRequest(BaseModel):
     frame: FramePayload | None = None
 
 
+class MovedSamples(BaseModel):
+    """Counts the samples of a channel that the Core stored later than their
+    timestamps. A writer that takes a channel over from another writer, and whose clock
+    is behind the last sample of that writer, gets each sample stored at the next free
+    nanosecond after it, until its timestamps pass that sample."""
+
+    key: channel.Key
+    """The key of the channel."""
+    count: int
+    """The number of moved samples."""
+    largest: TimeSpan
+    """The largest move of one of them."""
+
+
 class WriterResponse(BaseModel):
     command: WriterCommand
     end: Timestamp
@@ -104,6 +118,8 @@ class WriterResponse(BaseModel):
     authorized: bool
     # The keys that the time of the channels is under, in the reply to an open.
     clocks: list[channel.Key] | None = None
+    # The samples that the Core moved, in the reply to a commit.
+    moved: list[MovedSamples] | None = None
 
 
 class CommitResult(BaseModel):
@@ -116,6 +132,9 @@ class CommitResult(BaseModel):
     """False if the writer lacked control of a channel with samples to commit, or if
     the Core refused a write since the last commit. Each refused write is reported at
     one commit only. The writer stays open so that it can regain control."""
+    moved: list[MovedSamples] = Field(default_factory=list)
+    """The samples of each channel that the Core stored later than their timestamps.
+    Each moved sample is reported at one commit only."""
 
 
 class _WSWriterCodec(WSCodec):
@@ -495,7 +514,9 @@ class Writer:
         if self._close_exc is not None:
             raise self._close_exc
         res = self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end, authorized=res.authorized, moved=res.moved or []
+        )
 
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
@@ -721,7 +742,9 @@ class AsyncWriter:
         """
         with self._call(has_reply=True):
             res = await self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end, authorized=res.authorized, moved=res.moved or []
+        )
 
     async def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during

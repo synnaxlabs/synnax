@@ -184,9 +184,9 @@ func handoff(
 		return err
 	}
 	if ok {
-		old.floor = 0
 		next.placeAfter(moved)
 		if whole {
+			old.floor = 0
 			next.setFloor(keysOf(moved))
 		}
 		return nil

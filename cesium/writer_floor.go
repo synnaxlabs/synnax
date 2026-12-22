@@ -35,20 +35,21 @@ func (m *MovedSamples) add(n int64, largest telem.TimeSpan) {
 }
 
 // TakeMoved returns the samples of each data channel that the commits since the last
-// TakeMoved stored later than their stamps, or nil with none. A sample moves only after
-// the writer took each data channel of its group from one other writer, by DB.Handoff
-// of the whole clock, by DB.Takeover, or by a Write after that writer closed. Until the
-// stamps of the writer pass the last stamp of that writer, each sample takes the next
-// free nanosecond after it. Write returns the frame with the stamps that it stores.
-func (w *Writer) TakeMoved() []MovedSamples {
+// TakeMoved stored later than their stamps, or nil with none, and whether the next
+// sample of the writer can move. A sample moves only after the writer took each data
+// channel of its group from one other writer, by DB.Handoff of the whole clock, by
+// DB.Takeover, or by a Write after that writer closed. Until the stamps of the writer
+// pass the last stamp of that writer, each sample takes the next free nanosecond after
+// it. Write returns the frame with the stamps that it stores.
+func (w *Writer) TakeMoved() (moved []MovedSamples, moving bool) {
 	w.guard.check()
 	w.lock.Lock()
 	defer w.lock.Unlock()
-	var moved []MovedSamples
 	for _, g := range w.groups {
 		moved = g.takeMoved(moved)
+		moving = moving || g.floor != 0
 	}
-	return moved
+	return moved, moving
 }
 
 // takeMoved appends the moved samples of each key of w to moved, and starts their count

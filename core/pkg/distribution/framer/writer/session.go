@@ -101,6 +101,8 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// moves logs the samples that Cesium moved for the session.
+	moves moveLog
 	// relayed closes once the running write relays. It is nil until the write stores
 	// samples through a clock member, and marked holds those members.
 	relayed *chan struct{}
@@ -148,6 +150,10 @@ func (s *Service) newSession(
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
 		sync:            *cfg.Sync,
+		moves: moveLog{
+			ins:     s.cfg.Instrumentation,
+			subject: cfg.ControlSubject.Name,
+		},
 	}
 	ses.skipLacked = ses.lackedAtRead
 	return ses
@@ -192,6 +198,8 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 		s.release()
 	}
 	err = errors.Join(err, closeOwn(ctx, s.ws, lost))
+	s.readMoved()
+	s.moves.end()
 	if flowCtx.Err() != nil {
 		s.reportDropped(err)
 	}
@@ -244,6 +252,7 @@ func (s *session) exec(
 	req Request,
 ) (end telem.TimeStamp, authorized bool, err error) {
 	defer func() { err = timeOfError(s.timeOf, err) }()
+	defer s.readMoved()
 	switch req.Command {
 	case CommandWrite:
 		authorized, err = s.write(ctx, req.Frame)

@@ -84,4 +84,8 @@ type Response struct {
 	// authorized if the writer lacks control of a channel with samples to commit, or if
 	// a write since the last commit was refused for no control.
 	Authorized bool
+	// Moved holds the samples of each channel that the Core stored later than their
+	// stamps since the last reply that held any. It is only valid for CommandCommit,
+	// which can also be unauthorized. See MovedSamples.
+	Moved []MovedSamples
 }

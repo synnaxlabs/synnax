@@ -169,7 +169,6 @@ func (db *DB) takeover(
 			old.clock,
 		), ErrHandoffRefused)
 	}
-	old.floor = 0
 	taken := make([]*logKey, len(moved))
 	for i, lk := range moved {
 		taken[i] = next.byKey[lk.ch.Key]

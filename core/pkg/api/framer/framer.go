@@ -1097,6 +1097,20 @@ type WriterResponse struct {
 	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
 	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
+	// Moved holds, in the reply to a commit command only, the samples of each channel
+	// that the Core stored later than their stamps since the last reply that held any.
+	Moved []MovedSamples `json:"moved,omitempty"`
+}
+
+// MovedSamples counts the samples of a channel that the Core stored later than their
+// stamps, because another writer held the channel before and its last sample is later.
+type MovedSamples struct {
+	// Key is the key of the channel.
+	Key channel.Key `json:"key"`
+	// Count is the number of moved samples.
+	Count uint64 `json:"count"`
+	// Largest is the largest move of one of them.
+	Largest telem.TimeSpan `json:"largest"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -1211,11 +1225,16 @@ func (s *Service) translateWriterResponse(
 	subject resource.ID,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
+	var moved []MovedSamples
+	for _, m := range res.Moved {
+		moved = append(moved, MovedSamples(m))
+	}
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
 		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
+		Moved:      moved,
 	}, true, nil
 }
 

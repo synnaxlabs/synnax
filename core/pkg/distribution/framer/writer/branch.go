@@ -29,6 +29,8 @@ type branch struct {
 	errSent bool
 	// sync is true when every write gets a response.
 	sync bool
+	// moved holds the samples that the next reply to a commit reports as moved.
+	moved []MovedSamples
 }
 
 // run serves requests until the inlet closes or ctx ends. exec runs a request and
@@ -70,11 +72,15 @@ func (b *branch) respond(
 	if err != nil {
 		b.errSent = true
 	}
-	return signal.SendUnderContext(ctx, b.Out.Inlet(), Response{
+	res := Response{
 		Command:    req.Command,
 		SeqNum:     req.SeqNum,
 		End:        end,
 		Authorized: authorized,
 		Err:        err,
-	})
+	}
+	if req.Command == CommandCommit {
+		res.Moved, b.moved = b.moved, nil
+	}
+	return signal.SendUnderContext(ctx, b.Out.Inlet(), res)
 }
