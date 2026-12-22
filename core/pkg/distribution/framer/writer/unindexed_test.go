@@ -125,8 +125,7 @@ var _ = Describe("Channels with no index", func() {
 	}
 
 	// restarted returns the series of key that a DB opened on a copy of the files
-	// reads,
-	// as a restart does.
+	// reads, as a restart does.
 	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
 		GinkgoHelper()
 		image := fs.NewMem()

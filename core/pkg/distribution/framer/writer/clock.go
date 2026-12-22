@@ -49,8 +49,7 @@ type clockEntry struct {
 	// channel of the group.
 	clock cesium.ChannelKey
 	// unindexed is true for the entry of a group with no index. Storage picks the clock
-	// of
-	// each member at its open, and never one that another writer holds, so no two
+	// of each member at its open, and never one that another writer holds, so no two
 	// members share a clock, and a key moves between them through cesium.DB.Takeover.
 	unindexed bool
 	ctl       *controlled
@@ -788,8 +787,7 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 // a lacked channel commits as a refusal by decide does. A session that does not write
 // the clock ends nothing, and returns false while it lacks control of one of its
 // channels on the clock or while another session leads the control of the clock. With
-// no
-// entry, in persist only mode off the pointer log, it returns true. A session that
+// no entry, in persist only mode off the pointer log, it returns true. A session that
 // joined the clock but did not take it yet also ends nothing, and returns false, while
 // another session leads.
 func (c *clockWriter) EndDomain(
@@ -826,9 +824,8 @@ func (c *clockWriter) EndDomain(
 }
 
 // decideEnd returns decide for the clock of c. The session is the only writer of a
-// clock
-// that storage picked for its group, so for such a clock decideEnd reports that the
-// session writes it, and refuses nothing.
+// clock that storage picked for its group, so for such a clock decideEnd reports that
+// the session writes it, and refuses nothing.
 func (c *clockWriter) decideEnd(
 	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (writes, refused bool) {
