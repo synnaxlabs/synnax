@@ -1065,7 +1065,44 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
-		It("Should lose nothing when it drops a series with no samples", func(
+		It("Should drop video up to the newest keyframe that it holds", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(1))
+			s.now.Add(int64(telem.Second))
+			queue(s, key(2))
+			queue(s, delta(3), key(4), delta(5))
+			queue(s, delta(6))
+			s.now.Add(int64(3 * telem.Second / 2))
+			queue(s, delta(7))
+			res := next(s)
+			Expect(res.Missed).To(BeTrue())
+			Expect(res.MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(4), delta(5)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(6)}))
+			Expect(samples(s)).To(Equal([][]byte{delta(7)}))
+			closeStream(s)
+		})
+
+		It("Should drop old video while a full backlog stops new frames", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			queue(s, key(1))
+			queue(s, delta(2))
+			queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
+			s.now.Add(int64(3 * telem.Second))
+			// The streamer already offers this response.
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
+			write(s, frame.NewUnary(s.video, video(key(3))))
+			Expect(next(s).MissedRanges).To(HaveKey(s.video))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should not count a series with no samples as old video", func(
 			ctx SpecContext,
 		) {
 			s := open(ctx, streamer.Config{MissedRequested: true})
@@ -1074,6 +1111,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			queue(s)
 			s.now.Add(int64(3 * telem.Second))
 			queue(s, delta(2))
+			Expect(samples(s)).To(BeEmpty())
 			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
 			closeStream(s)
 		})

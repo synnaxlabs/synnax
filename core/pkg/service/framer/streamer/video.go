@@ -11,6 +11,7 @@ package streamer
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -29,8 +30,9 @@ const (
 
 // videoQueue is the last stage of a streamer. It holds the responses that the reader
 // has not taken, in order. When the video of a channel waits too long, it drops the
-// video of that channel up to the next keyframe, since the frames between do not
-// decode. The video of each channel starts at a keyframe.
+// video of that channel up to the newest keyframe it holds, or up to the next one,
+// since
+// the frames between do not decode. The video of each channel starts at a keyframe.
 type videoQueue struct {
 	confluence.AbstractLinear[Response, Response]
 	// missedRequested sets whether the reader gets missed markers.
@@ -116,11 +118,13 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 				out  chan<- Response
 				next Response
 			)
-			if len(q.queue) > 0 {
-				out, next = q.Out.Inlet(), q.queue[0].Response
-			}
 			if q.counted >= q.backlog {
 				in = nil
+				// No new frame checks the limits now.
+				q.dropLate(q.queue[0].Frame, false)
+			}
+			if len(q.queue) > 0 {
+				out, next = q.Out.Inlet(), q.queue[0].Response
 			}
 			select {
 			case <-ctx.Done():
@@ -148,7 +152,14 @@ func (q *videoQueue) drain(ctx context.Context) error {
 }
 
 func (q *videoQueue) push(res Response) {
-	r := queuedResponse{Response: res, at: q.now(), videoOnly: videoOnly(res.Frame)}
+	q.enqueue(queuedResponse{
+		Response:  res,
+		at:        q.now(),
+		videoOnly: videoOnly(res.Frame),
+	})
+}
+
+func (q *videoQueue) enqueue(r queuedResponse) {
 	if !r.videoOnly {
 		q.counted++
 	}
@@ -202,7 +213,7 @@ func (q *videoQueue) receive(res Response) {
 		return
 	}
 	if hasVideo(res.Frame) {
-		q.dropLate(res.Frame)
+		q.dropLate(res.Frame, true)
 		if res.Frame = q.keepDecodable(res.Frame); res.Frame.Empty() {
 			return
 		}
@@ -210,68 +221,151 @@ func (q *videoQueue) receive(res Response) {
 	q.push(res)
 }
 
-// dropLate drops the queued video of each video channel of fr that is over a limit.
-func (q *videoQueue) dropLate(fr frame.Frame) {
+// dropLate drops the queued video of each video channel of fr that is over a limit. New
+// is true for a frame that is not in the queue yet.
+func (q *videoQueue) dropLate(fr frame.Frame, isNew bool) {
 	if len(q.queue) == 0 {
 		return
 	}
-	var late channel.Keys
+	var checked channel.Keys
 	for key, s := range fr.Entries() {
-		if isVideo(s) && !late.Contains(key) && q.late(key, fr) {
-			late = append(late, key)
+		if !isVideo(s) || checked.Contains(key) {
+			continue
+		}
+		checked = append(checked, key)
+		var size telem.Size
+		if isNew {
+			size = sizeOf(fr, key)
+		}
+		if keep, late := q.late(key, size); late {
+			q.dropBefore(key, keep)
 		}
 	}
-	if len(late) == 0 {
-		return
+}
+
+// late returns whether the queued video of key is too old, or too large with size more
+// bytes. The reader then goes on from the response at keep: the newest one that holds a
+// keyframe within the limits, or the end of the queue when none does.
+func (q *videoQueue) late(key channel.Key, size telem.Size) (keep int, late bool) {
+	keep = len(q.queue)
+	now := q.now()
+	for i, r := range slices.Backward(q.queue) {
+		n := sizeOf(r.Frame, key)
+		if n == 0 {
+			continue
+		}
+		if size += n; size > maxVideoSize || r.at.Span(now) > maxVideoAge {
+			return keep, true
+		}
+		if keep == len(q.queue) && hasKeyframe(r.Frame, key) {
+			keep = i
+		}
 	}
-	kept := q.queue[:0]
+	return keep, false
+}
+
+// dropBefore drops the video of key that is queued before the keyframe in the response
+// at keep, and queues a missed marker there. With no such response, the channel waits
+// for the next keyframe.
+func (q *videoQueue) dropBefore(key channel.Key, keep int) {
+	var (
+		queue      = q.queue
+		_, started = q.channels[key]
+		lost       *telem.TimeRange
+	)
+	q.queue = make([]queuedResponse, 0, len(queue)+1)
 	q.counted = 0
-	for _, r := range q.queue {
-		for key, s := range r.Frame.Entries() {
-			if s.Size() > 0 && late.Contains(key) {
-				q.miss(key, s.TimeRange)
+	for i, r := range queue {
+		if i <= keep && sizeOf(r.Frame, key) > 0 {
+			r.Frame, lost = cut(r.Frame, key, i == keep, lost)
+			if i == keep && lost != nil && started {
+				q.pushMissed(key, *lost)
 			}
-		}
-		if !r.Frame.Empty() {
-			if r.Frame = r.Frame.ExcludeKeys(late); r.Frame.Empty() {
+			if r.Frame.Empty() {
 				continue
 			}
 			r.videoOnly = videoOnly(r.Frame)
 		}
-		if !r.videoOnly {
-			q.counted++
-		}
-		kept = append(kept, r)
+		q.enqueue(r)
 	}
-	clear(q.queue[len(kept):])
-	q.queue = kept
+	if keep == len(queue) && lost != nil {
+		q.miss(key, *lost)
+	}
 }
 
-// late returns whether the queued video of key is too old, or too large with that of
-// fr.
-func (q *videoQueue) late(key channel.Key, fr frame.Frame) bool {
+// cut returns fr without the video of key, or with toKeyframe, without the part before
+// its first keyframe. It adds the times of what it cuts to lost.
+func cut(
+	fr frame.Frame,
+	key channel.Key,
+	toKeyframe bool,
+	lost *telem.TimeRange,
+) (frame.Frame, *telem.TimeRange) {
 	var (
-		queued bool
-		size   telem.Size
+		out     = frame.Alloc(fr.Count())
+		reached bool
 	)
+	for k, s := range fr.Entries() {
+		if k == key && !reached {
+			var kept telem.Series
+			if toKeyframe {
+				kept, reached = fromKeyframe(s)
+			}
+			if kept.Size() < s.Size() {
+				lost = extend(lost, s.TimeRange)
+			}
+			if !reached {
+				continue
+			}
+			s = kept
+		}
+		out = out.Append(k, s)
+	}
+	return out, lost
+}
+
+// extend returns the range that covers lost and tr. A zero range stays zero, since part
+// of the samples have no known time.
+func extend(lost *telem.TimeRange, tr telem.TimeRange) *telem.TimeRange {
+	if lost != nil {
+		if lost.IsZero() || tr.IsZero() {
+			tr = telem.TimeRange{}
+		} else {
+			tr = lost.Union(tr)
+		}
+	}
+	return &tr
+}
+
+// pushMissed queues a missed marker for key if the reader asked for markers.
+func (q *videoQueue) pushMissed(key channel.Key, tr telem.TimeRange) {
+	if !q.missedRequested {
+		return
+	}
+	q.push(Response{
+		Missed:       true,
+		MissedRanges: map[channel.Key]telem.TimeRange{key: tr},
+	})
+}
+
+func sizeOf(fr frame.Frame, key channel.Key) (size telem.Size) {
 	for k, s := range fr.Entries() {
 		if k == key {
 			size += s.Size()
 		}
 	}
-	for _, r := range q.queue {
-		for k, s := range r.Frame.Entries() {
-			if k != key {
-				continue
-			}
-			if !queued && r.at.Span(q.now()) > maxVideoAge {
+	return size
+}
+
+func hasKeyframe(fr frame.Frame, key channel.Key) bool {
+	for k, s := range fr.Entries() {
+		if k == key {
+			if _, ok := fromKeyframe(s); ok {
 				return true
 			}
-			queued = true
-			size += s.Size()
 		}
 	}
-	return queued && size > maxVideoSize
+	return false
 }
 
 // miss marks a dropped series of the video channel key. A reader misses nothing of a
@@ -282,15 +376,7 @@ func (q *videoQueue) miss(key channel.Key, tr telem.TimeRange) {
 		return
 	}
 	ch.waiting = true
-	if ch.missed != nil {
-		// A zero range stays zero, since part of the samples have no known time.
-		if ch.missed.IsZero() || tr.IsZero() {
-			tr = telem.TimeRange{}
-		} else {
-			tr = ch.missed.Union(tr)
-		}
-	}
-	ch.missed = &tr
+	ch.missed = extend(ch.missed, tr)
 }
 
 // keepDecodable returns fr without the video that comes before a keyframe. Before a
@@ -310,11 +396,8 @@ func (q *videoQueue) keepDecodable(fr frame.Frame) frame.Frame {
 		if !ok {
 			continue
 		}
-		if started && ch.missed != nil && q.missedRequested {
-			q.push(Response{
-				Missed:       true,
-				MissedRanges: map[channel.Key]telem.TimeRange{key: *ch.missed},
-			})
+		if started && ch.missed != nil {
+			q.pushMissed(key, *ch.missed)
 		}
 		q.channels[key] = &videoChannel{}
 		out = out.Append(key, kept)
