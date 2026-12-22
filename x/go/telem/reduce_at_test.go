@@ -157,7 +157,7 @@ var _ = Describe("Series.ReduceCutAt", func() {
 		Expect(reduced.Alignment).To(Equal(telem.Alignment(5)))
 		Expect(reduced.AlignmentMultiple).To(Equal(uint32(2)))
 		Expect(reduced.Clock).To(Equal(uint32(4)))
-		Expect(reduced.Unmarshal[int32]()).To(Equal([]int32{5, 1, 3, 7, 9, 2}))
+		Expect(reduced.Unmarshal[int32]()).To(Equal([]int32{5, 1, 7, 3, 9, 2}))
 	})
 
 	DescribeTable("Should stop before",

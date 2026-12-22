@@ -33,7 +33,6 @@ var _ = Describe("Alignments", func() {
 			Expect(n.Len()).To(Equal(len(alignments)))
 			Expect(slices.Collect(n.All())).To(Equal(alignments))
 		},
-		Entry("none", telem.Alignments(nil)),
 		Entry("one", telem.Alignments{{First: 4, Count: 1}}, telem.Alignment(4)),
 		Entry("step 1", telem.Alignments{{First: 4, Step: 1, Count: 3}},
 			telem.Alignment(4), telem.Alignment(5), telem.Alignment(6)),

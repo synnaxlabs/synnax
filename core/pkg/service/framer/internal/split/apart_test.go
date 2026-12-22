@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 )
@@ -54,7 +55,7 @@ var _ = Describe("Apart", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3, 4)
 		fr = timed(fr, other, otherClock, 0, 5)
 		out := split.Apart(
-			fr.KeepKeys(keys),
+			fr.KeepKeys(set.New(value, other)),
 			[]telem.Alignments{numbers, numbers, nil, nil},
 		)
 		Expect(out.Get(value).Series).To(HaveLen(3))

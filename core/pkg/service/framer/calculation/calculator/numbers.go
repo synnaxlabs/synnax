@@ -42,7 +42,10 @@ func (n *numbers) give(outputs telem.Alignments) telem.Alignment {
 	seen := n.next
 	for _, s := range outputs {
 		if last := len(n.stretches) - 1; last < 0 || !n.stretches[last].Extend(s) {
-			n.stretches = append(n.stretches, stretch{seen: n.next, Stretch: s})
+			n.stretches = append(
+				n.stretches,
+				stretch{seen: n.next, AlignmentStretch: s},
+			)
 		}
 		n.next += telem.Alignment(s.Count)
 	}
