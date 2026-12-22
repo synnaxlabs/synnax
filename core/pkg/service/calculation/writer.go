@@ -517,7 +517,7 @@ func (w Writer) checkCycle(
 			return err
 		}
 		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c)
+			reads, err := calculationReads(ctx, analyzer, c, true)
 			if err != nil {
 				return err
 			}
