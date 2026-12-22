@@ -19,8 +19,8 @@ const OWN_SUBJECT = /^(a|an|the) /;
 /**
  * Builds the sentence that a field shows for a value that the Core refused. Most
  * messages say something about the field: "must be an IP address" on `localAddress`
- * gives "Local address must be an IP address". A message that starts with an article has
- * its own subject, so "a channel named x already exists" stands alone.
+ * gives "Local address must be an IP address". A message that starts with an article
+ * has its own subject, so "a channel named x already exists" stands alone.
  * @param field - The key of the field.
  * @param message - The message of the Core, without its path.
  */
