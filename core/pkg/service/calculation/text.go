@@ -78,6 +78,18 @@ func (s *Service) ReadText(
 	return c.Expression, true, nil
 }
 
+// KeptChannels returns the keys of the channels that the calculation with key reads, as
+// snap holds them. It returns query.ErrNotFound when snap holds no calculation with
+// key.
+func (s *Service) KeptChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]channel.Key, error) {
+	c, err := s.read(ctx, snap, key)
+	return c.Reads, err
+}
+
 // AnalyzeText analyzes src, an expression of the calculation with key, through the
 // analyzer that a compile of the calculation runs, against channels that snap holds,
 // and records each lookup in lookups. It returns the scope at a line of src, counted

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -36,6 +37,8 @@ type planned struct {
 	// them: a batch that removes a holder of a record of another batch comes first, and
 	// otherwise the order that the types first appear in the delete.
 	batches []batch
+	// kept holds the records that Kept counts.
+	kept set.Set[resource.ID]
 }
 
 // batch is the delete of the records of one type.
@@ -109,8 +112,10 @@ func (s *Service) planDelete(
 			if p.removes(e.Record) {
 				continue
 			}
-			p.Entries = append(p.Entries, e)
-			added = true
+			if !s.foldNotes(&p, e) {
+				p.Entries = append(p.Entries, e)
+				added = true
+			}
 		}
 	}
 	if added {
@@ -267,6 +272,7 @@ func (s *Service) countKept(
 	effectOf map[resource.ID]Effect,
 	allowed func(resource.ID) (bool, error),
 ) error {
+	p.kept = make(set.Set[resource.ID])
 	for _, b := range p.batches {
 		for _, e := range b.effects.Weak {
 			record := s.cfg.RecordOf(e.Holder)
@@ -283,10 +289,30 @@ func (s *Service) countKept(
 					continue
 				}
 			}
+			p.kept.Add(record)
 			p.Kept++
 		}
 	}
 	return nil
+}
+
+// foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
+// the entry that p already gives its record, and reports true, so each record keeps one
+// entry and a note never sets its effect. A record that p.Kept counts leaves the count,
+// and foldNotes reports false, so e takes its place.
+func (s *Service) foldNotes(p *planned, e Entry) bool {
+	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	if i < 0 {
+		if p.kept.Contains(e.Record) {
+			p.kept.Remove(e.Record)
+			p.Kept--
+		}
+		return false
+	}
+	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
+	slices.Sort(notes)
+	p.Entries[i].Notes = slices.Compact(notes)
+	return true
 }
 
 // removes reports whether p deletes record, as a record of a batch or by a cascade.

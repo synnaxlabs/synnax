@@ -61,6 +61,13 @@ type TextHolder struct {
 		id resource.ID,
 		src string,
 	) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error)
+	// Kept returns the keys of the channels that the last compile of the record id read
+	// or wrote, as snap sees them.
+	Kept func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		id resource.ID,
+	) ([]channel.Key, error)
 	// Edit applies edits to the text of the record id in tx, through the record's
 	// action log.
 	Edit func(ctx context.Context, tx gorp.Tx, id resource.ID, edits []text.Edit) error
@@ -78,12 +85,15 @@ type change struct {
 	prefixes map[string]string
 	// tombstones maps the path of each tombstone that the change moves to its new path.
 	tombstones map[string]string
+	// gone holds each channel in a folder that loses its name.
+	gone names
 }
 
 func (c change) equal(o change) bool {
 	return maps.Equal(c.channels, o.channels) &&
 		maps.Equal(c.prefixes, o.prefixes) &&
-		maps.Equal(c.tombstones, o.tombstones)
+		maps.Equal(c.tombstones, o.tombstones) &&
+		maps.EqualFunc(c.gone, o.gone, set.Set[channel.Key].Equal)
 }
 
 // empty reports whether c changes no path.
@@ -130,6 +140,9 @@ func (c change) touches() func(refs []string) bool {
 	return func(refs []string) bool {
 		for _, r := range refs {
 			if _, ok := c.tombstones[r]; ok {
+				return true
+			}
+			if _, ok := c.gone[r]; ok {
 				return true
 			}
 			if moved.Contains(r) {
@@ -385,6 +398,13 @@ func (s *Service) planSource(
 	if !parsed {
 		notes.Add(impact.NoteUnparsed)
 	}
+	rebinds, err := s.rebinds(ctx, snap, id, scopeAt, c.gone.bare(src, cfg), c.gone)
+	if err != nil {
+		return holderText{}, false, err
+	}
+	if rebinds {
+		notes.Add(impact.NoteBareRebind)
+	}
 	ht.notes = slices.Sorted(maps.Keys(notes))
 	return ht, true, nil
 }
@@ -610,9 +630,14 @@ func (s *Service) renamePaths(
 	if err != nil {
 		return change{}, err
 	}
-	return change{channels: map[channel.Key]pathMove{
+	c := change{channels: map[channel.Key]pathMove{
 		key: {from: join(dir, ch.Name), to: join(dir, name)},
-	}}, nil
+	}}
+	if ch.Group != nil {
+		c.gone = make(names)
+		c.gone.add(ch)
+	}
+	return c, nil
 }
 
 // movePaths returns the change of the move of the channels keys to the folder to, or to
@@ -743,4 +768,109 @@ func (s *Service) subtree(
 		all = append(all, level...)
 	}
 	return all, nil
+}
+
+// names maps channel names to the keys of the channels that hold them.
+type names map[string]set.Set[channel.Key]
+
+// add adds ch to n.
+func (n names) add(ch channel.Channel) {
+	if n[ch.Name] == nil {
+		n[ch.Name] = make(set.Set[channel.Key])
+	}
+	n[ch.Name].Add(ch.Key())
+}
+
+// bare returns the references of src that hold a name of n bare.
+func (n names) bare(src string, cfg parser.Config) []text.Reference {
+	if len(n) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(text.References(src, cfg), func(r text.Reference) bool {
+		_, ok := n[r.Name.Head]
+		return !ok || !r.Name.Bare()
+	})
+}
+
+// deleteRebinds returns each record of the holders of weak that rebinds reports for the
+// delete of the channels of deleted that are in a folder.
+func (s *Service) deleteRebinds(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	deleted []channel.Channel,
+	weak []gorp.DeleteEffect,
+) ([]resource.ID, error) {
+	gone := make(names)
+	for _, ch := range deleted {
+		if ch.Group != nil {
+			gone.add(ch)
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	seen := make(set.Set[resource.ID])
+	var out []resource.ID
+	for _, e := range weak {
+		id := s.cfg.RecordOf(e.Holder)
+		h, ok := s.cfg.TextHolders[id.Type]
+		if !ok || seen.Contains(id) {
+			continue
+		}
+		seen.Add(id)
+		src, ok, err := h.Read(ctx, snap, id)
+		if err != nil {
+			return nil, err
+		}
+		refs := gone.bare(src, s.textConfig())
+		if !ok || len(refs) == 0 {
+			continue
+		}
+		scopeAt, _, err := h.Analyze(ctx, snap, &resolver.Lookups{}, id, src)
+		if err != nil {
+			return nil, err
+		}
+		if found, err := s.rebinds(ctx, snap, id, scopeAt, refs, gone); err != nil {
+			return nil, err
+		} else if found {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// rebinds reports whether a name of refs, bare references in the text of the record id,
+// can bind another channel once the channels of gone lose their names. Until then
+// resolver.BareGuard refuses the name, since the record keeps a channel in a folder
+// that held it. A name that a local takes, or that reads a channel that the record
+// keeps, cannot.
+func (s *Service) rebinds(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+	gone names,
+) (bool, error) {
+	if len(refs) == 0 {
+		return false, nil
+	}
+	keys, err := s.cfg.TextHolders[id.Type].Kept(ctx, snap, id)
+	if err != nil {
+		return false, err
+	}
+	kept := set.New(keys...)
+	for _, r := range refs {
+		if !slices.ContainsFunc(keys, gone[r.Name.Head].Contains) {
+			continue
+		}
+		ch, open, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if err != nil {
+			return false, err
+		}
+		if open && (ch == nil || !kept.Contains(channel.Key(ch.ID))) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

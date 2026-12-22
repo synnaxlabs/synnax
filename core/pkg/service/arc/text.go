@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -87,6 +88,25 @@ func (s *Service) ReadText(
 		return "", false, nil
 	}
 	return src.Text.Materialize().Raw, true, nil
+}
+
+// KeptChannels returns the keys of the channels that the last compile of the Arc with
+// key read or wrote, as snap holds them. It returns query.ErrNotFound when snap holds
+// no
+// Arc with key.
+func (s *Service) KeptChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]channel.Key, error) {
+	var a Arc
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	b := a.Base()
+	return slices.Concat(b.Reads, b.Writes), nil
 }
 
 // AnalyzeText parses and analyzes src, a text of the Arc with key, as a compile of the

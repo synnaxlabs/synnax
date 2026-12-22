@@ -324,7 +324,11 @@ Channel struct {
   the pass keeps: a path that a raw format string cannot hold, or a name that a local
   takes. The pass keeps such a name at every place in the Arc or calculation, so no part
   of it reads another channel unseen. The guard refuses a bare name that binds a channel
-  outside the lists in place of a listed channel in a folder.
+  outside the lists in place of a listed channel in a folder. After a delete or a rename
+  of that channel, the guard has no channel of that name to compare. So the plan of each
+  still lists the Arc or calculation that keeps its bare name in a raw format string,
+  unless the name reads a channel that the Arc or calculation also lists. The plan of a
+  move does not, since the guard still refuses the name.
 
 ### 4.3 References
 
@@ -768,9 +772,10 @@ or without the flag.
   `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
   resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
   entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
-  and `format_split` (an edit that a raw format string cannot hold). A note never sets
-  the effect, a holder with notes and no edit keeps its text with no choice, and the
-  token holds the notes. Clients show each note in words.
+  `format_split` (an edit that a raw format string cannot hold), and `bare_rebind` (a
+  bare name of a deleted or renamed channel in a folder). A note never sets the effect,
+  a holder with notes and no edit keeps its text with no choice, and the token holds the
+  notes. Clients show each note in words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The

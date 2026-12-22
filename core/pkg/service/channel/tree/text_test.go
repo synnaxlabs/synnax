@@ -11,7 +11,9 @@ package tree_test
 
 import (
 	"context"
+	"slices"
 	"time"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -224,6 +226,12 @@ var _ = Describe("Text pass", Ordered, func() {
 		move(ctx, []channel.Key{ch.Key()}, &f)
 		Expect(arcText(ctx, a)).To(HaveSuffix("." + ch.Name + "'\n}"))
 		return ch, a
+	}
+	setText := func(ctx SpecContext, tx gorp.Tx, id resource.ID, raw string) error {
+		return layer.Arc.NewWriter(tx).EditText(ctx, arcKey(id), []text.Edit{{
+			End:  utf8.RuneCountInString(arcText(ctx, id)),
+			Text: raw,
+		}})
 	}
 	// scoped returns Arc text that holds name as a local variable in one function and
 	// as a parameter in another, and with read, a bare read of the channel in a third.
@@ -892,6 +900,133 @@ var _ = Describe("Text pass", Ordered, func() {
 			impact.PlanOptions{},
 		))
 		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
+	})
+
+	// unquotable returns the name of a folder that no raw format string of rawFn can
+	// hold in quotes.
+	unquotable := func() string { return `rig "` + UniqueChannelName() + `"` }
+	// rawFn returns the text of an Arc function whose raw format string reads name.
+	rawFn := func(name string) string {
+		return "func a() str {\n    return rf\"{" + name + "}\"\n}"
+	}
+	// keep creates a channel at the top and an Arc that reads it in a raw format
+	// string,
+	// then moves the channel into a folder whose path the string cannot hold.
+	keep := func(ctx SpecContext) (channel.Channel, resource.ID) {
+		GinkgoHelper()
+		g := createFolder(ctx, unquotable(), nil)
+		ch := createIn(ctx, nil)
+		a := createArc(ctx, rawFn(ch.Name))
+		awaitReads(ctx, a, ch.Key())
+		move(ctx, []channel.Key{ch.Key()}, &g)
+		Expect(arcText(ctx, a)).To(Equal(rawFn(ch.Name)))
+		return ch, a
+	}
+	planDelete := func(
+		ctx SpecContext,
+		snap gorp.Snapshot,
+		keys ...channel.Key,
+	) impact.Plan {
+		GinkgoHelper()
+		return MustSucceed(layer.Impact.Plan(
+			ctx,
+			snap,
+			channel.ResourceIDsFromKeys(keys),
+			impact.PlanOptions{},
+		))
+	}
+
+	It("Should list an Arc that keeps the bare name of a deleted channel once, and "+
+		"not count it as kept", func(ctx SpecContext) {
+		ch, a := keep(ctx)
+		planned := planDelete(ctx, db, ch.Key())
+		Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
+		Expect(planned.Kept).To(BeZero())
+	})
+
+	DescribeTable("Should list an Arc that holds a deleted channel only when no local "+
+		"takes its bare name", func(
+		ctx SpecContext,
+		src func(name string) string,
+		listed bool,
+	) {
+		ch, a := keep(ctx)
+		// Text that does not compile keeps the lists.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := setText(ctx, tx, a, src(ch.Name)); err != nil {
+				return err
+			}
+			entries := planDelete(ctx, tx, ch.Key()).Entries
+			if listed {
+				Expect(entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
+			} else {
+				Expect(entries).To(BeEmpty())
+			}
+			return nil
+		})).To(Succeed())
+	},
+		Entry("a local, a parameter, and a bare read",
+			func(name string) string { return scoped(name, true) }, true),
+		Entry("only a local and a parameter",
+			func(name string) string { return scoped(name, false) }, false),
+		Entry("text that does not parse",
+			func(name string) string { return "x := := " + name + " +" }, true),
+		Entry("the name in quotes, which only a top channel has",
+			func(name string) string { return fn32("'" + name + "'") }, false),
+	)
+
+	It("Should not list an Arc that reads the bare name of a deleted channel from a "+
+		"top channel that it also keeps", func(ctx SpecContext) {
+		f := createFolder(ctx, spaced(), nil)
+		ch := createIn(ctx, &f)
+		top := createData(ctx, ch.Name, nil)
+		a := createArc(ctx, fn32(ch.Name+" + '"+f.Name+"."+ch.Name+"'"))
+		awaitReads(ctx, a, slices.Sorted(slices.Values(
+			[]channel.Key{ch.Key(), top.Key()},
+		))...)
+		Expect(planDelete(ctx, db, ch.Key()).Entries).
+			ToNot(ContainElement(HaveField("Record", a)))
+	})
+
+	Describe("A rename beside a kept bare name", func() {
+		planRename := func(ctx SpecContext, k channel.Key) impact.Plan {
+			GinkgoHelper()
+			name := UniqueChannelName()
+			pass := MustSucceed(svc.PrepareRename(ctx, k, name))
+			return MustSucceed(
+				svc.PlanRename(ctx, db, k, name, pass, impact.PlanOptions{}),
+			)
+		}
+
+		It("Should list an Arc that keeps the bare name of the renamed channel", func(
+			ctx SpecContext,
+		) {
+			ch, a := keep(ctx)
+			createData(ctx, ch.Name, nil)
+			Expect(planRename(ctx, ch.Key()).Entries).
+				To(ConsistOf(noted(a, impact.NoteBareRebind)))
+		})
+
+		It("Should not list an Arc that reads the bare name from a top channel and "+
+			"never kept the renamed one", func(ctx SpecContext) {
+			f := createFolder(ctx, spaced(), nil)
+			ch := createIn(ctx, &f)
+			top := createData(ctx, ch.Name, nil)
+			a := createArc(ctx, fn32(ch.Name))
+			awaitReads(ctx, a, top.Key())
+			Expect(planRename(ctx, ch.Key()).Entries).To(BeEmpty())
+		})
+
+		It("Should not list the Arc on a move, since its compile still refuses the "+
+			"name", func(ctx SpecContext) {
+			ch, a := keep(ctx)
+			createData(ctx, ch.Name, nil)
+			g := createFolder(ctx, unquotable(), nil)
+			Expect(move(ctx, []channel.Key{ch.Key()}, &g).Entries).
+				ToNot(ContainElement(HaveField("Record", a)))
+			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
+				To(MatchError(ContainSubstring("but it read a channel in a folder")))
+		})
 	})
 
 	Describe("Check at apply", func() {

@@ -34,6 +34,12 @@ Effect enum {
 }
 
 Note enum {
+    bare_rebind  = "bare_rebind" {
+        @doc value """
+            is a bare name of a channel in a folder that the change deletes or renames,
+            which can bind another channel at the next compile.
+        """
+    }
     format_split = "format_split" {
         @doc value """
             is a site in a raw format string that cannot hold the new text, so the plan
