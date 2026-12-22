@@ -1592,6 +1592,46 @@ TEST(CalculatorAutomaticTest, GivesAnOutputToASampleFromBeforeTheReadLanded) {
     EXPECT_EQ(stamps, std::vector<std::int64_t>{secs(10)});
 }
 
+/// @brief it should show at once why an input is missing when its read failed, for one
+/// sample with no other after it.
+TEST(CalculatorAutomaticTest, ShowsAFailedReadAfterOneSample) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &ch,
+           x::telem::Timestamp,
+           size_t) {
+            return std::pair{
+                x::telem::Frame(),
+                ch.key == B ? x::errors::Error(
+                                  freighter::ERR_TYPE_UNREACHABLE,
+                                  "The Core is away."
+                              )
+                            : x::errors::NIL
+            };
+        }
+    );
+    auto frame = a_frame({5}, {10}, 0);
+    calculator.compute(frame);
+    EXPECT_TRUE(joined_of(frame).empty());
+    const auto end = Calculator::now() + x::telem::SECOND.nanoseconds();
+    while (Calculator::now() < end) {
+        const auto at = calculator.wakes_at();
+        if (at.has_value() && at.value() <= Calculator::now()) {
+            x::telem::Frame woken;
+            calculator.compute(woken);
+            EXPECT_TRUE(joined_of(woken).empty());
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(
+        heard->missing[0].description,
+        "b has no value yet, so joined has no output. The Core is away."
+    );
+}
+
 /// @brief it should give the same outputs, at the same alignments, for two inputs on
 /// one clock when the stamps of one come inside a longer time series.
 TEST(CalculatorAutomaticTest, SeesOneClockWhenTheTimeIsLongerThanTheData) {

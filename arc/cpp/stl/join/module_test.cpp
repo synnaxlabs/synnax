@@ -566,6 +566,48 @@ TEST(JoinNode, ReadsAgainAfterAFailureThatCanEnd) {
     EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{7}));
 }
 
+/// @brief it should give no output to a sample whose read failed, and read again for a
+/// later one, which waits for that read and gets its output.
+TEST(JoinNode, GivesTheNextSampleAnOutputAfterAFailedRead) {
+    constexpr std::int64_t INTERVAL = 5;
+    Program setup;
+    std::int64_t now = 0;
+    size_t reads = 0;
+    std::promise<std::vector<Stored>> second;
+    ModuleConfig cfg;
+    cfg.now = [&] { return now; };
+    cfg.retry_interval = x::telem::TimeSpan(INTERVAL);
+    cfg.load = [&](const std::vector<size_t> &, x::telem::Timestamp, size_t) {
+        if (reads++ > 0) return second.get_future();
+        std::promise<std::vector<Stored>> first;
+        first.set_value(fails_for_now());
+        return first.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(0, {50}, {10}, 0);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 0U);
+    now = INTERVAL;
+    setup.write(0, {60}, {11}, 1);
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(reads, 2U);
+    EXPECT_EQ(counts.changed, 0U);
+    std::vector<Stored> stored;
+    stored.push_back({
+        .input = 1,
+        .parts = one_part({7}, {x::telem::Timestamp(x::telem::SECOND)}),
+        .err = x::errors::NIL,
+    });
+    second.set_value(std::move(stored));
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 2U);
+    EXPECT_EQ(setup.output(0)->values<double>(), std::vector<double>{60});
+    EXPECT_EQ(setup.output(1)->values<double>(), std::vector<double>{7});
+    EXPECT_EQ(setup.output_time(0)->values<std::int64_t>(), std::vector{secs(11)});
+}
+
 /// @brief it should not read an input again that had a live sample after its read
 /// failed, and hold that sample.
 TEST(JoinNode, ReadsNoInputAgainThatHadALiveSample) {
