@@ -802,17 +802,17 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 - **Stamps behind the old holder**: After a handoff, a live writer whose stamps go back
   past the last stamp of the old holder stores each sample at the next free nanosecond
   after it, until its own stamps pass it, so clock skew between two hosts that write one
-  command channel loses no command. The old holder is a live writer that was open at the
-  same time and stored at stamps of its own. The reply to a commit names the moved
-  samples. A write still fails when the writer's own stamps go back, when it starts
-  inside data of a writer that closed before it opened, and for a bounded writer over
-  stored data. A group that also writes a channel that the old holder did not moves
-  nothing: its write fails where it overlaps stored samples, and keeps its own stamps in
-  a gap. The move also ends when a channel that the writer lost comes back with newer
-  samples. A pause move is no handoff. Nothing moves when the first sample after the
-  handoff arrives more than 90 minutes after its stamp: that is history, such as from a
-  script that waited for the channel. Rejected: a cap on the size of the move, which
-  would lose the commands past it.
+  command channel loses no command. An old holder is a live writer that was open at the
+  same time and stored at stamps of its own. With more than one, the latest stamp
+  counts. The reply to a commit names the moved samples. A write still fails when the
+  writer's own stamps go back, when it starts inside data of a writer that closed before
+  it opened, and for a bounded writer over stored data. A group that also writes a
+  channel that no old holder wrote moves nothing: its write fails where it overlaps
+  stored samples, and keeps its own stamps in a gap. The move also ends when a channel
+  that the writer lost comes back with newer samples. A pause move is no handoff.
+  Nothing moves when the first sample after the handoff arrives more than 90 minutes
+  after its stamp: that is history, such as from a script that waited for the channel.
+  Rejected: a cap on the size of the move, which would lose the commands past it.
 - **Arc**: The compiler fills the groups of a program (`time_groups` in
   `schemas/arc/ir.oracle`, NEW). Each output channel has a group of its own, so from
   Phase 50, and before it for outputs with their own index, a cycle that writes part of

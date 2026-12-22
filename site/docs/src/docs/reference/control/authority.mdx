@@ -182,17 +182,16 @@ if not result.authorized:
 Two hosts can write one command channel, and the clock of one can be ahead. When your
 script takes the channel over and its timestamps are behind the last stored sample, the
 Core stores each command right after that sample, until your timestamps pass it. If your
-script also writes a channel on the same index that the last writer did not write, the
-Core moves nothing and can refuse the commands. The same holds for commands that arrive
-more than 90 minutes after their timestamps. `moved` lists the channels with moved
-samples:
+script also writes a channel on the same index that no other open writer wrote, the Core
+moves nothing and can refuse the commands. The same holds for commands that arrive more
+than 90 minutes after their timestamps. `moved` lists the channels with moved samples:
 
 ```python
 for m in writer.commit_result().moved:
     print(f"{m.count} samples of channel {m.key} moved up to {m.largest}")
 ```
 
-The Core moves nothing when the last writer closed before your script opened its writer.
+The Core moves nothing when the other writers closed before your script opened its own.
 To prevent moved commands, synchronize the clocks of both hosts with NTP.
 
 To control hardware from a script with waits and conditions, see
@@ -239,17 +238,16 @@ if (!result.authorized) console.log("The Core refused data since the last commit
 Two hosts can write one command channel, and the clock of one can be ahead. When your
 script takes the channel over and its timestamps are behind the last stored sample, the
 Core stores each command right after that sample, until your timestamps pass it. If your
-script also writes a channel on the same index that the last writer did not write, the
-Core moves nothing and can refuse the commands. The same holds for commands that arrive
-more than 90 minutes after their timestamps. `moved` lists the channels with moved
-samples:
+script also writes a channel on the same index that no other open writer wrote, the Core
+moves nothing and can refuse the commands. The same holds for commands that arrive more
+than 90 minutes after their timestamps. `moved` lists the channels with moved samples:
 
 ```typescript
 for (const { key, count, largest } of (await writer.commitResult()).moved)
   console.log(`${count} samples of channel ${key} moved up to ${largest}`);
 ```
 
-The Core moves nothing when the last writer closed before your script opened its writer.
+The Core moves nothing when the other writers closed before your script opened its own.
 To prevent moved commands, synchronize the clocks of both hosts with NTP.
 
   </Fragment>
