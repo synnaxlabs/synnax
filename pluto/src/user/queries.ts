@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, type avatar, user } from "@synnaxlabs/client";
+import { type access, auth, type avatar, user } from "@synnaxlabs/client";
 import { array, binary, deep, errors, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -105,6 +105,8 @@ export const useAvatarImage = avatarQueries.createResultSelector(([a]) =>
     : null,
 );
 
+const usernameZ = auth.password.setUsernamePayloadZ.shape.username;
+
 export const formSchema = user.userZ
   .pick({ role: true })
   .extend({
@@ -120,6 +122,12 @@ export const formSchema = user.userZ
         path: ["password"],
         message: "Password is required",
       });
+    if (username !== "")
+      usernameZ
+        .safeParse(username)
+        .error?.issues.forEach(({ message }) =>
+          ctx.addIssue({ code: "custom", path: ["username"], message }),
+        );
     if (password !== "" && username === "")
       ctx.addIssue({
         code: "custom",

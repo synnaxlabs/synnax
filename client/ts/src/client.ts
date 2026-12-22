@@ -96,16 +96,16 @@ export const synnaxParamsZ = z.object({
     .number({ error: "Port is required" })
     .or(z.string({ error: "Port is required" })),
   username: z.string().min(1, "Username is required").optional(),
-  password: z.string().min(1, "Password is required").optional(),
+  password: zod.sensitive(z.string().min(1, "Password is required")).optional(),
   /** An API key to log in with, in place of a username and password. */
-  apiKey: z.string().min(1, "API key is required").optional(),
+  apiKey: zod.sensitive(z.string().min(1, "API key is required")).optional(),
   /**
    * An OpenID Connect authorization code to log in with once, in place of a username
    * and password.
    */
   oidc: auth.oidcCredentialsZ.optional(),
   /** The token of an earlier login to resume, in place of a username and password. */
-  token: z.string().min(1).optional(),
+  token: zod.sensitive(z.string().min(1)).optional(),
   /**
    * Whether the Core keeps the session token in a cookie the page never sees. For a
    * browser client served by the Core itself.
