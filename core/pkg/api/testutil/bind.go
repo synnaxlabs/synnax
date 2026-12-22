@@ -125,6 +125,7 @@ func ItFailsStaleReplay[RS any](
 	send func(ctx context.Context, name string) (RS, error),
 	remove func(ctx context.Context, res RS),
 ) {
+	ginkgo.GinkgoHelper()
 	ginkgo.It("Should return a not found error for a deleted record", func(
 		ctx ginkgo.SpecContext,
 	) {
