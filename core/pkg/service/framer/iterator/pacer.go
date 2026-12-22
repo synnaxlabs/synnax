@@ -997,25 +997,23 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 // channel has one. A calculation takes one series of each input per cycle, so its join
 // must not pass the stamps of a second series before that series arrives. A calculation
 // writes its time under the clock of its primary, so fr can hold the same stamps of a
-// clock twice. Such a copy comes after no series.
+// clock twice. A copy starts no earlier than the series it copies, so it moves no
+// split.
 func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	next = telem.TimeStampMax
-	first := make(map[channel.Key]int, fr.Count())
+	// ends holds the last stamp of the first series of each channel.
+	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
 	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		j, ok := first[key]
+		start, end, ok := stampsOf(fr, i)
 		if !ok {
-			first[key] = i
 			continue
 		}
-		_, last, ok := stampsOf(fr, j)
-		if !ok {
-			first[key] = i
-			continue
-		}
-		if start, _, ok := stampsOf(fr, i); ok && start > last {
+		if first, found := ends[key]; !found {
+			ends[key] = end
+		} else if start > first {
 			next = min(next, start)
 		}
 	}
@@ -1023,6 +1021,10 @@ func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 		return fr, framer.Frame{}, next
 	}
 	now, later = split(fr, next)
+	if now.Count() == 0 {
+		// The stamps of a stored clock can fall, and then no sample is before next.
+		return fr, framer.Frame{}, telem.TimeStampMax
+	}
 	return now, later, next
 }
 
