@@ -1942,7 +1942,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				// valuesOf returns the outputs of a read under a point limit.
 				valuesOf := func(limit uint32) []float32 {
 					GinkgoHelper()
-					iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 						Keys:   []channel.Key{calc.Key()},
 						Bounds: telem.TimeRangeMax,
 						Reduction: telem.Reduction{Variant: telem.LimitReduction{
@@ -1956,6 +1956,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					for _, s := range iter.Value().Get(calc.Key()).Series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
+					Expect(iter.Close()).To(Succeed())
 					return values
 				}
 				// The first sample of a has no value of b beside it.
