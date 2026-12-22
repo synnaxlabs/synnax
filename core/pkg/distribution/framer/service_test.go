@@ -166,7 +166,7 @@ var _ = Describe("Service", func() {
 						ControlSubject: testSubject,
 					},
 				))
-				Expect(picked).To(Equal(framer.PickedClocks{key: channel.Key(clock)}))
+				Expect(picked).To(Equal(writer.PickedClocks{key: channel.Key(clock)}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
 				in, _ := confluencetestutil.Attach(w, 1)

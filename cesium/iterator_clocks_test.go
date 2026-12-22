@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -280,10 +281,10 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			var chunks [][]int64
 			Expect(iter.NextChunks(ctx, 30*telem.Second, func(fr cesium.Frame) error {
 				defer GinkgoRecover()
-				var chunk []int64
-				for _, s := range fr.Get(data).Series {
-					chunk = append(chunk, s.Unmarshal[int64]()...)
-				}
+				chunk := lo.FlatMap(
+					fr.Get(data).Series,
+					func(s telem.Series, _ int) []int64 { return s.Unmarshal[int64]() },
+				)
 				if chunks = append(chunks, chunk); len(chunks) == 1 {
 					store(20, other, 20, 21, 22, 23, 24, 25)
 				}

@@ -184,7 +184,7 @@ func (s *Service) NewStreamWriter(
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context,
 	cfg WriterConfig,
-) (StreamWriter, PickedClocks, error) {
+) (StreamWriter, writer.PickedClocks, error) {
 	return s.writer.NewTimedStream(ctx, cfg)
 }
 

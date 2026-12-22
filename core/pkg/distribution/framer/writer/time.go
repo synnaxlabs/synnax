@@ -324,6 +324,7 @@ func (s *Service) checkTimeOf(
 				"it times",
 		)
 	}
+	var indexed, unindexed channel.Key
 	for _, ch := range stored {
 		key := ch.Key()
 		if ch.IsIndex {
@@ -331,6 +332,23 @@ func (s *Service) checkTimeOf(
 				key,
 				"is an index channel, so it cannot take the time of another channel",
 			)
+		}
+		if ch.Index() == 0 {
+			unindexed = key
+		} else {
+			indexed = key
+		}
+		// The two would be two groups on the one clock of the source, and storage names
+		// each group of a writer by its clock.
+		if indexed != 0 && unindexed != 0 {
+			return channel.Error{Key: indexed, Err: errors.Wrap(
+				channelInvalid(
+					unindexed,
+					"has none. Open one writer with time_of for the channels with an "+
+						"index channel, and one for the channels without",
+				),
+				"has an index channel",
+			)}
 		}
 		// Storage picks the clock of a channel with no index, so it takes any clock.
 		if ch.Index() == source.Index() || ch.Index() == 0 {
