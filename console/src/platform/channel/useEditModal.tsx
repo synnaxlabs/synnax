@@ -40,7 +40,8 @@ const dataTypeLock = (payload: channel.Payload): string | null => {
 
 /** @returns what the user must know about a change of the data type of the channel. */
 const retypeNote = ({ virtual }: channel.Payload): string => {
-  const running = "A running task writes the new type after its next deploy.";
+  const running =
+    "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
   return virtual ? running : `Stored samples keep their data type. ${running}`;
 };
 

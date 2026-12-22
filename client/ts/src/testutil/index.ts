@@ -17,6 +17,7 @@ export * from "@/testutil/channels";
 export * from "@/testutil/client";
 export * from "@/testutil/connection";
 export * from "@/testutil/core";
+export * from "@/testutil/group";
 export * from "@/testutil/order";
 export * from "@/testutil/panels";
 export * from "@/testutil/proxy";
