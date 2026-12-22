@@ -58,11 +58,13 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 				)
 			}
 			output := calculate(ctx, inputs[0].Name+" - "+inputs[1].Name)
-			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, response(
+			res := response(
 				[]svcchannel.Channel{inputs[0], inputs[1], output},
 				[]svcchannel.Channel{index},
 				svcframer.IteratorConfig{ChunkSize: chunk},
-			))))).To(Equal(want))
+			)
+			res.TimeRanges = []telem.TimeRange{{End: stamps[n-1] + 1}}
+			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, res)))).To(Equal(want))
 		},
 		Entry("at 1 kHz", 5000, telem.Millisecond, int64(0)),
 		Entry("at 1 kHz in small chunks", 5000, telem.Millisecond, int64(97)),

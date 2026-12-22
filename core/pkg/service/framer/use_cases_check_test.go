@@ -714,7 +714,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		store = DeferClose(storagetestutil.OpenLayer(context.Background()))
 	})
 	// step writes one pressure sample at each second with a writer of its own, and
-	// expects an output with offset on top at each, live.
+	// expects an output with the offset of 1000 on top at each, live.
 	step := func(
 		ctx context.Context,
 		c *useCore,
@@ -722,7 +722,6 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		output channel.Channel,
 		subject string,
 		seconds []float64,
-		offset float64,
 	) {
 		GinkgoHelper()
 		pressure := c.named(ctx, channel.MatchNames("pressure"))
@@ -735,7 +734,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		var got []useOutput
 		want := make([]useOutput, 0, len(seconds))
 		for _, at := range seconds {
-			want = append(want, useOutput{at, at + offset})
+			want = append(want, useOutput{at, at + 1000})
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{pressure.Index(), pressure.Key()},
 				[]telem.Series{telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(at)},
@@ -766,12 +765,12 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		}))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		s := c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 1, 20), 1000)
-		step(ctx, c, s, output, "second", useEvery(1, 1000, 1020), 1000)
+		step(ctx, c, s, output, "first", useEvery(1, 1, 20))
+		step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
 		s.close()
 		setType(ctx, c, telem.Float64T)
 		s = c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 2000, 2020), 1000)
+		step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
 		s.close()
 		Expect(c.history(ctx, output, 2005, 2006)).
 			To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
@@ -781,7 +780,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
 		output := c.named(ctx, channel.MatchNames("use_out"))
 		s := c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020), 1000)
+		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020))
 		s.close()
 		seconds := slices.Concat(
 			useEvery(1, 1, 20),

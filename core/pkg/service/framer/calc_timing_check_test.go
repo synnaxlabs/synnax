@@ -38,6 +38,24 @@ type timedInput struct {
 	values []float64
 }
 
+// medians returns the median of the last 16 gaps at each sample, or infinity where
+// there are fewer than 2.
+func (in timedInput) medians() []float64 {
+	medians := make([]float64, len(in.stamps))
+	for k := range in.stamps {
+		var gaps []float64
+		for g := max(1, k-15); g <= k; g++ {
+			gaps = append(gaps, in.stamps[g]-in.stamps[g-1])
+		}
+		medians[k] = math.Inf(1)
+		if n := len(gaps); n >= 2 {
+			slices.Sort(gaps)
+			medians[k] = (gaps[(n-1)/2] + gaps[n/2]) / 2
+		}
+	}
+	return medians
+}
+
 // ruleOutputs returns the outputs of a calculation of inputs, one at each stamp where
 // the lead has a sample, or where any input has one while none leads. An input is fast
 // when the median of its last 16 gaps, at least 2, is at most 750 ms. It counts at a
@@ -55,18 +73,7 @@ func ruleOutputs(inputs []timedInput, value func([]float64) float64) []useOutput
 		stamps = append(stamps, in.stamps...)
 		sameClock = sameClock && in.clock == inputs[0].clock
 		position[i] = -1
-		medians[i] = make([]float64, len(in.stamps))
-		for k := range in.stamps {
-			var gaps []float64
-			for g := max(1, k-15); g <= k; g++ {
-				gaps = append(gaps, in.stamps[g]-in.stamps[g-1])
-			}
-			medians[i][k] = math.Inf(1)
-			if n := len(gaps); n >= 2 {
-				slices.Sort(gaps)
-				medians[i][k] = (gaps[(n-1)/2] + gaps[n/2]) / 2
-			}
-		}
+		medians[i] = in.medians()
 	}
 	slices.Sort(stamps)
 	stamps = slices.Compact(stamps)
@@ -222,7 +229,6 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			var (
 				c      = openUseCore(ctx)
 				keys   = make([]channel.Keys, len(u.tasks))
-				all    channel.Keys
 				frames []timedFrame
 				inputs = make([]timedInput, len(u.inputs))
 				breaks int
@@ -232,7 +238,6 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				for _, name := range t.channels[1:] {
 					keys[i] = append(keys[i], c.beside(ctx, keys[i][0], name))
 				}
-				all = append(all, keys[i]...)
 				sent := t.frames(i)
 				frames = append(frames, sent...)
 				for n, task := range u.inputs {
