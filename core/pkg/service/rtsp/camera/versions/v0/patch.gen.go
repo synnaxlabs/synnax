@@ -40,13 +40,30 @@ func (cv *Camera) Patch(c patch.Cursor) error {
 		}
 		return cv.Auth.Patch(c)
 	case "reads":
-		return patch.Value(&cv.Reads, c.Next())
+		return patch.List(&cv.Reads, c.Next())
 	case "group":
 		return patch.OptionalValue(&cv.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (r *Read) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&r.Key, c.Next())
+	case "path":
+		return patch.Value(&r.Path, c.Next())
+	case "channel":
+		return patch.Value(&r.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (r *Read) PatchKey() string { return r.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (a *Auth) Patch(c patch.Cursor) error {

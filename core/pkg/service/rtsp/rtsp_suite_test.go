@@ -130,7 +130,9 @@ func createCamera(
 // withRead binds the stream at path to ch.
 func withRead(path string, ch channel.Channel) func(*camera.Camera) {
 	return func(c *camera.Camera) {
-		c.Reads = append(c.Reads, camera.Read{Path: path, Channel: ch.Key()})
+		c.Reads = append(c.Reads, camera.Read{
+			Key: path, Path: path, Channel: ch.Key(),
+		})
 	}
 }
 

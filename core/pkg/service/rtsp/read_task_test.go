@@ -629,7 +629,7 @@ var _ = Describe("Read task", func() {
 		) {
 			ch := createVirtual(ctx, telem.BytesT)
 			editCamera(ctx, *cfg.Device, "reads", []camera.Read{{
-				Path: livePath, Channel: ch.Key(),
+				Key: livePath, Path: livePath, Channel: ch.Key(),
 			}})
 		}, "needs a video channel"),
 	)

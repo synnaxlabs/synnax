@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 		return c
 	}
 	read := func(path string) camera.Read {
-		return camera.Read{Path: path, Channel: ch}
+		return camera.Read{Key: uuid.New().String(), Path: path, Channel: ch}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
@@ -258,7 +258,7 @@ var _ = Describe("Service", func() {
 	Describe("Channels", func() {
 		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
 			c := newCamera()
-			c.Reads = []camera.Read{{Path: "/live", Channel: 99999}}
+			c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: 99999}}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).
 				To(MatchError(ContainSubstring("channel 99999 does not exist")))
 		})

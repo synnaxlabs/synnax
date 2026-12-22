@@ -117,8 +117,8 @@ class TestCameraClient:
     ) -> None:
         """Should refuse two reads of one path."""
         reads: list[JsonValue] = [
-            {"path": "/live", "channel": 1},
-            {"path": "/live", "channel": 2},
+            {"key": "a", "path": "/live", "channel": 1},
+            {"key": "b", "path": "/live", "channel": 2},
         ]
         with pytest.raises(sy.ValidationError, match="duplicates the read of /live"):
             client.rtsp.cameras.dispatch(

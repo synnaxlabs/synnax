@@ -107,9 +107,13 @@ var _ = Describe("Service", func() {
 
 		It("Should change with the channel of its stream", func(ctx SpecContext) {
 			before, after := hashes(ctx, "reads", func(camera.Camera) any {
-				return []camera.Read{{
-					Path: livePath, Channel: createVirtual(ctx, telem.VideoT).Key(),
-				}}
+				return []camera.Read{
+					{
+						Key:     livePath,
+						Path:    livePath,
+						Channel: createVirtual(ctx, telem.VideoT).Key(),
+					},
+				}
 			})
 			Expect(after).ToNot(Equal(before))
 		})
@@ -180,7 +184,9 @@ var _ = Describe("Service", func() {
 		It("Should keep with the channel of another stream", func(ctx SpecContext) {
 			before, after := hashes(ctx, "reads", func(c camera.Camera) any {
 				return append(c.Reads, camera.Read{
-					Path: "/other", Channel: createVirtual(ctx, telem.VideoT).Key(),
+					Key:     "other",
+					Path:    "/other",
+					Channel: createVirtual(ctx, telem.VideoT).Key(),
 				})
 			})
 			Expect(after).To(Equal(before))

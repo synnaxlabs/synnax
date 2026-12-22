@@ -449,7 +449,7 @@ var _ = Describe("Service", func() {
 		It("Should rename the camera and keep its bindings", func(ctx SpecContext) {
 			ch := createChannels(ctx, 2)
 			s := createCamera(ctx, func(s *camera.Camera) {
-				s.Reads = []camera.Read{{Path: "/live", Channel: ch[1]}}
+				s.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: ch[1]}}
 			})
 			grantWrites(ctx, s.Rack)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
