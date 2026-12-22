@@ -517,7 +517,8 @@ func integerBounds(dt telem.DataType) (lo int64, hi uint64, ok bool) {
 	case telem.Uint64T:
 		return 0, math.MaxUint64, true
 	case telem.Float32T, telem.Float64T, telem.TimestampT,
-		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+		telem.VideoT:
 		fallthrough
 	default:
 		return 0, 0, false
@@ -611,7 +612,7 @@ func appendNumber(dst []byte, dt telem.DataType, n number) []byte {
 		end := len(dst) + int(dt.Density())
 		return order.AppendUint64(dst, n.bits())[:end]
 	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT:
+		telem.JSONT, telem.VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
@@ -659,7 +660,7 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 		}
 		return n
 	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT:
+		telem.JSONT, telem.VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
@@ -701,7 +702,7 @@ func numeric(dt telem.DataType) bool {
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		return true
 	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
-		telem.JSONT:
+		telem.JSONT, telem.VideoT:
 		fallthrough
 	default:
 		return false

@@ -102,6 +102,8 @@ const (
 	TypeWebsocketServer Type = v0.TypeWebsocketServer
 	// TypeRTSPCamera identifies an RTSP camera.
 	TypeRTSPCamera Type = v0.TypeRTSPCamera
+	// TypeVideo identifies a video view.
+	TypeVideo Type = v0.TypeVideo
 )
 
 // ID is a unique identifier for a Resource. An example:

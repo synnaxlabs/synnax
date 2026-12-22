@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -32,26 +33,124 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with the stamps of its index: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. The samples have the data type of
-// ch, also those from before a change of it. It returns only the samples after the last
-// segment that does not convert to that type. A virtual channel stores none.
-func LastSamples(
+// LastSample returns the last stored sample of ch before end, whatever its age, with
+// its stamp: the sample that a join holds for ch at its first stamp. The sample has the
+// data type of ch, also when it is from before a change of it. It returns empty series
+// when ch has no sample before end, or when the sample does not convert to that type. A
+// virtual channel stores none.
+func LastSample(
 	ctx context.Context,
 	frm *framer.Service,
 	ch channel.Channel,
 	end telem.TimeStamp,
 ) (data, time telem.Series, err error) {
+	return storedSamples(ctx, frm, ch, end, end, 1)
+}
+
+const (
+	// loadChunk is how many samples SamplesFrom reads at once. It reads those of a
+	// variable type one at a time, since each can be large.
+	loadChunk = 1 << 10
+	// mostSamples and mostBytes are what a live join keeps of an input, so SamplesFrom
+	// reads no further back.
+	mostSamples = 1 << 16
+	mostBytes   = 64 << 20
+)
+
+// SamplesFrom returns the newest stored sample of ch at or before at and each later
+// one, with their stamps: what a live join whose first stamp is at can need from the
+// store. It can also return samples from before those. The samples have the data type
+// of ch, and it returns only those after the last segment that does not convert to it.
+// It reads back from the newest sample, and stops after 65,536 samples or 64 MiB. A
+// virtual channel stores none.
+func SamplesFrom(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at telem.TimeStamp,
+) (data, time telem.Series, err error) {
+	chunk := int64(loadChunk)
+	if ch.DataType.IsVariable() {
+		chunk = 1
+	}
+	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, chunk)
+}
+
+// storedSamples returns what SamplesFrom does, of the samples before end. It reads
+// chunk samples at a time.
+func storedSamples(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at, end telem.TimeStamp,
+	chunk int64,
+) (data, time telem.Series, err error) {
 	if ch.Virtual {
 		return data, time, nil
 	}
-	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end)
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
+		ChunkSize: chunk,
+	})
 	if err != nil {
 		return data, time, err
 	}
-	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
-	return data, lastOf(flatten(fr.Get(ch.Index())), data.Len()), nil
+	var (
+		samples, stamps telem.MultiSeries
+		count           int64
+		size            telem.Size
+	)
+	// The loop appends the newest series first, so that each step costs only its own
+	// samples.
+	for ok := it.SeekLast() && it.Prev(framer.IteratorAutoSpan); ok; {
+		fr := it.Value()
+		read, times := fr.Get(ch.Key()), stampsOf(fr, ch)
+		slices.Reverse(read.Series)
+		samples.Series = append(samples.Series, read.Series...)
+		count, size = count+read.Len(), size+sizeOf(read)
+		reached := reaches(times, at)
+		slices.Reverse(times)
+		stamps.Series = append(stamps.Series, times...)
+		ok = !reached && count < mostSamples && size < mostBytes &&
+			it.Prev(framer.IteratorAutoSpan)
+	}
+	slices.Reverse(samples.Series)
+	slices.Reverse(stamps.Series)
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return data, time, err
+	}
+	time = flatten(stamps)
+	newest, _, ok := lo.FindLastIndexOf(
+		samples.Series,
+		func(s telem.Series) bool { return s.Len() > 0 },
+	)
+	if !ok || time.Len() == 0 {
+		return telem.Series{}, telem.Series{}, nil
+	}
+	// With no later sample, the last one is the only one to hold. It converts alone, so
+	// an older one that the data type of ch does not hold cannot drop it. A read never
+	// splits a run of equal stamps, which an upgraded root can hold, and a join would
+	// skip each of them after the first.
+	if time.ValueAt[telem.TimeStamp](-1) <= at {
+		samples.Series = []telem.Series{newest.Last()}
+	}
+	data = flatten(newestOf(samples, ch.DataType))
+	return data, lastOf(time, data.Len()), nil
+}
+
+func sizeOf(m telem.MultiSeries) telem.Size {
+	return lo.SumBy(m.Series, func(s telem.Series) telem.Size { return s.Size() })
+}
+
+// reaches returns true when stamps, which rise, hold one at or before at.
+func reaches(stamps []telem.Series, at telem.TimeStamp) bool {
+	for _, s := range stamps {
+		if s.Len() > 0 {
+			return s.ValueAt[telem.TimeStamp](0) <= at
+		}
+	}
+	return false
 }
 
 // newestOf returns the series of m after the last one that does not convert to dt,
@@ -79,37 +178,7 @@ func lastOf(s telem.Series, n int64) telem.Series {
 	}
 	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
 	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
-	if n > 0 {
-		s.TimeRange.Start = s.ValueAt[telem.TimeStamp](0)
-	}
 	return s
-}
-
-// lastSamples returns the last 17 stored samples of each of keys before end, or fewer
-// when fewer exist. Each series of a data channel comes with the stamps of its index
-// for the same alignments, unless keys holds the index.
-func lastSamples(
-	ctx context.Context,
-	frm *framer.Service,
-	keys channel.Keys,
-	end telem.TimeStamp,
-) (framer.Frame, error) {
-	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      keys,
-		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
-		ChunkSize: rateSamples,
-	})
-	if err != nil {
-		return framer.Frame{}, err
-	}
-	var fr framer.Frame
-	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
-		fr = it.Value()
-	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return framer.Frame{}, err
-	}
-	return fr, nil
 }
 
 // flatten returns the samples of m in one series, with the alignment of its first.
@@ -124,24 +193,68 @@ func flatten(m telem.MultiSeries) telem.Series {
 	return s
 }
 
+// lastSamples returns the last n stored samples of each of keys before end, or fewer
+// when fewer exist. Each series of a data channel comes with the stamps of its index
+// for the same alignments, unless keys holds the index.
+func lastSamples(
+	ctx context.Context,
+	frm *framer.Service,
+	keys channel.Keys,
+	end telem.TimeStamp,
+	n int64,
+) (framer.Frame, error) {
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      keys,
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
+		ChunkSize: n,
+	})
+	if err != nil {
+		return framer.Frame{}, err
+	}
+	var fr framer.Frame
+	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
+		fr = it.Value()
+	}
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return framer.Frame{}, err
+	}
+	return fr, nil
+}
+
 // medianInterval returns the median interval between the stamps of series, a read of an
-// index, in the stretch of its newest sample: the samples whose alignments share the
-// domain of that sample. It returns false when the stretch holds fewer than 2 samples.
+// index, or of the clocks of a channel with no index, in the stretch of its newest
+// sample: the samples on the clock of the newest stamp whose alignments share the
+// domain of the newest sample there. It returns false when the stretch holds fewer than
+// 2 samples.
 func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	var (
 		newest telem.Alignment
+		last   telem.TimeStamp
+		clock  uint32
 		found  bool
 	)
+	// Alignments on two clocks do not compare, so the stamps pick the clock.
 	for _, s := range series {
-		if s.Len() > 0 {
-			newest, found = max(newest, s.AlignmentBounds().Upper-1), true
+		if s.Len() == 0 {
+			continue
+		}
+		if at := s.ValueAt[telem.TimeStamp](-1); !found || at > last {
+			last, clock, found = at, s.Clock, true
 		}
 	}
 	if !found {
 		return 0, false
 	}
+	for _, s := range series {
+		if s.Len() > 0 && s.Clock == clock {
+			newest = max(newest, s.AlignmentBounds().Upper-1)
+		}
+	}
 	var stamps []telem.TimeStamp
 	for _, s := range series {
+		if s.Clock != clock {
+			continue
+		}
 		for i := range int(s.Len()) {
 			if s.Alignment.AddSamples(uint32(i)).DomainIndex() == newest.DomainIndex() {
 				stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
@@ -161,18 +274,36 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	return low + (high-low)/2, true
 }
 
+// timeKey returns the key whose read gives the stamps of ch, a stored channel: its
+// index, or ch itself when it has none.
+func timeKey(ch channel.Channel) channel.Key {
+	if idx := ch.Index(); idx != 0 {
+		return idx
+	}
+	return ch.Key()
+}
+
+// stampsOf returns the stamps of ch, a stored channel, in fr, a read of timeKey(ch).
+// The clocks of its segments give the stamps of a channel with no index.
+func stampsOf(fr framer.Frame, ch channel.Channel) []telem.Series {
+	if ch.Index() == 0 {
+		return fr.TimeOf(ch.Key()).Series
+	}
+	return fr.Get(ch.Index()).Series
+}
+
 // pick returns the primary of a calculation whose reads, in the order of their first
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
-// unclocked holds the inputs that Unclocked returns. It returns nil for no inputs. An
-// input whose read finds no stored channel has no stored data, and so does one whose
+// clocks holds the clocks that Clocks returns for inputs. It returns nil for no inputs.
+// An input whose read finds no stored channel has no stored data, and so does one whose
 // read fails for another reason, which pick gives to the error handler. It returns the
 // error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) (*channel.Key, error) {
 	var (
 		best     *channel.Key
@@ -185,8 +316,9 @@ func (s *Service) pick(
 		fr, err := lastSamples(
 			ctx,
 			s.framer,
-			channel.Keys{in.Index()},
+			channel.Keys{timeKey(in)},
 			telem.TimeStampMax,
+			rateSamples,
 		)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -202,7 +334,7 @@ func (s *Service) pick(
 			}
 			continue
 		}
-		span, ok := medianInterval(fr.Get(in.Index()).Series)
+		span, ok := medianInterval(stampsOf(fr, in))
 		if ok && (best == nil || span < bestSpan) {
 			best, bestSpan = new(in.Key()), span
 		}
@@ -216,7 +348,7 @@ func (s *Service) pick(
 		return new(in.Key()), nil
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
-		return clocked(ch, unclocked)
+		return clocked(ch, clocks)
 	}); ok {
 		return new(in.Key()), nil
 	}
@@ -226,103 +358,127 @@ func (s *Service) pick(
 	return nil, nil
 }
 
-// Unclocked returns the calculations among keys whose reads, through other
-// calculations, reach no channel that is not virtual, and the virtual indexes among
-// keys that time only such calculations. Such a channel stamps on arrival, so it has no
-// clock to time another calculation. A channel that resets an operation times no
-// output, so it does not count. Unclocked reads through snap.
-func (s *Service) Unclocked(
+// Clocks returns the clock of each channel among keys, as snap sees them: the index of
+// a channel that no calculation writes, or zero when it has none. A calculated channel
+// takes the clock of the channel at the end of its chain of timing reads, which is
+// compiler.PickedClock for a stored channel with no index. It takes zero when that
+// channel has none, since its stamps then come from arrival. A key with no channel has
+// no entry.
+func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys channel.Keys,
-) (set.Set[channel.Key], error) {
-	indexes, timed, err := s.virtualIndexes(ctx, snap, keys)
-	if err != nil {
-		return nil, err
+) (map[channel.Key]channel.Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
 	}
-	calcs, err := s.Outputs(
-		ctx,
-		snap,
-		slices.Concat(keys, channel.KeysFromChannels(timed))...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	unclocked := set.New[channel.Key]()
-	for output := range calcs {
-		reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
-		if err != nil {
-			return nil, err
-		}
-		var chs []channel.Channel
-		if len(reads) > 0 {
-			if err = s.channels.NewRetrieve().
-				Where(channel.MatchKeys(reads...)).
-				Entries(&chs).
-				Exec(ctx, snap); err != nil {
-				return nil, err
-			}
-		}
-		if !slices.ContainsFunc(chs, func(ch channel.Channel) bool {
-			return !ch.Virtual
-		}) {
-			unclocked.Add(output)
-		}
-	}
-	out := set.New[channel.Key]()
-	for _, k := range keys {
-		if unclocked.Contains(k) {
-			out.Add(k)
-		}
-	}
-	for _, idx := range indexes {
-		if !slices.ContainsFunc(timed, func(ch channel.Channel) bool {
-			return ch.Index() == idx && !unclocked.Contains(ch.Key())
-		}) {
-			out.Add(idx)
-		}
-	}
-	return out, nil
-}
-
-// virtualIndexes returns the virtual indexes among keys and the channels that they
-// time. A key with no channel is not an index.
-func (s *Service) virtualIndexes(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys channel.Keys,
-) (channel.Keys, []channel.Channel, error) {
 	var chs []channel.Channel
 	if err := s.channels.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&chs).
 		Exec(ctx, snap); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var indexes channel.Keys
+	calcs, err := s.Outputs(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	clocks := make(map[channel.Key]channel.Key, len(chs))
 	for _, ch := range chs {
-		if ch.IsIndex && ch.Virtual {
-			indexes = append(indexes, ch.Key())
+		c, calculated := calcs[ch.Key()]
+		if !calculated {
+			clocks[ch.Key()] = ch.Index()
+			continue
+		}
+		source, err := s.primarySource(ctx, snap, c)
+		if err != nil {
+			return nil, err
+		}
+		clocks[ch.Key()] = source.Index()
+		if source.Key() != 0 && !source.Virtual && source.Index() == 0 {
+			clocks[ch.Key()] = compiler.PickedClock
 		}
 	}
-	if len(indexes) == 0 {
-		return nil, nil, nil
-	}
-	var timed []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(s.channels.MatchIndexes(indexes...)).
-		Entries(&timed).
-		Exec(ctx, snap); err != nil {
-		return nil, nil, err
-	}
-	return indexes, timed, nil
+	return clocks, nil
 }
 
-// clocked returns true when ch has a clock that can time a calculation: it has an
-// index, and unclocked does not hold it.
-func clocked(ch channel.Channel, unclocked set.Set[channel.Key]) bool {
-	return ch.Index() != 0 && !unclocked.Contains(ch.Key())
+// primarySource returns the channel at the end of the chain of timing reads of c, the
+// first channel of the chain that no calculation writes, as snap sees it. It returns
+// the zero channel, which has no index, when the chain ends at no channel or comes back
+// to a calculation it passed.
+func (s *Service) primarySource(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c Calculation,
+) (channel.Channel, error) {
+	passed := set.New(c.Output)
+	for {
+		p, ok, err := s.timingRead(ctx, snap, c)
+		if err != nil || !ok || passed.Contains(p) {
+			return channel.Channel{}, err
+		}
+		passed.Add(p)
+		calcs, err := s.Outputs(ctx, snap, p)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		if next, ok := calcs[p]; ok {
+			c = next
+			continue
+		}
+		var chs []channel.Channel
+		if err = s.channels.NewRetrieve().
+			Where(channel.MatchKeys(p)).
+			SkipMissingKeys().
+			Entries(&chs).
+			Exec(ctx, snap); err != nil || len(chs) == 0 {
+			return channel.Channel{}, err
+		}
+		return chs[0], nil
+	}
+}
+
+// timingRead returns the read of c whose stamps time it, as the compiler picks it: the
+// one channel that its expression reads, or else its primary input. A stored primary
+// can be one that the expression no longer reads. It returns false when neither exists.
+// The primary input also times a calculation whose expression fails analysis.
+func (s *Service) timingRead(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c Calculation,
+) (channel.Key, bool, error) {
+	result, err := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil).
+		AnalyzeExpression(
+			ctx,
+			channel.Channel{
+				Leaseholder: c.Output.Lease(),
+				LocalKey:    c.Output.LocalKey(),
+			},
+			c.Expression,
+			compiler.HasDerivative(c.Operations),
+			c.Reads...,
+		)
+	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
+	if err != nil && !unanalyzed {
+		return 0, false, err
+	}
+	if !unanalyzed && len(result.TextOrder) == 1 {
+		return result.TextOrder[0], true, nil
+	}
+	return lo.FromPtr(c.Primary), c.Primary != nil, nil
+}
+
+// clocked returns true when ch has stamps that can time a calculation: it is stored, or
+// clocks holds a clock for it, or it has an index when clocks holds none.
+func clocked(ch channel.Channel, clocks map[channel.Key]channel.Key) bool {
+	if !ch.Virtual {
+		return true
+	}
+	if clock, ok := clocks[ch.Key()]; ok {
+		return clock != 0
+	}
+	return ch.Index() != 0
 }
 
 // inputs returns the channels with keys, in the order of keys.
@@ -349,14 +505,14 @@ func (w Writer) inputs(
 // setPrimary keeps the primary of c, which result analyzes, or picks one. A primary
 // that named marks as the user's must be a read of c, and it must have a clock when
 // another read has one. A primary that c no longer reads, or a kept one with no clock
-// beside a read with one, gives way to a pick, as does none. unclocked holds the
-// calculations among the reads of c that have no clock.
+// beside a read with one, gives way to a pick, as does none. clocks holds the clocks
+// that Clocks returns for the reads of c.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
 	result compiler.AnalysisResult,
 	named bool,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) error {
 	read := c.Primary != nil && slices.Contains(result.Deps, *c.Primary)
 	if named && !read {
@@ -371,32 +527,32 @@ func (w Writer) setPrimary(
 		return err
 	}
 	if read {
-		if err = checkClock(*c.Primary, inputs, unclocked); named || err == nil {
+		if err = checkClock(*c.Primary, inputs, clocks); named || err == nil {
 			return err
 		}
 	}
-	c.Primary, err = w.svc.pick(ctx, inputs, unclocked)
+	c.Primary, err = w.svc.pick(ctx, inputs, clocks)
 	return err
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
-// inputs, has no clock and another input has one. unclocked holds the inputs that
-// Unclocked returns.
+// inputs, has no clock and another input has one. clocks holds the clocks that Clocks
+// returns for inputs.
 func checkClock(
 	primary channel.Key,
 	inputs []channel.Channel,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) error {
 	p, _ := lo.Find(
 		inputs,
 		func(ch channel.Channel) bool { return ch.Key() == primary },
 	)
-	if clocked(p, unclocked) {
+	if clocked(p, clocks) {
 		return nil
 	}
 	timed, ok := lo.Find(
 		inputs,
-		func(ch channel.Channel) bool { return clocked(ch, unclocked) },
+		func(ch channel.Channel) bool { return clocked(ch, clocks) },
 	)
 	if !ok {
 		return nil
@@ -486,11 +642,11 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	if err != nil {
 		return err
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	primary, err := w.svc.pick(ctx, inputs, unclocked)
+	primary, err := w.svc.pick(ctx, inputs, clocks)
 	if err != nil || primary == nil {
 		return err
 	}

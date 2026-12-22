@@ -157,8 +157,15 @@ type ProgramState struct {
 	// held holds the newest series of each channel that the newest series of its clock
 	// does not hold. ClearReads fills it again on each call.
 	held []heldSeries
-	// timed holds the time buffers that ClearReads trims after the others.
+	// timed holds the time buffers that ClearReads trims or drops after the others.
 	timed []timedBuffer
+	// named holds each channel and clock that a digest or a group names. Storage or a
+	// calculator picks every other clock, and a channel can leave such a clock for
+	// good.
+	named set.Set[uint32]
+	// inUse holds each clock out of named that times the newest series of a channel.
+	// ClearReads fills it again on each call.
+	inUse set.Set[uint32]
 	// names holds the name of each channel that a digest names.
 	names map[uint32]string
 	// dataTypes holds the data type of each channel that a digest names.
@@ -178,6 +185,8 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		unstamped: make(map[uint32]telem.Series),
 		positions: make(map[uint32][]position),
 		indexes:   make(set.Set[uint32]),
+		named:     make(set.Set[uint32]),
+		inUse:     make(set.Set[uint32]),
 		groups:    make([]group, len(groups)),
 		groupOf:   make(map[uint32]int),
 		byClock:   make(map[uint32]int, len(groups)),
@@ -186,6 +195,7 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	}
 	for _, d := range digests {
 		ps.names[d.Key], ps.dataTypes[d.Key] = d.Name, d.DataType
+		ps.named.Add(d.Key, d.Index)
 		if d.Index == d.Key && d.Key != 0 {
 			ps.indexes.Add(d.Key)
 		}
@@ -197,9 +207,26 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		}
 		if g.Clock != 0 {
 			ps.byClock[g.Clock] = i
+			ps.named.Add(g.Clock)
 		}
 	}
 	return ps
+}
+
+// SetClock sets the clock of the group of output to clock, so the next Flush sends the
+// time of the group under clock. It does nothing when output is in no group.
+func (ps *ProgramState) SetClock(output, clock uint32) {
+	g, ok := ps.groupOf[output]
+	if !ok || ps.groups[g].clock == clock {
+		return
+	}
+	if held, ok := ps.byClock[ps.groups[g].clock]; ok && held == g {
+		delete(ps.byClock, ps.groups[g].clock)
+	}
+	ps.groups[g].clock = clock
+	if clock != 0 {
+		ps.byClock[clock] = g
+	}
 }
 
 // Ingest adds external channel data to the read buffer.
@@ -345,6 +372,11 @@ func (ps *ProgramState) stampGroups(now telem.TimeStamp) (highest telem.TimeStam
 			last = ps.stampGroup(key, g, now)
 		}
 		highest = max(highest, last)
+	}
+	for _, g := range ps.activeGroups {
+		if ps.groups[g].writers == 0 {
+			highest = max(highest, ps.breakTies(g, noStamp, now))
+		}
 	}
 	for _, g := range ps.written {
 		ps.groups[g].writers = 0
@@ -569,7 +601,8 @@ type heldSeries struct {
 	bounds telem.AlignmentBounds
 }
 
-// timedBuffer is the buffer of a clock, which ClearReads trims after the others.
+// timedBuffer is the buffer of a clock, which ClearReads trims or drops after the
+// others.
 type timedBuffer struct {
 	clock uint32
 	b     *buffer
@@ -577,9 +610,10 @@ type timedBuffer struct {
 
 // ClearReads clears accumulated channel read buffers. It keeps the newest series of
 // each channel, and each time series that holds the newest series of a channel on its
-// clock.
+// clock. It drops a clock that the program does not name once it times no such series.
 func (ps *ProgramState) ClearReads() {
 	ps.held, ps.timed = ps.held[:0], ps.timed[:0]
+	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.
 	var (
@@ -593,7 +627,7 @@ func (ps *ProgramState) ClearReads() {
 		}
 		last := b.Series[n-1]
 		if last.Clock == key {
-			if n > 1 {
+			if n > 1 || !ps.named.Contains(key) {
 				ps.timed = append(ps.timed, timedBuffer{clock: key, b: b})
 			}
 			continue
@@ -601,6 +635,9 @@ func (ps *ProgramState) ClearReads() {
 		if last.Clock != 0 {
 			if last.Clock != lastClock {
 				lastClock, newest = last.Clock, telem.AlignmentBounds{}
+				if !ps.named.Contains(lastClock) {
+					ps.inUse.Add(lastClock)
+				}
 				if times := ps.reads[last.Clock]; times != nil &&
 					len(times.Series) > 0 {
 					newest = times.Series[len(times.Series)-1].AlignmentBounds()
@@ -615,6 +652,10 @@ func (ps *ProgramState) ClearReads() {
 		}
 	}
 	for _, t := range ps.timed {
+		if !ps.named.Contains(t.clock) && !ps.inUse.Contains(t.clock) {
+			delete(ps.reads, t.clock)
+			continue
+		}
 		if len(ps.held) == 0 {
 			keep(t.b, nil)
 			continue

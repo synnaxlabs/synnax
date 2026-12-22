@@ -141,7 +141,7 @@ var _ = Describe("Pointer log writer check", func() {
 	It("Should open after a failed segment sync, with only the synced samples", func(
 		ctx SpecContext,
 	) {
-		start(ctx, cesium.WithPointerLog())
+		start(ctx)
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -153,7 +153,7 @@ var _ = Describe("Pointer log writer check", func() {
 		failing.Store(false)
 		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
-		reopen(ctx, cesium.WithPointerLog())
+		reopen(ctx)
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
 	})
 
@@ -171,20 +171,19 @@ var _ = Describe("Pointer log writer check", func() {
 			))
 			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		},
-		Entry("old layout", []cesium.Option(nil)),
-		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),
+		Entry("pointer log", nil),
 	)
 
 	It("Should delete a clock with the key that it times, across a reopen", func(
 		ctx SpecContext,
 	) {
-		start(ctx, cesium.WithPointerLog())
+		start(ctx)
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete(keys)).To(Succeed())
-		reopen(ctx, cesium.WithPointerLog())
+		reopen(ctx)
 		for _, k := range MustSucceed(db.Keys()) {
 			if k.Deleted {
 				continue
@@ -213,7 +212,6 @@ var _ = Describe("Pointer log writer check", func() {
 				Types:    types(),
 			})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		},
-		Entry("old layout", []cesium.Option(nil)),
-		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),
+		Entry("pointer log", nil),
 	)
 })

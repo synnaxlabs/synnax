@@ -139,7 +139,8 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			fn, arg = "write_f64", stltest.F64(value.ValueAt[float64](i))
 		case telem.Uint8T, telem.Uint16T, telem.Uint32T,
 			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
-			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+			telem.VideoT:
 			Fail("unsupported data type " + string(value.DataType))
 		default:
 			Fail("unsupported data type " + string(value.DataType))
@@ -367,6 +368,54 @@ var _ = Describe("ProgramState", func() {
 			ser := MustBeOk(s.ReadValue(3))
 			Expect(ser.ValueAt[int32](0)).To(Equal(int32(99)))
 		})
+	})
+
+	Describe("ClearReads", func() {
+		It("Should drop a clock that the program does not name once every channel "+
+			"left it", func() {
+			s := channels.NewProgramState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T},
+				{Key: 2, DataType: telem.Float32T},
+			}, nil)
+			write := func(clock uint32, keys ...uint32) {
+				time := telem.NewSeriesSecondsTSV(1)
+				time.Clock = clock
+				fr := telem.UnaryFrame(clock, time)
+				for _, key := range keys {
+					data := telem.NewSeriesV[float32](1)
+					data.Clock = clock
+					fr = fr.Append(key, data)
+				}
+				s.Ingest(fr)
+				s.ClearReads()
+			}
+			write(8, 1, 2)
+			write(9, 1)
+			MustBeOk(s.ReadValue(8))
+			write(9, 2)
+			_, ok := s.ReadValue(8)
+			Expect(ok).To(BeFalse())
+			MustBeOk(s.ReadValue(9))
+		})
+
+		DescribeTable("Should keep a clock that the program names and no channel is on",
+			func(digest channels.Digest, groups ...channels.Group) {
+				s := channels.NewProgramState([]channels.Digest{digest}, groups)
+				time := telem.NewSeriesSecondsTSV(1)
+				time.Clock = 2
+				s.Ingest(telem.UnaryFrame[uint32](2, time))
+				s.ClearReads()
+				MustBeOk(s.ReadValue(2))
+			},
+			Entry("in a digest", channels.Digest{
+				Key: 1, DataType: telem.Float32T, Index: 2,
+			}),
+			Entry(
+				"in a group",
+				channels.Digest{Key: 1, DataType: telem.Float32T},
+				channels.Group{Channels: []uint32{1}, Clock: 2},
+			),
+		)
 	})
 
 	Describe("Writes from a function body", func() {
@@ -1451,6 +1500,33 @@ var _ = Describe("A function that writes the index", func() {
 		Expect(fr.Get(data).Series).To(BeEmpty())
 		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(later)))
 	})
+
+	It("Should stamp a later body write after the index that was written alone",
+		func() {
+			s := indexState(telem.Float64T)
+			writeIndex(s, later)
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(later + 1)),
+			)
+			Expect(highest).To(Equal(later + 1))
+		},
+	)
+
+	It("Should move a timestamp written alone to the index after the last one",
+		func() {
+			s := indexState(telem.Float64T)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeIndex(s, flushNow)
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(flushNow + 1)),
+			)
+		},
+	)
 
 	It("Should leave two channels on one index with different counts", func() {
 		s := newState([]channels.Digest{

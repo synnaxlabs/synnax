@@ -301,6 +301,20 @@ describe("Button", () => {
       expect(onClick).not.toHaveBeenCalled();
     });
 
+    it("should not call onClick after a hold when preventClick is true", () => {
+      const onClick = vi.fn();
+      const c = render(
+        <Button.Button onClickDelay={1000} onClick={onClick} preventClick>
+          Hello
+        </Button.Button>,
+      );
+      fireEvent.mouseDown(c.getByText("Hello"));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
     it("should ignore a secondary-button hold", () => {
       const onClick = vi.fn();
       const c = render(

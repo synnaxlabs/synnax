@@ -226,6 +226,22 @@ var _ = Describe("Source", func() {
 			Expect(data.Close()).To(Succeed())
 		})
 
+		It("Should let the next writer of the key claim after the last commit", func(
+			ctx SpecContext,
+		) {
+			next := open(state.WriterConfig{
+				Keys:       []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock:      5,
+				Start:      110,
+				Inheriting: true,
+			})
+			Expect(data.MoveClock(ctx, 9, 200)).To(Succeed())
+			Expect(data.Close()).To(Succeed())
+			Expect(next.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+			Expect(s.HolderClock(6, 0, 120)).To(BeZero())
+			Expect(s.HolderClock(6, 121, 121)).To(Equal(uint32(5)))
+		})
+
 		DescribeTable("Should refuse a move, and keep the pin of the old clock", func(
 			ctx SpecContext,
 			setup func() *state.Writer,

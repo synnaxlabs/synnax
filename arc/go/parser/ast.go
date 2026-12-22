@@ -11,11 +11,11 @@ package parser
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/unicode/norm"
 )
 
 // IsLiteral checks if an expression is a single literal value (optionally negated)
@@ -516,11 +516,13 @@ func FunctionName(fn IFunctionContext) string {
 // Name is the name that a flow identifier, a primary expression, an assignment, or an
 // authority entry holds.
 type Name struct {
-	// Head is the first segment.
+	// Head is the first segment, or the whole path of a quoted name, in NFC.
 	Head string
 	// Tail is every segment of a qualified name after the first, joined by dots, and
 	// empty otherwise.
 	Tail string
+	// Quoted is true for a path in single quotes, which always names a channel.
+	Quoted bool
 	// Callee is true for a name that a call follows. It names a function or a module
 	// member, never a channel.
 	Callee bool
@@ -555,61 +557,74 @@ func (n Name) Before() string {
 }
 
 // KeywordSegment reports whether n is a dotted name with a keyword segment, which only
-// a module member can be: no channel path with one can be read in Arc.
+// a module member can be: a channel path with one needs quotes.
 func (n Name) KeywordSegment() bool {
-	return n.Tail != "" && (n.Head == LiteralAUTHORITY || n.Tail == LiteralFOR)
+	return n.dotted() && (n.Head == LiteralAUTHORITY || n.Tail == LiteralFOR)
 }
 
-// UnreadableHint returns the hint for the dotted name of a channel with a segment that
-// cfg cannot lex as one identifier, such as a keyword, a name with a space, or a name
-// with a leading digit. The hint offers a rename of the folder or the channel that the
-// first such segment names. It returns false when cfg lexes each segment.
-func UnreadableHint(name string, cfg Config) (string, bool) {
-	segments := strings.Split(name, ".")
-	for i, segment := range segments {
-		if !readable(segment, cfg) {
-			return unreadableHint(segment, i < len(segments)-1), true
+// ChannelText returns the text that names the channel at path in Arc: path as it is
+// when Arc lexes each segment as one identifier and taken does not hold path, and path
+// in single quotes otherwise. taken holds the text that a symbol other than a channel
+// takes. The path must not be empty.
+func ChannelText(path string, taken func(string) bool) string {
+	for segment := range strings.SplitSeq(path, ".") {
+		if !readable(segment) {
+			return QuotePath(path)
 		}
 	}
-	return "", false
-}
-
-func unreadableHint(segment string, folder bool) string {
-	if folder {
-		return fmt.Sprintf(
-			"folder %q cannot be read in Arc yet. rename the folder",
-			segment,
-		)
+	if taken(path) {
+		return QuotePath(path)
 	}
-	return fmt.Sprintf(
-		"channel name %q cannot be read in Arc yet. rename the channel",
-		segment,
-	)
+	return path
 }
 
-// ChannelText returns the text that names the channel at path in Arc that cfg lexes,
-// and true. It returns false when cfg does not lex each segment of path as one
-// identifier, or when taken holds the text, as a symbol that is not a channel does.
-func ChannelText(path string, cfg Config, taken func(string) bool) (string, bool) {
-	if slices.ContainsFunc(
-		strings.Split(path, "."),
-		func(segment string) bool { return !readable(segment, cfg) },
-	) || taken(path) {
-		return "", false
-	}
-	return path, true
+// QuoteHint returns the hint to write the channel at path in single quotes.
+func QuoteHint(path string) string {
+	return "to name a channel, write " + QuotePath(path)
 }
 
-// readable reports whether cfg lexes segment as one identifier.
-func readable(segment string, cfg Config) bool {
-	lexer := NewLexer(segment, cfg)
+// readable reports whether Arc lexes segment as one identifier.
+func readable(segment string) bool {
+	lexer := NewLexer(segment, Config{})
 	lexer.RemoveErrorListeners()
 	t := lexer.NextToken()
 	return t.GetTokenType() == ArcLexerIDENTIFIER && t.GetText() == segment
 }
 
-// String returns the joined name: head and tail with a dot between. It returns "" for
-// the zero Name.
+var (
+	pathEscaper   = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`)
+	pathUnescaper = strings.NewReplacer(`\\`, `\`, `\'`, `'`, `\n`, "\n", `\r`, "\r")
+)
+
+// QuotePath returns the text that names the channel at path in single quotes. The path
+// must not be empty.
+func QuotePath(path string) string {
+	return "'" + pathEscaper.Replace(path) + "'"
+}
+
+// QuotedName returns the name that the text of a CHANNEL_PATH token holds.
+func QuotedName(text string) Name {
+	path := pathUnescaper.Replace(text[1 : len(text)-1])
+	return Name{Head: norm.NFC.String(path), Quoted: true}
+}
+
+// Bare reports whether n is one identifier, which can name any symbol.
+func (n Name) Bare() bool { return !n.Quoted && n.Tail == "" }
+
+// dotted reports whether n is identifiers with dots between them, which name a channel
+// or a member. It is false for a quoted name, even one whose path has folders.
+func (n Name) dotted() bool { return !n.Quoted && n.Tail != "" }
+
+// Text returns the Arc text that reads as n.
+func (n Name) Text() string {
+	if n.Quoted {
+		return QuotePath(n.Head)
+	}
+	return n.String()
+}
+
+// String returns the joined name: head and tail with a dot between, or the path of a
+// quoted name without its quotes. It returns "" for the zero Name.
 func (n Name) String() string {
 	if n.text != "" {
 		return n.text
@@ -632,17 +647,21 @@ func qualifiedName(qid IQualifiedIdentifierContext) Name {
 }
 
 // IdentifierName returns the name of a flow identifier. A bare identifier returns its
-// name as the head; a qualified one (m.f) returns the head and the tail.
+// name as the head; a qualified one (m.f) returns the head and the tail; a quoted one
+// ('a.b') returns its path as the head.
 func IdentifierName(id IIdentifierContext) Name {
 	if qid := id.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
+	}
+	if path := id.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
 	}
 	return Name{Head: id.IDENTIFIER().GetText()}
 }
 
 // PrimaryName returns the name of a primary expression. Bare (x) returns the name as
-// the head; qualified (math.avg) returns the head and the tail. It returns the zero
-// Name when the primary is not a name.
+// the head; qualified (math.avg) returns the head and the tail; quoted ('a.b') returns
+// the path as the head. It returns the zero Name when the primary is not a name.
 func PrimaryName(primary IPrimaryExpressionContext) Name {
 	if qid := primary.QualifiedIdentifier(); qid != nil {
 		n := qualifiedName(qid)
@@ -651,6 +670,11 @@ func PrimaryName(primary IPrimaryExpressionContext) Name {
 	}
 	if id := primary.IDENTIFIER(); id != nil {
 		return Name{Head: id.GetText(), Callee: isCallee(primary)}
+	}
+	if path := primary.CHANNEL_PATH(); path != nil {
+		n := QuotedName(path.GetText())
+		n.Callee = isCallee(primary)
+		return n
 	}
 	return Name{}
 }
@@ -670,6 +694,9 @@ func AssignmentName(a IAssignmentContext) Name {
 	if qid := a.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
 	}
+	if path := a.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
+	}
 	return Name{Head: a.IDENTIFIER().GetText()}
 }
 
@@ -678,6 +705,9 @@ func AssignmentName(a IAssignmentContext) Name {
 func AuthorityEntryName(e IAuthorityEntryContext) Name {
 	if qid := e.QualifiedIdentifier(); qid != nil {
 		return qualifiedName(qid)
+	}
+	if path := e.CHANNEL_PATH(); path != nil {
+		return QuotedName(path.GetText())
 	}
 	if id := e.IDENTIFIER(); id != nil {
 		return Name{Head: id.GetText()}

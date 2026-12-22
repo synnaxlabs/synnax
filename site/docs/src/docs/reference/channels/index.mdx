@@ -103,18 +103,18 @@ Choose a channel kind according to where the values come from and whether you ne
 store them. In Python and TypeScript, a calculation can start or stop writing an
 existing virtual channel.
 
-| Kind                               | Stores samples      | Index                   | Values come from   | Use it to                                                                                                           |
-| ---------------------------------- | ------------------- | ----------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| [Index](#index-channels)           | Yes, unless virtual | Is an index             | A task or a script | Hold the timestamps of data channels.                                                                               |
-| [Data](#data-channels)             | Yes                 | One index channel       | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
-| [Virtual](#virtual-channels)       | No                  | None                    | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
-| [Calculated](#calculated-channels) | No                  | A virtual index or none | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
+| Kind                               | Stores samples      | Index        | Values come from   | Use it to                                                                                                           |
+| ---------------------------------- | ------------------- | ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| [Index](#index-channels)           | Yes, unless virtual | Is an index  | A task or a script | Hold the timestamps of data channels.                                                                               |
+| [Data](#data-channels)             | Yes                 | One, or none | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
+| [Virtual](#virtual-channels)       | No                  | None         | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
+| [Calculated](#calculated-channels) | No                  | None         | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
 
 ### Index channels
 
 An index channel gives one or more channels their timestamps. Its data type is always
-`timestamp`, in nanoseconds since the Unix epoch in UTC. The index of a calculated
-channel can be virtual. A virtual index does not store its timestamps.
+`timestamp`, in nanoseconds since the Unix epoch in UTC. A virtual index does not store
+its timestamps.
 
 An index channel works like the index of a book. To find the samples of a data channel
 in a time range, Synnax finds the timestamps in the index channel. Then it gets the
@@ -135,8 +135,9 @@ not arrive at the same times as sensor samples.
 ### Data channels
 
 A data channel stores values, such as sensor readings, commands, or text. Each data
-channel has one [data type](/reference/channels/reference#data-types) and one index
-channel. You set both when you create the channel, and you cannot change them later.
+channel has one [data type](/reference/channels/reference#data-types). It can have one
+index channel, or keep its own timestamps. You set the data type and the index when you
+create the channel. You can change the data type later, but not the index.
 
 ### Virtual channels
 
@@ -150,18 +151,21 @@ Synnax can compute from stored inputs.
 A calculated channel is a virtual channel whose values a calculation computes from other
 channels with an [Arc](/reference/control/arc) expression. Synnax does not store the
 values. It computes them when you stream or read the channel, for live data and for past
-time ranges. For a new output, Synnax creates or reuses a virtual timestamp index named
-`<name>_time` in the same group. An existing virtual output can have no index. See
+time ranges. It has no index: its samples have the timestamps of its
+[primary input](/reference/channels/calculated#primary-input). See
 [calculated channels](/reference/channels/calculated).
 
 <Divider.Divider x />
 
 ## Names
 
-A channel name contains only letters, digits, and underscores, and it cannot start with
-a digit. Each name is unique in its [group](#groups-and-paths), and names are
-case-sensitive. Arc automations and calculated channels use names to refer to channels,
-so a name must also be a valid Arc identifier.
+A channel name can hold any visible text except a `.`, which separates the groups of a
+path. Each name is unique in its [group](#groups-and-paths), and names are
+case-sensitive. Arc automations and calculated channels use names to refer to channels.
+In them, a name that is not an Arc
+[identifier](/reference/control/arc/reference/syntax#identifiers), such as one with a
+dash, a space, or a leading digit, or a keyword such as `next`, goes in single quotes:
+`'PT-01'`. See [name rules](/reference/channels/reference#name-rules).
 
 These rules give names that are easy to find:
 
@@ -201,9 +205,9 @@ the old path to use the new path. A script that uses the old path no longer find
 channel. Update it to the new path.
 
 A group name can hold spaces, but it needs at least one visible character, and no `.` or
-invisible character, such as a tab or a zero-width space. Arc reads a path only when
-each group name in it is also a valid Arc identifier, so use the channel name rules for
-groups too.
+invisible character, such as a tab or a zero-width space. In Arc, put a path in single
+quotes when a name in it holds a space, a `-`, or another character that an Arc
+identifier cannot hold: `'Stand A.pt_01'`.
 
 <Divider.Divider x />
 
@@ -237,9 +241,9 @@ click its icon or press **C**.
   plot for a channel it can plot and a new log for other channels.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
-- Right-click a channel to rename it or delete it. To move channels into a group, drag
-  them onto the group, or right-click them and select **Group selection** to make a new
-  group for them. A move changes the [path](#groups-and-paths) of the channel.
+- Right-click a channel to edit, rename, or delete it. To move channels into a group,
+  drag them onto the group, or right-click them and select **Group selection** to make a
+  new group for them. A move changes the [path](#groups-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -257,9 +261,11 @@ The toolbar has buttons to [create a channel](/reference/channels/create) and to
 
 ### Can I change the data type of a channel?
 
-For a stored channel, create a new channel with the data type you need. The old channel
-keeps its data. For a calculated channel, Synnax sets the type from the expression and
-operations. An edit can change that type.
+Yes, for a data channel or a virtual channel. In the Console, right-click the channel
+and select **Edit channel**. Samples that are already stored keep their data type, and a
+running task writes the new type after its next deploy. The data type of an index
+channel never changes. For a calculated channel, Synnax sets the type from the
+expression and operations. An edit of the calculation can change that type.
 
 ### What happens when I rename a channel?
 

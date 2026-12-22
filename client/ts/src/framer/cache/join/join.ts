@@ -12,7 +12,6 @@ import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
 
 /**
@@ -94,9 +93,8 @@ export interface Held {
  * by clock. A member holds its streamed series while it catches up with a read. Then
  * each streamed sample goes into the raw block of its stamp with its Core alignment,
  * and its stamp goes into the block of its clock. Dropped frames and changes to the
- * history of the blocks a member takes from its join reach the join as invalidations,
- * which send the member back to wait. Every method that can do so returns the clocks of
- * the joins that wait.
+ * history of an open block reach the join as invalidations, which send a member back to
+ * wait. Every method that can do so returns the clocks of the joins that wait.
  */
 export class Joins {
   private readonly joins = new Map<number, Join>();
@@ -107,10 +105,7 @@ export class Joins {
   private readonly waits = new Set<number>();
   private lastWait = 0;
 
-  constructor(
-    private readonly store: cacheStore.Store,
-    private readonly now: () => TimeStamp = () => TimeStamp.now(),
-  ) {}
+  constructor(private readonly store: cacheStore.Store) {}
 
   /**
    * Adds the channel to the join of its clock, which must be the clock of a series of
@@ -278,10 +273,10 @@ export class Joins {
 
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
-   * when the channel is null. A joined channel waits for a new catch-up read when the
-   * span touches its open block, or a block from the commit point on. A channel that
-   * waits when the stream missed its samples begins its wait again, since its read in
-   * flight began before the span dropped.
+   * when the channel is null. A channel waits for a new catch-up read when the span
+   * touches a block that only its join fills: its open block, or one from the block of
+   * the commit point on. A channel that waits when the stream missed its samples begins
+   * its wait again, since its read in flight began before the span dropped.
    * @returns the clocks of the joins that wait.
    */
   invalidate(
@@ -292,11 +287,15 @@ export class Joins {
     if (ch == null) this.members.forEach((m) => this.waitMember(m));
     else {
       const m = this.members.get(ch);
-      const open = this.store.open(ch);
+      const { start } = grid.tileRange({
+        level: cacheBlock.RAW_LEVEL,
+        tile: cacheBlock.rawTile(this.store.commitPoint),
+      });
       if (
         m != null &&
         ((missed && !m.joined) ||
-          (open?.joined === true && this.joinedRange(open).overlapsWith(tr)))
+          tr.end.after(start) ||
+          this.store.open(ch)?.range.overlapsWith(tr) === true)
       )
         this.waitMember(m);
     }
@@ -351,18 +350,6 @@ export class Joins {
     const waits = new Set(this.waits);
     this.waits.clear();
     return waits;
-  }
-
-  // Returns the span of the blocks a joined channel takes from its join: its open
-  // block, and the blocks from the commit point on, which views leave to the join.
-  private joinedRange(open: cacheBlock.Raw): TimeRange {
-    const committed = cacheBlock.rawTile(this.now().sub(cacheReader.COMMIT_MARGIN));
-    if (committed >= open.tile) return open.range;
-    const start = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: committed,
-    }).start;
-    return new TimeRange(start, open.range.end);
   }
 
   // Sends the member back to wait for a catch-up read.

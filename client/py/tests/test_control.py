@@ -445,7 +445,7 @@ class TestController:
             return await next(ctx)
 
         subject._transport.use_async(delete_before_open)
-        with pytest.raises(freighter.StreamClosed):
+        with pytest.raises(sy.NotFoundError):
             subject.control.acquire(name="Open Fails", read=[ch.key], write=None)
 
     @pytest.mark.parametrize(
@@ -806,23 +806,22 @@ class TestControllerChannelResolution:
                 ctrl.set_authority(cmd.name, authority=200)
             assert counter.count == 0
 
-    def test_access_by_numeric_string_key(
-        self, counted_client: tuple[sy.Synnax, RetrieveCounter]
-    ) -> None:
-        """Should look up a numeric string in the Core once, which reads it as a key"""
-        client, counter = counted_client
+    def test_access_by_digits(self, client: sy.Synnax) -> None:
+        """Should read a string of digits as a name, and an int as a key."""
         cmd = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
-        key = str(cmd.key)
+        text = str(cmd.key)
         with client.control.acquire(
             name="resolution", read=[cmd.key], write=[cmd.key]
         ) as ctrl:
-            counter.count = 0
-            ctrl.set_authority({key: 200})
-            ctrl.set({key: 7.0})
-            assert_echoed(ctrl, key, 7.0)
-            assert counter.count == 1
+            with pytest.raises(sy.NotFoundError, match=text):
+                ctrl.set_authority({text: 200})
+            with pytest.raises(sy.NotFoundError, match=text):
+                ctrl.set({text: 7.0})
+            ctrl.set_authority({cmd.key: 200})
+            ctrl.set({cmd.key: 7.0})
+            assert_echoed(ctrl, cmd.key, 7.0)
 
     def test_unacquired_channel_by_name(self, client: sy.Synnax) -> None:
         """Should retrieve a channel that was not acquired from the Core"""

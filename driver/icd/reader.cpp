@@ -168,17 +168,24 @@ x::errors::Error check_time(
     return x::errors::NIL;
 }
 
-/// @brief Selection is the multiplexor and its values that select a binary field, or
-/// nothing when every frame of its message holds a sample for the field.
-using Selection = std::optional<
-    std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>>;
-
-Selection selection(const synnax::icd::BinaryField &f) {
+/// @brief returns the multiplexor values that select f, or nothing when every frame of
+/// its message holds a sample for it.
+std::optional<Selection> selection(const synnax::icd::BinaryField &f) {
     const auto &b = synnax::icd::base(f);
     if (!b.multiplexor.has_value() || has_read_default(f)) return std::nullopt;
     auto values = b.multiplex_values;
     std::ranges::sort(values);
     return std::pair{*b.multiplexor, std::move(values)};
+}
+
+/// @brief returns the multiplexor values that select the field of payload with key, or
+/// nothing when each payload holds the field.
+std::optional<Selection>
+selection_in(const synnax::icd::Payload &payload, const synnax::icd::FieldKey &key) {
+    const auto *p = std::get_if<synnax::icd::BinaryPayload>(&payload);
+    if (p == nullptr) return std::nullopt;
+    const auto *f = find_field(*p, key);
+    return f == nullptr ? std::nullopt : selection(*f);
 }
 
 /// @brief rejects two bound fields on one index channel that different multiplexor
@@ -190,7 +197,10 @@ x::errors::Error check_selections(
     const std::vector<std::optional<std::size_t>> &groups,
     const std::vector<synnax::channel::Key> &indexes
 ) {
-    std::map<std::size_t, std::pair<const synnax::icd::BinaryField *, Selection>> first;
+    std::map<
+        std::size_t,
+        std::pair<const synnax::icd::BinaryField *, std::optional<Selection>>>
+        first;
     for (std::size_t k = 0; k < rm.bindings.size(); k++) {
         const auto group = groups[k];
         if (!group.has_value()) continue;
@@ -271,10 +281,15 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
 ) {
     std::vector<codec::Binding> bindings;
     bindings.reserve(rm.bindings.size() + 1);
-    const auto group_of = [&m](const synnax::channel::Key index) -> Group & {
-        const auto g = std::ranges::find(m.groups, index, &Group::index);
+    const auto group_of = [&m](
+                              const synnax::channel::Key index,
+                              const std::optional<Selection> &sel = std::nullopt
+                          ) -> Group & {
+        const auto g = std::ranges::find_if(m.groups, [&](const Group &v) {
+            return v.index == index && v.selection == sel;
+        });
         if (g != m.groups.end()) return *g;
-        return m.groups.emplace_back(Group{.index = index});
+        return m.groups.emplace_back(Group{.index = index, .selection = sel});
     };
     const auto label = [&](const synnax::icd::FieldKey &key) {
         return std::visit(
@@ -301,7 +316,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         m.fields.push_back(label(b.field));
         if (rm.time == b.field) {
             time = i;
-            time_writes_index = ch.is_index;
+            time_writes_index = time_writes_index || ch.is_index;
         }
         if (ch.is_index) {
             // A second binding to the index channel fails its claim in create.
@@ -318,14 +333,19 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
             m.members.emplace_back();
             continue;
         }
-        auto &g = group_of(ch.index);
+        // A payload holds only the fields that its multiplexors select, so channels
+        // with no index channel share a time only when the same values select them.
+        auto &g = group_of(
+            ch.index,
+            ch.index == 0 ? selection_in(msg.payload, b.field) : std::nullopt
+        );
         g.channels.push_back(ch.key);
         m.members.emplace_back(&g - m.groups.data());
     }
-    const bool untimed = std::ranges::any_of(m.groups, [](const Group &g) {
-        return !g.field.has_value();
-    });
-    if (!rm.time.has_value() || time_writes_index || !untimed)
+    const auto takes_time = [&](const Group &g) {
+        return !g.field.has_value() && (g.index == 0 || !time_writes_index);
+    };
+    if (!rm.time.has_value() || !std::ranges::any_of(m.groups, takes_time))
         return {std::move(bindings), x::errors::NIL};
     if (!time.has_value()) {
         time = bindings.size();
@@ -340,7 +360,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         msg.payload
     );
     for (auto &g: m.groups)
-        if (!g.field.has_value()) {
+        if (takes_time(g)) {
             g.field = time;
             g.name = name;
         }

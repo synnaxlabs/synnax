@@ -178,6 +178,8 @@ func (u Auth) Validate() error {
 
 // Read binds a stream of a camera to a channel.
 type Read struct {
+	// Key uniquely identifies the binding within the camera.
+	Key string `json:"key" msgpack:"key"`
 	// Path is the path of one stream of the camera, with its query, such as
 	// /Streaming/Channels/101.
 	Path string `json:"path" msgpack:"path"`
@@ -189,6 +191,7 @@ type Read struct {
 // schema constraints.
 func (r Read) Validate() error {
 	v := validate.New()
+	v.NotEmptyString("key", r.Key)
 	v.NotEmptyString("path", r.Path)
 	if r.Path != "" {
 		v.Ternary("path", !validatePattern1.MatchString(string(r.Path)), "Path must start with / and hold only ASCII characters, with no space, double quote, or #")

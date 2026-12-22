@@ -37,7 +37,6 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	})
@@ -94,7 +93,6 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 		image := openDBOnFS(
 			ctx,
 			img,
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 		stop := GoRun(ctx, image.Run)

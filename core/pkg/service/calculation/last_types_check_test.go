@@ -11,6 +11,7 @@ package calculation_test
 
 import (
 	"math"
+	"math/rand/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,17 +29,15 @@ import (
 
 // Each case writes parts one after the other, one sample per second from 1 s, and gives
 // the channel the data type of each part before it writes the part. It then gives the
-// channel the data type of want, the samples that LastSamples returns before end.
-var _ = Describe("Check: the last samples of a channel of several data types", func() {
+// channel the data type of want, the sample that LastSample returns before end, or no
+// sample.
+var _ = Describe("Check: the last sample of a channel of several data types", func() {
 	var (
 		node     disttestutil.Node
 		channels *channel.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = disttestutil.NewNode(ctx)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
+		node, channels = openNode(ctx)
 	})
 
 	create := func(ctx SpecContext, ch *channel.Channel) {
@@ -67,12 +65,12 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 		return out
 	}
 
-	DescribeTable("Should give each sample in the type of the channel at its own stamp",
+	DescribeTable("Should give the sample in the type of the channel at its own stamp",
 		func(
 			ctx SpecContext,
 			end telem.TimeStamp,
 			parts []telem.Series,
-			first int,
+			at int,
 			want telem.Series,
 		) {
 			index := channel.Channel{DataType: telem.TimestampT, IsIndex: true}
@@ -103,7 +101,8 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 				next += int(part.Len())
 			}
 			retype(ctx, &data, want.DataType)
-			d, t := MustSucceed2(calculation.LastSamples(ctx, node.Framer, data, end))
+			d, t := MustSucceed2(calculation.LastSample(ctx, node.Framer, data, end))
+			Expect(want.Len()).To(BeNumerically("<=", 1))
 			Expect(d.Len()).To(Equal(want.Len()))
 			Expect(t.Len()).To(Equal(want.Len()))
 			if want.Len() == 0 {
@@ -112,20 +111,18 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 			Expect(d.DataType).To(Equal(want.DataType))
 			Expect(d.Data).To(Equal(want.Data))
 			Expect(t.Unmarshal[telem.TimeStamp]()).
-				To(Equal(seconds(first, int(want.Len()))))
+				To(Equal(seconds(at, 1)))
 		},
 		Entry(
-			"17 samples over three number types",
+			"three number types",
 			telem.TimeStampMax,
 			[]telem.Series{
 				telem.NewSeriesV[int8](1, 2, 3, 4, 5, 6, 7, 8),
 				telem.NewSeriesV[float32](9, 10, 11, 12, 13, 14, 15),
 				telem.NewSeriesV[float64](16, 17, 18, 19, 20),
 			},
-			4,
-			telem.NewSeriesV[float64](
-				4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-			),
+			20,
+			telem.NewSeriesV[float64](20),
 		),
 		Entry(
 			"three types and none in the type of the channel",
@@ -135,8 +132,8 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 				telem.NewSeriesV[float32](3, 4),
 				telem.NewSeriesV[uint16](5, 6),
 			},
-			1,
-			telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+			6,
+			telem.NewSeriesV[int64](6),
 		),
 		Entry(
 			"numbers on both sides of text",
@@ -146,55 +143,83 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 				telem.NewSeriesV("3", "4"),
 				telem.NewSeriesV[float64](5, 6),
 			},
-			5,
-			telem.NewSeriesV[float64](5, 6),
+			6,
+			telem.NewSeriesV[float64](6),
+		),
+		Entry(
+			"one sample of the channel type after text",
+			telem.TimeStampMax,
+			[]telem.Series{
+				telem.NewSeriesV("1", "2"),
+				telem.NewSeriesV[float64](3),
+			},
+			3,
+			telem.NewSeriesV[float64](3),
 		),
 		Entry(
 			"digits as text, with nothing after them",
 			telem.TimeStampMax,
-			[]telem.Series{telem.NewSeriesV("1", "2")},
+			[]telem.Series{
+				telem.NewSeriesV("1", "2"),
+			},
 			0,
 			telem.Series{DataType: telem.Float64T},
 		),
 		Entry(
-			"numbers for a channel of text",
+			"an empty text after numbers and long text",
 			telem.TimeStampMax,
 			[]telem.Series{
 				telem.NewSeriesV[int64](1, 2),
 				telem.NewSeriesV("c", "long text", ""),
 			},
-			3,
-			telem.NewSeriesV("c", "long text", ""),
+			5,
+			telem.NewSeriesV(""),
 		),
 		Entry(
-			"a value out of bounds between values that fit",
+			"a long text after a short one",
+			telem.TimeStampMax,
+			[]telem.Series{
+				telem.NewSeriesV("", "c", "long text"),
+			},
+			3,
+			telem.NewSeriesV("long text"),
+		),
+		Entry(
+			"a value out of bounds before one that fits",
 			telem.TimeStampMax,
 			[]telem.Series{
 				telem.NewSeriesV[int16](1, 2),
 				telem.NewSeriesV[int64](3, 300, 5),
-				telem.NewSeriesV[uint8](6, 7),
 			},
-			6,
-			telem.NewSeriesV[uint8](6, 7),
+			5,
+			telem.NewSeriesV[uint8](5),
 		),
 		Entry(
-			"a value out of bounds before the last 17",
+			"a value out of bounds, with nothing after it",
 			telem.TimeStampMax,
 			[]telem.Series{
-				telem.NewSeriesV[int64](300, 2, 3, 4, 5, 6, 7, 8, 9, 10),
-				telem.NewSeriesV[uint8](11, 12, 13, 14, 15, 16, 17, 18),
+				telem.NewSeriesV[int64](5, 300),
 			},
-			2,
-			telem.NewSeriesV[uint8](
-				2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
-			),
+			0,
+			telem.Series{DataType: telem.Uint8T},
 		),
 		Entry(
 			"a NaN for an integer, with nothing after it",
 			telem.TimeStampMax,
-			[]telem.Series{telem.NewSeriesV(1, math.NaN())},
+			[]telem.Series{
+				telem.NewSeriesV(1, math.NaN()),
+			},
 			0,
 			telem.Series{DataType: telem.Int32T},
+		),
+		Entry(
+			"a float for a float of another size",
+			telem.TimeStampMax,
+			[]telem.Series{
+				telem.NewSeriesV[float64](1, 2.5),
+			},
+			2,
+			telem.NewSeriesV[float32](2.5),
 		),
 		Entry(
 			"an end inside the samples of the older type",
@@ -203,8 +228,17 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 				telem.NewSeriesV[float32](1, 2, 3, 4, 5),
 				telem.NewSeriesV[float64](6, 7),
 			},
-			1,
-			telem.NewSeriesV[float64](1, 2, 3),
+			3,
+			telem.NewSeriesV[float64](3),
+		),
+		Entry(
+			"an end before the first sample",
+			telem.SecondTS,
+			[]telem.Series{
+				telem.NewSeriesV[float64](1, 2),
+			},
+			0,
+			telem.Series{DataType: telem.Float64T},
 		),
 		Entry(
 			"a change to another type and back",
@@ -213,8 +247,66 @@ var _ = Describe("Check: the last samples of a channel of several data types", f
 				telem.NewSeriesV[float64](1.5, 2.5),
 				telem.NewSeriesV[int32](3, 4),
 			},
-			1,
-			telem.NewSeriesV(1.5, 2.5, 3, 4),
+			4,
+			telem.NewSeriesV[float64](4),
 		),
 	)
+
+	// Input samples of types that all hold each value, in parts of random sizes. The
+	// oracle is the stored list, and SamplesFrom can return more than it needs.
+	It("Should load each sample that a live join needs from a random stamp on, over "+
+		"changes of the data type", func(ctx SpecContext) {
+		index := channel.Channel{DataType: telem.TimestampT, IsIndex: true}
+		create(ctx, &index)
+		data := channel.Channel{DataType: telem.Int16T, LocalIndex: index.LocalKey}
+		create(ctx, &data)
+		var (
+			random = rand.New(rand.NewPCG(8205, 1))
+			keys   = channel.Keys{index.Key(), data.Key()}
+			next   int
+		)
+		for part := range 12 {
+			n := 1 + random.IntN(700)
+			values := make([]float64, n)
+			for i := range values {
+				values[i] = float64((next + i) % 30_000)
+			}
+			dt := []telem.DataType{
+				telem.Int16T, telem.Float32T, telem.Int64T, telem.Float64T,
+			}[part%4]
+			retype(ctx, &data, dt)
+			stamps := seconds(next, n)
+			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          stamps[0],
+				Sync:           new(true),
+				ControlSubject: control.Subject{Name: "last_types_check"},
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				MustSucceed(telem.Convert(telem.NewSeries(values), dt)),
+			}))).To(BeTrue())
+			MustSucceed2(w.Commit())
+			Expect(w.Close()).To(Succeed())
+			next += n
+		}
+		for range 200 {
+			at := random.IntN(next)
+			d, t := MustSucceed2(calculation.SamplesFrom(
+				ctx,
+				node.Framer,
+				data,
+				telem.TimeStamp(at)*telem.SecondTS+500*telem.MillisecondTS,
+			))
+			Expect(d.DataType).To(Equal(telem.Float64T))
+			Expect(d.Len()).To(Equal(t.Len()))
+			first := next - int(d.Len())
+			Expect(first).To(BeNumerically("<=", at))
+			Expect(t.Unmarshal[telem.TimeStamp]()).
+				To(Equal(seconds(first, next-first)), "from %d s", at)
+			for i, v := range d.Unmarshal[float64]() {
+				Expect(v).To(BeEquivalentTo((first+i)%30_000), "from %d s", at)
+			}
+		}
+	})
 })

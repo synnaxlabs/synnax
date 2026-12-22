@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -81,10 +82,11 @@ struct Read {
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
-    /// @brief the time of each series of data that came from the bus with clock zero
-    /// and a time group, in the order of data: the time that its writer gave the
-    /// group in the same frame. Nullopt for every other series.
-    std::vector<std::optional<x::telem::Series>> group_times;
+    /// @brief the time that the frame of each series of data held beside its channels,
+    /// in the order of data: the time that the writer gave the time group of a series
+    /// with clock zero, or a time of the clock of the series that holds its alignments.
+    /// Nullopt for every other series.
+    std::vector<std::optional<x::telem::Series>> frame_times;
     /// @brief the writer of each series of data that has a group time, in the order
     /// of data. Zero for every other series.
     std::vector<std::uint64_t> writers;
@@ -94,10 +96,10 @@ class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the writer of data gave its time group in the same
-        /// frame, or null when data has a clock or no group.
+        /// @brief the time that the frame of data held for it beside its channels, or
+        /// null for none. See Read::frame_times.
         Series time;
-        /// @brief the writer of data when time is not null, else zero.
+        /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
     };
 
@@ -141,6 +143,13 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
+    /// @brief holds each channel and clock that a digest or a group names. Storage or
+    /// a calculator picks every other clock, and a channel can leave such a clock for
+    /// good.
+    std::unordered_set<types::ChannelKey> named;
+    /// @brief holds each clock out of named that times the newest series of a channel.
+    /// clear_reads fills it again on each call.
+    std::unordered_set<types::ChannelKey> in_use;
     /// @brief holds this cycle's samples, except the writes that unstamped holds.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to the outputs of a group, and every write to the clock
@@ -169,7 +178,8 @@ class State {
     [[nodiscard]] bool times_kept(types::ChannelKey key, const Series &time) const;
 
     /// @brief drops each buffered series but the newest of its channel and those that
-    /// time the newest series of another channel.
+    /// time the newest series of another channel. It drops a clock that the program
+    /// does not name once it times no such series.
     void clear_reads();
 
     /// @brief the number of a group that no key is in.

@@ -506,6 +506,117 @@ var _ = Describe("Service", Ordered, func() {
 			return keys
 		}
 
+		Describe("The plan of a taken name", func() {
+			planUngroup := func(
+				ctx SpecContext,
+				allowed func(resource.ID) (bool, error),
+				folders ...group.Group,
+			) (impact.Plan, error) {
+				keys := make([]group.Key, len(folders))
+				for i, f := range folders {
+					keys[i] = f.Key
+				}
+				return svc.PlanUngroup(ctx, db, keys, nil, allowed)
+			}
+
+			It("Should refuse a child folder whose name the parent holds", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				name := UniqueChannelName()
+				createNamedFolder(ctx, name, f)
+				create(ctx, name, p)
+				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
+					"name: a channel named " + name +
+						" already exists in the same group",
+				))
+			})
+
+			It("Should refuse a channel whose name the parent holds", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				create(ctx, held.Name, f)
+				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
+					"name: a channel named " + held.Name +
+						" already exists in the same group",
+				))
+			})
+
+			It("Should refuse a channel and a folder of one name from two folders",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f, g := createFolder(ctx, &p), createFolder(ctx, &p)
+					name := UniqueChannelName()
+					create(ctx, name, f)
+					createNamedFolder(ctx, name, g)
+					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
+						"name: a group named " + name +
+							" already exists in the same group",
+					))
+				},
+			)
+
+			It("Should plan a member named like a folder that the ungroup deletes",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f := createFolder(ctx, &p)
+					create(ctx, f.Name, f)
+					MustSucceed(planUngroup(ctx, nil, f))
+				},
+			)
+
+			It("Should plan an ungrouped folder inside another with a taken name",
+				func(ctx SpecContext) {
+					p := createFolder(ctx, nil)
+					f := createFolder(ctx, &p)
+					name := UniqueChannelName()
+					create(ctx, name, p)
+					inner := createNamedFolder(ctx, name, f)
+					MustSucceed(planUngroup(ctx, nil, f, inner))
+				},
+			)
+
+			It("Should refuse the apply of a name that is taken after the plan", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				ch := create(ctx, UniqueChannelName(), f)
+				plan := MustSucceed(planUngroup(ctx, nil, f))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).
+						Rename(ctx, held.Key(), ch.Name, false)
+				})).To(Succeed())
+				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
+					"0.name: a channel named " + ch.Name +
+						" already exists in the same group",
+				))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
+			})
+
+			It("Should plan a name whose holder is hidden, and refuse the apply", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				f := createFolder(ctx, &p)
+				held := create(ctx, UniqueChannelName(), p)
+				ch := create(ctx, held.Name, f)
+				plan := MustSucceed(planUngroup(ctx, func(
+					id resource.ID,
+				) (bool, error) {
+					return id != channel.ResourceID(held.Key()), nil
+				}, f))
+				Expect(ungroup(ctx, plan.Token, f.Key)).Error().
+					To(MatchError(validate.ErrValidation))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
+			})
+		})
+
 		Describe("PlanUngroup", func() {
 			It("Should list each tombstone that drops, with its current path", func(
 				ctx SpecContext,
@@ -783,7 +894,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"named '"+name+"' already exists in the same group",
+						"named "+name+" already exists in the same group",
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))

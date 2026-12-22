@@ -65,7 +65,7 @@ The task reads a field into a channel only when the record binds the field to on
 3. Select the fields to record. You can select fields from more than one topic. Then
    click **Add** _N_ **fields**. Each group becomes a message in the ICD of the task,
    with a record for each key that has no record yet. A timestamp that the dialog finds
-   becomes the index of the message.
+   becomes the time field of the message.
 4. Click <Icon.Play /> (**Deploy and start**).
 
 The first message creates an ICD named after the cluster. For a topic with no records
@@ -214,15 +214,20 @@ The **Source** of a message sets the timestamps of its samples:
 - **Kafka timestamp** -> the timestamp of the Kafka record, in milliseconds. The
   default.
 - **Payload value** -> a timestamp **Field** of the message: ISO 8601, or Unix time in
-  seconds, milliseconds, microseconds, or nanoseconds. The value goes to the index
-  channel that the field binds.
+  seconds, milliseconds, microseconds, or nanoseconds.
+
+Each index channel takes the time of the first of these: a field of the message that
+writes the index channel, the time field when it writes no index channel, or the Kafka
+timestamp. A stored channel with no index channel takes the time field, or the Kafka
+timestamp when the message has none.
 
 Timestamps in an index channel must increase. A topic with more than one partition can
 deliver records out of time order. When a timestamp is not after the last one that the
 task wrote to the index channel, the task skips the fields of the record on that index
 channel and shows a [skip warning](#skipped-of-records). Kafka timestamps only count
 milliseconds, so a record with a Kafka timestamp in the same millisecond as the last
-written timestamp goes 1 ns after it.
+written timestamp goes 1 ns after it. Stored channels with no index channel follow the
+same rules.
 
 In code, put the key of the timestamp field in `time` on the read message.
 
@@ -304,9 +309,9 @@ their own:
 | `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                                                                                                |
 | `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any channel on the index channel of the field, and counts as [skipped](#skipped-of-records). |
 
-The bound channels of a message can be on more than one index channel. The timestamp
-field stamps only its own index channel, and the other index channels take the Kafka
-timestamp. One index channel belongs to one message of the task.
+The bound channels of a message can be on more than one index channel. See
+[timestamps](#timestamps) for the time that each channel takes. One index channel
+belongs to one message of the task.
 
 <Divider.Divider x />
 
@@ -330,9 +335,10 @@ the last one, with its partition and offset:
 - **Record stamped ... is not after the last written** -> the value of a timestamp field
   is older than the last one in the index channel.
 
-A field that the task cannot read drops only the fields on its index channel, and the
-other fields of the record still write. The warning clears 5 seconds after the last
-skip.
+A field that the task cannot read drops the fields on its index channel. With no index
+channel, it drops the other stored fields of its message that have none either. Fields
+that different multiplexor values select drop separately. The other fields of the record
+still write. The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -37,6 +37,19 @@ def _new_camera(rack: sy.Rack) -> sy.rtsp.camera.Camera:
     )
 
 
+def _new_video(client: sy.Synnax) -> sy.channel.Key:
+    return client.channels.create(
+        name=f"video_{uuid4().hex}", data_type="video", virtual=True
+    ).key
+
+
+def _reads(
+    client: sy.Synnax, camera: sy.rtsp.camera.Camera
+) -> list[tuple[str, sy.channel.Key]]:
+    stored = client.rtsp.cameras.retrieve(camera.key)
+    return [(r.path, r.channel) for r in stored.reads]
+
+
 @pytest.mark.rtsp
 class TestCameraClient:
     """Tests for the RTSP camera client."""
@@ -117,8 +130,8 @@ class TestCameraClient:
     ) -> None:
         """Should refuse two reads of one path."""
         reads: list[JsonValue] = [
-            {"path": "/live", "channel": 1},
-            {"path": "/live", "channel": 2},
+            {"key": "a", "path": "/live", "channel": 1},
+            {"key": "b", "path": "/live", "channel": 2},
         ]
         with pytest.raises(sy.ValidationError, match="duplicates the read of /live"):
             client.rtsp.cameras.dispatch(
@@ -177,3 +190,100 @@ class TestCamera:
         """Should name the camera by its key under the rtsp_camera type."""
         assert sy.rtsp.camera.resource_id(self.KEY).type == "rtsp_camera"
         assert sy.rtsp.camera.resource_id(self.KEY).key == str(self.KEY)
+
+
+@pytest.mark.rtsp
+class TestReadTask:
+    """Tests for the RTSP read task."""
+
+    def test_create_and_retrieve(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should store a read task and retrieve it with its config."""
+        task = sy.rtsp.ReadTask(
+            name=f"Video {uuid4()}",
+            device=rtsp_camera.key,
+            path="/cam/realmonitor?channel=1&subtype=0",
+        )
+        client.tasks.configure(task)
+        got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
+        assert got.config.device == rtsp_camera.key
+        assert got.config.path == "/cam/realmonitor?channel=1&subtype=0"
+        assert got.config.auto_start is False
+
+    def test_configure_binds_the_channel(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should bind the channel to the path once, however often it is configured."""
+        channel = _new_video(client)
+        for _ in range(2):
+            client.tasks.configure(
+                sy.rtsp.ReadTask(
+                    name=f"Video {uuid4()}",
+                    device=rtsp_camera.key,
+                    path="/live",
+                    channel=channel,
+                )
+            )
+        assert _reads(client, rtsp_camera) == [("/live", channel)]
+
+    def test_configure_replaces_the_bindings_of_its_path_and_channel(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should replace the binding of the same path and of the same channel, and keep
+        the others."""
+        old, moved, kept = (_new_video(client) for _ in range(3))
+        reads: list[JsonValue] = [
+            {"key": "a", "path": "/live", "channel": old},
+            {"key": "b", "path": "/other", "channel": moved},
+            {"key": "c", "path": "/kept", "channel": kept},
+        ]
+        client.rtsp.cameras.dispatch(
+            rtsp_camera.key,
+            sy.rtsp.camera.set(sy.rtsp.camera.SetPayload(path=["reads"], value=reads)),
+        )
+        client.tasks.configure(
+            sy.rtsp.ReadTask(
+                name=f"Video {uuid4()}",
+                device=rtsp_camera.key,
+                path="/live",
+                channel=moved,
+            )
+        )
+        assert sorted(_reads(client, rtsp_camera)) == [
+            ("/kept", kept),
+            ("/live", moved),
+        ]
+
+    def test_configure_with_no_channel_keeps_the_bindings(
+        self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
+    ) -> None:
+        """Should leave the camera as it is when the task names no channel."""
+        channel = _new_video(client)
+        for ch in (channel, 0):
+            client.tasks.configure(
+                sy.rtsp.ReadTask(
+                    name=f"Video {uuid4()}",
+                    device=rtsp_camera.key,
+                    path="/live",
+                    channel=ch,
+                )
+            )
+        assert _reads(client, rtsp_camera) == [("/live", channel)]
+
+    def test_configure_a_channel_with_no_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a channel when the task names no camera."""
+        task = sy.rtsp.ReadTask(name="Video", path="/live", channel=1)
+        with pytest.raises(sy.ValidationError, match="Select a camera for the task"):
+            client.tasks.configure(task)
+
+    def test_configure_a_channel_with_a_missing_camera(self, client: sy.Synnax) -> None:
+        """Should refuse a channel when the camera does not exist."""
+        task = sy.rtsp.ReadTask(name="Video", device=uuid4(), path="/live", channel=1)
+        with pytest.raises(sy.NotFoundError):
+            client.tasks.configure(task)
+
+    def test_rejects_a_device_that_is_not_a_key(self) -> None:
+        """Should reject a device that is not a camera key."""
+        with pytest.raises(ValidationError):
+            sy.rtsp.ReadConfig.model_validate({"device": "camera-1"})

@@ -40,9 +40,9 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 	})
 
 	It("Should give one entry to a calculation whose bare name a delete notes, apart "+
-		"from the entry of its output", func(ctx SpecContext) {
+		"from the entry of another channel", func(ctx SpecContext) {
 		f := group.Group{
-			Name:  "rig " + UniqueChannelName(),
+			Name:  `rig "` + UniqueChannelName() + `"`,
 			Scope: resource.TypeChannel,
 		}
 		idx := channel.Channel{
@@ -51,6 +51,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			IsIndex:  true,
 		}
 		x := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		// y is on the index of x, and the calculation does not read it.
+		y := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		calc := calculation.Calculation{}
 		var created []channel.Channel
 		// x starts at the top, so the bare name of the calculation reads it.
@@ -62,11 +64,15 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			if err = w.Create(ctx, &idx); err != nil {
 				return err
 			}
-			x.LocalIndex = idx.LocalKey
+			x.LocalIndex, y.LocalIndex = idx.LocalKey, idx.LocalKey
 			if err = w.Create(ctx, &x); err != nil {
 				return err
 			}
-			calc.Expression = "return " + x.Name
+			if err = w.Create(ctx, &y); err != nil {
+				return err
+			}
+			calc.Expression = "if rf\"{" + x.Name + "}\" == \"0\" {\n" +
+				"    return 1.0\n}\nreturn 2.0"
 			created, err = layer.Calculation.NewWriter(tx).CreateOutput(
 				ctx,
 				&calc,
@@ -74,8 +80,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		// Arc cannot read the path of f, so the move keeps the bare name, which reads x
-		// through the reads of the calculation.
+		// A raw format string cannot hold the path of f, so the move keeps the bare
+		// name, which reads x through the reads of the calculation.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Tree.ApplyMove(
 				ctx,
@@ -87,16 +93,15 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		Expect(created).To(HaveLen(2))
-		output, index := created[0], created[1]
-		// The delete of the output's index restricts the output, and the delete of x
-		// notes the bare name of the calculation.
+		Expect(created).To(HaveLen(1))
+		// The delete of the index restricts y, and the delete of x notes the bare name
+		// of the calculation.
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
 			[]resource.ID{
 				channel.ResourceID(x.Key()),
-				channel.ResourceID(index.Key()),
+				channel.ResourceID(idx.Key()),
 			},
 			impact.PlanOptions{},
 		))
@@ -108,9 +113,10 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		noted := of(calculation.ResourceID(calc.Key))
 		Expect(noted).To(HaveLen(1))
 		Expect(noted[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
-		restricted := of(channel.ResourceID(output.Key()))
+		restricted := of(channel.ResourceID(y.Key()))
 		Expect(restricted).To(HaveLen(1))
 		Expect(restricted[0].Effect).To(Equal(impact.EffectRestrict))
 		Expect(restricted[0].Notes).To(BeEmpty())
+		Expect(of(channel.ResourceID(created[0].Key()))).To(BeEmpty())
 	})
 })

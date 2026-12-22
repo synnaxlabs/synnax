@@ -191,6 +191,28 @@ class TestImpact:
         plan_and_apply(client, sy.impact.rename_channel(ch.key, name), [ch.resource_id])
         assert client.channels.retrieve(ch.key).name == name
 
+    def test_rename_channel_with_edits(self, client: sy.Synnax) -> None:
+        """Should set the description and the data type in the write of a rename"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.FLOAT32,
+            description="Inlet",
+            virtual=True,
+        )
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(ch.key, name, data_type="float64")
+        plan_and_apply(client, change, [ch.resource_id])
+        edited = client.channels.retrieve(ch.key)
+        assert (edited.name, edited.description, edited.data_type) == (
+            name,
+            "Inlet",
+            sy.DataType.FLOAT64,
+        )
+        change = sy.impact.rename_channel(ch.key, f"{name}_2", description="")
+        plan_and_apply(client, change, [ch.resource_id])
+        cleared = client.channels.retrieve(ch.key)
+        assert (cleared.description, cleared.data_type) == ("", sy.DataType.FLOAT64)
+
     def test_rename_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
         """Should edit the expression of a calculation that names the renamed channel"""
         source = client.channels.create(
@@ -441,10 +463,10 @@ class TestEntry:
                 "record": record,
                 "effect": "keep",
                 "choices": [],
-                "notes": ["bare_rebind", "unreadable_path"],
+                "notes": ["format_split", "unparsed"],
             }
         )
-        assert noted.notes == ["bare_rebind", "unreadable_path"]
+        assert noted.notes == ["format_split", "unparsed"]
         bare = sy.impact.Entry.model_validate(
             {"record": record, "effect": "keep", "choices": []}
         )

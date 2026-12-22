@@ -323,6 +323,16 @@
         "expected": []
       },
       {
+        "name": "an empty time range overlaps a range that starts with it",
+        "where": {
+          "overlaps": {
+            "start": 4000,
+            "end": 4000
+          }
+        },
+        "expected": ["c"]
+      },
+      {
         "name": "labels",
         "where": {
           "labels": ["00000000-0000-4000-8000-0000000000f2"]

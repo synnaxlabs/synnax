@@ -34,6 +34,10 @@ describe("kindOf", () => {
     expect(payload.kindOf("")).toBeUndefined();
   });
 
+  it("should not map video, which no payload field holds", () => {
+    expect(payload.kindOf(DataType.VIDEO)).toBeUndefined();
+  });
+
   it("should throw for a name that is not a data type", () => {
     expect(() => payload.kindOf("custom")).toThrow('"custom" is not a data type');
   });

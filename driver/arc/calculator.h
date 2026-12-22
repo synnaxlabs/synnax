@@ -27,25 +27,29 @@
 
 #include "client/cpp/arc/arc.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/runtime.h"
+#include "arc/cpp/stl/join/join.h"
 #include "arc/cpp/stl/join/module.h"
 #include "driver/common/common.h"
+#include "driver/common/last_stored.h"
 
 namespace driver::arc {
 /// @brief computes the calculated channels that an Arc reads from their base inputs,
 /// so that the Arc does not need the Core to compute them.
 class Calculator {
 public:
-    /// @brief returns the newest stored samples of a channel and the stamps of its
-    /// index, as an iterator reads them. It runs on a thread of its own that can
+    /// @brief returns the newest stored sample of a channel at or before at and each
+    /// later one, as common::samples_from does. It runs on a thread of its own that can
     /// outlive the calculator, so it must own everything that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
-        const ::arc::runtime::state::ChannelDigest &
+        const ::arc::runtime::state::ChannelDigest &ch,
+        x::telem::Timestamp at
     )>;
 
     /// @brief where a calculator sends what it cannot compute.
@@ -55,19 +59,23 @@ public:
         /// limit of one a second, as a failing calculation fails on every frame.
         /// Required.
         ::arc::runtime::scheduler::ErrorHandler on_error;
-        /// @brief reads the stored samples that a join holds at its first pass.
+        /// @brief reads the stored samples that a join holds at its first stamp.
         /// Optional: with none, a join holds no stored sample.
         ReadStored read;
         /// @brief sends a warning once, for a failed read or a join that fails.
         /// Optional.
         std::function<void(const common::Warning &)> warn;
-        /// @brief sets the warning of the inputs that leave a calculation with no
-        /// output, which shows while they stay stale. An empty warning clears it. It is
-        /// called on the compute thread and must not block. Optional.
-        std::function<void(const common::Warning &)> stale;
+        /// @brief sets the warning of the inputs with no value, which leave a
+        /// calculation with no output. An empty warning clears it. It is called on the
+        /// compute thread and must not block. Optional.
+        std::function<void(const common::Warning &)> missing;
     };
 
 private:
+    // A read that stopped before the join's limit would leave the join a gap, and one
+    // that went past it would read samples that the join drops.
+    static_assert(common::MOST_SAMPLES == ::arc::stl::join::MOST);
+    static_assert(common::MOST_SAMPLE_BYTES == ::arc::stl::join::MOST_BYTES);
     std::vector<synnax::arc::Calculation> calculations;
     ::arc::runtime::Config cfg;
     Hooks hooks;
@@ -83,33 +91,40 @@ private:
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
-        /// @brief the index of the calculated channel, the clock of its results.
+        /// @brief the calculated channel.
+        ::arc::types::ChannelKey channel = 0;
+        /// @brief the primary input of the calculation, whose clock times its results.
+        ::arc::types::ChannelKey primary = 0;
+        /// @brief the clock of the newest series of primary that named one, or 0 before
+        /// the first and after a series that has the time of its group instead.
         ::arc::types::ChannelKey clock = 0;
         /// @brief the name of the calculated channel.
         std::string name;
         /// @brief the name of the channel of each input of the calculation's join, or
         /// none when it has no join.
         std::vector<std::string> joined;
+        /// @brief the computes with a missing input since the last output, up to
+        /// MISSING_COMPUTES.
+        size_t missing_computes = 0;
+        /// @brief the missing inputs that the warning shows, by their index in joined.
+        std::vector<size_t> shown;
     };
+    /// @brief the number of computes with a missing input and no output between them
+    /// after which the warning shows. Before it, the inputs can still be starting.
+    static constexpr size_t MISSING_COMPUTES = 4;
     std::vector<Module> modules;
-    /// @brief the calculated channels and their indexes.
+    /// @brief the calculated channels.
     std::set<::arc::types::ChannelKey> computed;
     /// @brief the channels that the calculations read.
     std::set<::arc::types::ChannelKey> inputs;
     /// @brief true once a compute runs after the last open.
     bool used = false;
-    /// @brief the arrival of the frame that the running compute computes, which every
-    /// join reads. Shared with the joins, so a move of the calculator keeps it.
-    std::shared_ptr<x::telem::Timestamp>
-        arrival = std::make_shared<x::telem::Timestamp>(0);
-    /// @brief the inputs that the join of each calculation found stale during the
-    /// running compute, once each. Shared with the joins.
-    std::shared_ptr<std::vector<std::vector<::arc::stl::join::Stale>>>
-        found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>();
-    /// @brief the stale inputs of each calculation that the stale warning shows.
-    std::vector<std::vector<::arc::stl::join::Stale>> shown;
-    /// @brief true once the stale warning holds the state of this open.
-    bool stale_sent = false;
+    /// @brief the inputs that the join of each calculation found missing during the
+    /// running compute, once each, in input order. Shared with the joins.
+    std::shared_ptr<std::vector<std::set<size_t>>>
+        missing = std::make_shared<std::vector<std::set<size_t>>>();
+    /// @brief true once the missing warning holds the state of this open.
+    bool missing_sent = false;
 
     /// @brief returns the channel that feeds each input of the join node of program,
     /// or nothing when it has no join. The channel of input i is the channel of the on
@@ -134,35 +149,13 @@ private:
         return channels;
     }
 
-    /// @brief returns the samples of key in frame as one series, with the alignment of
-    /// the first, or nothing when frame holds none. Only the newest series of one
-    /// data type are kept.
-    static std::optional<x::telem::Series>
-    flatten(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
-        std::vector<const x::telem::Series *> parts;
-        for (const auto &[k, s]: frame)
-            if (k == key) parts.push_back(&s);
-        if (parts.empty()) return std::nullopt;
-        const auto type = parts.back()->data_type();
-        auto first = parts.size();
-        while (first > 0 && parts[first - 1]->data_type() == type)
-            first--;
-        size_t cap = 0;
-        for (auto i = first; i < parts.size(); i++)
-            cap += type.is_variable() ? parts[i]->byte_size() : parts[i]->size();
-        std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (auto i = first; i < parts.size(); i++)
-            out->write(*parts[i]);
-        out->alignment = parts[first]->alignment;
-        return out;
-    }
-
     /// @brief reads the stored samples of each input in reads with read. Any failure,
     /// thrown ones included, becomes the error of the input.
     static std::vector<::arc::stl::join::Stored> read_all(
         const ReadStored &read,
         const std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
-            &reads
+            &reads,
+        const x::telem::Timestamp at
     ) {
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
@@ -170,22 +163,30 @@ private:
             auto &s = out.emplace_back();
             s.input = input;
             try {
-                auto [frame, err] = read(ch);
+                auto [frame, err] = read(ch, at);
                 if (err) {
                     s.err = err;
                     continue;
                 }
-                s.data = flatten(frame, ch.key);
-                s.time = flatten(frame, ch.index);
-                if (s.data.has_value() != s.time.has_value() ||
-                    (s.data.has_value() && s.data->size() != s.time->size())) {
-                    s.err = x::errors::Error(
-                        x::errors::VALIDATION,
-                        "the stored samples of " + ch.name +
-                            " do not match the stamps of its index"
-                    );
-                    s.data.reset();
-                    s.time.reset();
+                for (const auto &[key, series]: frame) {
+                    if (key != ch.key || series.empty()) continue;
+                    auto [data, convert_err] = x::telem::convert(series, ch.data_type);
+                    if (convert_err) {
+                        // An older sample would hide that this one has no value.
+                        s.parts.clear();
+                        continue;
+                    }
+                    auto time = common::stamps_of(frame, ch.key, series);
+                    if (!time.has_value()) {
+                        s.parts.clear();
+                        s.err = x::errors::Error(
+                            x::errors::VALIDATION,
+                            "The Core sent stored samples of " + ch.name +
+                                " without their time."
+                        );
+                        break;
+                    }
+                    s.parts.push_back({std::move(data), std::move(*time)});
                 }
             } catch (const std::exception &e) {
                 s.err = x::errors::Error(x::errors::INTERNAL, e.what());
@@ -195,16 +196,16 @@ private:
     }
 
     /// @brief returns the join module of a calculation named calculated whose join
-    /// reads the given channels and adds its stale inputs to found, or null when the
-    /// calculation has no join.
+    /// reads the given channels and adds its missing inputs to missing, or null when
+    /// the calculation has no join.
     std::pair<std::shared_ptr<::arc::stl::join::Module>, x::errors::Error> join_module(
         const size_t calc,
         const std::string &calculated,
         const std::vector<::arc::types::ChannelKey> &channels,
         const std::set<::arc::types::ChannelKey> &calculated_keys,
-        const std::shared_ptr<std::vector<std::vector<::arc::stl::join::Stale>>> &found,
+        const std::shared_ptr<std::vector<std::set<size_t>>> &missing,
         std::vector<std::string> &names
-    ) {
+    ) const {
         if (channels.empty()) return {nullptr, x::errors::NIL};
         std::vector<::arc::types::ChannelKey> keys;
         for (const auto key: channels)
@@ -218,7 +219,7 @@ private:
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
         // The digest of each input to read, or none for an input that stores no
-        // sample: a virtual or calculated channel, or one with no index.
+        // sample: a virtual or calculated channel.
         std::vector<std::optional<::arc::runtime::state::ChannelDigest>> stored(
             channels.size()
         );
@@ -230,27 +231,21 @@ private:
                 continue;
             }
             names[i] = it->second.name;
-            if (!it->second.is_virtual && it->second.index != 0 &&
-                !calculated_keys.contains(it->second.key))
+            if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
                 stored[i] = it->second;
         }
         ::arc::stl::join::ModuleConfig join_cfg{
-            .now = [arrival = this->arrival] { return *arrival; },
             .load = nullptr,
             .failed = nullptr,
-            .stale =
-                [found, calc](std::span<const ::arc::stl::join::Stale> s) {
-                    auto &held = (*found)[calc];
-                    for (const auto &st: s)
-                        if (std::ranges::none_of(held, [&st](const auto &h) {
-                                return h.input == st.input;
-                            }))
-                            held.push_back(st);
-                },
+            .missing = [missing, calc](const std::span<const size_t> inputs) {
+                (*missing)[calc].insert(inputs.begin(), inputs.end());
+            },
         };
         if (this->hooks.read)
-            join_cfg.load = [read = this->hooks.read,
-                             stored](const std::vector<size_t> &loads) {
+            join_cfg.load = [read = this->hooks.read, stored](
+                                const std::vector<size_t> &loads,
+                                const x::telem::Timestamp at
+                            ) {
                 std::promise<std::vector<::arc::stl::join::Stored>> promise;
                 auto result = promise.get_future();
                 std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
@@ -264,8 +259,9 @@ private:
                 }
                 std::thread([read,
                              reads = std::move(reads),
+                             at,
                              promise = std::move(promise)]() mutable {
-                    promise.set_value(read_all(read, reads));
+                    promise.set_value(read_all(read, reads, at));
                 }).detach();
                 return result;
             };
@@ -293,15 +289,26 @@ private:
         std::set<::arc::types::ChannelKey> calculated_keys;
         for (const auto &c: this->calculations)
             calculated_keys.insert(c.channel);
-        auto
-            found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>(
-                this->calculations.size()
-            );
+        auto missing = std::make_shared<std::vector<std::set<size_t>>>(
+            this->calculations.size()
+        );
+        // A runtime sends the time of an output with no index beside its channels only
+        // when the output is stored, so a result that has a primary input loads as one.
+        std::unordered_set<::arc::types::ChannelKey> timed;
+        auto runtime_cfg = this->cfg;
+        runtime_cfg.retrieve_channels =
+            [&timed, retrieve = this->cfg.retrieve_channels](
+                const std::vector<::arc::types::ChannelKey> &keys
+            ) {
+                auto digests = retrieve(keys);
+                for (auto &d: digests.first)
+                    if (timed.contains(d.key)) d.is_virtual = false;
+                return digests;
+            };
         for (size_t i = 0; i < this->calculations.size(); i++) {
             const auto &c = this->calculations[i];
             auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
             if (calc_err) return calc_err;
-            const auto clock = calculated.empty() ? 0 : calculated[0].index;
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
             std::vector<std::string> joined;
@@ -310,17 +317,18 @@ private:
                 name,
                 join_channels(c.program),
                 calculated_keys,
-                found,
+                missing,
                 joined
             );
             if (join_err) return join_err;
-            this->cfg.program = c.program;
-            this->cfg.sample_time = true;
-            this->cfg.inputs_joined = join != nullptr;
-            this->cfg.factories.clear();
-            if (join != nullptr) this->cfg.factories.push_back(join);
+            if (c.primary != 0) timed.insert(c.channel);
+            runtime_cfg.program = c.program;
+            runtime_cfg.sample_time = true;
+            runtime_cfg.inputs_joined = join != nullptr;
+            runtime_cfg.factories.clear();
+            if (join != nullptr) runtime_cfg.factories.push_back(join);
             auto [rt, err] = ::arc::runtime::load(
-                this->cfg,
+                runtime_cfg,
                 ::arc::runtime::errors::noop_handler,
                 [report = this->report_error,
                  name](const ::arc::ir::Node &node, const x::errors::Error &err) {
@@ -328,10 +336,7 @@ private:
                 }
             );
             if (err) return err;
-            loaded_computed.insert(
-                rt->write_channels.begin(),
-                rt->write_channels.end()
-            );
+            loaded_computed.insert(c.channel);
             loaded_inputs.insert(rt->read_channels.begin(), rt->read_channels.end());
             std::unordered_set reads(
                 rt->read_channels.begin(),
@@ -340,7 +345,9 @@ private:
             loaded.push_back(
                 {std::move(rt),
                  std::move(reads),
-                 clock,
+                 c.channel,
+                 c.primary,
+                 0,
                  std::move(name),
                  std::move(joined)}
             );
@@ -348,43 +355,78 @@ private:
         this->modules = std::move(loaded);
         this->computed = std::move(loaded_computed);
         this->inputs = std::move(loaded_inputs);
-        this->found = std::move(found);
-        this->shown.assign(this->modules.size(), {});
-        this->stale_sent = false;
+        this->missing = std::move(missing);
+        this->missing_sent = false;
         this->used = false;
         return x::errors::NIL;
     }
 
-    /// @brief returns the text of the stale warning of the inputs in shown.
-    [[nodiscard]] common::Warning stale_warning() const {
+    /// @brief returns the warning of the missing inputs that each module shows.
+    [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
-        for (size_t i = 0; i < this->modules.size(); i++) {
-            const auto &m = this->modules[i];
-            for (const auto &st: this->shown[i]) {
+        for (const auto &m: this->modules)
+            for (const auto input: m.shown) {
                 if (!description.empty()) description += ' ';
-                description += m.joined[st.input];
-                if (st.limit.nanoseconds() == 0)
-                    description += " has no sample before the output's stamps";
-                else
-                    description += " has no sample within its hold limit of " +
-                                   st.limit.to_string();
-                description += ", so " + m.name + " has no output.";
+                description += m.joined[input] + " has no value yet, so " + m.name +
+                               " has no output.";
             }
-        }
         if (description.empty()) return {};
-        return {"Input stale", description};
+        return {"Input has no value", description};
     }
 
-    /// @brief returns whether a and b hold the same inputs.
-    static bool same_inputs(
-        const std::vector<::arc::stl::join::Stale> &a,
-        const std::vector<::arc::stl::join::Stale> &b
+    /// @brief moves the clock of m to that of the newest series of its primary input in
+    /// frame.
+    /// @returns whether that series has the time of its group instead of a clock, as a
+    /// frame that a local writer published.
+    static bool follow_primary(Module &m, const x::telem::Frame &frame) {
+        auto grouped = false;
+        for (size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != m.primary) continue;
+            if (const auto clock = frame.series->at(i).clock; clock != 0) {
+                m.clock = clock;
+                grouped = false;
+            } else if (
+                frame.groups != nullptr && frame.groups->at(i) != x::telem::NO_GROUP
+            ) {
+                m.clock = 0;
+                grouped = true;
+            }
+        }
+        return grouped;
+    }
+
+    /// @brief adds to frame the result that the runtime of m wrote to out, with its
+    /// time beside the channels: on the clock of m, or as a group of its own when
+    /// grouped. The stamps repeat stamps of the primary input, so an Arc must not read
+    /// them as samples of a channel. A result with neither has no time.
+    /// @returns whether out holds samples of the result.
+    static bool add_result(
+        const Module &m,
+        x::telem::Frame &frame,
+        x::telem::Frame out,
+        const bool grouped
     ) {
-        return a.size() == b.size() && std::ranges::all_of(a, [&b](const auto &st) {
-                   return std::ranges::any_of(b, [&st](const auto &other) {
-                       return other.input == st.input;
-                   });
-               });
+        auto output = false;
+        for (auto [key, series]: out) {
+            if (key != m.channel) continue;
+            series.clock = m.clock;
+            output = output || !series.empty();
+            frame.emplace(key, std::move(series));
+        }
+        if (!output || out.times == nullptr || (m.clock == 0 && !grouped))
+            return output;
+        auto group = x::telem::NO_GROUP;
+        if (grouped) {
+            group = 0;
+            for (const auto g: *frame.groups)
+                if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
+            frame.groups->back() = group;
+        }
+        for (auto &t: *out.times) {
+            t.series.clock = m.clock;
+            frame.emplace_time(group, std::move(t.series));
+        }
+        return output;
     }
 
 public:
@@ -461,8 +503,7 @@ public:
         return {keys.begin(), keys.end()};
     }
 
-    /// @brief returns the calculated channels, their indexes, and the channels they
-    /// read.
+    /// @brief returns the calculated channels and the channels they read.
     [[nodiscard]] std::set<::arc::types::ChannelKey> channels() const {
         auto keys = this->computed;
         keys.insert(this->inputs.begin(), this->inputs.end());
@@ -495,28 +536,15 @@ public:
     }
 
     /// @brief adds to frame the series of each calculated channel that its inputs in
-    /// frame let it compute. A calculation reads the series that the ones before it
-    /// added. A calculation with no input in frame does not run. A join reads the
-    /// arrival of frame from the clock of the runtime config, or from a monotonic
-    /// clock when the config has none, once per call.
+    /// frame let it compute, and the time of each to the times of frame. A calculation
+    /// reads the series that the ones before it added. A calculation with no input in
+    /// frame does not run.
     void compute(x::telem::Frame &frame) {
         this->used = true;
-        // A join judges arrivals only by their gaps, so a step of the system clock
-        // must not move them.
-        const auto now = this->cfg.now
-                           ? this->cfg.now()
-                           : x::telem::Timestamp(
-                                 std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                     std::chrono::steady_clock::now().time_since_epoch()
-                                 )
-                                     .count()
-                             );
-        if (now > *this->arrival) *this->arrival = now;
-        auto stale_changed = false;
+        auto changed = false;
         auto any_output = false;
-        auto any_stale = false;
         for (size_t i = 0; i < this->modules.size(); i++) {
-            const auto &m = this->modules[i];
+            auto &m = this->modules[i];
             const auto &reads = m.reads;
             auto read = false;
             for (const auto [key, _]: frame)
@@ -525,40 +553,40 @@ public:
                     break;
                 }
             if (!read) continue;
+            const auto grouped = follow_primary(m, frame);
             const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
-            auto &found = (*this->found)[i];
-            found.clear();
-            auto output = false;
-            for (auto [key, series]: m.runtime->compute(in)) {
-                output = output || !series.empty();
-                series.clock = m.clock;
-                frame.emplace(key, std::move(series));
-            }
+            auto &missing = (*this->missing)[i];
+            missing.clear();
+            const auto output = add_result(m, frame, m.runtime->compute(in), grouped);
             if (m.joined.empty()) continue;
             any_output = any_output || output;
-            any_stale = any_stale || !found.empty();
-            auto &shown = this->shown[i];
-            if (!found.empty() && !same_inputs(found, shown)) {
-                shown = found;
-                stale_changed = true;
-            } else if (output && found.empty() && !shown.empty()) {
-                shown.clear();
-                stale_changed = true;
+            if (output) {
+                m.missing_computes = 0;
+                changed = changed || !m.shown.empty();
+                m.shown.clear();
+                continue;
             }
+            if (missing.empty()) continue;
+            if (m.missing_computes < MISSING_COMPUTES) m.missing_computes++;
+            if (m.missing_computes < MISSING_COMPUTES ||
+                std::ranges::equal(missing, m.shown))
+                continue;
+            m.shown.assign(missing.begin(), missing.end());
+            changed = true;
         }
         // A new open sends its state once, so that it replaces the warning of the
-        // calculator it replaced. With no join, no input can go stale, so that state
+        // calculator it replaced. With no join, no input can be missing, so that state
         // is known at the first compute.
-        const auto first = !this->stale_sent &&
-                           (any_output || any_stale ||
+        const auto first = !this->missing_sent &&
+                           (any_output ||
                             std::ranges::all_of(this->modules, [](const Module &m) {
                                 return m.joined.empty();
                             }));
-        if (!this->hooks.stale || (!stale_changed && !first)) return;
-        this->stale_sent = true;
-        this->hooks.stale(this->stale_warning());
+        if (!this->hooks.missing || (!changed && !first)) return;
+        this->missing_sent = true;
+        this->hooks.missing(this->missing_warning());
     }
 };
 }

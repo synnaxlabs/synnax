@@ -107,13 +107,12 @@ func openHandoffEngine(
 			return nil, err
 		}
 		layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-			Instrumentation:   alamos.New("crash", alamos.WithLogger(logger)),
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              channels.disk(),
-			TSFS:              fs,
-			PointerLogEnabled: new(true),
-			Random:            rand.NewPCG(1, 2),
+			Instrumentation: alamos.New("crash", alamos.WithLogger(logger)),
+			Dirname:         "data",
+			Version:         "0.0.0",
+			KVFS:            channels.disk(),
+			TSFS:            fs,
+			Random:          rand.NewPCG(1, 2),
 			// A small log keeps the scan of the log at each recovery short.
 			LogFileSize: 8 << 20,
 		})

@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -309,6 +311,8 @@ type ReadResponse struct {
 	// requested channels, excluding any the caller already requested. It is empty
 	// unless the request set TimestampsIncluded.
 	Indexes []channel.Channel
+	// UntimedKeys are the keys that the read reads with no time.
+	UntimedKeys channel.Keys
 	// TimeRanges holds the request's time ranges, sorted by start, with none that
 	// overlap or touch. It holds one range when Latest or Earliest is above 0.
 	TimeRanges []telem.TimeRange
@@ -349,12 +353,13 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		return ReadResponse{}, err
 	}
 	return ReadResponse{
-		Channels:   channels,
-		Indexes:    indexes,
-		TimeRanges: ranges,
-		Reduction:  req.Reduction,
-		Latest:     req.Latest,
-		Earliest:   req.Earliest,
+		Channels:    channels,
+		Indexes:     indexes,
+		UntimedKeys: readUntimed,
+		TimeRanges:  ranges,
+		Reduction:   req.Reduction,
+		Latest:      req.Latest,
+		Earliest:    req.Earliest,
 		OpenIterator: func(
 			ctx context.Context,
 			keys channel.Keys,
@@ -443,11 +448,15 @@ func (s *Service) retrieveReadChannels(
 			Exec(ctx, snap); err != nil {
 			return err
 		}
+		clocks, err := s.clocks(ctx, snap, channels)
+		if err != nil {
+			return err
+		}
 		if untimed, err = s.untimed(
 			ctx,
 			snap,
 			subject,
-			channels,
+			clocks,
 			req.UntimedKeys,
 		); err != nil {
 			return err
@@ -458,10 +467,15 @@ func (s *Service) retrieveReadChannels(
 		if indexes, err = s.retrieveMissingIndexes(ctx, snap, channels); err != nil {
 			return err
 		}
-		// An encoder writes every index it receives, so an index the caller never named
-		// still needs its own check.
+		// An encoder writes every index it receives, and the time of each calculation,
+		// so an index the caller never named still needs its own check.
 		indexKeys := channel.KeysFromChannels(indexes)
-		if len(indexKeys) == 0 {
+		for _, ch := range channels {
+			if clock := clocks[ch.Key()]; ch.Index() == 0 && clock != 0 {
+				indexKeys = append(indexKeys, clock)
+			}
+		}
+		if indexKeys = indexKeys.Unique(); len(indexKeys) == 0 {
 			return nil
 		}
 		if err = apichannel.EnforceData(
@@ -480,14 +494,46 @@ func (s *Service) retrieveReadChannels(
 	return channels, indexes, untimed, nil
 }
 
-// untimed returns the keys of untimed, and the key of each channel in channels whose
-// index subject may not retrieve, unless channels holds the index. A time series leaves
-// the Core only for a subject that may read it.
+// clocks returns the clock of each channel in channels, as snap sees them: its index,
+// or the clock of its primary input when a calculation writes it. The clock is zero for
+// a channel with neither, and for one on a clock that storage picks, which has no
+// record to check access to.
+func (s *Service) clocks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []channel.Channel,
+) (map[channel.Key]channel.Key, error) {
+	var (
+		clocks  = make(map[channel.Key]channel.Key, len(channels))
+		without channel.Keys
+	)
+	for _, ch := range channels {
+		clocks[ch.Key()] = ch.Index()
+		if ch.Index() == 0 {
+			without = append(without, ch.Key())
+		}
+	}
+	calculated, err := s.calculation.Clocks(ctx, snap, without)
+	if err != nil {
+		return nil, err
+	}
+	for key, clock := range calculated {
+		if clock == compiler.PickedClock {
+			clock = 0
+		}
+		clocks[key] = clock
+	}
+	return clocks, nil
+}
+
+// untimed returns the keys of untimed, and each key of clocks whose clock subject may
+// not retrieve, unless clocks holds that clock as a key. A time series leaves the Core
+// only for a subject that may read it.
 func (s *Service) untimed(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	subject resource.ID,
-	channels []channel.Channel,
+	clocks map[channel.Key]channel.Key,
 	untimed channel.Keys,
 ) (channel.Keys, error) {
 	allowed, err := s.access.NewEnforcer(snap).
@@ -495,27 +541,28 @@ func (s *Service) untimed(
 	if err != nil {
 		return nil, err
 	}
-	var (
-		read   = channel.KeysFromChannels(channels).Lookup(len(channels))
-		marked = untimed.Lookup(len(channels))
-	)
+	marked := untimed.Lookup(len(clocks))
 	untimed = slices.Clone(untimed)
-	for _, ch := range channels {
-		index := ch.Index()
-		if index == 0 || read.Contains(index) || marked.Contains(ch.Key()) {
+	for key, clock := range clocks {
+		if _, read := clocks[clock]; read || clock == 0 || marked.Contains(key) {
 			continue
 		}
-		if !allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
-			untimed = append(untimed, ch.Key())
+		if !allowed(framer.ResourceIDs(channel.Keys{clock})[0]) {
+			untimed = append(untimed, key)
 		}
 	}
 	return untimed, nil
 }
 
 // replyClocks returns each distinct index of the stored channels in channels that
-// channels or writable holds. A virtual channel has no clock, even when the Core gives
-// it a free index.
-func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys {
+// channels or writable holds, then each distinct clock of picked, which maps each
+// stored channel with no index to the clock that storage picked for it. A virtual
+// channel has no clock.
+func replyClocks(
+	channels []channel.Channel,
+	writable channel.Keys,
+	picked framer.PickedClocks,
+) channel.Keys {
 	var (
 		keys    = set.New(channel.KeysFromChannels(channels)...)
 		allowed = set.New(writable...)
@@ -530,6 +577,12 @@ func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys
 		}
 		seen.Add(index)
 		clocks = append(clocks, index)
+	}
+	for _, ch := range channels {
+		if clock, ok := picked[ch.Key()]; ok && !seen.Contains(clock) {
+			seen.Add(clock)
+			clocks = append(clocks, clock)
+		}
 	}
 	return clocks
 }
@@ -629,7 +682,11 @@ func (s *Service) untimedKeys(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	return s.untimed(ctx, snap, subject, channels, untimed)
+	clocks, err := s.clocks(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	return s.untimed(ctx, snap, subject, clocks, untimed)
 }
 
 // mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
@@ -850,10 +907,7 @@ type (
 	StreamerStream   = freighter.ServerStream[StreamerRequest, StreamerResponse]
 )
 
-const (
-	streamingRequestBufferSize  = 5
-	streamingResponseBufferSize = framer.StreamerResponseBufferSize
-)
+const streamingRequestBufferSize = 5
 
 func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	sCtx, cancel := signal.WithCancel(
@@ -904,12 +958,9 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		framerStreamerAddr,
 		streamingRequestBufferSize,
 	)
-	pipe.MustConnect[StreamerResponse](
-		framerStreamerAddr,
-		recordFilterAddr,
-		streamingResponseBufferSize,
-	)
-	// The streamer link holds the buffer. The filter adds at most two responses.
+	// The streamer holds the buffer, so that it can drop the video of a slow client.
+	// The links and the filter add at most three responses.
+	pipe.MustConnect[StreamerResponse](framerStreamerAddr, recordFilterAddr, 1)
 	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
@@ -949,6 +1000,7 @@ func (s *Service) openStreamer(
 	// The ack fires only after the relay applies this streamer's demands, so a write
 	// issued after the client sees it is guaranteed to be delivered.
 	req.SendOpenAck = true
+	req.Backlog = framer.StreamerResponseBufferSize
 	streamer, err := s.internal.NewStreamer(ctx, req)
 	if err != nil {
 		return nil, req, err
@@ -1041,10 +1093,11 @@ type WriterResponse struct {
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
 	// Clocks holds, in the reply to the open command only, each distinct index of the
-	// writer's stored channels that the writer may write, in no set order. A client
-	// takes a channel's clock from its index, not from Clocks. For a writer with
-	// TimeGroups, Clocks holds the clock of each group instead, in the order of the
-	// groups. Groups that share an index share a clock.
+	// writer's stored channels that the writer may write, in no set order, then the
+	// clock that storage picked for the stored channels with no index, which a write
+	// holds their time under. A client takes a channel's clock from its index, not from
+	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
+	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
 }
 
@@ -1257,7 +1310,7 @@ func (s *Service) openWriter(
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
 		DataTypes:                req.Config.DataTypes,
 	}
-	w, err := s.internal.NewStreamWriter(ctx, cfg)
+	w, picked, err := s.internal.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
 		// do. The errors of other opens keep their keys.
@@ -1266,12 +1319,13 @@ func (s *Service) openWriter(
 		}
 		return nil, err
 	}
-	replied := replyClocks(channels, clocks)
+	replied := replyClocks(channels, clocks, picked)
 	if len(cfg.TimeGroups) > 0 {
 		indexes := make(map[channel.Key]channel.Key, len(channels))
 		for _, ch := range channels {
 			indexes[ch.Key()] = ch.Index()
 		}
+		maps.Copy(indexes, picked)
 		replied = cfg.GroupClocks(func(k channel.Key) channel.Key { return indexes[k] })
 	}
 

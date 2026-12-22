@@ -19,7 +19,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
@@ -29,8 +28,13 @@ import (
 )
 
 var (
+	// ErrWriteConflict is returned when a write overlaps existing data.
+	ErrWriteConflict = errors.Wrap(
+		validate.ErrValidation,
+		"write overlaps with existing data in database",
+	)
 	// errConflict is the error of a writer open or a commit that reaches stored data.
-	errConflict = errors.Wrap(domain.ErrWriteConflict, "write conflict")
+	errConflict = errors.Wrap(ErrWriteConflict, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
 	ErrExhausted = errors.New("alignment numbers are exhausted")
@@ -185,8 +189,8 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
-	// last holds the last pointer of the segment of each key that w sealed last. A
-	// commit in the next segment of the key can go on with it.
+	// last holds the last pointer of the segment of each key that w claims and sealed
+	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
 	// sealing holds each segment that w sealed in view and whose Seal may not be
 	// durable yet, in the order of the seals. A take back takes them back too.
@@ -455,7 +459,7 @@ func (s *State) checkKeyReach(
 			held = reachError(o, key, start, end)
 		}
 	}
-	// The move that gives an inheriting w the key checks its stored data.
+	// An inheriting w gets the key after its stored data.
 	if !w.cfg.Idle && (held == nil || !w.cfg.Inheriting) {
 		if err = s.checkStored(w, key, start); err != nil {
 			return nil, err
@@ -487,19 +491,11 @@ func (s *State) holder(w *Writer, key uint32) *claim {
 	return nil
 }
 
-// lastEnd returns the end of the last commit of w that key still holds, or zero.
-func (w *Writer) lastEnd(key uint32) telem.TimeStamp {
-	p := w.last[key]
-	end := telem.TimeStamp(0)
-	if p.Samples != 0 {
-		end = p.Last + 1
-	}
-	if seg, ok := w.held[key]; ok {
-		if p, ok := seg.vis.Pointers.Last(); ok {
-			end = max(end, p.Last+1)
-		}
-	}
-	return end
+// startAfter returns the start of the claim on key that w takes from another writer, or
+// after one closed: the start of w, or the end of the newest stored sample of the key
+// when that is later.
+func (w *Writer) startAfter(key uint32) telem.TimeStamp {
+	return max(w.cfg.Start, w.s.core.channel(key).last()+1)
 }
 
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside
@@ -1282,9 +1278,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
-	if p, ok := seg.vis.Pointers.Last(); ok {
-		w.last[seg.key] = p
-	}
+	w.keepLast(seg)
 	w.sealing = slices.DeleteFunc(w.sealing, func(o *segEntry) bool {
 		return !s.sealPending(o)
 	})
@@ -1523,6 +1517,16 @@ func (s *State) takeBackSealed(
 // segment of w.
 func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
 	ch.reseal(seg)
+	w.keepLast(seg)
+}
+
+// keepLast keeps the last pointer of seg, which w sealed, for the next segment of its
+// key. It keeps none for a key that w gave to another writer, which can store samples
+// after that pointer before w claims the key again.
+func (w *Writer) keepLast(seg *segEntry) {
+	if _, claims := w.claims[seg.key]; !claims {
+		return
+	}
 	if p, ok := seg.vis.Pointers.Last(); ok {
 		w.last[seg.key] = p
 	}
@@ -1656,9 +1660,6 @@ func (r *closeRequest) run(s *State) {
 	for key, c := range r.w.claims {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
-		if !c.pinned && !c.bounded {
-			ch.left = r.w.lastEnd(key)
-		}
 	}
 	s.unpin(r.w)
 	for _, seg := range r.w.held {
@@ -1936,9 +1937,7 @@ func (w *Writer) move(
 ) (bool, error) {
 	for {
 		r := &moveRequest{w: w, to: to, keys: keys, across: across}
-		if err := w.s.preloaded(&w.pre, func() error {
-			return waitFor(ctx, w.s, r, w.done)
-		}); err != nil {
+		if err := waitFor(ctx, w.s, r, w.done); err != nil {
 			return false, err
 		}
 		if r.released == nil {
@@ -1954,10 +1953,10 @@ func (w *Writer) move(
 }
 
 // handTo moves the claim of w on each of keys, and the open segment that w holds for
-// it, to to, after the checks of an open of to. Each claim starts at the start of to,
-// or at the end of the last commit of w when that is later, or at the ClaimFrom of to
-// while it is idle. It moves nothing when w or to is bounded, when w does not claim one
-// of keys, or when to claims one.
+// it, to to, after it waits as an open of to does. Each claim starts at the start of
+// to, or after the newest stored sample of the key when that is later, or at the
+// ClaimFrom of to while it is idle. It moves nothing when w or to is bounded, when w
+// does not claim one of keys, or when to claims one.
 func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
 	// Another writer that is not bounded can claim the keys of a bounded w, and the
 	// move would then give each key two claims that are not bounded.
@@ -1978,16 +1977,10 @@ func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		if to.cfg.Idle {
 			continue
 		}
-		start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+		start, end := to.claimFrom(to.startAfter(key))
 		if released := s.core.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
-		if err := s.checkStored(w, key, start); err != nil {
-			return nil, false, err
-		}
-	}
-	if w.pre.missing {
-		return nil, false, errMissing
 	}
 	for _, key := range keys {
 		moveClaim(w, to, key)
@@ -2024,7 +2017,7 @@ func moveClaim(w, to *Writer, key uint32) {
 // passClaim moves the claim of w on key to to.
 func passClaim(w, to *Writer, key uint32) {
 	c := w.claims[key]
-	start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+	start, end := to.claimFrom(to.startAfter(key))
 	refusal := heldBy(
 		to,
 		key,
@@ -2065,14 +2058,14 @@ func (w *Writer) lists(key uint32) bool {
 }
 
 // HandTo moves the claim of w on each of keys, and the open segment that w holds for
-// it, to to, which need not list the key. The claim starts at the start of to, or at
-// the end of the last commit of w when that is later, or at the ClaimFrom of to while
-// it is idle. A to that pins a moved key keeps the pin until Unpin or Close. HandTo
-// checks and waits as an open of to does, and returns the errors of that open. It
-// returns false, and moves nothing, when w or to is bounded, when w does not claim one
-// of keys, or when to claims one. After a move, Unclaimed returns the refusal of a
-// write of each moved key on w that w lists. Neither writer may be in use during
-// HandTo.
+// it, to to, which need not list the key. The claim starts at the start of to, or after
+// the newest stored sample of the key when that is later, or at the ClaimFrom of to
+// while it is idle. A to that pins a moved key keeps the pin until Unpin or Close.
+// HandTo waits for deletes, and fails on a live delete intent, as an open of to does.
+// It never fails for stored data: each commit of to checks it. It returns false, and
+// moves nothing, when w or to is bounded, when w does not claim one of keys, or when to
+// claims one. After a move, Unclaimed returns the refusal of a write of each moved key
+// on w that w lists. Neither writer may be in use during HandTo.
 func (w *Writer) HandTo(
 	ctx context.Context,
 	to *Writer,
@@ -2081,12 +2074,11 @@ func (w *Writer) HandTo(
 	return w.move(ctx, to, keys, false)
 }
 
-// moveTo moves the claim of w on each of keys to to, a writer of another clock, after
-// the checks of handTo. w keeps the open segment of each key until it seals it or
-// closes, and to takes the later of the last pointers of w and of that segment. When to
-// holds no open segment of a key, it then takes one over as an open does.
+// moveTo moves the claim of w on each of keys to to, a writer of another clock, as
+// handTo does. w keeps the open segment of each key until it seals it or closes. When
+// to holds no open segment of a key, it then takes one over as an open does.
 func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
-	if w.cfg.Bounded || to.cfg.Bounded || to.cfg.Idle {
+	if w.cfg.Bounded || to.cfg.Bounded {
 		return nil, false, nil
 	}
 	if err := s.core.liveIntent(keys); err != nil {
@@ -2100,32 +2092,18 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		if _, ok = to.claims[key]; ok {
 			return nil, false, nil
 		}
-		start, end := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
+		if to.cfg.Idle {
+			continue
+		}
+		start, end := to.claimFrom(to.startAfter(key))
 		if released := s.core.deleting(key, start, end); released != nil {
 			return released, false, nil
 		}
-		if err := s.checkStored(w, key, start); err != nil {
-			return nil, false, err
-		}
-	}
-	if w.pre.missing {
-		return nil, false, errMissing
 	}
 	for _, key := range keys {
-		start, _ := to.claimFrom(max(to.cfg.Start, w.lastEnd(key)))
-		last, ok := w.last[key]
-		if seg, held := w.held[key]; held {
-			if p, some := seg.vis.Pointers.Last(); some && (!ok || p.Last > last.Last) {
-				last, ok = p, true
-			}
-		}
+		start := to.startAfter(key)
 		passClaim(w, to, key)
-		// A close of to before its first commit of the key keeps the end of the
-		// stored data of the key for the next claim.
 		delete(w.last, key)
-		if ok {
-			to.last[key] = last
-		}
 		if _, held := to.held[key]; !held {
 			s.takeOverKey(to, key, to.types[key], start)
 		}
@@ -2135,13 +2113,13 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 
 // MoveTo moves the claim of w on each of keys to to, a writer of another clock that
 // lists them and claims none of them, as an inheriting open of to does. Each claim
-// starts at the start of to, or at the end of the last commit of w when that is later.
-// w keeps the open segment of each key, which it still seals or releases at Close. When
-// to holds no open segment of a key, it takes one over as an open does. MoveTo checks
-// and waits as HandTo does, and returns the errors of that open. It returns false, and
-// moves nothing, when w or to is bounded, when to is idle, when w does not claim one of
-// keys, or when to claims one. After a move, Unclaimed returns the refusal of a write
-// of each moved key on w. Neither writer may be in use during MoveTo.
+// starts at the start of to, or after the newest stored sample of the key when that is
+// later, or at the ClaimFrom of to while it is idle. w keeps the open segment of each
+// key, which it still seals or releases at Close. When to holds no open segment of a
+// key, it takes one over as an open does. MoveTo waits and fails as HandTo does. It
+// returns false, and moves nothing, when w or to is bounded, when w does not claim one
+// of keys, or when to claims one. After a move, Unclaimed returns the refusal of a
+// write of each moved key on w. Neither writer may be in use during MoveTo.
 func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
 	return w.move(ctx, to, keys, true)
 }
@@ -2163,8 +2141,8 @@ func (r *claimFreeRequest) run(s *State) {
 	r.w.done <- err
 }
 
-// claimFree gives w a claim on each of keys that no other writer holds, after the
-// checks of an open of w, and renews the refusal of each other one.
+// claimFree gives w a claim on each of keys that no other writer holds, after it waits
+// as an open of w does, and renews the refusal of each other one.
 func (s *State) claimFree(
 	w *Writer,
 	keys []uint32,
@@ -2173,7 +2151,7 @@ func (s *State) claimFree(
 		return nil, nil, err
 	}
 	for _, key := range keys {
-		start, end := w.claimFrom(max(w.cfg.Start, s.core.channel(key).left))
+		start, end := w.claimFrom(w.startAfter(key))
 		if o := s.holder(w, key); o != nil {
 			w.unclaimed[key] = reachError(o, key, start, end)
 			continue
@@ -2182,18 +2160,12 @@ func (s *State) claimFree(
 			if released = s.core.deleting(key, start, end); released != nil {
 				return nil, released, nil
 			}
-			if err = s.checkStored(w, key, start); err != nil {
-				return nil, nil, err
-			}
 		}
 		claimed = append(claimed, key)
 	}
-	if w.pre.missing {
-		return nil, nil, errMissing
-	}
 	for _, key := range claimed {
 		ch := s.core.channel(key)
-		start, end := w.claimFrom(max(w.cfg.Start, ch.left))
+		start, end := w.claimFrom(w.startAfter(key))
 		c := &claim{w: w, start: start, end: end, idle: w.cfg.Idle}
 		w.claims[key] = c
 		ch.claims = append(ch.claims, c)
@@ -2204,17 +2176,16 @@ func (s *State) claimFree(
 }
 
 // ClaimFree claims each of keys, which w writes and does not claim, that no other
-// writer holds now, and returns those. Each claim starts at the start of w, or at the
-// end of the last commit of the writer that held the key when that is later. ClaimFree
-// checks and waits as an open of w does, and returns the errors of that open. It takes
-// over the open segment of each key that it claims, as an open does. Unclaimed then
-// returns the current refusal of each other key.
+// writer holds now, and returns those. Each claim starts at the start of w, or after
+// the newest stored sample of the key when that is later. ClaimFree waits for deletes,
+// and fails on a live delete intent, as an open of w does. It never fails for stored
+// data: each commit of w checks it. It takes over the open segment of each key that it
+// claims, as an open does. Unclaimed then returns the current refusal of each other
+// key.
 func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error) {
 	for {
 		r := &claimFreeRequest{w: w, keys: keys}
-		if err := w.s.preloaded(&w.pre, func() error {
-			return waitFor(ctx, w.s, r, w.done)
-		}); err != nil {
+		if err := waitFor(ctx, w.s, r, w.done); err != nil {
 			return nil, err
 		}
 		if r.released == nil {

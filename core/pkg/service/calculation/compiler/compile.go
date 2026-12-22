@@ -14,6 +14,7 @@ package compiler
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/samber/lo"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -33,9 +35,12 @@ import (
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// PickedClock stands in Config.Clocks for the clocks that storage picks for the
+// segments of a stored channel with no index. It names no channel.
+const PickedClock channel.Key = math.MaxUint32
 
 // Config configures a calculation compilation.
 type Config struct {
@@ -52,11 +57,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation calculation.Calculation
-	// Unclocked holds the calculations among the reads of Calculation whose reads reach
-	// no stored channel. Such a read pairs by arrival, since nothing stores its stamps.
+	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
+	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
+	// its stamps. A calculation that a stored channel with no index times has
+	// PickedClock. A read with no entry has the clock of its index.
 	//
 	// [OPTIONAL]
-	Unclocked set.Set[channel.Key]
+	Clocks map[channel.Key]channel.Key
 }
 
 var _ config.Config[Config] = Config{}
@@ -65,7 +72,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = other.Channel
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
-	c.Unclocked = override.Nil(c.Unclocked, other.Unclocked)
+	c.Clocks = override.Nil(c.Clocks, other.Clocks)
 	return c
 }
 
@@ -87,8 +94,9 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the channel's expression to discover channel references and infer
-// output types without building the full execution graph. It looks up channels in snap.
+// PreProcess compiles the expression of the calculation to discover channel references
+// and infer output types without building the full execution graph. It looks up
+// channels in snap.
 func PreProcess(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -108,10 +116,7 @@ func preProcess(
 	cfg Config,
 	symbols arc.SymbolResolver,
 ) (arc.Program, error) {
-	parserCfg := parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}
-	ana := NewAnalyzer(symbols, snap, parserCfg).WithChannels(cfg.ChannelService, nil)
+	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
 	result, err := ana.AnalyzeExpression(
 		ctx,
 		cfg.Channel,
@@ -130,8 +135,7 @@ func preProcess(
 		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols, parserCfg),
-		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
+	return arc.CompileGraph(ctx, g, newRoot(symbols))
 }
 
 // outputType returns the type of the output of the calculation of cfg, which result
@@ -179,6 +183,13 @@ type Module struct {
 	// JoinInputs holds the channel of each input of the module's join node, in input
 	// order, or nothing when the module has no join node.
 	JoinInputs []channel.Channel
+	// Clock is the clock that the time of Channel starts on: the index of the stored
+	// channel at the end of its chain of primary inputs, or zero when its inputs pair
+	// by arrival or that channel has no index.
+	Clock channel.Key
+	// Primary is the input whose stamps time Channel, or zero when its inputs pair by
+	// arrival. Each output takes the clock of the series of Primary it came from.
+	Primary channel.Key
 }
 
 // Compile builds a full execution Module for the given calculated channel. The module
@@ -333,22 +344,16 @@ func inputsOf(
 // joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
-// channel has a clock when it has an index and cfg.Unclocked does not hold it. It
-// returns an error that names the calculation when the calculation has no primary input
-// among inputs.
+// stored channel has a clock, even with no index, since the clocks of its segments time
+// it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
+// its index. It returns an error that names the calculation when the calculation has no
+// primary input among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
-	clocked := func(in input) bool {
-		return in.channel.Index() != 0 && !cfg.Unclocked.Contains(in.channel.Key())
-	}
+	clocked := func(in input) bool { return clockedInput(cfg, in) }
 	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
 		return nil, nil
 	}
-	primary := -1
-	if p := cfg.Calculation.Primary; p != nil {
-		primary = slices.IndexFunc(inputs, func(in input) bool {
-			return in.channel.Key() == *p
-		})
-	}
+	primary := primaryOf(cfg, inputs)
 	if primary < 0 {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
@@ -365,6 +370,50 @@ func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 		dataTypes[i], arrival[i] = in.param.Type, !clocked(in)
 	}
 	return stljoin.Symbol(dataTypes, arrival, primary), nil
+}
+
+// clockedInput returns true when in has stamps that can time a calculation: it is
+// stored, or clockOf returns a clock for it.
+func clockedInput(cfg Config, in input) bool {
+	return !in.channel.Virtual || clockOf(cfg, in) != 0
+}
+
+// clockOf returns the clock of in: the clock that cfg.Clocks holds for it, or else its
+// index.
+func clockOf(cfg Config, in input) channel.Key {
+	if clock, ok := cfg.Clocks[in.channel.Key()]; ok {
+		return clock
+	}
+	return in.channel.Index()
+}
+
+// primaryOf returns the position of the primary input of the calculation of cfg among
+// inputs, or -1 when inputs does not hold it.
+func primaryOf(cfg Config, inputs []input) int {
+	p := cfg.Calculation.Primary
+	if p == nil {
+		return -1
+	}
+	return slices.IndexFunc(inputs, func(in input) bool {
+		return in.channel.Key() == *p
+	})
+}
+
+// timingInput returns the input whose stamps time the output of the calculation of cfg,
+// which reads inputs and pairs them with join: its one input, or its primary input when
+// join is not nil. It returns false when the inputs pair by arrival, or when that input
+// has no stamps of its own.
+func timingInput(cfg Config, inputs []input, join *symbol.Symbol) (input, bool) {
+	var in input
+	switch {
+	case join != nil:
+		in = inputs[primaryOf(cfg, inputs)]
+	case len(inputs) == 1:
+		in = inputs[0]
+	default:
+		return input{}, false
+	}
+	return in, clockedInput(cfg, in)
 }
 
 // addReads adds an input to the calculation function of g for each of inputs, fed by a
@@ -398,15 +447,17 @@ func compile(
 	symbols arc.SymbolResolver,
 	lookups *resolver.Lookups,
 ) (Module, error) {
-	result, err := NewAnalyzer(symbols, snap, parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}).WithChannels(cfg.ChannelService, lookups).AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
+	result, err := NewAnalyzer(
+		symbols,
+		snap,
+	).WithChannels(cfg.ChannelService, lookups).
+		AnalyzeExpression(
+			ctx,
+			cfg.Channel,
+			cfg.Calculation.Expression,
+			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Reads...,
+		)
 	if err != nil {
 		return Module{}, err
 	}
@@ -445,19 +496,11 @@ func compileAnalyzed(
 		return Module{}, err
 	}
 	addReads(&g, inputs, join)
-	parserCfg := parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}
 	var extra []*symbol.Symbol
 	if join != nil {
 		extra = append(extra, join)
 	}
-	program, err := arc.CompileGraph(
-		ctx,
-		g,
-		newRoot(symbols, parserCfg, extra...),
-		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
-	)
+	program, err := arc.CompileGraph(ctx, g, newRoot(symbols, extra...))
 	if err != nil {
 		return Module{}, err
 	}
@@ -465,11 +508,21 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
+	var clock, primary channel.Key
+	if in, ok := timingInput(cfg, inputs, join); ok {
+		primary = in.channel.Key()
+		if clock = clockOf(cfg, in); clock == PickedClock {
+			clock = 0
+		}
+		deps = timeOutput(deps, cfg.Channel.Key(), clock)
+	}
 	mod := Module{
 		Channel:      cfg.Channel,
 		Calculation:  cfg.Calculation,
 		Dependencies: deps,
 		Program:      program,
+		Clock:        clock,
+		Primary:      primary,
 	}
 	if join != nil {
 		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
@@ -477,4 +530,25 @@ func compileAnalyzed(
 		})
 	}
 	return mod, nil
+}
+
+// timeOutput returns deps with output, the one write of deps, in a group of its own on
+// clock, so the program sends the time of output under clock. A group on clock zero
+// sends no time until the calculator sets its clock. The writes of deps do not change,
+// so no writer of the module opens clock.
+func timeOutput(
+	deps runtime.Dependencies,
+	output, clock channel.Key,
+) runtime.Dependencies {
+	digests := slices.Clone(deps.ChannelDigests)
+	for i, d := range digests {
+		if d.Key == uint32(output) {
+			digests[i].Index = uint32(clock)
+		}
+	}
+	deps.ChannelDigests = digests
+	deps.Groups = []stlchannels.Group{
+		{Channels: []uint32{uint32(output)}, Clock: uint32(clock)},
+	}
+	return deps
 }

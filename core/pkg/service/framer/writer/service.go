@@ -55,12 +55,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
-	// PointerLogEnabled is true when the time-series engine is on its pointer log
-	// layout. A writer there takes a series of the index of a channel it writes when
-	// the Clocks of its config hold the index.
-	//
-	// [OPTIONAL] - Defaults to true.
-	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - defaults to noop instrumentation.
@@ -76,7 +70,6 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Channel = override.Nil(cfg.Channel, other.Channel)
 	cfg.DB = override.Nil(cfg.DB, other.DB)
 	cfg.Reserved = override.Nil(cfg.Reserved, other.Reserved)
-	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	return cfg
 }
 
@@ -97,7 +90,7 @@ type Service struct{ cfg ServiceConfig }
 // configuration overrides the one in the previous configuration. If the configuration
 // is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(true)}, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -111,13 +104,25 @@ const (
 
 // NewStream opens a StreamWriter for the channels in cfg, driven through confluence
 // inlet requests and outlet responses. It returns an error if cfg is invalid, any
-// channel in cfg.Keys cannot be resolved, or any channel in cfg.Keys is reserved.
+// channel in cfg.Keys cannot be resolved, or any channel in cfg.Keys is reserved. It is
+// NewTimedStream for a caller that writes no stored channel with no index channel.
 func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, error) {
+	w, _, err := s.NewTimedStream(ctx, cfg)
+	return w, err
+}
+
+// NewTimedStream opens a StreamWriter as NewStream does, and also returns the clock
+// that storage picked for each stored channel in cfg.Keys with no index channel. A
+// frame holds the time of the group of such a channel under that clock.
+func (s *Service) NewTimedStream(
+	ctx context.Context,
+	cfg Config,
+) (StreamWriter, PickedClocks, error) {
 	keys := cfg.Keys.Unique()
 	if s.cfg.Reserved != nil {
 		for _, key := range keys {
 			if s.cfg.Reserved(key) {
-				return nil, errors.Wrapf(
+				return nil, nil, errors.Wrapf(
 					validate.ErrValidation,
 					"channel %d holds changes that only the Core writes",
 					key,
@@ -132,15 +137,15 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 			Entries(&channels).
 			Exec(ctx, snap)
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	channelMap := make(map[channel.Key]channel.Channel, len(channels))
 	for _, ch := range channels {
 		channelMap[ch.Key()] = ch
 	}
-	dist, err := s.cfg.Framer.NewStreamWriter(ctx, cfg)
+	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pipe := plumber.New()
 	pipe.SetSegment[Request, Request](
@@ -148,8 +153,9 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 		newValidator(
 			channelMap,
 			cfg.Clocks,
+			picked,
 			cfg.DataTypes,
-			*s.cfg.PointerLogEnabled,
+			lo.FromPtr(cfg.Aligned),
 		),
 	)
 	pipe.SetSegment[Request, Response](distributionAddr, dist)
@@ -157,7 +163,7 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}
 	lo.Must0(seg.RouteInletTo(validatorAddr))
 	lo.Must0(seg.RouteOutletFrom(distributionAddr))
-	return seg, nil
+	return seg, picked, nil
 }
 
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The
@@ -169,7 +175,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	seg, err := s.NewStream(ctx, resolved)
+	seg, picked, err := s.NewTimedStream(ctx, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +195,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	)
 	return &Writer{
 		cfg:       resolved,
+		picked:    picked,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),

@@ -14,6 +14,7 @@ import type { channel } from "@/channel";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
 // INDEX is an index channel, and its own clock. DATA streams on its clock.
@@ -68,16 +69,16 @@ const dataAt = (seconds: number[], from: number, clock = INDEX): Entry => [
   createStamps(seconds, coreAlignment(from), clock),
 ];
 
-const createJoins = (now: () => TimeStamp = () => at(30)) => {
-  const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-  const joins = new join.Joins(store, now);
+const createJoins = (now?: () => TimeStamp) => {
+  const store = new cacheStore.Store({ dynamicBufferSize: 100, now });
+  const joins = new join.Joins(store);
   joins.join(DATA, INDEX);
   return { store, joins };
 };
 
 // Lands an empty catch-up read of DATA and writes the samples at seconds 1 and 2.
-const createJoined = (now?: () => TimeStamp) => {
-  const { store, joins } = createJoins(now);
+const createJoined = () => {
+  const { store, joins } = createJoins();
   joins.landed(INDEX, joins.waiting(INDEX));
   write(joins, dataAt([1, 2], 0));
   return { store, joins };
@@ -401,10 +402,29 @@ describe("Joins", () => {
       expect(joins.joined(DATA)).toBe(true);
     });
 
-    it("should send back a member on a change after the commit point", () => {
-      const { joins } = createJoined(() => at(0.5));
-      const earlier = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK - 1 });
-      expect(joins.invalidate(DATA, earlier)).toEqual(new Set([INDEX]));
+    it("should send back a member when the change touches the block of the commit point", () => {
+      let now = RANGE.end;
+      const { joins } = createJoins(() => now);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      const next = RANGE.span.seconds;
+      write(joins, dataAt([1, 2], 0), dataAt([next + 1], 2));
+      const change = new TimeRange(at(1), at(2));
+      expect(joins.invalidate(DATA, change)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      write(joins, dataAt([next + 2], 3));
+      now = now.add(cacheReader.COMMIT_MARGIN);
+      expect(joins.invalidate(DATA, change).size).toBe(0);
+    });
+
+    it("should send back a waiting member when a change drops what its read brought", () => {
+      const { store, joins } = createJoins(() => at(10));
+      const waits = joins.waiting(INDEX);
+      fillRead(store, [1, 2]);
+      expect(joins.invalidate(DATA, new TimeRange(at(1), at(2)))).toEqual(
+        new Set([INDEX]),
+      );
+      joins.landed(INDEX, waits);
       expect(keysOf(joins)).toEqual([DATA]);
     });
 

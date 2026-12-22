@@ -27,6 +27,7 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
+    check_labels_of_write,
 )
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import (
@@ -173,9 +174,11 @@ class Client:
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
         :param time_groups: The channels that share their times. Each item is one group,
-        and each stored data channel is in exactly one group. A write holds all or none
-        of the channels of a group. Without it, the channels that have one index channel
-        share their times.
+        and each stored data channel with no index channel is in exactly one group. A
+        write holds all or none of the channels of a group. A channel with an index
+        channel that is in no group takes the times of its index channel. Without it,
+        the channels that have one index channel share their times. The channels with no
+        index channel then also share one time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
@@ -409,7 +412,8 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :raises ValidationError: If time is given for a write of more than one channel,
-        or if "time" is the time of no channel in the write.
+        or if "time" is the time of no channel in the write, or if a label reads as
+        a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
@@ -419,6 +423,7 @@ class Client:
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
             timed = {TIME: time, channels: series}
+        check_labels_of_write(self._channels, channels)
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
@@ -485,8 +490,9 @@ class Client:
         channel to about point_limit points. Defaults to keeping every sample.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item. A Frame also holds the index channels that channels
-        leaves out, after the requested channels. A channel with no data in the time
-        range gives an empty series.
+        leaves out, after the requested channels. A calculated channel has no index
+        channel: get its times with time, as in ``frame.time("temp_f")``. A channel with
+        no data in the time range gives an empty series.
         """
         single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(

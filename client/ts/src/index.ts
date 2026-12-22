@@ -112,6 +112,7 @@ export { tcp } from "@/tcp";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
+export { video } from "@/video";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
 export {
@@ -131,7 +132,9 @@ export {
   type CrudeTimeSpan,
   type CrudeTimeStamp,
   DataType,
+  decodeVideoSample,
   Density,
+  encodeVideoSample,
   MultiSeries,
   Rate,
   Series,
@@ -142,6 +145,8 @@ export {
   type TimestampFormat,
   type TimeZone,
   type TypedArray,
+  VideoCodec,
+  type VideoSample,
 } from "@synnaxlabs/x";
 
 export type Policy = access.policy.Policy;
