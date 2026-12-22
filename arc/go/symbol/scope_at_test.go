@@ -109,7 +109,7 @@ var _ = Describe("ScopeAt", func() {
 	Describe("A variable that declares a sequence", func() {
 		// declared returns a root that holds the sequence of "main := sequence {...}",
 		// with its stage, and the variable.
-		declared := func(ctx SpecContext) (root, variable, stage *symbol.Symbol) {
+		declared := func(ctx SpecContext) (root, stage *symbol.Symbol) {
 			GinkgoHelper()
 			prog := MustSucceed(parser.Parse(
 				"main := sequence {\n\tstage a {\n\t\tpt := 2.0\n\t}\n}",
@@ -126,23 +126,25 @@ var _ = Describe("ScopeAt", func() {
 				Kind: symbol.KindStage,
 				AST:  body.Body().BodyItem(0).StageDeclaration(),
 			}))
-			variable = MustSucceed(root.Add(ctx, symbol.Symbol{
+			MustSucceed(root.Add(ctx, symbol.Symbol{
 				Name:   "main",
 				Kind:   symbol.KindVariable,
 				AST:    decl.LocalVariable(),
 				Target: sequence,
 			}))
-			return root, variable, stage
+			return root, stage
 		}
 
 		It("Should return the scope of a stage in the sequence", func(ctx SpecContext) {
-			root, _, stage := declared(ctx)
+			root, stage := declared(ctx)
 			Expect(symbol.ScopeAt(root, 3, 2)).To(BeIdenticalTo(stage))
 		})
 
-		It("Should return the variable at its name", func(ctx SpecContext) {
-			root, variable, _ := declared(ctx)
-			Expect(symbol.ScopeAt(root, 1, 1)).To(BeIdenticalTo(variable))
+		It("Should return the scope around the variable at its name", func(
+			ctx SpecContext,
+		) {
+			root, _ := declared(ctx)
+			Expect(symbol.ScopeAt(root, 1, 1)).To(BeIdenticalTo(root))
 		})
 	})
 })
