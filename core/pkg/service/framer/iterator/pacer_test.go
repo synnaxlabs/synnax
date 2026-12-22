@@ -1800,24 +1800,20 @@ var _ = Describe("Pacer", Ordered, func() {
 						reduced := MustSucceed(iteratorSvc.Open(ctx, cfg))
 						Expect(full.SeekFirst()).To(BeTrue())
 						Expect(reduced.SeekFirst()).To(BeTrue())
-						var (
-							wants, gots [][]output
-							size        uint32
-						)
+						// A reduced read gives all of its points at once.
+						var want []output
 						for full.Next(iterator.AutoSpan) {
-							Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
-							fr := reduced.Value()
-							wants = append(wants, outputsOf(ch, full.Value()))
-							gots = append(gots, pointsOf(ch, fr))
-							for _, s := range fr.Get(ch.Key()).Series {
-								size = max(size, 2*s.Multiple())
-							}
+							want = append(want, outputsOf(ch, full.Value())...)
+						}
+						Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
+						fr := reduced.Value()
+						var size uint32
+						for _, s := range fr.Get(ch.Key()).Series {
+							size = max(size, 2*s.Multiple())
 						}
 						Expect(size).To(BeNumerically(">", 4))
-						for i, want := range wants {
-							Expect(gots[i]).
-								To(Equal(extremesOf(want, size)), "in chunks of %d", chunk)
-						}
+						Expect(pointsOf(ch, fr)).
+							To(Equal(extremesOf(want, size)), "in chunks of %d", chunk)
 						Expect(reduced.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(full.Close()).To(Succeed())
 						Expect(reduced.Close()).To(Succeed())
@@ -1829,7 +1825,12 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 
 		DescribeTable("Should read a calculation with no time as it does with its time",
-			func(ctx SpecContext, prefix string, reduction telem.Reduction) {
+			func(
+				ctx SpecContext,
+				prefix string,
+				chunk int64,
+				reduction telem.Reduction,
+			) {
 				calc := sum(
 					ctx,
 					prefix,
@@ -1842,10 +1843,16 @@ var _ = Describe("Pacer", Ordered, func() {
 						Keys:        []channel.Key{calc.Key()},
 						UntimedKeys: untimed,
 						Bounds:      telem.TimeRangeMax,
+						ChunkSize:   chunk,
 						Reduction:   reduction,
 					}))
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					if chunk > 0 {
+						Expect(iter.SeekLast()).To(BeTrue())
+						Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					} else {
+						Expect(iter.SeekFirst()).To(BeTrue())
+						Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					}
 					fr := iter.Value()
 					Expect(iter.Close()).To(Succeed())
 					return fr
@@ -1856,8 +1863,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					To(Equal(timed.Get(calc.Key()).Series))
 				Expect(untimed.Get(compiler.OwnClock(calc.Key())).Series).To(BeEmpty())
 			},
-			Entry("in full", "untimed_full", telem.Reduction{}),
-			Entry("reduced", "untimed_reduced", telem.Reduction{
+			Entry("in full", "untimed_full", int64(0), telem.Reduction{}),
+			Entry("backwards", "untimed_back", int64(10), telem.Reduction{}),
+			Entry("reduced", "untimed_reduced", int64(0), telem.Reduction{
 				Variant: telem.LimitReduction{
 					Aggregation: telem.AggregationMinMax,
 					PointLimit:  30,
