@@ -4605,21 +4605,23 @@ var _ = Describe("Task", func() {
 					"one",
 				func(ctx SpecContext) {
 					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, before := createIndexed(ctx, "refused_before")
 					_, first := createIndexed(ctx, "refused_first")
 					_, second := createIndexed(ctx, "refused_second")
 					receive := streamValves(ctx, valve)
 					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
-						"%s -> %s\n%s -> %s\n",
-						first.Name, valve.Name, second.Name, valve.Name,
+						"%s -> %s\n%s -> %s\n%s -> %s\n",
+						before.Name, valve.Name,
+						first.Name, valve.Name,
+						second.Name, valve.Name,
 					)}, "test-refused-newest")
 					stamp := telem.Now()
 					older := stamp.Add(-2 * telem.Millisecond)
 					newer := stamp.Add(2 * telem.Millisecond)
-					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					openSensors(ctx, stamp, before)(sample{stamp, 1})
 					receive(valve, 1)
-					// One frame gives the Arc both samples in one cycle, and the Arc
-					// sends
-					// them in the order of their time.
+					// One frame gives the Arc both samples in one cycle, which it sends
+					// in the order of their time.
 					writeBoth := openSensors(ctx, older, first, second)
 					writeBoth(sample{newer, 2}, sample{older, 3})
 					receive(valve, 2)
