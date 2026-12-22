@@ -13,8 +13,8 @@ prints the vulnerabilities as SARIF.
 Usage: security_osv.py, from the repository root.
 
 Checks each Git submodule by its commit, each Bazel module in BAZEL by its release
-tag, and the prebuilt wasmtime by its crate version. OSV has no Git data for the other
-Bazel modules.
+tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module by the
+release tag of its frozen source. OSV has no Git data for the other Bazel modules.
 """
 
 import json
@@ -34,6 +34,8 @@ BAZEL = {
     "openssl": ("https://github.com/openssl/openssl.git", "openssl-{}"),
 }
 WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
+FIPS = ".github/scripts/build_openssl_fips.sh"
+FIPS_VERSION = re.compile(r"^OPENSSL_FIPS_VERSION=(\S+)$", re.MULTILINE)
 BAZEL_DEP = re.compile(
     r'bazel_dep\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"'
 )
@@ -47,7 +49,9 @@ def tag(name: str, version: str) -> str:
     return BAZEL[name][1].format(version)
 
 
-def queries(module: str, gitlinks: str) -> list[tuple[str, str, dict[str, Any]]]:
+def queries(
+    module: str, fips: str, gitlinks: str
+) -> list[tuple[str, str, dict[str, Any]]]:
     """Returns (location, dependency, OSV query) for each dependency to check."""
     found = []
     versions = dict(BAZEL_DEP.findall(module))
@@ -62,6 +66,11 @@ def queries(module: str, gitlinks: str) -> list[tuple[str, str, dict[str, Any]]]
     crate = {"name": "wasmtime", "ecosystem": "crates.io"}
     query = {"package": crate, "version": wasmtime[1]}
     found.append(("MODULE.bazel", f"wasmtime {wasmtime[1]}", query))
+    if not (openssl := FIPS_VERSION.search(fips)):
+        raise ValueError(f"{FIPS} has no OPENSSL_FIPS_VERSION")
+    package = {"name": BAZEL["openssl"][0], "ecosystem": "GIT"}
+    query = {"package": package, "version": tag("openssl", openssl[1])}
+    found.append((FIPS, f"openssl-fips {openssl[1]}", query))
     for line in gitlinks.splitlines():
         mode, commit, _, path = line.split(maxsplit=3)
         if mode == "160000":
@@ -99,8 +108,9 @@ def sarif(found: list[tuple[str, str, list[dict[str, Any]]]]) -> dict[str, Any]:
 
 def main(url: str = OSV_URL) -> int:
     module = Path("MODULE.bazel").read_text()
+    fips = Path(FIPS).read_text()
     gitlinks = subprocess.check_output(["git", "ls-files", "-s"], text=True)
-    found = [(p, d, query_osv(q, url)) for p, d, q in queries(module, gitlinks)]
+    found = [(p, d, query_osv(q, url)) for p, d, q in queries(module, fips, gitlinks)]
     print(json.dumps(sarif(found)))
     return 0
 

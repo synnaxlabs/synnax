@@ -324,6 +324,28 @@ jobs:
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
 
+  # The Driver loads this module in FIPS mode. A run that signs nothing does not ship.
+  openssl-fips:
+    name: OpenSSL FIPS module
+    needs: setup
+    if: inputs.driver && inputs.sign_binaries
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build.openssl-fips.yaml
+    with:
+      release: true
+      release_tag: ${{ inputs.release_tag }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+
   # The Linux Drivers build in this image.
   driver-image:
     if: inputs.driver && inputs.ubuntu
