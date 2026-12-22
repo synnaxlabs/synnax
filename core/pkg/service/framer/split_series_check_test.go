@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"fmt"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,7 +24,7 @@ import (
 var _ = Describe("Check: an input that comes in several series of one frame", func() {
 	// One program writes the timestamps of b in several sessions, as after a restart,
 	// and another writes the values of b in one frame. The Core cuts that frame where a
-	// session ends.
+	// session starts after a gap. A session with no gap goes on in the same series.
 	DescribeTable("Should use each sample of an input that waits",
 		func(ctx SpecContext, sessions [][]float64) {
 			var (
@@ -62,10 +63,25 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 			}
 			Expect(outputs).To(Equal([]useOutput{{1, 11}, {2, 22}, {3, 33}}))
 			input.next()
+			var stamps []float64
+			for _, session := range sessions {
+				stamps = append(stamps, session...)
+			}
+			scaled := func(by float64) telem.Series {
+				values := make([]float64, len(stamps))
+				for i, stamp := range stamps {
+					values[i] = math.Round(by * stamp)
+				}
+				return telem.NewSeries(values)
+			}
+			want := make([]useOutput, len(stamps))
+			for i, stamp := range stamps {
+				want[i] = useOutput{stamp, math.Round(11 * stamp)}
+			}
 			for _, session := range sessions {
 				write(session[0], b[:1], at(session...))
 			}
-			write(4, b[1:], telem.NewSeriesV[float64](40, 50, 60))
+			write(4, b[1:], scaled(10))
 			in := input.next()
 			for in.Get(b[1]).Len() == 0 {
 				in = input.next()
@@ -73,21 +89,20 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 			fmt.Printf("SPLIT %d sessions: %d series of b in one live frame\n",
 				len(sessions), len(in.Get(b[1]).Series))
 			Expect(in.Get(b[1]).Series).To(HaveLen(len(sessions)))
-			write(4, a, at(4, 5, 6), telem.NewSeriesV[float64](4, 5, 6))
+			write(4, a, at(stamps...), scaled(1))
 			outputs = nil
-			for len(outputs) < 3 {
+			for len(outputs) < len(want) {
 				outputs = outputsOf(live.next(), sum, outputs)
 			}
+			stored := c.history(ctx, sum, 4, stamps[len(stamps)-1])
 			fmt.Printf("SPLIT %d sessions: live %v, history %v\n",
-				len(sessions), outputs, c.history(ctx, sum, 4, 6))
-			Expect(c.history(ctx, sum, 4, 6)).To(
-				Equal([]useOutput{{4, 44}, {5, 55}, {6, 66}}),
-			)
-			Expect(outputs).To(Equal([]useOutput{{4, 44}, {5, 55}, {6, 66}}))
+				len(sessions), outputs, stored)
+			Expect(stored).To(Equal(want))
+			Expect(outputs).To(Equal(want))
 		},
 		Entry("one session", [][]float64{{4, 5, 6}}),
-		Entry("two sessions", [][]float64{{4}, {5, 6}}),
-		Entry("three sessions", [][]float64{{4}, {5}, {6}}),
+		Entry("two sessions with a gap", [][]float64{{4}, {8, 9}}),
+		Entry("three sessions with gaps", [][]float64{{4}, {8}, {12}}),
 	)
 
 	It("Should give a calculation of slow inputs as one series a frame", func(
