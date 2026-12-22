@@ -10,6 +10,7 @@
 package state_test
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -2709,21 +2710,11 @@ var _ = Describe("Writer", func() {
 			Expect(third.Gained(5).End).To(BeEquivalentTo(111))
 		})
 
-		It("Should return what a closed writer left also after one that opened later "+
-			"and committed nothing", func(ctx SpecContext) {
-			first, waiting := session(1, 5), session(2, 5)
-			store(first)
-			Expect(first.Close()).To(Succeed())
-			cfg := clockWriter(120, false, 5)
-			cfg.Session = 3
-			Expect(open(cfg).Close()).To(Succeed())
-			Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-			Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
-		})
-
+		// A first writer stores samples at 100 and 110 and closes. A second one stores
+		// samples from start, or none, and gives the key to the waiting writer.
 		DescribeTable("Should return what the writer of the latest samples left, of "+
-			"those that were open at the same time",
-			func(ctx SpecContext, before bool, want state.Gain) {
+			"those that were open at the same time as the waiting one",
+			func(ctx SpecContext, before, hands bool, start int64, want state.Gain) {
 				first := session(1, 5)
 				var waiting *state.Writer
 				if before {
@@ -2731,20 +2722,47 @@ var _ = Describe("Writer", func() {
 				}
 				store(first)
 				Expect(first.Close()).To(Succeed())
-				cfg := clockWriter(50, false, 5)
+				cfg := clockWriter(cmp.Or(start, 120), false, 5)
 				cfg.Session = 2
-				earlier := open(cfg)
+				second := open(cfg)
 				if !before {
 					waiting = session(3, 5)
 				}
-				storeAt(earlier, 50)
-				Expect(earlier.Close()).To(Succeed())
-				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				if start != 0 {
+					storeAt(second, start)
+				}
+				if hands {
+					Expect(second.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
+				} else {
+					Expect(second.Close()).To(Succeed())
+					Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				}
 				Expect(waiting.Gained(5)).To(Equal(want))
 			},
-			Entry("when both were", true, state.Gain{End: 111, Session: 1}),
-			Entry("when only that of earlier samples was", false,
-				state.Gain{End: 61, Session: 2}),
+			Entry("both, and the second stored later samples and closed",
+				true, false, int64(120), state.Gain{End: 131, Session: 2}),
+			Entry("both, and the second stored earlier samples and closed",
+				true, false, int64(50), state.Gain{End: 111, Session: 1}),
+			Entry("both, and the second stored nothing and closed",
+				true, false, int64(0), state.Gain{End: 111, Session: 1}),
+			Entry("both, and the second stored later samples and handed over",
+				true, true, int64(120), state.Gain{End: 131, Session: 2}),
+			Entry("both, and the second stored earlier samples and handed over",
+				true, true, int64(50), state.Gain{End: 111, Session: 1}),
+			Entry("both, and the second stored nothing and handed over",
+				true, true, int64(0), state.Gain{End: 111, Session: 1}),
+			Entry("the second, which stored later samples and closed",
+				false, false, int64(120), state.Gain{End: 131, Session: 2}),
+			Entry("the second, which stored earlier samples and closed",
+				false, false, int64(50), state.Gain{End: 61, Session: 2}),
+			Entry("the second, which stored nothing and closed",
+				false, false, int64(0), state.Gain{End: 111}),
+			Entry("the second, which stored later samples and handed over",
+				false, true, int64(120), state.Gain{End: 131, Session: 2}),
+			Entry("the second, which stored earlier samples and handed over",
+				false, true, int64(50), state.Gain{End: 61, Session: 2}),
+			Entry("the second, which stored nothing and handed over",
+				false, true, int64(0), state.Gain{End: 111}),
 		)
 
 		It("Should return an end with no session when the writer before closed before "+

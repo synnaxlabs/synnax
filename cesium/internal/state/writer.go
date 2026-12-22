@@ -1676,13 +1676,13 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-// leave keeps g, what a writer that closes leaves of the key.
+// leave keeps g, what a writer that closes or gives the key away leaves of it.
 func (c *keyEntry) leave(g gain) {
 	if g.End == 0 {
 		return
 	}
 	stored := g.Session != 0
-	if stored {
+	if stored && g.opens >= c.leftLast.opens {
 		c.leftLast = g
 	}
 	// A delete can have removed the samples that c.left ends.
@@ -1693,7 +1693,7 @@ func (c *keyEntry) leave(g gain) {
 	}
 }
 
-// leftTo returns what the closed writers left of the key to w: c.left, or c.leftLast
+// leftTo returns what the writers before left of the key to w: c.left, or c.leftLast
 // when only the writer of that one was open at the same time as w.
 func (c *keyEntry) leftTo(w *Writer) gain {
 	if c.left.opens < w.opened && c.leftLast.opens >= w.opened {
@@ -2103,6 +2103,12 @@ func passClaim(w, to *Writer, key uint32) {
 	}
 	c.w, c.start, c.end, c.idle = to, start, end, to.cfg.Idle
 	to.claims[key] = c
+	ch := to.s.core.channel(key)
+	ch.leave(left)
+	// With no samples of the key, left still names the session of w.
+	if g := ch.leftTo(to); g.End != 0 {
+		left = g
+	}
 	to.gain(key, left)
 	delete(w.gained, key)
 	delete(w.claims, key)

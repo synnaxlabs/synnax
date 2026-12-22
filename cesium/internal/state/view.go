@@ -121,9 +121,10 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	// left is what the writer of the latest samples left when it closed with a claim on
-	// the key. leftLast is what the last writer to close left, of those that stored
-	// samples of their own. A bounded writer leaves nothing.
+	// left is what the writer of the latest samples left when it closed or gave the key
+	// away. leftLast is what the last writer to do so left, of those that stored
+	// samples
+	// of their own. A bounded writer leaves nothing.
 	left, leftLast gain
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
