@@ -37,6 +37,11 @@ deptry = ["deptry>=0.25.1,<1"]
 [tool.ruff]
 extend = "../../pyproject.toml"
 
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+extend-select = ["ASYNC401"]
+
 [tool.deptry]
 # pytest puts the repository scripts directory on the path.
 known_first_party = ["agent"]

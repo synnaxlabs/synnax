@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from security_osv import FIPS, main, queries, query_osv, sarif, tag
+from security_osv import FIPS, affecting, main, queries, query_osv, sarif, tag
 
 MODULE = """
 bazel_dep(name = "cpp-httplib", version = "0.46.0")
@@ -129,6 +129,20 @@ class TestQueries:
         """Should fail when the build script does not pin the FIPS module."""
         with pytest.raises(ValueError, match="no OPENSSL_FIPS_VERSION"):
             queries(MODULE, "OPENSSL_VERSION=3.5.9", GITLINKS)
+
+
+class TestAffecting:
+    """Tests for leaving out vulnerabilities in code the FIPS files cannot reach."""
+
+    def test_should_leave_out_only_the_listed_ones(self) -> None:
+        """Should keep one that affects the openssl tool, and one not yet checked."""
+        kept = [{"id": "CVE-2026-95691"}, {"id": "X-1"}]
+        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept]) == kept
+
+    def test_should_keep_them_for_other_dependencies(self) -> None:
+        """Should report a listed one for the OpenSSL that the Driver links."""
+        vulns = [{"id": "CVE-2026-124709"}]
+        assert affecting("MODULE.bazel", vulns) == vulns
 
 
 class TestSarif:

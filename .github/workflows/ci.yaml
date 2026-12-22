@@ -1548,7 +1548,7 @@ jobs:
     name: OpenSSL FIPS module
     needs: changes
     if:
-      needs.changes.outputs.openssl_fips == 'true' ||
+      inputs.full || needs.changes.outputs.openssl_fips == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'openssl-fips')
     uses: ./.github/workflows/build.openssl-fips.yaml
 
