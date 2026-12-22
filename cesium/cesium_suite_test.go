@@ -115,6 +115,13 @@ func (h *heads) has(generation uint64) bool {
 		FilterField(zap.Uint64("generation", generation)).Len() > 0
 }
 
+// await waits until the state takes the parts of the head of generation.
+func (h *heads) await(generation uint64) {
+	GinkgoHelper()
+	Eventually(func() bool { return h.has(generation) }).
+		Should(BeTrue(), "the state takes the parts of head %d", generation)
+}
+
 // watchHeads returns the option that makes a DB log to the returned heads.
 func watchHeads() (cesium.Option, *heads) {
 	ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
