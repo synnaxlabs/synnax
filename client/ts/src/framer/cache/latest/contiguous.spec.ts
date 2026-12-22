@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, Rate, Series, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { framer } from "@/framer";
 import { ReadAdapter, scopeAlignments } from "@/framer/adapter";
@@ -39,6 +39,10 @@ const EXACT = {
   "an input whose samples make no output at first": Array.from(
     { length: 24 },
     (_, i) => A + BigInt(i < 4 ? 3 * i : i + 8),
+  ),
+  "an input with one sample that makes no output": Array.from(
+    { length: 24 },
+    (_, i) => A + BigInt(i < 4 ? i : i + 1),
   ),
   "a lead that changes and comes back": Array.from({ length: 24 }, (_, i) =>
     i >= 5 && i < 10 ? B + BigInt(2 * i) : A + BigInt(2 * i),
@@ -107,6 +111,7 @@ describe("Latest of a calculation that a read numbers anew", () => {
       openStreamer: async (config) => core.openStreamer(config),
       removalDelay: TimeSpan.ZERO,
     });
+    const demand = vi.spyOn(streamer, "demand");
     const history = { stored, gate: Promise.resolve(), fail: false };
     const reads: boolean[] = [];
     const latest = new cacheLatest.Latest(
@@ -137,6 +142,8 @@ describe("Latest of a calculation that a read numbers anew", () => {
       latest,
       history,
       reads,
+      // The keys of each stream that the latest asked for.
+      demanded: () => demand.mock.calls.map(([keys]) => keys),
       stream: (from: number, to: number) => {
         core.stream(frameOf(key, exact, from, to));
       },
@@ -179,6 +186,8 @@ describe("Latest of a calculation that a read numbers anew", () => {
       c.stream(14, 24);
       await c.expectOutputs(24);
       expect(c.reads).toEqual([true]);
+      // The clock is no channel, so the Core cannot stream it.
+      expect(c.demanded()).toEqual([[c.core.calculated!.key]]);
       await c.close();
     });
 
@@ -195,6 +204,20 @@ describe("Latest of a calculation that a read numbers anew", () => {
         resolve();
         await c.expectOutputs(16);
         c.stream(16, 24);
+        await c.expectOutputs(24);
+        await c.close();
+      },
+    );
+
+    it.each([4, 6, 8, 11])(
+      "should keep each time when the stream repeats those from %s on after the read",
+      async (from) => {
+        const c = await create(exact, 12);
+        await c.streams();
+        await c.expectOutputs(12);
+        c.stream(from, 14);
+        await c.expectOutputs(14);
+        c.stream(14, 24);
         await c.expectOutputs(24);
         await c.close();
       },
