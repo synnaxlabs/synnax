@@ -487,11 +487,14 @@ func (j *Join) waits(i int) bool {
 // unsent reports whether an input has a loaded sample between the last passed stamp and
 // stamp that its first push can still bring. With no lead, that sample makes an output.
 func (j *Join) unsent(stamp telem.TimeStamp) bool {
-	found := false
+	passed, found := j.auto.passed, false
 	for i, in := range j.inputs {
-		if in.loaded && !in.pushed && j.auto.passed != math.MinInt64 &&
-			in.first < len(in.stamps) && in.stamps[in.first] > j.auto.passed &&
-			in.stamps[in.first] < stamp && j.waits(i) {
+		if !in.loaded || in.pushed || passed == math.MinInt64 {
+			continue
+		}
+		next := in.stamps[in.first:]
+		k := sort.Search(len(next), func(k int) bool { return next[k] > passed })
+		if k < len(next) && next[k] < stamp && j.waits(i) {
 			j.auto.wakeFor(i)
 			found = true
 		}
