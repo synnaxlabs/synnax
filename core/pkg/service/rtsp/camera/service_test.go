@@ -664,6 +664,11 @@ var _ = Describe("Service", func() {
 			Entry("a path that another read binds", func() camera.Action {
 				return set("reads", []camera.Read{read("/live"), read("/live")})
 			}, "duplicates the read of /live"),
+			Entry("a key that another read has", func() camera.Action {
+				first, second := read("/live"), read("/sub")
+				second.Key = first.Key
+				return set("reads", []camera.Read{first, second})
+			}, "reads.1: duplicates the key"),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
