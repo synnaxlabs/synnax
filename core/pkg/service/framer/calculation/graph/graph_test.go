@@ -1124,6 +1124,39 @@ var _ = Describe("Graph", func() {
 			Expect(grouped).To(HaveLen(1))
 		})
 
+		It(
+			"Should keep a calculation in its group when an update changes no read",
+			func(
+				ctx SpecContext,
+			) {
+				bases := []channel.Channel{
+					{Name: "fitbase1", DataType: telem.Int64T, Virtual: true},
+					{Name: "fitbase2", DataType: telem.Int64T, Virtual: true},
+					{Name: "fitbase3", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+				})).To(Succeed())
+				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+					{Name: "fitcalc1", Expression: "return fitbase1 + fitbase2"},
+					{Name: "fitcalc2", Expression: "return fitbase1 + fitbase3"},
+					{Name: "fitcalc3", Expression: "return fitbase1"},
+				}))
+				for _, calc := range calcs {
+					Expect(add(ctx, g, calc)).To(Succeed())
+				}
+				before := g.CalculateGrouped()
+				Expect(before).To(HaveLen(2))
+				// Both groups fit the third calculation equally well.
+				for range 20 {
+					Expect(update(ctx, g, calcs[2])).To(Succeed())
+					for id, mods := range g.CalculateGrouped() {
+						Expect(mods).To(HaveLen(len(before[id])))
+					}
+				}
+			},
+		)
+
 		It("Should move the dependents of a channel that changes group", func(
 			ctx SpecContext,
 		) {
