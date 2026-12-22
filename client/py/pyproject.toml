@@ -75,7 +75,7 @@ dev = [
     "scipy-stubs>=1.18.1.1,<2",
     "types-pyserial>=3.5.0.20261206,<4",
     "protobuf>=7.37.0,<8",
-    "types-protobuf>=7.35.1.20261215,<8",
+    "types-protobuf>=7.35.1.20260906,<8",
     "nptdms>=1.14.0,<2",
     "trustme>=1.2.1,<2",
 ]

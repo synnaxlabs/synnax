@@ -2271,7 +2271,7 @@ dev = [
     { name = "scipy", specifier = ">=1.18.1,<2" },
     { name = "scipy-stubs", specifier = ">=1.18.1.1,<2" },
     { name = "trustme", specifier = ">=1.2.1,<2" },
-    { name = "types-protobuf", specifier = ">=7.35.1.20261215,<8" },
+    { name = "types-protobuf", specifier = ">=7.35.1.20260906,<8" },
     { name = "types-pyserial", specifier = ">=3.5.0.20261206,<4" },
 ]
 
@@ -2319,7 +2319,7 @@ dev = [
     { name = "ruff", specifier = ">=0.17.7,<1" },
     { name = "synnax-scripts-common", editable = "scripts/common" },
     { name = "types-psutil", specifier = ">=7.2.2.20261206,<8" },
-    { name = "types-pyyaml", specifier = ">=6.0.12.20261215,<7" },
+    { name = "types-pyyaml", specifier = ">=6.0.12.20261113,<7" },
 ]
 
 [[package]]
@@ -2530,7 +2530,7 @@ requires-dist = [
 deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
     { name = "hatchling", specifier = ">=1.33.0,<2" },
-    { name = "hypothesis", specifier = ">=6.175.0,<7" },
+    { name = "hypothesis", specifier = ">=6.170.15,<7" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "pandas-stubs", specifier = ">=3.1.2.261202,<4" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
