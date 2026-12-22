@@ -1258,7 +1258,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		}
 		// A calculated input can have a series for each sample, so nothing here may
 		// look through all of them for each layer.
-		layers := split.NewLayers(in, m.Dependencies.Reads)
+		layers := split.NewLayers(in, m.Dependencies.Reads, maxClockChunk)
 		for now, next, ok := layers.Next(); ok; now, next, ok = layers.Next() {
 			if p.held = telem.TimeStampMax; next != telem.TimeStampMax {
 				p.held = next - 1

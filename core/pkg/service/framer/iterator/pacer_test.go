@@ -1727,6 +1727,26 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
+		It("Should read a calculation of a calculation that has more outputs in a "+
+			"chunk than an input can hold", func(ctx SpecContext) {
+			const n = 33_000
+			inner := sum(
+				ctx,
+				"out_of_step",
+				[][]float64{every(1, 1, n)},
+				[][]float64{every(1.5, 1, n)},
+			)
+			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "out_of_step_outer",
+				Expression: "return " + inner.Name + " - out_of_step_a",
+			}))
+			got := outputs(ctx, outer, telem.TimeRangeMax, 0)
+			Expect(got).To(HaveLen(2*n - 1))
+			for i, o := range got {
+				Expect(o.stamp).To(Equal(secs(1.5 + float64(i)/2)))
+			}
+		})
+
 		It("Should read a chain of slow calculations at a cost in proportion to its "+
 			"samples", func(ctx SpecContext) {
 			// chain returns the bytes that a full read of a calculation of a
