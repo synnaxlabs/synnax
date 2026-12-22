@@ -679,8 +679,9 @@ func (l liveRule) overtaken(stamp float64) bool {
 }
 
 // bounds returns the least and the most value of an output at stamp: each input holds
-// a sample at or before stamp, and not one older than the newest that had arrived.
-func (l liveRule) bounds(stamp float64) (least, most float64) {
+// a sample at or before stamp, and not one older than the newest that had arrived. An
+// input also holds its samples up to known.
+func (l liveRule) bounds(stamp, known float64) (least, most float64) {
 	var (
 		speed   = max(l.speed, 1)
 		arrival = l.arrival(stamp) - jitter*speed
@@ -694,7 +695,7 @@ func (l liveRule) bounds(stamp float64) (least, most float64) {
 				break
 			}
 			high = k
-			if in.arrivals[k] <= arrival || at == stamp {
+			if in.arrivals[k] <= arrival || at == stamp || at <= known {
 				low = k
 			}
 		}
@@ -721,8 +722,11 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	for _, in := range l.inputs {
 		ready = max(ready, in.arrivals[0])
 	}
-	// next is the index in want after the last output found, and stamp its stamp.
-	next, stamp := 0, 0.0
+	// next is the index in want after the last output found, and stamp its stamp. A
+	// calculation can load the samples of the first frames together, so an output there
+	// can hold the value of a sample before it that has no output. known is the last
+	// such stamp.
+	next, stamp, known := 0, 0.0, math.Inf(-1)
 	for i, o := range got {
 		if i > 0 {
 			Expect(o.stamp).To(BeNumerically(">", got[i-1].stamp))
@@ -736,7 +740,11 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 			)
 		} else {
 			for _, w := range l.want[next:n] {
-				started := i > 0 || !resumed && l.arrival(w.stamp) > ready+jitter
+				first := !resumed && l.arrival(w.stamp) <= ready+jitter
+				if first && i > 0 {
+					known = w.stamp
+				}
+				started := !first && (i > 0 || !resumed)
 				if started && (!l.behind || !l.overtaken(w.stamp)) {
 					Fail(
 						fmt.Sprintf(
@@ -751,7 +759,7 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 			}
 			next, stamp = n+1, o.stamp
 		}
-		least, most := l.bounds(stamp)
+		least, most := l.bounds(stamp, known)
 		if o.value < least || o.value > most {
 			Fail(fmt.Sprintf(
 				"%v at %v s, which is not from %v to %v", o.value, o.stamp, least, most,
