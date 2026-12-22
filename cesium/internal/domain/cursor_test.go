@@ -52,6 +52,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
 					Expect(c.Location()).To(BeZero())
 					Expect(c.Clock()).To(BeZero())
+					Expect(c.DataType()).To(BeEmpty())
 					Expect(c.Error()).To(Succeed())
 					Expect(c.Samples()).To(BeZero())
 					r := MustSucceed(c.OpenReader(ctx))
@@ -234,7 +235,8 @@ var _ = Describe("Cursor", func() {
 				})
 			})
 
-			It("Should give the clock, first stamp, and samples that its ranges name",
+			It(
+				"Should give the clock, first stamp, samples, and type that its ranges name",
 				func(ctx SpecContext) {
 					it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					c := domain.NewCursor(clockedRanges{it}, telem.TimeRangeMax)
@@ -242,8 +244,10 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Clock()).To(Equal(uint32(7)))
 					Expect(c.First()).To(Equal(25 * telem.SecondTS))
 					Expect(c.Samples()).To(Equal(int64(3)))
+					Expect(c.DataType()).To(Equal(telem.Float64T))
 					Expect(c.Close()).To(Succeed())
-				})
+				},
+			)
 
 			It("Should give the error that stopped a move of its ranges", func() {
 				it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
@@ -255,8 +259,8 @@ var _ = Describe("Cursor", func() {
 	}
 })
 
-// clockedRanges is ranges whose segments all name clock 7, and whose ranges all start
-// with a sample at 25 s and hold 3 samples.
+// clockedRanges is ranges whose segments all name clock 7 and type float64, and whose
+// ranges all start with a sample at 25 s and hold 3 samples.
 type clockedRanges struct{ *domain.Iterator }
 
 func (clockedRanges) Clock() uint32 { return 7 }
@@ -269,3 +273,5 @@ func (failedRanges) Error() error { return ErrFault }
 func (clockedRanges) First() telem.TimeStamp { return 25 * telem.SecondTS }
 
 func (clockedRanges) Samples() int64 { return 3 }
+
+func (clockedRanges) DataType() telem.DataType { return telem.Float64T }

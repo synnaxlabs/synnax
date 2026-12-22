@@ -195,9 +195,6 @@ var _ = Describe("Converted segments in parts", func() {
 			Eventually(errs).Should(Receive(MatchError(cesium.ErrPartReadFailed)))
 			failed.fail("")
 			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 100, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
 			root := &partRoot{unreadFS: failed, clock: clock, db: db}
 			root.switchLog(ctx)
 			closeDB()

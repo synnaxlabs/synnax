@@ -129,12 +129,12 @@ func (c Config) validateGroups() error {
 }
 
 // checkTime checks the time that cfg declares against the records of its channels.
-// stored holds the Cesium channels of the stored keys of cfg, and virtual the leased
-// virtual keys.
+// stored holds the records of the stored keys of cfg, and virtual the leased virtual
+// keys.
 func (s *Service) checkTime(
 	ctx context.Context,
 	cfg Config,
-	stored []cesium.Channel,
+	stored []channel.Channel,
 	virtual set.Set[channel.Key],
 ) error {
 	if !cfg.declaresTime() {
@@ -152,9 +152,9 @@ func (s *Service) checkTime(
 			cfg.timeField(),
 		)
 	}
-	byKey := make(map[channel.Key]cesium.Channel, len(stored))
+	byKey := make(map[channel.Key]channel.Channel, len(stored))
 	for _, ch := range stored {
-		byKey[channel.Key(ch.Key)] = ch
+		byKey[ch.Key()] = ch
 	}
 	if cfg.TimeOf != 0 {
 		return validate.PathedError(s.checkTimeOf(ctx, cfg, stored), "time_of")
@@ -172,8 +172,8 @@ func (s *Service) checkTime(
 // channels. byKey maps each channel of stored to its key.
 func checkGroupRecords(
 	cfg Config,
-	stored []cesium.Channel,
-	byKey map[channel.Key]cesium.Channel,
+	stored []channel.Channel,
+	byKey map[channel.Key]channel.Channel,
 	virtual set.Set[channel.Key],
 ) error {
 	grouped := set.New[channel.Key]()
@@ -201,7 +201,7 @@ func checkGroupRecords(
 		}
 	}
 	for _, ch := range stored {
-		if key := channel.Key(ch.Key); !ch.IsIndex && !grouped.Contains(key) {
+		if key := ch.Key(); !ch.IsIndex && !grouped.Contains(key) {
 			return validate.PathedError(channelInvalid(
 				key,
 				"is in no time group. Each channel of the writer is in exactly one "+
@@ -218,13 +218,13 @@ func checkGroupRecords(
 func (s *Service) checkUnwrittenClocks(
 	ctx context.Context,
 	cfg Config,
-	byKey map[channel.Key]cesium.Channel,
+	byKey map[channel.Key]channel.Channel,
 ) error {
 	if cfg.Start.IsZero() || cfg.arrivalTimed() {
 		return nil
 	}
 	sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
-		return channel.Key(byKey[k].Index)
+		return byKey[k].Index()
 	})
 	for _, ts := range sets {
 		for _, index := range ts.indexes {
@@ -248,15 +248,15 @@ func (s *Service) checkUnwrittenClocks(
 }
 
 // groupChannelOf returns the first channel of the groups of ts whose index is index,
-// and the position of its group in the writer. byKey holds the Cesium channel of each
-// key of the groups.
+// and the position of its group in the writer. byKey holds the record of each key of
+// the groups.
 func (ts timeSet) groupChannelOf(
 	index channel.Key,
-	byKey map[channel.Key]cesium.Channel,
+	byKey map[channel.Key]channel.Channel,
 ) (channel.Key, int) {
 	for i, group := range ts.groups {
 		for _, key := range group {
-			if channel.Key(byKey[key].Index) == index {
+			if byKey[key].Index() == index {
 				return key, ts.positions[i]
 			}
 		}
@@ -289,22 +289,29 @@ func (s *Service) sampledFrom(
 func (s *Service) checkTimeOf(
 	ctx context.Context,
 	cfg Config,
-	stored []cesium.Channel,
+	stored []channel.Channel,
 ) error {
 	if cfg.Mode == ModeStreamOnly {
 		return invalid(
 			"a writer with time_of stores its channels, so it cannot only stream",
 		)
 	}
-	var source cesium.Channel
+	var (
+		source channel.Channel
+		found  bool
+	)
 	if !cfg.TimeOf.Free() {
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(cfg.TimeOf))
-		if err != nil && !errors.Is(err, cesium.ErrChannelNotFound) {
+		rp := s.resolver.Load()
+		if rp == nil || *rp == nil {
+			return errors.New("cannot open a writer: no channel resolver configured")
+		}
+		records, err := (*rp).Resolve(ctx, channel.Keys{cfg.TimeOf})
+		if err != nil {
 			return err
 		}
-		source = ch
+		source, found = records[cfg.TimeOf]
 	}
-	if source.Key == 0 || source.Virtual {
+	if !found || source.Virtual {
 		return channelInvalid(
 			cfg.TimeOf,
 			"is the time_of source, and has no stored time",
@@ -318,18 +325,18 @@ func (s *Service) checkTimeOf(
 		)
 	}
 	for _, ch := range stored {
-		key := channel.Key(ch.Key)
+		key := ch.Key()
 		if ch.IsIndex {
 			return channelInvalid(
 				key,
 				"is an index channel, so it cannot take the time of another channel",
 			)
 		}
-		if ch.Index != source.Index {
+		if ch.Index() != source.Index() {
 			return channel.Error{Key: key, Err: errors.Wrap(
-				channel.Error{Key: channel.Key(ch.Index), Err: errors.Wrap(
+				channel.Error{Key: ch.Index(), Err: errors.Wrap(
 					channelInvalid(
-						channel.Key(source.Index),
+						source.Index(),
 						"is the index channel of the time_of source. Both need the "+
 							"same index channel",
 					),

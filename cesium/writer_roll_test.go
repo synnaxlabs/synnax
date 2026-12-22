@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -26,7 +27,7 @@ import (
 var _ = Describe("Writer rolls", func() {
 	var idx, data cesium.ChannelKey
 	BeforeEach(func() { idx, data = GenerateChannelKey(), GenerateChannelKey() })
-	// open opens a database of 32-byte segment files on fs, and creates the channels.
+	// open opens a database of 32-byte segment files on fs.
 	open := func(
 		ctx context.Context,
 		fs xfs.FS,
@@ -39,14 +40,6 @@ var _ = Describe("Writer rolls", func() {
 		}, opts...)...)
 		stop := GoRun(ctx, db.Run)
 		return db, func() error { return xerrors.Join(stop(), db.Close(ctx)) }
-	}
-	create := func(ctx context.Context, db *cesium.DB) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	}
 	// write writes a sample of each key at each of seconds, and commits.
 	write := func(ctx context.Context, w *cesium.Writer, seconds ...telem.TimeStamp) {
@@ -72,6 +65,7 @@ var _ = Describe("Writer rolls", func() {
 			Channels: []cesium.ChannelKey{idx, data},
 			Clock:    idx,
 			Start:    start * telem.SecondTS,
+			Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
 		}))
 	}
 	stored := func(ctx context.Context, db *cesium.DB) []int64 {
@@ -88,7 +82,6 @@ var _ = Describe("Writer rolls", func() {
 		"fills a segment and the next Sync", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db, closeDB := open(ctx, disk)
-		create(ctx, db)
 		w := openWriter(ctx, db, 10)
 		write(ctx, w, 10, 11)
 		Expect(w.Sync(ctx)).To(Succeed())
@@ -111,7 +104,6 @@ var _ = Describe("Writer rolls", func() {
 			"after a commit that fills nothing", func(ctx SpecContext) {
 			db, closeDB := open(ctx, xfs.NewMem())
 			DeferCleanup(func() { Expect(closeDB()).To(Succeed()) })
-			create(ctx, db)
 			w := openWriter(ctx, db, 1)
 			write(ctx, w, 1, 2)
 			Expect(w.SyncDue()).ToNot(Receive())

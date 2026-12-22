@@ -10,9 +10,13 @@
 package icd
 
 import (
+	"context"
 	"encoding/json/v2"
 
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -73,6 +77,33 @@ func HashReplies(h *content.Hash, ic ICD, key MessageKey) {
 	if m.ReplyTime != nil {
 		h.Uint(uint64(*m.ReplyTime))
 	}
+}
+
+// HashChannelTypes writes to h the data type of each channel of keys, read through snap
+// with channels, so a change to the data type of a bound channel changes the hash. For
+// a key with no channel, it writes only that the channel is absent.
+func HashChannelTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	h *content.Hash,
+	channels v0.Channels,
+	keys []channel.Key,
+) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	found, err := channels(ctx, snap, keys)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		ch, ok := found[key]
+		h.Bool(ok)
+		if ok {
+			h.String(string(ch.DataType))
+		}
+	}
+	return nil
 }
 
 // HashedTables returns the tables of the records that the hash of an ICD message

@@ -280,3 +280,23 @@ func (r Resolver) Hash(
 	}
 	return nil
 }
+
+// HashChannels writes to h the data type of the command channel of each binding of
+// writes, read through snap, so a change to the data type of a bound channel changes
+// the hash. A binding of a channel that a client has yet to create writes nothing.
+func (r Resolver) HashChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	h *content.Hash,
+	writes []Write,
+) error {
+	var keys []channel.Key
+	for _, w := range writes {
+		for _, b := range w.Message.Bindings {
+			if cb, ok := b.Variant.(icd.ChannelWriteBinding); ok && cb.Channel != 0 {
+				keys = append(keys, cb.Channel)
+			}
+		}
+	}
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
+}

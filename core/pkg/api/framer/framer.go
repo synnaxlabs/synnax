@@ -602,15 +602,14 @@ func unopenedIndexes(channels []channel.Channel) channel.Keys {
 	}
 	var (
 		keys    = set.New(channel.KeysFromChannels(channels)...)
-		stored  = distchannel.ToStorage(dist)
-		stamped = distchannel.StampedIndexes(stored)
+		stamped = distchannel.StampedIndexes(dist)
 		indexes channel.Keys
 	)
-	for _, ch := range stored {
-		index, ok := stamped[ch.Key]
-		if k := channel.Key(index); ok && !keys.Contains(k) {
-			keys.Add(k)
-			indexes = append(indexes, k)
+	for _, ch := range dist {
+		index, ok := stamped[ch.Key()]
+		if ok && !keys.Contains(index) {
+			keys.Add(index)
+			indexes = append(indexes, index)
 		}
 	}
 	return indexes
@@ -1024,6 +1023,9 @@ type WriterConfig struct {
 	// that holds time. The subject needs create access to the index of each stored
 	// channel of Keys.
 	ArrivalTimed bool `json:"arrival_timed"`
+	// DataTypes names the data type that the writer writes for a channel of Keys, by
+	// key. A channel with no entry takes its data type at the open.
+	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
@@ -1253,6 +1255,7 @@ func (s *Service) openWriter(
 		TimeGroups:               req.Config.TimeGroups,
 		TimeOf:                   req.Config.TimeOf,
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
+		DataTypes:                req.Config.DataTypes,
 	}
 	w, err := s.internal.NewStreamWriter(ctx, cfg)
 	if err != nil {

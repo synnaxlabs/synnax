@@ -83,14 +83,11 @@ func BenchmarkReadMovedKey(b *testing.B) {
 func writeMovedKey(b *testing.B, db *cesium.DB, shape movedShape) int64 {
 	b.Helper()
 	const index, onFirst, onSecond = 2, 3, 4
-	if err := db.CreateChannel(
-		b.Context(),
-		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: movedKey, Index: index, DataType: telem.Float32T},
-		cesium.Channel{Key: onFirst, Index: index, DataType: telem.Float32T},
-		cesium.Channel{Key: onSecond, Index: index, DataType: telem.Float32T},
-	); err != nil {
-		b.Fatal(err)
+	db.SetRecordedClocks([]cesium.ChannelKey{index})
+	types := map[cesium.ChannelKey]telem.DataType{
+		movedKey: telem.Float32T,
+		onFirst:  telem.Float32T,
+		onSecond: telem.Float32T,
 	}
 	var (
 		per  = movedSamples / shape.stretches
@@ -102,18 +99,20 @@ func writeMovedKey(b *testing.B, db *cesium.DB, shape movedShape) int64 {
 			stays = onSecond
 		}
 		if shape.gaps && s > 0 {
-			next = writeBenchGroup(b, db, next, 1, stays)
+			next = writeBenchGroup(b, db, types, next, 1, stays)
 		}
-		next = writeBenchGroup(b, db, next, per, movedKey, stays)
+		next = writeBenchGroup(b, db, types, next, per, movedKey, stays)
 	}
 	return int64(per * shape.stretches)
 }
 
 // writeBenchGroup writes count samples one millisecond apart from start to each of keys
-// on the clock that the open picks, and returns the stamp after the last one.
+// on the clock that the open picks, and returns the stamp after the last one. types
+// gives the data type of each key.
 func writeBenchGroup(
 	b *testing.B,
 	db *cesium.DB,
+	types map[cesium.ChannelKey]telem.DataType,
 	start telem.TimeStamp,
 	count int,
 	keys ...cesium.ChannelKey,
@@ -121,6 +120,7 @@ func writeBenchGroup(
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Groups: []cesium.Group{{Keys: keys}},
+		Types:  types,
 		Start:  start,
 	})
 	if err != nil {

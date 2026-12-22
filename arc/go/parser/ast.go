@@ -412,47 +412,17 @@ func VariableBody(v IVariableDeclarationContext) Declaration {
 	return body.SequenceDeclaration()
 }
 
-// DeclarationOf returns the stage or sequence that node declares, bare or after inline,
-// or nil. inline reports whether inline is in front of it.
+// DeclarationOf returns the stage or sequence that node declares, or nil.
 func DeclarationOf(node interface {
 	StageDeclaration() IStageDeclarationContext
 	SequenceDeclaration() ISequenceDeclarationContext
-	InlineBody() IInlineBodyContext
 },
-) (decl Declaration, inline bool) {
+) Declaration {
 	if stage := node.StageDeclaration(); stage != nil {
-		return stage, false
+		return stage
 	}
 	if sequence := node.SequenceDeclaration(); sequence != nil {
-		return sequence, false
-	}
-	body := node.InlineBody()
-	if body == nil {
-		return nil, false
-	}
-	if stage := body.StageDeclaration(); stage != nil {
-		return stage, true
-	}
-	if sequence := body.SequenceDeclaration(); sequence != nil {
-		return sequence, true
-	}
-	return nil, true
-}
-
-// InlineUse returns the name or the call of the stage or sequence that inline holds
-// in node, or nil.
-func InlineUse(
-	node interface{ InlineBody() IInlineBodyContext },
-) antlr.ParserRuleContext {
-	body := node.InlineBody()
-	if body == nil {
-		return nil
-	}
-	if fn := body.Function(); fn != nil {
-		return fn
-	}
-	if id := body.Identifier(); id != nil {
-		return id
+		return sequence
 	}
 	return nil
 }
@@ -463,6 +433,32 @@ func BodyItems(body IBodyContext) []IBodyItemContext {
 		return nil
 	}
 	return body.AllBodyItem()
+}
+
+// InSequence reports whether the nearest stage or sequence that holds node is a
+// sequence, so that node is a step or a part of one.
+func InSequence(node antlr.Tree) bool {
+	_, ok := holder(node).(ISequenceDeclarationContext)
+	return ok
+}
+
+// InStage reports whether the nearest stage or sequence that holds node is a stage.
+func InStage(node antlr.Tree) bool {
+	_, ok := holder(node).(IStageDeclarationContext)
+	return ok
+}
+
+// holder returns the nearest stage or sequence that holds node, or nil.
+func holder(node antlr.Tree) Declaration {
+	for n := node.GetParent(); n != nil; n = n.GetParent() {
+		switch decl := n.(type) {
+		case IStageDeclarationContext:
+			return decl
+		case ISequenceDeclarationContext:
+			return decl
+		}
+	}
+	return nil
 }
 
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,

@@ -62,19 +62,6 @@ func Load(
 	return state.Channel, nil
 }
 
-// Write validates ch and writes it to the metadata file in fsys, in place of any file
-// there, then syncs the file with its directory.
-func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
-	if err := ch.Validate(); err != nil {
-		return err
-	}
-	data, err := codec.Encode(ch)
-	if err != nil {
-		return err
-	}
-	return fs.WriteFile(fsys, File, data)
-}
-
 // Read decodes the metadata file in fs with codec. The error wraps ErrInvalid when the
 // file does not decode.
 func Read(fs fs.FS, codec encoding.Decoder) (ch channel.Channel, err error) {

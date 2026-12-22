@@ -860,16 +860,19 @@ const readoutNodeConfigZSchema = labeledConfigZ
      */
     textColor: zod.nullToUndefined(color.refZ),
     /**
-     * fillColor is the fill behind the content where no redline band paints, a named
-     * color or a fixed color. Absent paints no fill.
+     * fillColor is the fill behind the content, a named color or a fixed color. Absent
+     * paints no fill.
      */
     fillColor: zod.nullToUndefined(color.refZ),
-    /** redline is the threshold band mapping applied to the background. */
+    /** redline holds the threshold bands of a number, which a strip under it shows. */
     redline: xcolor.scaleZ.prefault({}),
     /** units is the unit suffix displayed after a number. */
     units: z.string().default(""),
-    /** inlineSize is the width of the content in pixels, not counting the border. */
-    inlineSize: zod.uint16.min(1).default(70),
+    /**
+     * inlineSize is the width inside the border in pixels, units included. Absent takes
+     * the width from the content and its format.
+     */
+    inlineSize: zod.nullToUndefined(zod.uint16.min(1)),
     /** level is the typography level of the displayed content. */
     level: text.levelZ.default("h4"),
   });

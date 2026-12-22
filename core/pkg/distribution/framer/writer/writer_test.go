@@ -274,6 +274,17 @@ var _ = Describe("Writer", func() {
 				))
 			},
 		)
+		It("Should return an error if a free key has no record", func(ctx SpecContext) {
+			free := channel.NewKey(node.KeyFree, 22)
+			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           []channel.Key{free},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(HavePrefix(fmt.Sprintf("channel <%d>: ", free))),
+			))
+		})
 		DescribeTable(
 			"Should open a session that writes a data channel that the writer of another "+
 				"session holds",
@@ -3044,6 +3055,12 @@ func (r indexResolver) Resolve(
 				Leaseholder: k.Lease(),
 				LocalKey:    k.LocalKey(),
 				LocalIndex:  idx.LocalKey(),
+			}
+		} else if k.Free() {
+			records[k] = channel.Channel{
+				Leaseholder: k.Lease(),
+				LocalKey:    k.LocalKey(),
+				Virtual:     true,
 			}
 		}
 	}

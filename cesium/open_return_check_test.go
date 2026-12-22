@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,9 +41,12 @@ var _ = Describe("Open after a crash", func() {
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}
-			createWithIndex(ctx, db, keys[0], keys[1], telem.Int64T)
+			chs := []testutil.Channel{
+				{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+				{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
+			}
 			m.armed.Store(true)
-			m.take("return of CreateChannel")
+			m.take("start of the writes")
 			for i := range 3 {
 				first := telem.TimeStamp(10*i + 1)
 				Expect(commitFrame(ctx, db, first*telem.SecondTS, telem.MultiFrame(
@@ -51,7 +55,7 @@ var _ = Describe("Open after a crash", func() {
 						telem.NewSeriesSecondsTSV(first, first+1),
 						telem.NewSeriesV[int64](1, 2),
 					},
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 				m.take(fmt.Sprintf("return of write %d", i+1))
 			}
 			Expect(stop()).To(Succeed())

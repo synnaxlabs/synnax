@@ -177,9 +177,6 @@ var _ = Describe("A member of the body that a variable names in the LSP", func()
 		declaration = "tank_a := pressurize(press_a_cmd, vent_a_cmd)\n"
 		local       = body + declaration + `start_cmd == 1 => tank_a
 vent_cmd == 1 => tank_a.vent
-stage safe() {
-    inline tank_a.vent
-}
 `
 		imported = `import lib
 start_cmd == 1 => lib.tank_a
@@ -240,7 +237,6 @@ vent_cmd == 1 => lib.tank_a.vent
 			}))
 		},
 		Entry("after a flow", local, uint32(10), uint32(24)),
-		Entry("after inline", local, uint32(12), uint32(18)),
 		Entry("of a variable that a module exports", imported, uint32(2), uint32(28)),
 		Entry("in a placeholder",
 			body+declaration+"func f() {\n    y := f\"{tank_a.vent}\"\n}\n",
@@ -258,7 +254,6 @@ vent_cmd == 1 => lib.tank_a.vent
 			Expect(HoverContents(h)).To(ContainSubstring("Stage"))
 		},
 		Entry("after a flow", local, uint32(10), uint32(25), "tank_a.vent"),
-		Entry("after inline", local, uint32(12), uint32(19), "tank_a.vent"),
 		Entry("of a variable that a module exports",
 			imported, uint32(2), uint32(29), "lib.tank_a.vent"),
 	)
@@ -271,7 +266,6 @@ vent_cmd == 1 => lib.tank_a.vent
 			Expect(locations[0].Range.Start.Line).To(Equal(uint32(4)))
 		},
 		Entry("after a flow", uint32(10), uint32(25)),
-		Entry("after inline", uint32(12), uint32(19)),
 	)
 
 	It("Should not go to the text of a module", func(ctx SpecContext) {
@@ -354,7 +348,7 @@ stage monitor() {
 				NewName:                    "relief",
 			}))
 			Expect(edit).ToNot(BeNil())
-			starts := make([]protocol.Position, 0, 3)
+			starts := make([]protocol.Position, 0, 2)
 			for _, e := range edit.Changes[docURI] {
 				Expect(e.NewText).To(Equal("relief"))
 				starts = append(starts, e.Range.Start)
@@ -362,7 +356,6 @@ stage monitor() {
 			Expect(starts).To(Equal([]protocol.Position{
 				{Line: 4, Character: 10},
 				{Line: 10, Character: 24},
-				{Line: 12, Character: 18},
 			}))
 		},
 		Entry("from the declaration", uint32(4), uint32(11)),
@@ -383,11 +376,11 @@ var _ = Describe("A stage or sequence as a parameter in the LSP", func() {
 }
 stage monitor(hf sequence) {
     skip_cmd => hf.s1
-    inline hf.s2
+    relay(hf)
 }
 sequence hotfire() {
     stage s1 {
-        inline watch(s2)
+        watch(s2)
     }
     stage s2 {
         1 -> vent_cmd
@@ -395,6 +388,9 @@ sequence hotfire() {
 }
 x := hotfire()
 start_cmd => monitor(x)
+stage relay(r sequence) {
+    tank_pt > 60 => r
+}
 `
 	var (
 		server *lsp.Server
@@ -445,7 +441,7 @@ start_cmd => monitor(x)
 		Entry("after an arrow", uint32(1), uint32(21), "target", "stage"),
 		Entry("before a member", uint32(4), uint32(16), "hf", "sequence"),
 		Entry("on a member", uint32(4), uint32(19), "hf", "sequence"),
-		Entry("after inline", uint32(5), uint32(11), "hf", "sequence"),
+		Entry("as an argument", uint32(5), uint32(10), "hf", "sequence"),
 	)
 
 	DescribeTable("Should color a member of the parameter as a stage",
@@ -460,7 +456,6 @@ start_cmd => monitor(x)
 			}))
 		},
 		Entry("after a flow", uint32(4), uint32(19)),
-		Entry("after inline", uint32(5), uint32(14)),
 	)
 
 	DescribeTable("Should rename the parameter in its declaration and in each use",
@@ -479,7 +474,7 @@ start_cmd => monitor(x)
 			Expect(starts).To(Equal([]protocol.Position{
 				{Line: 3, Character: 14},
 				{Line: 4, Character: 16},
-				{Line: 5, Character: 11},
+				{Line: 5, Character: 10},
 			}))
 		},
 		Entry("from the declaration", uint32(3), uint32(14)),

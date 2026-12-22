@@ -14,6 +14,7 @@
 #include <future>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -137,6 +138,56 @@ public:
         return x::errors::NIL;
     }
 };
+
+/// @brief it should pass the data types of the config to the Core unchanged, after
+/// the types that a retrieve gives change.
+TEST(ClockFactoryTest, PassesTheNamedTypesOfTheConfig) {
+    auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    auto data_type = x::telem::FLOAT32_T;
+    ClockFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        [&data_type](
+            const std::vector<synnax::channel::Key> &keys,
+            const std::shared_ptr<freighter::Canceler> &
+        ) {
+            std::vector<synnax::channel::Channel> channels(keys.size());
+            for (size_t i = 0; i < keys.size(); i++) {
+                channels[i].key = keys[i];
+                channels[i].data_type = data_type;
+            }
+            return std::pair{channels, x::errors::NIL};
+        }
+    );
+    using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
+    const synnax::framer::WriterConfig cfg{
+        .channels = {1, 2},
+        .data_types = {{1, x::telem::UINT8_T}},
+    };
+    const auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
+    data_type = x::telem::FLOAT64_T;
+    const auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
+}
+
+/// @brief it should give each channel of a segment the type that the writer names,
+/// and give a channel the writer does not name its retrieved type.
+TEST(SegmentHeaderTest, NamesTheTypesOfTheWriter) {
+    std::vector<synnax::channel::Channel> channels(2);
+    channels[0].key = 1;
+    channels[0].is_index = true;
+    channels[0].data_type = x::telem::TIMESTAMP_T;
+    channels[1].key = 2;
+    channels[1].index = 1;
+    channels[1].data_type = x::telem::FLOAT64_T;
+    const auto
+        header = segment_header({}, channels, {}, {}, {{2, x::telem::FLOAT32_T}});
+    ASSERT_EQ(
+        header.data_types,
+        (std::vector{x::telem::TIMESTAMP_T, x::telem::FLOAT32_T})
+    );
+}
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it
 /// again to a reopened Core writer.
@@ -1295,6 +1346,47 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(read.value().at<float>(2, 0), 1.5f);
     EXPECT_EQ(read.value().at<double>(3, 0), 2.5);
+}
+
+/// @brief it should spool each channel in the type that the writer names, not in the
+/// type that a retrieve gives after a channel edit.
+TEST(WriterTest, SpoolsInTheTypesThatTheWriterNames) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    auto factory = spooling_core(
+        server,
+        spool,
+        {{.key = 1, .data_type = x::telem::TIMESTAMP_T, .is_index = true},
+         {.key = 2, .data_type = x::telem::FLOAT64_T, .index = 1}},
+        std::make_shared<control::States>(),
+        x::uuid::create()
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1, 2},
+            .subject = {.name = "task"},
+            .data_types = {{2, x::telem::FLOAT32_T}},
+        },
+        nullptr
+    ));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(x::telem::Timestamp(10)));
+    fr.emplace(2, x::telem::Series(1.5f));
+    ASSERT_NIL(writer->write(fr));
+    ASSERT_NIL(writer->close());
+    const auto keys = spool->segments();
+    ASSERT_EQ(keys.size(), 1);
+    const auto reader = ASSERT_NIL_P(spool->open_reader(keys[0]));
+    EXPECT_EQ(
+        reader->header.data_types,
+        (std::vector{x::telem::TIMESTAMP_T, x::telem::FLOAT32_T})
+    );
 }
 
 /// @brief it should spool its queue with the channels it held before its gate closed,
