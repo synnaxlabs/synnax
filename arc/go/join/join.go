@@ -345,6 +345,29 @@ func (in *input) truncate(at int) {
 	}
 }
 
+// trim keeps at most LookBack of the added samples at the newest stamp of in, the last
+// one among them. Only the last one counts, and the intervals of a median between the
+// others are all 0, so a longer stretch gives the same outputs.
+func (in *input) trim() {
+	n := len(in.stamps)
+	from := n
+	for from > in.first && in.stamps[from-1] == in.last {
+		from--
+	}
+	keep := from + LookBack - 1
+	if n <= keep+1 {
+		return
+	}
+	at := in.size(keep)
+	in.data = append(in.data[:at], in.data[in.size(n-1):]...)
+	in.stamps = in.stamps[:keep+1]
+	in.alignments = append(in.alignments[:keep], in.alignments[n-1])
+	in.clocks = append(in.clocks[:keep], in.clocks[n-1])
+	if in.density == 0 {
+		in.offsets = in.offsets[:keep+1]
+	}
+}
+
 // unload drops the loaded samples of in from stamp on that Next has not passed.
 func (in *input) unload(stamp telem.TimeStamp) {
 	at, _ := slices.BinarySearch(in.stamps[in.first:], stamp)
@@ -411,6 +434,7 @@ func (j *Join) PushNumbered(
 		in.pushedFrom, in.pushed = in.stamps[from], true
 	}
 	if j.auto != nil && t.Len() > 0 {
+		in.trim()
 		j.auto.arrive(i)
 	}
 	return nil

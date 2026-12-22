@@ -167,8 +167,10 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         in.pushed_from = in.stamps[from];
         in.pushed = true;
     }
-    if (this->automatic && !t.empty())
+    if (this->automatic && !t.empty()) {
+        in.trim();
         this->automatic->inputs[i].arrive(this->automatic->now());
+    }
     return x::errors::NIL;
 }
 
@@ -530,6 +532,28 @@ void Join::pass(const std::int64_t stamp) {
 bool Join::In::holds(const std::int64_t stamp) const {
     // A sample that bound passed can lie after stamp.
     return this->full && (this->arrival_timed || this->held_stamp <= stamp);
+}
+
+void Join::In::trim() {
+    const auto n = this->stamps.size();
+    auto from = n;
+    while (from > this->first && this->stamps[from - 1] == this->last)
+        from--;
+    const auto keep = from + LOOK_BACK - 1;
+    if (n <= keep + 1) return;
+    const auto size = [this](const size_t k) {
+        return this->density > 0 ? k * this->density : this->start(k);
+    };
+    this->data.erase(
+        this->data.begin() + static_cast<std::ptrdiff_t>(size(keep)),
+        this->data.begin() + static_cast<std::ptrdiff_t>(size(n - 1))
+    );
+    this->alignments[keep] = this->alignments[n - 1];
+    this->clocks[keep] = this->clocks[n - 1];
+    this->stamps.resize(keep + 1);
+    this->alignments.resize(keep + 1);
+    this->clocks.resize(keep + 1);
+    if (this->density == 0) this->offsets.resize(keep + 1);
 }
 
 void Join::In::pass(const size_t n) {

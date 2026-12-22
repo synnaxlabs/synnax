@@ -386,6 +386,82 @@ TEST(Automatic, HoldsNoMoreThanMostBehindALeadThatStopped) {
     EXPECT_GT(joined(out).size(), 100'000 - 1000 - MOST - 2);
 }
 
+/// @brief it should wait for a lead however many samples of an input share a stamp.
+TEST(Automatic, WaitsForALeadBesideALongStretchAtOneStamp) {
+    constexpr auto TENTH = SECOND / 10;
+    const auto lead = numbered(1, 0, {TENTH, 2 * TENTH, 3 * TENTH});
+    std::vector<std::int64_t> still(100'000, TENTH * 7 / 2);
+    // The second sample waits, as the first input leads if it goes on.
+    still[0] = TENTH / 2;
+    still[1] = TENTH * 16 / 5;
+    const auto other = numbered(2, 0, still);
+    Fixture f(2);
+    f.push(1, other, 0, 1);
+    f.now = 3 * TENTH;
+    f.push(0, lead, 0, 3);
+    Output out;
+    f.join->next(FOREVER, out);
+    out.reset();
+    f.now = TENTH * 7 / 2;
+    for (size_t from = 1; from < still.size(); from += 1000) {
+        f.push(1, other, from, std::min(still.size(), from + 1000));
+        f.join->next(FOREVER, out);
+    }
+    EXPECT_EQ(out.count, 0U);
+    const auto wake = f.join->wake();
+    ASSERT_TRUE(wake.has_value());
+    f.now = wake.value();
+    f.join->next(FOREVER, out);
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 2U);
+    EXPECT_EQ(got[0].stamp, TENTH * 16 / 5);
+    EXPECT_EQ(got[0].samples, (std::vector{2, 1}));
+    EXPECT_EQ(got[1].stamp, TENTH * 7 / 2);
+    EXPECT_EQ(got[1].samples, (std::vector{2, 99'999}));
+}
+
+/// @brief it should give the last text of a long stretch at one stamp, and the text
+/// after it.
+TEST(Automatic, GivesTheLastTextOfALongStretchAtOneStamp) {
+    const Config cfg{
+        .inputs = {{.data_type = x::telem::STRING_T}},
+        .primary = AUTOMATIC,
+        .now = [] { return 10 * SECOND; },
+    };
+    const auto j = ASSERT_NIL_P(Join::create(cfg));
+    const auto push = [&j](
+                          const std::uint64_t alignment,
+                          const std::vector<std::string> &texts,
+                          const std::int64_t second
+                      ) {
+        const std::vector stamps(texts.size(), x::telem::Timestamp(second * SECOND));
+        x::telem::Series t(stamps);
+        t.clock = 1;
+        t.alignment = x::telem::Alignment(alignment);
+        ASSERT_NIL(j->push(0, x::telem::Series(texts), t));
+    };
+    std::vector<std::string> still;
+    for (size_t k = 0; k < 30; k++)
+        still.emplace_back(k, 's');
+    push(0, {"a"}, 1);
+    push(1, still, 2);
+    push(31, {"", "end"}, 2);
+    push(33, {"next"}, 4);
+    Output out;
+    j->next(FOREVER, out);
+    std::vector<std::byte> bytes;
+    for (size_t r = 0; r < out.count; r++) {
+        const auto &values = out.runs[r].values[0];
+        bytes.insert(bytes.end(), values.begin(), values.end());
+    }
+    const auto text = x::telem::Series::from_bytes(
+        x::telem::STRING_T,
+        bytes.size(),
+        std::span(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size())
+    );
+    EXPECT_EQ(text.strings(), (std::vector<std::string>{"a", "end", "next"}));
+}
+
 /// @brief it should give the newest value of an arrival-timed input, which makes no
 /// output.
 TEST(Automatic, GivesTheNewestValueOfAnArrivalTimedInput) {

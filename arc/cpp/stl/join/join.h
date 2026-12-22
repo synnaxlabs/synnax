@@ -164,6 +164,10 @@ class Join {
         /// @brief drops the added samples from sample at on, none of which next has
         /// passed.
         void truncate(size_t at);
+        /// @brief keeps at most LOOK_BACK of the added samples at the newest stamp, the
+        /// last one among them. Only the last one counts, and the intervals of a median
+        /// between the others are all 0, so a longer stretch gives the same outputs.
+        void trim();
         /// @brief drops the loaded samples from stamp on that next has not passed.
         void unload(std::int64_t stamp);
         [[nodiscard]] size_t start(size_t k) const;
