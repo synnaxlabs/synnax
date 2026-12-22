@@ -1403,7 +1403,7 @@ func (w Writer) rename(
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
 			i := at[c.Key()]
 			next := names[i]
-			if err := w.checkRename(*c, next, allowBuiltin); err != nil {
+			if err := w.svc.checkRename(*c, next, allowBuiltin); err != nil {
 				return nil, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
@@ -1419,8 +1419,8 @@ func (w Writer) rename(
 // only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
-func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
-	if !allowBuiltin && w.svc.IsBuiltin(c.Key()) {
+func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
+	if !allowBuiltin && s.IsBuiltin(c.Key()) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"can't rename built-in channel %q",
@@ -1434,7 +1434,51 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if next == normalizeName(c.Name) {
 		return nil
 	}
-	return validate.PathedError(checkNameRule(next, *w.svc.cfg.ValidateNames), "name")
+	return validate.PathedError(checkNameRule(next, *s.cfg.ValidateNames), "name")
+}
+
+// CheckRename returns the error that Writer.Rename of the channel key to name returns
+// for a built-in channel, a name that breaks the name rule, or a name that a channel or
+// a folder beside the channel holds, as seen by snap. It returns nil for a name whose
+// holder allowed refuses, so that its answer names no record that the caller cannot
+// see. A nil allowed accepts each record.
+func (s *Service) CheckRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	name string,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var c Channel
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&c).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	name = normalizeName(name)
+	if err := s.checkRename(c, name, false); err != nil {
+		return validate.PathedError(err, "0")
+	}
+	if name == normalizeName(c.Name) {
+		return nil
+	}
+	place := siblingOf(c.Group, name)
+	holder, found, err := s.indexes.sibling.Taken(ctx, snap, place)
+	if err != nil || !found {
+		return err
+	}
+	if allowed != nil {
+		id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
+		if ok, err := allowed(id); err != nil || !ok {
+			return err
+		}
+	}
+	return nameTaken(gorp.UniqueError{
+		Space:  group.SiblingSpace(resource.TypeChannel),
+		Holder: holder,
+		Value:  place,
+	}, []group.Sibling{place}, nil)
 }
 
 // checkChainedRenames returns the clash of a rename of a channel to the name that

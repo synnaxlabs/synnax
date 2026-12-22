@@ -23,8 +23,10 @@ import (
 // name, so the plan of one name does not apply another. A rename onto the path of a
 // tombstone heals it, with the entries that PlanMove gives a heal. Each Arc and
 // calculation whose text names the channel is an entry, as PlanRenameGroup lists it. A
-// pick that no entry of its record offers fails with a validation error. pass is what
-// PrepareRename prepared, or nil.
+// pick that no entry of its record offers fails with a validation error. A name that
+// ApplyRename would refuse fails as channel.Service.CheckRename does, so a name whose
+// holder opts.Allowed refuses fails only at the apply. pass is what PrepareRename
+// prepared, or nil.
 func (s *Service) PlanRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -39,6 +41,9 @@ func (s *Service) PlanRename(
 	}
 	p, _, _, err := s.planRename(ctx, snap, key, name, pass, chosen, opts.Allowed)
 	if err != nil {
+		return impact.Plan{}, err
+	}
+	if err = s.cfg.Channel.CheckRename(ctx, snap, key, name, opts.Allowed); err != nil {
 		return impact.Plan{}, err
 	}
 	if p.Token, err = s.token(ctx, snap, renameChange, p, name); err != nil {

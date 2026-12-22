@@ -92,7 +92,7 @@ var _ = Describe("Names", func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
 				validate.Errorf(
-					"a channel named '%s' already exists at the top level",
+					"a channel named %s already exists",
 					name,
 				),
 				"1",
@@ -110,7 +110,7 @@ var _ = Describe("Names", func() {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
 				validate.Errorf(
-					"a group named '%s' already exists at the top level",
+					"a group named %s already exists",
 					name,
 				),
 				"name",

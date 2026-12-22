@@ -197,7 +197,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				}
 				return w.Create(ctx, &b)
 			})).To(MatchError(ContainSubstring(
-				"a channel named 'brk_staged_tx' already exists at the top level",
+				"a channel named brk_staged_tx already exists",
 			)))
 			c := virtual("brk_staged_tx")
 			Expect(create(ctx, &c)).To(Succeed())
@@ -356,7 +356,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).To(MatchError(ContainSubstring(
-			"a channel named '" + a.Name + "' already exists at the top level",
+			"a channel named " + a.Name + " already exists",
 		)))
 	})
 

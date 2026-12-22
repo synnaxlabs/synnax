@@ -17,7 +17,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Channel, Telem } from "@synnaxlabs/pluto";
+import { Channel, Flux, Telem } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
 
@@ -52,12 +52,6 @@ const FIELDS: Record<string, Field> = {
   data_type: "dataType",
 };
 
-const FIELD_LABELS: Record<Field, string> = {
-  name: "Name",
-  description: "Description",
-  dataType: "Data type",
-};
-
 /**
  * @returns the field that shows a value that the Core refused, with the text that the
  * form of a new channel shows there, or null when error names no field.
@@ -66,9 +60,7 @@ const refusedField = (error: unknown): [Field, string] | null => {
   if (!PathError.matchExact(error)) return null;
   // The path of a rename starts with the place of the channel in the request.
   const field = FIELDS[error.path.at(-1) ?? ""];
-  return field == null
-    ? null
-    : [field, `${FIELD_LABELS[field]} ${error.error.message}`];
+  return field == null ? null : [field, Flux.refusalText(field, error.error.message)];
 };
 
 const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) => {

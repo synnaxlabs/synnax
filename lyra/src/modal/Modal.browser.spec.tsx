@@ -16,11 +16,12 @@ import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
+import { Input } from "@/input";
 import { Modal } from "@/modal";
 import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 import { Status } from "@/status";
-import { computed, renderThemed } from "@/styletest";
+import { computed, renderThemed, resolve } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 
 const renderModal = async (
@@ -88,6 +89,33 @@ describe("Modal", () => {
     const body = part(modal, "modal", "body");
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(computed(body, "overflow-y")).toBe("auto");
+  });
+
+  it.each([
+    ["no error", undefined],
+    ["an error", "A channel named tank_time already exists"],
+  ])("should keep a section gap under a title in a field with %s", async (_, error) => {
+    const surface = await renderModal(
+      <>
+        <Input.Item helpText={error} status={error != null ? "error" : "success"}>
+          <Input.Text level="h2" variant="text" value="tank" onChange={vi.fn()} />
+        </Input.Item>
+        <Input.Item label="Description">
+          <Input.Text value="" onChange={vi.fn()} />
+        </Input.Item>
+      </>,
+    );
+    const title = surface.querySelector(".lyra-input");
+    const next = screen.getByText("Description").closest(".lyra-input__item");
+    assert(title != null && next != null);
+    const { bottom } = title.getBoundingClientRect();
+    const { top } = next.getBoundingClientRect();
+    const gap = parseFloat(resolve("var(--pluto-section-gap)", "width"));
+    expect(top - bottom).toBeCloseTo(gap, 0);
+    if (error == null) return;
+    const message = screen.getByText(error).getBoundingClientRect();
+    expect(message.top).toBeGreaterThanOrEqual(bottom);
+    expect(message.bottom).toBeLessThan(top);
   });
 
   it("should start a status that leads the footer on the content edge of the body", async () => {

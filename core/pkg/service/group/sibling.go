@@ -56,13 +56,13 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	where := "in the same group"
+	where := " in the same group"
 	if s.Parent == uuid.Nil() {
-		where = "at the top level"
+		where = ""
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
-		"a %s named '%s' already exists %s",
+		"a %s named %s already exists%s",
 		clash.Holder.Table,
 		s.Name,
 		where,

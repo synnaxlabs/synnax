@@ -189,7 +189,7 @@ var _ = Describe("Group", Ordered, func() {
 				return err
 			})).To(SatisfyAll(
 				MatchError(fmt.Sprintf(
-					"0.name: a group named '%s_time' already exists at the top level",
+					"0.name: a group named %s_time already exists",
 					name,
 				)),
 				WithTransform(func(err error) bool {
@@ -246,7 +246,7 @@ var _ = Describe("Group", Ordered, func() {
 				return err
 			})).To(SatisfyAll(
 				MatchError(fmt.Sprintf(
-					"0.name: a group named '%s_time' already exists in the same group",
+					"0.name: a group named %s_time already exists in the same group",
 					name,
 				)),
 				WithTransform(func(err error) bool {

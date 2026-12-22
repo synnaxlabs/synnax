@@ -783,7 +783,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"named '"+name+"' already exists in the same group",
+						"named "+name+" already exists in the same group",
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))

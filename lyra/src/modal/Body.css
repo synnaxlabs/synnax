@@ -38,8 +38,8 @@
 }
 
 /* A heading input that opens a body is its title. Its text starts on the content edge,
-   and a section gap follows it. A title that shows an error sits in a field, so its
-   message fills that gap. */
+   and a section gap follows it. A title in a field keeps that gap: an error message
+   fills it, so no field moves when one shows. */
 .lyra-modal__body.lyra--field-gap > :first-child {
     &.lyra-input.lyra-btn--text:is(.lyra-text--h1, .lyra-text--h2, .lyra-text--h3) {
         margin-bottom: calc(var(--pluto-section-gap) - var(--pluto-field-gap));
@@ -57,6 +57,10 @@
                     .lyra-text--h3
                 )
         ) {
+        &:not(:has(> .lyra-flex > .lyra-input-help-text)) {
+            margin-bottom: calc(var(--pluto-section-gap) - var(--pluto-field-gap));
+        }
+
         & > .lyra-flex > .lyra-input > input {
             padding-left: 0;
         }

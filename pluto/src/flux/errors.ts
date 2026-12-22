@@ -7,12 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 
 /** Base for every error Flux raises. Match on it to catch them all. */
 export class FluxError extends errors.createTyped("flux") {}
 
 const Base = FluxError.sub("deleted");
+
+const OWN_SUBJECT = /^(a|an|the) /;
+
+/**
+ * Builds the sentence that a field shows for a value that the Core refused. Most
+ * messages say something about the field: "must be an IP address" on `localAddress`
+ * gives "Local address must be an IP address". A message that starts with an article has
+ * its own subject, so "a channel named x already exists" stands alone.
+ * @param field - The key of the field.
+ * @param message - The message of the Core, without its path.
+ */
+export const refusalText = (field: string, message: string): string =>
+  OWN_SUBJECT.test(message)
+    ? strings.capitalize(message)
+    : `${strings.toSentence(field)} ${message}`;
 
 const nameOf = (corpse: unknown): string | undefined => {
   if (typeof corpse !== "object" || corpse === null || !("name" in corpse))

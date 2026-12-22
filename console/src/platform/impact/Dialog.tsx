@@ -15,6 +15,7 @@ import {
   group,
   impact,
   isConnectionError,
+  PathError,
   PlanChangedError,
   resource,
   type Synnax as Client,
@@ -38,8 +39,8 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax } from "@synnaxlabs/pluto";
-import { compare, map, type record } from "@synnaxlabs/x";
+import { Flux, Synnax } from "@synnaxlabs/pluto";
+import { compare, map, type record, strings } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -74,9 +75,10 @@ export interface DialogParams {
    */
   beforeApply?: () => Promise<boolean>;
   /**
-   * onRefused runs when the apply fails, with its error. When it returns true, the
-   * caller shows the error, such as at the field that holds a refused name, and the
-   * dialog closes as on Cancel. It does not run for a plan that changed.
+   * onRefused runs when a plan or the apply fails, with its error. When it returns
+   * true, the caller shows the error, such as at the field that holds a refused name,
+   * and the dialog closes as on Cancel, or does not open when its first plan failed. It
+   * does not run for a plan that changed.
    */
   onRefused?: (error: unknown) => boolean;
 }
@@ -161,7 +163,12 @@ interface ChangeSpec {
    * description says what the change does. empty is true for a plan with no entry, and
    * changes is true when the plan changes a record that it lists.
    */
-  description: (names: string[], empty: boolean, changes: boolean) => string;
+  description: (
+    names: string[],
+    empty: boolean,
+    changes: boolean,
+    change: Change,
+  ) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
   /**
@@ -268,6 +275,11 @@ const pathGroups = (
 
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
+
+const renameDescription = (change: Change): string =>
+  change.type === "rename_channel" && change.dataType != null
+    ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
+    : "Renames the channel.";
 
 export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
 
@@ -395,7 +407,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     verb: "Rename",
     destructive: false,
     message: (names, to) => `Rename channel ${names[0]} to ${to}`,
-    description: (_, __, changes) => pathDescription("Renames the channel.", changes),
+    description: (_, __, changes, change) =>
+      pathDescription(renameDescription(change), changes),
     failure: () => "Failed to rename channel",
     denied: (names) => `Cannot rename channel ${names[0]}`,
     groups: (_, countOf) =>
@@ -821,6 +834,14 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
       spec.tooLarge ?? `This ${spec.noun} is larger than the Core takes in one request.`
     );
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
+  if (PathError.matchExact(err)) {
+    // A path that ends in a position names a record of the change, not a field.
+    const field = err.path.at(-1) ?? "";
+    const { message } = err.error;
+    return /^\d*$/.test(field)
+      ? strings.capitalize(message)
+      : Flux.refusalText(field, message);
+  }
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))
@@ -1788,6 +1809,10 @@ const Dialog = ({
         failure = e;
       }
       if (signal.aborted) return;
+      if (next == null && onRefused?.(failure) === true) {
+        close();
+        return;
+      }
       // Only the first plan can apply with no dialog. A retry after it failed waits for
       // a press, since the dialog already shows.
       const first = firstPlan.current;
@@ -1880,7 +1905,9 @@ const Dialog = ({
         <Text.Text level="h3" weight={450} id={titleID}>
           {spec.message(named, toOf(change, destination))}
         </Text.Text>
-        <Text.Text weight={450}>{spec.description(named, empty, changes)}</Text.Text>
+        <Text.Text weight={450}>
+          {spec.description(named, empty, changes, change)}
+        </Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"

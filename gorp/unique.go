@@ -174,12 +174,13 @@ func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, er
 }
 
 // Taken returns the entry of any table of the space of u that holds v in tx, with the
-// changes that tx staged, and false when none does. It asks what the check of a write
+// changes that tx staged, and false when none does. For a snapshot, it answers from the
+// latest committed state. It asks what the check of a write
 // asks, so the indexes alone answer, and a miss allocates nothing. Taken waits for each
 // index of the space to populate, and fails when one failed to.
 func (u *UniqueIndex[K, E, V]) Taken(
 	ctx context.Context,
-	tx Tx,
+	tx Snapshot,
 	v V,
 ) (Target, bool, error) {
 	scope := tx.txIdentity()

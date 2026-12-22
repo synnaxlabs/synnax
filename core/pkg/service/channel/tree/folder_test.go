@@ -329,7 +329,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(rename(ctx, b, a.Name, impact.ApplyOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(MatchRegexp(
-					`^name: a group named '.*' already exists in the same group`,
+					`^name: a group named .* already exists in the same group`,
 				)),
 				MatchError(func(err error) bool {
 					_, ok := errors.AsType[gorp.UniqueError](err)

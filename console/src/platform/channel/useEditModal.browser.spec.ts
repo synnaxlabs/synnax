@@ -253,7 +253,9 @@ describe("useEditModal", () => {
       const input = await openName(ch);
       findButton("Save").focus();
       await save(taken.name);
-      expect(await screen.findByText(`Name ${refused.error.message}`)).toBeTruthy();
+      const shown = `A channel named ${taken.name} already exists`;
+      expect(shown.toLowerCase()).toBe(refused.error.message.toLowerCase());
+      expect(await screen.findByText(shown)).toBeTruthy();
       expect(screen.queryByText("Failed to rename channel")).toBeNull();
       expect(input.value).toBe(taken.name);
       await waitFor(() => expect(document.activeElement).toBe(input));
@@ -305,13 +307,45 @@ describe("useEditModal", () => {
       expect(stored.dataType.equals(DataType.FLOAT64)).toBe(true);
     });
 
+    it("should refuse a taken name before a plan opens", async () => {
+      const taken = await createChannel();
+      const ch = await createChannel();
+      // The calculation makes a rename of its input open a plan.
+      await newCalculatedChannel(client, `return ${ch.name} * 2`, uniqueName("calc"));
+      const input = await openName(ch);
+      let planned = false;
+      const observer = new MutationObserver(() => {
+        planned ||= screen.queryByText(/^Rename channel /) != null;
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      await save(taken.name);
+      await screen.findByText(`A channel named ${taken.name} already exists`);
+      observer.disconnect();
+      expect(planned).toBe(false);
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
+    it("should name the new data type in the plan of a rename", async () => {
+      const ch = await createChannel();
+      await newCalculatedChannel(client, `return ${ch.name} * 2`, uniqueName("calc"));
+      await openName(ch);
+      await retype("float32", "float64");
+      await save(uniqueName("renamed"));
+      expect(
+        await screen.findByText(
+          /^Renames the channel, and changes its data type to float64\./,
+        ),
+      ).toBeTruthy();
+    });
+
     it("should save nothing when the name of an edit with a new data type is taken", async () => {
       const taken = await createChannel();
       const ch = await createChannel("Kept");
       await openName(ch);
       await retype("float32", "float64");
       await save(taken.name);
-      await screen.findByText(/^Name .*already/);
+      await screen.findByText(`A channel named ${taken.name} already exists`);
       const stored = await createTestClient().channels.retrieve(ch.key);
       expect(stored.name).toBe(ch.name);
       expect(stored.dataType.equals(DataType.FLOAT32)).toBe(true);
