@@ -912,17 +912,23 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
 	// of this size finds more stored samples than one read of an input returns.
-	It("Should give the first output of a frame of 70,000 samples", func(
+	DescribeTable("Should give the first output of a frame of 70,000 samples", func(
 		ctx SpecContext,
+		calculated bool,
 	) {
 		const frameSize = 70_000
 		c := openUseCore(ctx)
 		var (
 			pressure = c.stored(ctx, "pressure", telem.Float64T)
 			flow     = c.stored(ctx, "flow", telem.Float64T)
-			output   = c.calculation(ctx, "use_out", "pressure + flow * 1000000")
 			w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+			input    = "flow"
 		)
+		if calculated {
+			input = "same"
+			c.calculation(ctx, input, "flow * 1")
+		}
+		output := c.calculation(ctx, "use_out", "pressure + "+input+" * 1000000")
 		// write sends count samples from sample from on. The samples of flow lie half
 		// a step after those of pressure.
 		write := func(from, count int) {
@@ -958,5 +964,8 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
 		Expect(got).To(HaveLen(frameSize))
-	})
+	},
+		Entry("of stored inputs", false),
+		Entry("of a stored and a calculated input", true),
+	)
 })
