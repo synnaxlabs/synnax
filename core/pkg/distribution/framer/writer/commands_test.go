@@ -770,7 +770,7 @@ var _ = Describe("Commands", func() {
 			in.Inlet() <- writer.Request{
 				Command: writer.CommandWrite, Frame: commands(last - ms),
 			}
-			Eventually(ctx, sCtx.Stopped()).Should(BeClosed())
+			Eventually(sCtx.Stopped()).Should(BeClosed())
 			clock.armed.Store(false)
 			Expect(sCtx.Wait()).To(MatchError(context.Canceled))
 			in.Close()
