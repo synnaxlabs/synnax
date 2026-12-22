@@ -23,16 +23,58 @@ import (
 // stretch.
 const widest = 1e6
 
-// pace is the band that the median of an input stays in over a settled stretch.
+// band holds the intervals from low to high.
+type band struct{ low, high telem.TimeSpan }
+
+// around returns the band from middle divided by by to middle multiplied by it.
+func around(middle telem.TimeSpan, by float64) band {
+	return band{
+		low:  telem.TimeSpan(math.Ceil(float64(middle) / by)),
+		high: telem.TimeSpan(math.Floor(float64(middle) * by)),
+	}
+}
+
+// slowest is the band of the intervals that are not fast.
+var slowest = band{low: fastest + 1, high: telem.TimeSpanMax}
+
+// pace is what the median of an input stays in over a settled stretch.
 type pace struct {
 	// fast is true when the input is fast over the stretch, and median is its median at
 	// the start of it.
-	fast      bool
-	median    telem.TimeSpan
-	low, high telem.TimeSpan
+	fast   bool
+	median telem.TimeSpan
+	// middles holds the two middle intervals at the start of the stretch, and lower and
+	// upper the band that each stays in. The two can differ a lot, as those of a
+	// calculation whose inputs are out of step do.
+	middles      [2]telem.TimeSpan
+	lower, upper band
 	// start is the input's first sample in the stretch, and held the stamp before it.
 	start int
 	held  telem.TimeStamp
+}
+
+// low and high return the least and the greatest median of the bands.
+func (p *pace) low() telem.TimeSpan  { return middle(p.lower.low, p.upper.low) }
+func (p *pace) high() telem.TimeSpan { return middle(p.lower.high, p.upper.high) }
+
+// watch has a bit for each of the last intervals of an input, set for one that is out
+// of
+// a band.
+type watch struct{ below, above uint16 }
+
+// add adds an interval.
+func (w *watch) add(interval telem.TimeSpan, b band) {
+	w.below, w.above = w.below<<1, w.above<<1
+	if interval < b.low {
+		w.below |= 1
+	} else if interval > b.high {
+		w.above |= 1
+	}
+}
+
+// holds reports whether the nth of the last n intervals in order is in the band.
+func (w *watch) holds(nth, n int) bool {
+	return bits.OnesCount16(w.below) <= nth && bits.OnesCount16(w.above) <= n-1-nth
 }
 
 // settled finds a stretch of stamps, from stamp on and up to until, over which one
@@ -68,7 +110,8 @@ func (j *Join) settled(
 		p.start, p.held = in.first, in.heldStamp
 		if shared {
 			// No input leads on one clock, whatever its median is.
-			*p = pace{high: telem.TimeSpanMax, start: in.first, held: in.heldStamp}
+			all := band{high: telem.TimeSpanMax}
+			*p = pace{lower: all, upper: all, start: in.first, held: in.heldStamp}
 		}
 		end = a.inputs[i].settle(in, *p, end, a.span)
 	}
@@ -80,12 +123,17 @@ func (j *Join) settled(
 func (a *auto) band() int {
 	least := -1
 	for i := range a.inputs {
-		median, ok := a.inputs[i].samples.of()
-		a.paces[i] = pace{low: fastest + 1, high: telem.TimeSpanMax}
+		lower, upper, ok := a.inputs[i].samples.middles()
+		median := middle(lower, upper)
+		a.paces[i] = pace{lower: slowest, upper: slowest}
 		if !ok || median > fastest {
 			continue
 		}
-		a.paces[i] = pace{fast: true, median: median}
+		a.paces[i] = pace{
+			fast:    true,
+			median:  median,
+			middles: [2]telem.TimeSpan{lower, upper},
+		}
 		if least < 0 || median < a.paces[least].median {
 			least = i
 		}
@@ -117,19 +165,19 @@ func (a *auto) band() int {
 	return lead
 }
 
-// widen sets the band of each fast input to its median divided and multiplied by by.
+// widen sets the bands of each fast input to its middle intervals divided and
+// multiplied
+// by by, or by less when its median could then be too long for a fast input.
 func (a *auto) widen(by float64) {
 	for i := range a.paces {
 		p := &a.paces[i]
 		if !p.fast {
 			continue
 		}
-		p.low, p.high = p.median, p.median
-		if by > 1 {
-			p.low = telem.TimeSpan(math.Ceil(float64(p.median) / by))
-			p.high = telem.TimeSpan(
-				min(math.Floor(float64(p.median)*by), float64(fastest)),
-			)
+		most := min(by, float64(fastest)/float64(p.median))
+		p.lower, p.upper = around(p.middles[0], most), around(p.middles[1], most)
+		if p.high() > fastest {
+			p.lower, p.upper = around(p.middles[0], 1), around(p.middles[1], 1)
 		}
 	}
 }
@@ -139,8 +187,8 @@ func (a *auto) decided(lead, least int) bool {
 	for i, p := range a.paces {
 		switch {
 		case !p.fast || i == lead:
-		case i < lead && 5*p.low <= 7*a.paces[least].high,
-			i > lead && 5*a.paces[lead].high > 7*p.low:
+		case i < lead && 5*p.low() <= 7*a.paces[least].high(),
+			i > lead && 5*a.paces[lead].high() > 7*p.low():
 			return false
 		}
 	}
@@ -148,7 +196,7 @@ func (a *auto) decided(lead, least int) bool {
 }
 
 // settle returns the end of the stretch, at most end, over which the median of in stays
-// in the band of p. The stretch holds at most span samples of in, and ends before in
+// in the bands of p. The stretch holds at most span samples of in, and ends before in
 // changes its clock, stops while it is fast, or repeats a stamp.
 func (t *timed) settle(
 	in *input,
@@ -159,22 +207,15 @@ func (t *timed) settle(
 	var (
 		m = &t.samples
 		n = m.n
-		// below and above have a bit for each of the last intervals, set for one that
-		// is out of the band.
-		below, above uint16
+		// lower and upper watch the two middle intervals.
+		lower, upper watch
 	)
 	add := func(interval telem.TimeSpan) {
-		below, above = below<<1, above<<1
-		if interval < p.low {
-			below |= 1
-		} else if interval > p.high {
-			above |= 1
-		}
+		lower.add(interval, p.lower)
+		upper.add(interval, p.upper)
 	}
-	// The median is in the band when the two middle intervals are.
 	outside := func() bool {
-		return n > 1 && (bits.OnesCount16(below) > (n-1)/2 ||
-			bits.OnesCount16(above) > n-1-n/2)
+		return n > 1 && !(lower.holds((n-1)/2, n) && upper.holds(n/2, n))
 	}
 	for k := range n {
 		add(m.last[(m.next+intervals-n+k)%intervals])
@@ -182,8 +223,18 @@ func (t *timed) settle(
 	if outside() {
 		return telem.TimeStampMin
 	}
-	last := in.heldStamp
+	last, limit := in.heldStamp, t.uniform(in, end, span)
 	for k := in.first; k < len(in.stamps); k++ {
+		if k < limit && lower == (watch{}) && upper == (watch{}) {
+			steady := p.steady(last, in.stamps[k:limit])
+			if n = min(n+steady, intervals); steady > 0 {
+				k += steady
+				last = in.stamps[k-1]
+			}
+			if k == len(in.stamps) {
+				break
+			}
+		}
 		stamp := in.stamps[k]
 		interval := telem.TimeSpan(stamp - last)
 		stops := p.fast && interval > Stop
@@ -206,6 +257,38 @@ func (t *timed) settle(
 		return min(end, last)
 	}
 	return end
+}
+
+// uniform returns the end of the samples of in, at most span of them, that lie at or
+// before end and keep the clock of the input.
+func (t *timed) uniform(in *input, end telem.TimeStamp, span int) int {
+	stamps := in.stamps[in.first:]
+	stamps = stamps[:min(len(stamps), span)]
+	n := sort.Search(len(stamps), func(k int) bool { return stamps[k] > end })
+	for k, clock := range in.clocks[in.first : in.first+n] {
+		if clock != t.held.clock {
+			return in.first + k
+		}
+	}
+	return in.first + n
+}
+
+// steady returns how many of stamps, from the first, each follow the one before by an
+// interval that is in both bands. last is the stamp before them.
+func (p *pace) steady(last telem.TimeStamp, stamps []telem.TimeStamp) int {
+	low, high := max(p.lower.low, p.upper.low, 1), min(p.lower.high, p.upper.high)
+	if high < low {
+		return 0
+	}
+	width := uint64(high - low)
+	for k, stamp := range stamps {
+		// An interval below low wraps to one above width.
+		if uint64(telem.TimeSpan(stamp-last)-low) > width {
+			return k
+		}
+		last = stamp
+	}
+	return len(stamps)
 }
 
 // emitSettled joins the stamps up to end, over which the input at place leads, or none

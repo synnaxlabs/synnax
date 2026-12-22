@@ -656,11 +656,18 @@ func (m *median) low() (telem.TimeSpan, bool) {
 
 // of returns the median of the intervals, rounded down, and false for fewer than 2.
 func (m *median) of() (telem.TimeSpan, bool) {
+	lower, upper, ok := m.middles()
+	return middle(lower, upper), ok
+}
+
+// middles returns the two middle intervals, which are the same one when their number is
+// odd, and false for fewer than 2.
+func (m *median) middles() (lower, upper telem.TimeSpan, ok bool) {
 	if m.n < 2 {
-		return 0, false
+		return 0, 0, false
 	}
 	m.sort()
-	return middle(m.sorted[(m.n-1)/2], m.sorted[m.n/2]), true
+	return m.sorted[(m.n-1)/2], m.sorted[m.n/2], true
 }
 
 // at returns what of does once the join passes the samples of in before position k. It

@@ -533,17 +533,25 @@ func leadReference(
 }
 
 // random returns an input of 50 to 250 samples about step apart: intervals on both
-// sides
-// of the bounds of the rule, on a grid that makes inputs share stamps, with stops on
-// both sides of join.Stop, repeated stamps, and new domains.
+// sides of the bounds of the rule, on a grid that makes inputs share stamps, with stops
+// on both sides of join.Stop, repeated stamps, and new domains. The intervals of some
+// inputs are short and long in turn, as those of a calculation of two inputs out of
+// step
+// are.
 func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 	var (
 		in leadInput
 		t  = telem.TimeStamp(10+r.IntN(20)) * 100 * ms
 		a  = telem.Alignment(r.Uint64())
+		// swing is how much the intervals are below and above step in turn.
+		swing telem.TimeStamp
 	)
+	if r.IntN(3) == 0 {
+		swing = step * telem.TimeStamp(1+r.IntN(4)) / 5
+	}
 	for range 50 + r.IntN(200) {
-		d := step
+		swing = -swing
+		d := step + swing
 		switch r.IntN(14) {
 		case 0:
 			d = telem.TimeStamp(r.Int64N(int64(2*d))) + 1

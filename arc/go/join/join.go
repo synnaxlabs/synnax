@@ -490,15 +490,20 @@ func (in *input) addOrdered(
 	if in.aligned {
 		from := len(in.alignments)
 		in.alignments = slices.Grow(in.alignments, n)[:from+n]
-		for k := range n {
-			in.alignments[from+k] = numberAt(t, numbers, k)
+		if added := in.alignments[from:]; len(numbers) > 0 {
+			copy(added, numbers)
+		} else {
+			for k := range added {
+				added[k] = t.Alignment + telem.Alignment(k)
+			}
 		}
 	}
 	if clocks {
 		from := len(in.clocks)
 		in.clocks = slices.Grow(in.clocks, n)[:from+n]
-		for k := range n {
-			in.clocks[from+k] = t.Clock
+		added := in.clocks[from:]
+		for k := range added {
+			added[k] = t.Clock
 		}
 	}
 	in.last, in.added = ts[n-1], true
