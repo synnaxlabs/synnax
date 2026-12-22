@@ -13,15 +13,15 @@
     padding: 1rem 1.5rem;
 }
 
+.console-toolbar__message {
+    min-width: 0;
+    padding-right: 2rem;
+}
+
 /* Visualization toolbars (the bottom drawer) embed tab selectors that must fill
    the header's height: fixed height, only the title side takes an inset. */
 .console-nav__drawer.lyra--location-bottom .console-toolbar__header {
     padding: 0 0 0 1.5rem;
     height: 6rem;
     flex-shrink: 0;
-}
-
-.console-toolbar__message {
-    min-width: 0;
-    padding-right: 2rem;
 }
