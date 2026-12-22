@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,7 +44,7 @@ var _ = Describe("Print: an average with a window", func() {
 		w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
 		s := c.stream(ctx, average, sum)
 		var averages, sums []useOutput
-		for at := 0.0; at <= 200; at++ {
+		for at := 0.0; at <= 300; at++ {
 			if math.Mod(at, 10) == 0 {
 				Expect(w.Write(frame.NewMulti(offset, []telem.Series{
 					telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(1000 * at),
@@ -60,22 +62,41 @@ var _ = Describe("Print: an average with a window", func() {
 		MustSucceed2(w.Commit())
 		Expect(w.Close()).To(Succeed())
 		s.close()
-		readAverages := c.history(ctx, average, 0, 200.5)
-		readSums := c.history(ctx, sum, 0, 200.5)
-		fmt.Printf("PRINT average live %d: %v\n", len(averages), averages)
-		fmt.Printf("PRINT average history %d: %v\n", len(readAverages), readAverages)
-		fmt.Printf("PRINT sum live %d, history %d\n", len(sums), len(readSums))
-		at := func(outputs []useOutput, stamp float64) any {
+		read := func(ch channel.Channel, chunk int64, step telem.TimeSpan) []useOutput {
+			GinkgoHelper()
+			var outputs []useOutput
+			iter := MustSucceed(c.svc.OpenIterator(ctx, framer.IteratorConfig{
+				Keys: useRequest(ch),
+				Bounds: telem.TimeRange{
+					Start: useStamp(0),
+					End:   useStamp(300.5) + 1,
+				},
+				ChunkSize: chunk,
+			}))
+			for ok := iter.SeekFirst() && iter.Next(step); ok; ok = iter.Next(step) {
+				outputs = outputsOf(iter.Value(), ch, outputs)
+			}
+			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
+			return outputs
+		}
+		show := func(name string, outputs []useOutput) {
+			var kept []useOutput
 			for _, o := range outputs {
-				if o.stamp == stamp {
-					return o.value
+				if o.stamp >= 235 {
+					kept = append(kept, o)
 				}
 			}
-			return "none"
+			fmt.Printf("PRINT %s: %d in all; from 235 s %v\n", name, len(outputs), kept)
 		}
-		for _, stamp := range []float64{60.5, 70, 70.5, 90, 90.5, 110.5, 120.5, 130.5} {
-			fmt.Printf("PRINT sum at %v s: live %v, history %v\n",
-				stamp, at(sums, stamp), at(readSums, stamp))
-		}
+		show("average live", averages)
+		show("average history, whole", read(average, 0, telem.TimeSpanMax))
+		show("average history, auto", read(average, 0, framer.IteratorAutoSpan))
+		show("average history, chunk 10", read(average, 10, framer.IteratorAutoSpan))
+		show("average history, chunk 3", read(average, 3, framer.IteratorAutoSpan))
+		show("sum live", sums)
+		show("sum history, whole", read(sum, 0, telem.TimeSpanMax))
+		show("sum history, auto", read(sum, 0, framer.IteratorAutoSpan))
+		show("sum history, chunk 10", read(sum, 10, framer.IteratorAutoSpan))
 	})
 })
