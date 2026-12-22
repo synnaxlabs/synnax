@@ -43,7 +43,7 @@ var _ = Describe("Writer groups", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		DeferCleanup(func() { db = nil })
-		open(ctx, cesium.WithPointerLog())
+		open(ctx)
 	})
 	group := func(keys ...cesium.ChannelKey) cesium.WriterConfig {
 		return cesium.WriterConfig{

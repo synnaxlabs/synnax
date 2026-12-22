@@ -172,7 +172,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 				if err := w.Create(ctx, &stored); err != nil {
 					return err
 				}
-				return w.Create(ctx, &free, channel.FreeIndex())
+				return w.Create(ctx, &free)
 			})).To(Succeed())
 			match := func(virtual bool) channel.Keys {
 				GinkgoHelper()
@@ -268,19 +268,6 @@ var _ = Describe("Retrieve", Ordered, func() {
 				))
 			},
 		)
-
-		It("Should match a free channel by its free index", func(ctx SpecContext) {
-			free := channel.Channel{
-				Name:        "mi_free",
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &free, channel.FreeIndex())
-			})).To(Succeed())
-			Expect(retrieveKeys(ctx, free.Index())).To(ConsistOf(free.Key()))
-		})
 
 		It("Should match across several index keys", func(ctx SpecContext) {
 			first, firstData := createIndexed(ctx, "mi_first")

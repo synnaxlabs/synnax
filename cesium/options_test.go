@@ -34,7 +34,6 @@ var _ = Describe("Log delete reserve", func() {
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 		}, opts...)...)
 	}
 

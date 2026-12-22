@@ -94,6 +94,37 @@ describe("Frame.time across copies", () => {
   });
 });
 
+describe("A streamed frame of a calculation", () => {
+  const frame = (): Frame =>
+    new Frame([4, 1], [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1)]);
+
+  it("should time the calculation and hold no column of the index", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const fr = adapter.adapt(frame(), true);
+    expect(fr.columns).toEqual([4]);
+    expect(Array.from(fr.time(4))).toEqual([5n, 6n]);
+  });
+
+  it("should keep the column of the index in a frame of stored channels", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const stored = new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]);
+    expect(adapter.adapt(stored, true).columns).toEqual([3, 1]);
+  });
+
+  it("should keep the column of the index beside a stored channel", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const both = new Frame(
+      [3, 4, 1],
+      [values([3], 0n, 1), values([1], 0n, 1), stamps([5n], 0n, 1)],
+    );
+    expect(adapter.adapt(both, true).columns).toEqual([3, 4, 1]);
+  });
+
+  it("should keep the column of the index in a read", async () => {
+    expect((await read([1, 4], frame())).columns).toEqual([4, 1]);
+  });
+});
+
 describe("Frame.time", () => {
   it("should keep the time of each frame that a frame pushes or joins", async () => {
     const first = await read(

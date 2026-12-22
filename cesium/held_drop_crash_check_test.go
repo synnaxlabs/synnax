@@ -59,7 +59,6 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
 		return openDBOnFS(ctx, disk, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...)
 	}

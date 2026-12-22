@@ -289,20 +289,17 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					"a read on the pointer log with no clock",
 					untimed,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry(
 					"a read on the pointer log that holds the stamps of each channel",
 					timed,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry(
 					"a read on the pointer log that holds the stamps of each channel, "+
 						"held in its first read of the clock",
 					timed,
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 

@@ -348,7 +348,6 @@ var _ = Describe("Power loss", func() {
 		writeOldOnDisk(base)
 		before := oldSamples(1)
 		cfg := diskConfig(base, "0.63.0")
-		cfg.PointerLogEnabled = new(true)
 		l = MustSucceed(storage.OpenLayer(ctx, cfg))
 		Expect(l.TS.Identity().Converted).To(BeTrue())
 		Expect(l.Close(ctx)).To(Succeed())

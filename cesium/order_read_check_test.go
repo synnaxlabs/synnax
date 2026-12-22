@@ -38,7 +38,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 	// value is the string of sample n, whose length changes with n.
 	value := func(n int) string { return strings.Repeat("x", n%7) + strconv.Itoa(n) }
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, num, str = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, num, str}
 		readKeys = []cesium.ChannelKey{num, str}
