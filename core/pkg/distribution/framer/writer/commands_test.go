@@ -650,18 +650,20 @@ var _ = Describe("Commands", func() {
 		It("Should number the samples that it does not store in one stretch", func(
 			ctx SpecContext,
 		) {
-			storeOther(ctx, script, last)
+			// No other time fits between two samples of one write.
+			storeOther(ctx, script, 10*s, last)
 			known = nil
 			write := openAs(ctx, automation, index, valve)
 			var unstored, taken []telem.Alignment
+			// A number that no sample has comes before each time that does not rise.
 			for _, stamp := range []telem.TimeStamp{
-				last, 14 * s, last, 15 * s, last,
+				last - ms, 14 * s, last - 2*ms, 15 * s, last - 2*ms + 1, last - 2*ms + 1,
 			} {
 				sent, late := write(commands(stamp))
 				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{stamp}))
 				at := sent.Get(valve).Series[0].Alignment
 				Expect(sent.Get(index).Series[0].Alignment).To(Equal(at))
-				if stamp != last {
+				if stamp > last {
 					Expect(late).To(BeEmpty())
 					taken = append(taken, at)
 					continue
@@ -673,12 +675,14 @@ var _ = Describe("Commands", func() {
 			Expect(unstored[0].DomainIndex()).
 				To(BeNumerically(">=", telem.LeadingDomain))
 			Expect(unstored).To(Equal([]telem.Alignment{
-				unstored[0], unstored[0] + 1, unstored[0] + 2,
+				unstored[0], unstored[0] + 2, unstored[0] + 3, unstored[0] + 5,
 			}))
 			for _, at := range taken {
 				Expect(at.DomainIndex()).ToNot(Equal(unstored[0].DomainIndex()))
 			}
-			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{last, 14 * s, 15 * s}))
+			Expect(
+				stored(ctx),
+			).To(Equal([]telem.TimeStamp{10 * s, last, 14 * s, 15 * s}))
 		})
 
 		It("Should not send a late sample older than a command of another subject",

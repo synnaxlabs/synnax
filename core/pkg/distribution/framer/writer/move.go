@@ -221,12 +221,16 @@ func (s *session) placeUnstored(
 		return cesium.Frame{}, refused, nil
 	}
 	s.addLate(late, fresh, outcome)
-	if s.unstored == 0 || s.unstored.SampleIndex() == math.MaxUint32 {
+	stamp := stampAt(in.Get(w.clock), 0)
+	if s.unstored == 0 || s.unstored.SampleIndex() >= math.MaxUint32-1 {
 		var err error
 		if s.unstored, err = s.ts.NewUnstoredAlignment(); err != nil {
 			return cesium.Frame{}, false, err
 		}
+	} else if stamp <= s.unstoredStamp {
+		s.unstored = s.unstored.AddSamples(1)
 	}
+	s.unstoredStamp = stamp
 	var out cesium.Frame
 	for key, series := range in.Entries() {
 		if key == w.clock || slices.Contains(fresh, key) {
