@@ -1507,9 +1507,37 @@ jobs:
             | .github/scripts/image_channel.sh "$CHANNEL" "$VERSION")
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker images
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
+          file: ./core/Dockerfile
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from:
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          cache-to:
+            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          build-args: &build_args |
+            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
+            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
+            VERSION=${{ needs.setup.outputs.VERSION }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.repository.updated_at }}
+
+      # A registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
@@ -1520,21 +1548,25 @@ jobs:
             ${{ inputs.release_tag != '' && format('synnaxlabs/synnax:{0}', needs.setup.outputs.VERSION) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('ghcr.io/synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
-          cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
-          cache-to:
-            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
-            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
-            }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
-          build-args: |
-            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
-            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
-            VERSION=${{ needs.setup.outputs.VERSION }}
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
+          cache-from: *cache
+          build-args: *build_args
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
   build-console-tauri:
     name: Build Console app
