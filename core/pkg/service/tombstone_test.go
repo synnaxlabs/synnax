@@ -91,7 +91,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -309,7 +309,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -610,7 +610,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1688,7 +1688,7 @@ var _ = Describe("Channel heals across starts", func() {
 				Entry(&dead).
 				Exec(ctx, n.DB)).To(Succeed())
 			proj := project.Project{Name: "Metrics"}
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = dead.Key()
 			sch := schematic.Schematic{

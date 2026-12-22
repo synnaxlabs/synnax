@@ -22,13 +22,17 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/testutil"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
@@ -83,33 +87,66 @@ func awaitSwitchArmed(clock *timetestutil.Clock) {
 		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
 }
 
-// switchTwice moves clock a day on before each of two switches of the pointer log on
-// root, and waits for the head of each. The first switch seals a segment that no writer
-// holds past its bound, and the second moves its record to a part when the sealed
-// records pass the part size.
-func switchTwice(clock *timetestutil.Clock, root fs.FS) {
+// headTaken is the debug log of the engine as the state takes the parts of a head. The
+// publish count has moved by then, so the next call of a parked read loads again.
+const headTaken = "the state takes the parts of a head"
+
+// switchHead moves fake past the switch interval of the DB that logs to logs, and waits
+// until the state takes the parts of the next head. The file of the head reads whole
+// before the state takes its parts, so a wait on the file ends too early.
+func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
 	GinkgoHelper()
-	awaitSwitchArmed(clock)
-	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
-		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
+	h := &heads{logs: logs}
+	before := h.count()
+	fake.Advance(25 * time.Hour)
+	Eventually(h.count).Should(BeNumerically(">", before))
+}
+
+// heads sees each head whose parts the state of a DB takes, from the debug log of its
+// engine.
+type heads struct{ logs *observer.ObservedLogs }
+
+// count returns the number of heads whose parts the state took.
+func (h *heads) count() int { return h.logs.FilterMessage(headTaken).Len() }
+
+// has reports whether the state took the parts of the head of generation.
+func (h *heads) has(generation uint64) bool {
+	return h.logs.FilterMessage(headTaken).
+		FilterField(zap.Uint64("generation", generation)).Len() > 0
+}
+
+// await waits until the state takes the parts of the head of generation.
+func (h *heads) await(generation uint64) {
+	GinkgoHelper()
+	Eventually(func() bool { return h.has(generation) }).
+		Should(BeTrue(), "the state takes the parts of head %d", generation)
+}
+
+// watchHeads returns the option that makes a DB log to the returned heads.
+func watchHeads() (cesium.Option, *heads) {
+	ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+	return cesium.WithInstrumentation(ins), &heads{logs: logs}
+}
+
+// switchTwice moves clock a day on before each of two switches of the pointer log of
+// the DB that logs to h, and waits until the state takes the parts of each head. The
+// first switch seals a segment that no writer holds past its bound, and the second
+// moves its record to a part when the sealed records pass the part size.
+func switchTwice(clock *timetestutil.Clock, h *heads) {
+	GinkgoHelper()
+	for range 2 {
+		awaitSwitchArmed(clock)
+		switchHead(clock, h.logs)
 	}
 }
 
-// createWithIndex creates an index channel with key index and a data channel with key
-// data and type dt on it.
-func createWithIndex(
-	ctx context.Context,
-	db *cesium.DB,
-	index, data cesium.ChannelKey,
-	dt telem.DataType,
-) {
-	GinkgoHelper()
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: index, DataType: dt},
-	)).To(Succeed())
+// withIndex returns an index channel with key index and a data channel with key data
+// and type dt on it, for the Types of a writer of either.
+func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Channel {
+	return []testutil.Channel{
+		{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		{Key: data, Index: index, DataType: dt},
+	}
 }
 
 // skipping returns a filter that skips keys, or nil when keys is empty.
@@ -145,7 +182,7 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
-	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
+	SetDefaultEventuallyTimeout(EventuallyTimeout)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

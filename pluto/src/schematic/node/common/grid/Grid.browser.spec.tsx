@@ -663,6 +663,14 @@ describe("Grid inline resize", () => {
     expect(onChange).toHaveBeenLastCalledWith(160);
   });
 
+  it("should start from the width that the symbol draws", () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() => Grid.useInlineResize(100, onChange, () => 130));
+    result.current.onResizeStart?.({ width: 150, height: 40 });
+    result.current.onResize?.({ width: 160, height: 40 });
+    expect(onChange).toHaveBeenLastCalledWith(140);
+  });
+
   it("should not shrink the inline size below the minimum", () => {
     const onChange = vi.fn();
     const { result } = renderHook(() => Grid.useInlineResize(100, onChange));

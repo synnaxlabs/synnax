@@ -812,9 +812,9 @@ describe("channels", () => {
         name: uniqueName("schematic"),
         nodes: [
           {
-            key: "value",
+            key: "readout",
             position: { x: 0, y: 0 },
-            config: { variant: "value", channel: used.key },
+            config: { variant: "readout", channel: used.key },
           },
         ],
       });

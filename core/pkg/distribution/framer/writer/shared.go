@@ -23,7 +23,7 @@ import (
 // session, and returns st without the series that it skipped. It reads control of the
 // clock and waits as readWrite does, then writes under the read lock of the clock's
 // entry only. A write of a key that another member holds moves the key to the session,
-// and runs again.
+// or waits for the handoff to be possible, and runs again.
 func (s *session) writeShared(
 	ctx context.Context,
 	c *clockWriter,
@@ -37,12 +37,12 @@ func (s *session) writeShared(
 	if _, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain); err != nil {
 		return st, false, err
 	}
-	// Each round moves at least one key, or fails.
-	for range len(s.route) + 1 {
+	// Each move moves at least one key, so the moves end. A wait moves none.
+	for moves := 0; moves <= len(s.route); {
 		c.entry.mu.RLock()
 		written, skipped, err := s.w.Write(ctx, st, s.skipLacked)
 		if err == nil {
-			s.wrote(written)
+			s.wrote(st, written)
 		}
 		c.entry.mu.RUnlock()
 		if err == nil {
@@ -52,8 +52,12 @@ func (s *session) writeShared(
 		if !ok {
 			return written, skipped, s.explain(st, err)
 		}
-		if again, hErr := s.handOff(ctx, st, held, err); !again {
+		moved, hErr := s.handOff(ctx, st, held, err)
+		if hErr != nil {
 			return written, skipped, hErr
+		}
+		if moved {
+			moves++
 		}
 	}
 	return st, false, errors.New("the writes of a frame moved no held key")
@@ -66,14 +70,17 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 	return ok && c.lackedAtRead(key)
 }
 
-// wrote records written, the frame of a write of the shared writer. The caller holds
-// the entries' locks to read.
-func (s *session) wrote(written cesium.Frame) {
+// wrote records written, the frame that a write of st through the shared writer
+// returned. The caller holds the entries' locks to read.
+func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
+		// A write of data without its clock also returns the stamps of the data.
+		stamps := holdsSamples(st, c.clock) && holdsSamples(written, c.clock)
 		if holds(written, c.member.keys) {
 			c.member.writes.Add(1)
+			s.markStored(c.member, stamps)
 		}
-		if holdsSamples(written, c.clock) {
+		if stamps {
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true
@@ -93,9 +100,9 @@ func (s *session) explain(st cesium.Frame, err error) error {
 }
 
 // handOff moves to the session the keys of the clock that held, the refusal err of a
-// write of st, names, as far as st holds them and the session leads them. It
-// returns true when the write runs again, and otherwise the error that the write
-// returns.
+// write of st, names, as far as st holds them and the session leads them. It returns
+// the error that the write returns, or nil when the write runs again, with true when
+// the handoff moved keys or left them out of the write, and false when it waited.
 func (s *session) handOff(
 	ctx context.Context,
 	st cesium.Frame,
@@ -112,7 +119,12 @@ func (s *session) handOff(
 	}
 	// One hold of the lock covers the reads of the leads and the move, so no transfer
 	// lands between the reads of two keys to move the index without its data.
-	c.entry.mu.Lock()
+	entries := []*clockEntry{c.entry}
+	if c.entry.unindexed {
+		// Another session can hold a key of c in a group with another first channel.
+		entries = s.controls.unindexedEntries(c.member.keys)
+	}
+	unlock := lockAll(entries)
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -128,11 +140,20 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
-		c.entry.mu.Unlock()
+		unlock()
 		return true, nil
 	}
-	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
-	c.entry.mu.Unlock()
+	var (
+		wait    <-chan struct{}
+		members bool
+		hErr    error
+	)
+	if c.entry.unindexed {
+		wait, members, hErr = takeOver(ctx, s.ts, entries, c.member, held, keys)
+	} else {
+		wait, members, hErr = c.entry.handOff(ctx, s.ts, c.member, held, keys)
+	}
+	unlock()
 	switch {
 	case hErr != nil:
 		return false, hErr
@@ -141,12 +162,21 @@ func (s *session) handOff(
 	case wait == nil:
 		return true, nil
 	}
-	select {
-	case <-wait:
-		return true, nil
-	case <-ctx.Done():
-		return false, ctx.Err()
+	return false, s.waitHandOff(ctx, c, wait)
+}
+
+// waitHandOff waits for done, which a handoff of the clock of c returned, with no lock
+// held. When the wait drops a channel of c, it reads control of c again and returns.
+func (s *session) waitHandOff(
+	ctx context.Context,
+	c *clockWriter,
+	done <-chan struct{},
+) error {
+	dropped, err := s.gates.wait(ctx, done, c.member.keys)
+	if err == nil && dropped {
+		_, err = c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
 	}
+	return err
 }
 
 // commitShared commits the channels that the session controls through its shared
@@ -234,7 +264,7 @@ func (s *session) endShared(ctx context.Context, indexes channel.Keys) (bool, er
 		if !slices.Contains(indexes, channel.Key(c.clock)) {
 			continue
 		}
-		writes, refused := s.gates.endsDomain(c.clock)
+		writes, refused := c.decideEnd(s.gates.endsDomain)
 		lacks := slices.ContainsFunc(c.member.keys, s.lacks)
 		switch {
 		case !writes:

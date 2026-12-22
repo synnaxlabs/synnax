@@ -50,6 +50,7 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 
 			// Inputs come first, then triggers. The first trigger is the Trigger.
 			var inputs, outputs types.Params
+			rejectBodyInputs(ctx, fn.InputList())
 			CollectInputs(ctx, fn.InputList(), &inputs)
 			triggerStart := len(inputs)
 			collectTriggers(ctx.Child(fn.TriggerList()), &inputs)
@@ -89,13 +90,10 @@ func CollectInputs[T antlr.ParserRuleContext](
 	seenOptional := false
 	for _, cfg := range inputList.AllInput() {
 		inputName := cfg.IDENTIFIER().GetText()
-		var inputType types.Type
-		if typeCtx := cfg.Type_(); typeCtx != nil {
-			inputType = inferType(ctx, typeCtx)
-		}
+		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
-		if lit := cfg.Literal(); lit != nil {
+		if lit := cfg.Literal(); lit != nil && cfg.BodyType() == nil {
 			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
@@ -120,6 +118,41 @@ func CollectInputs[T antlr.ParserRuleContext](
 			Value: defaultValue,
 		})
 	}
+}
+
+// rejectBodyInputs reports each input of a function that takes a stage or a sequence.
+func rejectBodyInputs[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	inputList parser.IInputListContext,
+) {
+	if inputList == nil {
+		return
+	}
+	for _, cfg := range inputList.AllInput() {
+		if body := cfg.BodyType(); body != nil {
+			ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+				body,
+				"only a stage or sequence can have a stage or sequence parameter",
+			))
+		}
+	}
+}
+
+// inferInputType infers the type of the input cfg and reports a type it cannot infer.
+func inferInputType[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	cfg parser.IInputContext,
+) types.Type {
+	if body := cfg.BodyType(); body != nil {
+		if body.STAGE() != nil {
+			return types.Stage()
+		}
+		return types.Sequence()
+	}
+	if typeCtx := cfg.Type_(); typeCtx != nil {
+		return inferType(ctx, typeCtx)
+	}
+	return types.Type{}
 }
 
 // inferType infers the type that typeCtx names and reports a type it cannot infer.
@@ -433,13 +466,10 @@ func AddInputsToScope[T antlr.ParserRuleContext](
 	}
 	for _, cfg := range inputList.AllInput() {
 		inputName := cfg.IDENTIFIER().GetText()
-		var inputType types.Type
-		if typeCtx := cfg.Type_(); typeCtx != nil {
-			inputType = inferType(ctx, typeCtx)
-		}
+		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
-		if lit := cfg.Literal(); lit != nil {
+		if lit := cfg.Literal(); lit != nil && cfg.BodyType() == nil {
 			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(

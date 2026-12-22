@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/mqtt/broker/Connect.css";
-
 import { type mqtt, rack, TimeSpan, type tls } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -30,7 +28,6 @@ import {
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
-import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
@@ -107,29 +104,11 @@ const AUTH_ITEMS = (
   </>
 );
 
-const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement => {
-  const name = Form.useFieldValue(path.name);
-  const rack = Form.useFieldValue(path.rack);
-  return (
-    <div className={CSS.BE("mqtt-connect", "login")}>
-      <Input.Text value={value} onChange={onChange} />
-      <Secret.Field
-        path={credentials.password}
-        label="Password"
-        defaultName={`${name || DEFAULT_NAME} password`}
-        rack={rack}
-        padHelpText={false}
-        allowNone
-      />
-    </div>
-  );
-};
-
-const renderLogin = Component.renderProp(LoginField);
-
 const AuthFields = (): ReactElement => {
   const { set } = Form.useContext();
   const auth = Form.useFieldValue(path.auth);
+  const name = Form.useFieldValue(path.name);
+  const rack = Form.useFieldValue(path.rack);
   const handleType = (type: mqtt.broker.AuthType) =>
     set(path.auth, type === "none" ? { type } : { type, username: "", password: "" });
   return (
@@ -144,14 +123,13 @@ const AuthFields = (): ReactElement => {
         </Select.Simple>
       </Input.Item>
       {auth.type === "username" && (
-        <Form.Field<string>
-          path={credentials.username}
-          label="Username"
-          padHelpText={false}
-          emptiable
-        >
-          {renderLogin}
-        </Form.Field>
+        <Secret.LoginField
+          username={credentials.username}
+          password={credentials.password}
+          name={name || DEFAULT_NAME}
+          rack={rack}
+          allowNone
+        />
       )}
     </>
   );

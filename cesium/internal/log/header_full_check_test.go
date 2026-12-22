@@ -423,6 +423,7 @@ func (r *headerRun) taken() []headerLogImage {
 
 // crash adds the images of a power loss after call.
 func (r *headerRun) crash(call string) {
+	GinkgoHelper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := uint64(len(r.images))

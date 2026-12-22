@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,7 +36,6 @@ var _ = Describe("Check: the errors of a writer", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		indexKey, dataKey = 1, 2
 		keys = []cesium.ChannelKey{indexKey, dataKey}
-		createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
 	})
 	open := func(ctx context.Context) *cesium.Writer {
 		GinkgoHelper()
@@ -43,6 +43,14 @@ var _ = Describe("Check: the errors of a writer", func() {
 			Channels: keys,
 			Clock:    indexKey,
 			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{
+					Key:      indexKey,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				testutil.Channel{Key: dataKey, Index: indexKey, DataType: telem.Int64T},
+			),
 		}))
 	}
 	// breakWriter writes series of two lengths to w and returns the error that broke

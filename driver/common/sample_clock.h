@@ -10,7 +10,6 @@
 #pragma once
 
 #include <cstdint>
-#include <set>
 #include <utility>
 
 #include "client/cpp/channel/channel.h"
@@ -130,7 +129,7 @@ struct HardwareTimedSampleClockConfig {
         const x::telem::Rate &stream_rate,
         const bool enable_skew_correction = true
     ) {
-        common::HardwareTimedSampleClockConfig cfg{
+        HardwareTimedSampleClockConfig cfg{
             .sample_rate = sample_rate,
             .stream_rate = stream_rate,
         };
@@ -239,30 +238,6 @@ public:
     }
 };
 
-inline void generate_index_data(
-    const x::telem::Frame &f,
-    const std::set<synnax::channel::Key> &index_keys,
-    const x::telem::Timestamp &start,
-    const x::telem::Timestamp &end,
-    const size_t n_read,
-    const size_t offset
-) {
-    if (index_keys.empty()) return;
-    // One index is the usual case, and it needs no deep copy.
-    if (index_keys.size() == 1) {
-        auto &s = f.series->at(offset);
-        s.clear();
-        s.write_linspace(start, end, n_read);
-        return;
-    }
-    const auto index_data = x::telem::Series::linspace(start, end, n_read);
-    for (size_t i = offset; i < index_keys.size() + offset; i++) {
-        auto &s = f.series->at(i);
-        s.clear();
-        s.write(index_data);
-    }
-}
-
 /// @brief writes n timestamps spaced evenly from start to end as the time of the
 /// group at the given position of f. Reuses the buffer of the time that f holds for
 /// the group when it has room.
@@ -278,18 +253,17 @@ inline void emplace_group_time(
     const x::telem::Timestamp &end,
     const size_t n
 ) {
-    if (f.times != nullptr)
-        for (auto &t: *f.times) {
-            if (t.group != group) continue;
-            if (t.series.cap() < n) {
-                t.series = x::telem::Series::linspace(start, end, n);
-                return;
-            }
-            t.series.clear();
-            t.series.write_linspace(start, end, n);
-            return;
-        }
-    f.emplace_time(group, x::telem::Series::linspace(start, end, n));
+    auto *t = f.time(group);
+    if (t == nullptr) {
+        f.emplace_time(group, x::telem::Series::linspace(start, end, n));
+        return;
+    }
+    if (t->cap() < n) {
+        *t = x::telem::Series::linspace(start, end, n);
+        return;
+    }
+    t->clear();
+    t->write_linspace(start, end, n);
 }
 
 /// @brief makes fr hold a series for each of channels and a time for each of the

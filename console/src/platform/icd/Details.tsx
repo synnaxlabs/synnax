@@ -28,7 +28,11 @@ import {
 } from "react";
 
 import { CSS } from "@/platform/css";
-import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
+import {
+  keptChannels,
+  type MessagePlan,
+  newChannelName,
+} from "@/platform/icd/configure";
 import { converts, defaultDataType } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
@@ -81,7 +85,7 @@ const previewOf = (
   defaultName: string,
 ): { channel: channel.Key; defaultName: string } => {
   if (plan == null) return { channel: ch, defaultName };
-  const planned = Task.newChannelName(plan.channels, key);
+  const planned = newChannelName(plan, key);
   if (planned != null) return { channel: 0, defaultName: planned };
   return { channel: keptChannels(plan)[key] ?? ch, defaultName };
 };

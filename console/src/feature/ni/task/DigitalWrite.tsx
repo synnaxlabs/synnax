@@ -123,27 +123,18 @@ const configureDevice = async (
 ): Promise<void> => {
   const dout = dev.channels;
   const before = deep.copy(dout);
-  let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(dout.stateIndex);
-  if (!shouldCreateStateIndex)
-    try {
-      await client.channels.retrieve(dout.stateIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
   const identifier = channel.escapeInvalidName(dev.identifier ?? "");
+  const stateIndexName = `${identifier}_do_state_time`;
+  const found = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      Object.values(dout.channels).map(({ state }) => planner.retrieveVisible(state)),
+      stateIndexName,
+    ),
+  );
+  const created: channel.Key[] = [];
+  let modified = false;
   try {
-    if (shouldCreateStateIndex) {
-      modified = true;
-      const [stateIndex] = await Task.createIndexes(
-        client,
-        [`${identifier}_do_state_time`],
-        [],
-      );
-      dout.stateIndex = stateIndex;
-      for (const pair of Object.values(dout.channels)) pair.state = 0;
-    }
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];
     for (const channel of Task.firstPerPort(channels, getDigitalChannelDeviceKey)) {
@@ -170,11 +161,11 @@ const configureDevice = async (
     }
     if (commandsToCreate.length > 0) {
       modified = true;
-      const created: channel.Key[] = [];
+      const commandCreated: channel.Key[] = [];
       const commandIndexes = await Task.createIndexes(
         client,
         commandsToCreate.map((c) => `${digitalOutputName(c, dev)}_time`),
-        created,
+        commandCreated,
       );
       // Left in place, the new indexes would take their names from a retry.
       const commands = await Task.createChannels(
@@ -185,8 +176,8 @@ const configureDevice = async (
           dataType: "uint8",
         })),
       ).catch(async (e: unknown) => {
-        if (created.length > 0)
-          await client.channels.delete(created).catch(console.error);
+        if (commandCreated.length > 0)
+          await client.channels.delete(commandCreated).catch(console.error);
         throw errors.fromUnknown(e);
       });
       commands.forEach((command, i) => {
@@ -197,11 +188,15 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
+      let stateIndex = found;
+      if (primitive.isZero(stateIndex))
+        stateIndex = await Task.createSharedIndex(client, stateIndexName, created);
+
       const states = await Task.createChannels(
         client,
         statesToCreate.map((c) => ({
           name: digitalOutputStateName(c, dev),
-          index: dout.stateIndex,
+          index: stateIndex,
           dataType: "uint8",
         })),
       );
@@ -213,7 +208,14 @@ const configureDevice = async (
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, "digitalOutput", before, dout);
+      await Device.writeChannels(
+        client,
+        dev.key,
+        "digitalOutput",
+        before,
+        dout,
+        created.at(0),
+      );
   }
 };
 

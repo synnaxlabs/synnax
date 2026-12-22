@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -99,9 +100,9 @@ var _ = Describe("Telemetry files of another database", func() {
 		GinkgoHelper()
 		dir = newDataDir()
 		cfg = storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.63.0",
-			PointerLogEnabled: new(true),
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
 		}
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)
@@ -202,7 +203,6 @@ var _ = Describe("Telemetry files of another database", func() {
 			dir = newDataDir()
 			cfg.Dirname = dir
 			l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(closeLayer()).To(Succeed())
 			record(ctx, 0)

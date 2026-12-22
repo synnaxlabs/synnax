@@ -203,12 +203,6 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 			rate:  rewriteFast,
 		}
 		w.open(ctx)
-		Expect(w.db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
-			cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		all := []int{0, 1, 2}
 		w.write(ctx, all...)
 		w.switchHead(ctx)
@@ -218,6 +212,7 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
+			nil,
 			waitCut1,
 		)).To(Succeed())
 		im.expect(cut)

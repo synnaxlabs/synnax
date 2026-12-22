@@ -183,6 +183,89 @@ void expect_full_range(const ::service::ranger::pb::Range &pb) {
 }
 }
 
+/// @brief a disk whose syncs fail while failing is set.
+struct FailingDisk {
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+
+    /// @returns the on_sync hook of an outbox on the disk.
+    std::function<x::errors::Error(const x::errors::Error &)> on_sync() {
+        return [this](const x::errors::Error &err) {
+            if (!this->failing) return err;
+            ++this->failed_syncs;
+            return x::errors::Error(journal::BASE_ERROR, "disk failed");
+        };
+    }
+
+    /// @brief waits for the first failed sync.
+    void wait_for_failed_sync() const {
+        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+            this->failed_syncs.load(),
+            1,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(10)
+        );
+    }
+};
+
+/// @brief an on_write hook that stalls each write until release.
+struct StalledWrite {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool stalled = false;
+    bool released = false;
+
+    /// @returns the on_write hook of an outbox whose writes stall.
+    std::function<void(const x::errors::Error &)> on_write() {
+        return [this](const x::errors::Error &) {
+            std::unique_lock lock(this->mu);
+            this->stalled = true;
+            this->cv.notify_all();
+            this->cv.wait(lock, [this] { return this->released; });
+        };
+    }
+
+    /// @brief waits for a write to stall.
+    void wait() {
+        std::unique_lock lock(this->mu);
+        ASSERT_TRUE(this->cv.wait_for(lock, std::chrono::seconds(5), [this] {
+            return this->stalled;
+        }));
+    }
+
+    /// @brief lets each stalled and later write through.
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+
+/// @brief range transports that accept one create of full_range and one end.
+struct AcceptedRange {
+    std::shared_ptr<Creates> creates;
+    std::shared_ptr<Dispatches> dispatches;
+
+    AcceptedRange() {
+        ::grpc::ranger::CreateResponse created;
+        *created.add_ranges() = ASSERT_NIL_P(full_range().to_proto());
+        this->creates = std::make_shared<Creates>(
+            std::vector{created},
+            std::vector{x::errors::NIL}
+        );
+        this->dispatches = std::make_shared<Dispatches>(
+            std::vector<google::protobuf::Empty>(1),
+            std::vector{x::errors::NIL}
+        );
+    }
+
+    [[nodiscard]] synnax::ranger::Client client() const {
+        return synnax::ranger::Client(nullptr, this->creates, this->dispatches);
+    }
+};
+
 class OutboxTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -249,6 +332,27 @@ protected:
         cfg.retry.base_interval = x::telem::HOUR;
         cfg.retry.max_interval = x::telem::HOUR;
         return ASSERT_NIL_P(Outbox::open(cfg));
+    }
+
+    /// @brief expects an outbox that open_blocked opens with cfg to count an end it
+    /// took while full toward max_ends_when_full after a reopen.
+    void expect_ends_when_full_kept_after_reopen(const Config &cfg) const {
+        synnax::ranger::Range first;
+        first.key = x::uuid::create();
+        synnax::ranger::Range second;
+        second.key = x::uuid::create();
+        {
+            const auto outbox = this->open_blocked(cfg);
+            ASSERT_NIL(outbox->create_range(first, nullptr));
+            ASSERT_NIL(outbox->create_range(second, nullptr));
+            fill(*outbox);
+            ASSERT_NIL(outbox->end_range(first.key, x::telem::Timestamp(1), nullptr));
+        }
+        const auto outbox = this->open_blocked(cfg);
+        ASSERT_OCCURRED_AS(
+            outbox->end_range(second.key, x::telem::Timestamp(1), nullptr),
+            FULL
+        );
     }
 
     [[nodiscard]] std::filesystem::path segment() const {
@@ -569,48 +673,16 @@ TEST_F(OutboxTest, TakesEndOfSentCreateWhenFull) {
 /// @brief it should count the ends it took while full toward max_ends_when_full
 /// after a reopen.
 TEST_F(OutboxTest, KeepsEndsWhenFullAfterReopen) {
-    synnax::ranger::Range first;
-    first.key = x::uuid::create();
-    synnax::ranger::Range second;
-    second.key = x::uuid::create();
-    const auto open = [&] {
-        return this->open_blocked({.max_bytes = FULL_BYTES, .max_ends_when_full = 1});
-    };
-    {
-        const auto outbox = open();
-        ASSERT_NIL(outbox->create_range(first, nullptr));
-        ASSERT_NIL(outbox->create_range(second, nullptr));
-        fill(*outbox);
-        ASSERT_NIL(outbox->end_range(first.key, x::telem::Timestamp(1), nullptr));
-    }
-    const auto outbox = open();
-    ASSERT_OCCURRED_AS(
-        outbox->end_range(second.key, x::telem::Timestamp(1), nullptr),
-        FULL
+    this->expect_ends_when_full_kept_after_reopen(
+        {.max_bytes = FULL_BYTES, .max_ends_when_full = 1}
     );
 }
 
 /// @brief it should count the ends it took while full of calls toward
 /// max_ends_when_full after a reopen.
 TEST_F(OutboxTest, KeepsEndsWhenFullOfCallsAfterReopen) {
-    synnax::ranger::Range first;
-    first.key = x::uuid::create();
-    synnax::ranger::Range second;
-    second.key = x::uuid::create();
-    const auto open = [&] {
-        return this->open_blocked({.max_calls = 4, .max_ends_when_full = 1});
-    };
-    {
-        const auto outbox = open();
-        ASSERT_NIL(outbox->create_range(first, nullptr));
-        ASSERT_NIL(outbox->create_range(second, nullptr));
-        fill(*outbox);
-        ASSERT_NIL(outbox->end_range(first.key, x::telem::Timestamp(1), nullptr));
-    }
-    const auto outbox = open();
-    ASSERT_OCCURRED_AS(
-        outbox->end_range(second.key, x::telem::Timestamp(1), nullptr),
-        FULL
+    this->expect_ends_when_full_kept_after_reopen(
+        {.max_calls = 4, .max_ends_when_full = 1}
     );
 }
 
@@ -688,19 +760,12 @@ TEST_F(OutboxTest, CompactsAndKeepsRangeCalls) {
 
 /// @brief it should give each range call the deadline of the config.
 TEST_F(OutboxTest, SendsRangeCallsWithDeadline) {
-    ::grpc::ranger::CreateResponse created;
-    *created.add_ranges() = ASSERT_NIL_P(full_range().to_proto());
-    const auto creates = std::make_shared<Creates>(
-        std::vector{created},
-        std::vector{x::errors::NIL}
-    );
-    const auto dispatches = std::make_shared<Dispatches>(
-        std::vector<google::protobuf::Empty>(1),
-        std::vector{x::errors::NIL}
-    );
+    const AcceptedRange range;
+    const auto &creates = range.creates;
+    const auto &dispatches = range.dispatches;
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
+        .ranges = range.client(),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     const auto start = std::chrono::system_clock::now();
@@ -777,19 +842,12 @@ TEST_F(OutboxTest, KeepsRangeCallsAfterReopen) {
 
 /// @brief it should send every field of a range create, and a range end.
 TEST_F(OutboxTest, SendsRangeCalls) {
-    ::grpc::ranger::CreateResponse created;
-    *created.add_ranges() = ASSERT_NIL_P(full_range().to_proto());
-    const auto creates = std::make_shared<Creates>(
-        std::vector{created},
-        std::vector{x::errors::NIL}
-    );
-    const auto dispatches = std::make_shared<Dispatches>(
-        std::vector<google::protobuf::Empty>(1),
-        std::vector{x::errors::NIL}
-    );
+    const AcceptedRange range;
+    const auto &creates = range.creates;
+    const auto &dispatches = range.dispatches;
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
+        .ranges = range.client(),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     std::atomic<int> done = 0;
@@ -1209,20 +1267,13 @@ TEST_F(OutboxTest, WritesV1Segment) {
 TEST_F(OutboxTest, SendsV1RangeSegment) {
     std::filesystem::create_directories(this->dir);
     std::filesystem::copy_file(TESTDATA / "v1_range_segment.bin", this->segment());
-    ::grpc::ranger::CreateResponse created;
-    *created.add_ranges() = ASSERT_NIL_P(full_range().to_proto());
-    const auto creates = std::make_shared<Creates>(
-        std::vector{created},
-        std::vector{x::errors::NIL}
-    );
-    const auto dispatches = std::make_shared<Dispatches>(
-        std::vector<google::protobuf::Empty>(1),
-        std::vector{x::errors::NIL}
-    );
+    const AcceptedRange range;
+    const auto &creates = range.creates;
+    const auto &dispatches = range.dispatches;
     Config cfg{
         .dir = this->dir,
         .cluster = V1_CLUSTER,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
+        .ranges = range.client(),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
@@ -1295,40 +1346,28 @@ TEST_F(OutboxTest, RemovesSentSegments) {
 /// next call that the failed segment cannot take in memory only, and write later calls
 /// to a new segment.
 TEST_F(OutboxTest, MovesToNewSegmentAfterFailedSync) {
-    std::atomic<bool> failing = false;
-    std::atomic<int> failed_syncs = 0;
+    FailingDisk disk;
     std::atomic<int> failed_writes = 0;
     {
         Config cfg{
             .dir = this->dir,
             .statuses = statuses_of({freighter::UNREACHABLE}),
-            .on_sync =
-                [&](const x::errors::Error &err) {
-                    if (!failing) return err;
-                    ++failed_syncs;
-                    return x::errors::Error(journal::BASE_ERROR, "disk failed");
-                },
-            .on_write =
-                [&](const x::errors::Error &err) {
-                    if (err) ++failed_writes;
-                },
+            .on_sync = disk.on_sync(),
+            .on_write = [&](const x::errors::Error &err) {
+                if (err) ++failed_writes;
+            },
         };
         cfg.retry.base_interval = x::telem::HOUR;
         cfg.retry.max_interval = x::telem::HOUR;
         const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
-        failing = true;
+        disk.failing = true;
         ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
-        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-            failed_syncs.load(),
-            1,
-            std::chrono::seconds(5),
-            std::chrono::milliseconds(10)
-        );
+        ASSERT_NO_FATAL_FAILURE(disk.wait_for_failed_sync());
         ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
         ASSERT_EVENTUALLY_EQ(failed_writes.load(), 1);
         ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
         ASSERT_EQ(outbox->size(), 3);
-        failing = false;
+        disk.failing = false;
     }
     const auto transport = transport_of({x::errors::NIL, x::errors::NIL});
     const auto outbox = this->open_outbox(transport);
@@ -1339,8 +1378,7 @@ TEST_F(OutboxTest, MovesToNewSegmentAfterFailedSync) {
 /// @brief it should send a call whose write failed from memory, and open again after
 /// the failed segment is sent.
 TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
-    std::atomic<bool> failing = false;
-    std::atomic<int> failed_syncs = 0;
+    FailingDisk disk;
     std::atomic<int> failed_writes = 0;
     {
         const auto transport = transport_of(
@@ -1349,26 +1387,15 @@ TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
         Config cfg{
             .dir = this->dir,
             .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
-            .on_sync =
-                [&](const x::errors::Error &err) {
-                    if (!failing) return err;
-                    ++failed_syncs;
-                    return x::errors::Error(journal::BASE_ERROR, "disk failed");
-                },
-            .on_write =
-                [&](const x::errors::Error &err) {
-                    if (err) ++failed_writes;
-                },
+            .on_sync = disk.on_sync(),
+            .on_write = [&](const x::errors::Error &err) {
+                if (err) ++failed_writes;
+            },
         };
         const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
-        failing = true;
+        disk.failing = true;
         ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
-        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-            failed_syncs.load(),
-            1,
-            std::chrono::seconds(5),
-            std::chrono::milliseconds(10)
-        );
+        ASSERT_NO_FATAL_FAILURE(disk.wait_for_failed_sync());
         ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
         ASSERT_EVENTUALLY_EQ(failed_writes.load(), 1);
         ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
@@ -1377,7 +1404,7 @@ TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
             messages_of(*transport),
             (std::vector<std::string>{"first", "second", "third"})
         );
-        failing = false;
+        disk.failing = false;
     }
     const auto transport = transport_of(
         std::vector<x::errors::Error>(3, x::errors::NIL)
@@ -1389,8 +1416,7 @@ TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
 /// @brief it should report a failed write as a write fault, and clear it once it sent
 /// the calls that the failed write left only in memory.
 TEST_F(OutboxTest, ReportsWriteFaultUntilSent) {
-    std::atomic<bool> failing = false;
-    std::atomic<int> failed_syncs = 0;
+    FailingDisk disk;
     std::mutex faults_mu;
     std::vector<x::errors::Error> faults;
     const auto faults_of = [&] {
@@ -1403,32 +1429,21 @@ TEST_F(OutboxTest, ReportsWriteFaultUntilSent) {
     Config cfg{
         .dir = this->dir,
         .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
-        .on_sync =
-            [&](const x::errors::Error &err) {
-                if (!failing) return err;
-                ++failed_syncs;
-                return x::errors::Error(journal::BASE_ERROR, "disk failed");
-            },
-        .on_write_fault =
-            [&](const x::errors::Error &err) {
-                std::lock_guard lock(faults_mu);
-                faults.push_back(err);
-            },
+        .on_sync = disk.on_sync(),
+        .on_write_fault = [&](const x::errors::Error &err) {
+            std::lock_guard lock(faults_mu);
+            faults.push_back(err);
+        },
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
-    failing = true;
+    disk.failing = true;
     ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        failed_syncs.load(),
-        1,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_NO_FATAL_FAILURE(disk.wait_for_failed_sync());
     ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
     ASSERT_EVENTUALLY_GE(faults_of().size(), 1);
     const auto first = faults_of();
     ASSERT_OCCURRED_AS(first[0], journal::BASE_ERROR);
-    failing = false;
+    disk.failing = false;
     ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     // The sync thread removes the sent segment at its next save.
@@ -1466,17 +1481,14 @@ TEST_F(OutboxTest, KeepsSendingAfterFailedOffsetSave) {
 /// @brief it should never save an offset past the bytes of a segment that are on the
 /// disk.
 TEST_F(OutboxTest, SavesOffsetOnlyAfterSync) {
-    std::atomic<bool> failing = false;
+    FailingDisk disk;
     {
         const auto outbox = this->open_with(
             transport_of({x::errors::NIL}),
             x::telem::MILLISECOND,
-            [&](const x::errors::Error &err) {
-                if (!failing) return err;
-                return x::errors::Error(journal::BASE_ERROR, "disk failed");
-            }
+            disk.on_sync()
         );
-        failing = true;
+        disk.failing = true;
         ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
         ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     }
@@ -2104,10 +2116,7 @@ TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
 /// @brief it should return from a push while the write thread is stalled, and write
 /// the calls in push order once the write returns.
 TEST_F(OutboxTest, PushesWhileWriteStalls) {
-    std::mutex stall_mu;
-    std::condition_variable stall_cv;
-    bool stalled = false;
-    bool released = false;
+    StalledWrite stall;
     constexpr int CALLS = 100;
     const auto transport = transport_of(
         std::vector<x::errors::Error>(CALLS + 1, x::errors::NIL)
@@ -2115,21 +2124,11 @@ TEST_F(OutboxTest, PushesWhileWriteStalls) {
     Config cfg{
         .dir = this->dir,
         .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
-        .on_write = [&](const x::errors::Error &) {
-            std::unique_lock lock(stall_mu);
-            stalled = true;
-            stall_cv.notify_all();
-            stall_cv.wait(lock, [&] { return released; });
-        },
+        .on_write = stall.on_write(),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
-    {
-        std::unique_lock lock(stall_mu);
-        ASSERT_TRUE(stall_cv.wait_for(lock, std::chrono::seconds(5), [&] {
-            return stalled;
-        }));
-    }
+    ASSERT_NO_FATAL_FAILURE(stall.wait());
     for (int i = 0; i < CALLS; i++) {
         const auto start = std::chrono::steady_clock::now();
         ASSERT_NIL(outbox->set_status(set_of(std::to_string(i)), nullptr));
@@ -2138,11 +2137,7 @@ TEST_F(OutboxTest, PushesWhileWriteStalls) {
             std::chrono::milliseconds(100)
         );
     }
-    {
-        std::lock_guard lock(stall_mu);
-        released = true;
-    }
-    stall_cv.notify_all();
+    stall.release();
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     std::vector<std::string> expected{"first"};
     for (int i = 0; i < CALLS; i++)
@@ -2153,63 +2148,38 @@ TEST_F(OutboxTest, PushesWhileWriteStalls) {
 /// @brief it should refuse calls as full while the write thread holds
 /// max_unwritten_bytes, and take calls again once the writes catch up.
 TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
-    std::mutex stall_mu;
-    std::condition_variable stall_cv;
-    bool stalled = false;
-    bool released = false;
+    StalledWrite stall;
     Config cfg{
         .dir = this->dir,
         .statuses = statuses_of({freighter::UNREACHABLE}),
         .max_unwritten_bytes = 256,
-        .on_write = [&](const x::errors::Error &) {
-            std::unique_lock lock(stall_mu);
-            stalled = true;
-            stall_cv.notify_all();
-            stall_cv.wait(lock, [&] { return released; });
-        },
+        .on_write = stall.on_write(),
     };
     cfg.retry.base_interval = x::telem::HOUR;
     cfg.retry.max_interval = x::telem::HOUR;
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
-    {
-        std::unique_lock lock(stall_mu);
-        ASSERT_TRUE(stall_cv.wait_for(lock, std::chrono::seconds(5), [&] {
-            return stalled;
-        }));
-    }
+    ASSERT_NO_FATAL_FAILURE(stall.wait());
     x::errors::Error err;
     for (int i = 0; i < 100 && !err; i++)
         err = outbox->set_status(set_of(std::to_string(i)), nullptr);
     ASSERT_OCCURRED_AS(err, BEHIND);
     EXPECT_NE(err.data().find("not written to the disk"), std::string::npos);
     ASSERT_EQ(outbox->refused(), 1);
-    {
-        std::lock_guard lock(stall_mu);
-        released = true;
-    }
-    stall_cv.notify_all();
+    stall.release();
     ASSERT_EVENTUALLY_NIL(outbox->set_status(set_of("after"), nullptr));
 }
 
 /// @brief it should take only the first end of a range it took a create of while the
 /// write thread holds max_unwritten_bytes.
 TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
-    std::mutex stall_mu;
-    std::condition_variable stall_cv;
-    bool stalled = false;
-    bool released = false;
+    StalledWrite stall;
     Config cfg{
         .dir = this->dir,
         .statuses = statuses_of({freighter::UNREACHABLE}),
         .ranges = unreachable_ranges(),
         .max_unwritten_bytes = 256,
-        .on_write = [&](const x::errors::Error &) {
-            std::unique_lock lock(stall_mu);
-            stalled = true;
-            stall_cv.notify_all();
-            stall_cv.wait(lock, [&] { return released; });
-        },
+        .on_write = stall.on_write(),
     };
     cfg.retry.base_interval = x::telem::HOUR;
     cfg.retry.max_interval = x::telem::HOUR;
@@ -2217,12 +2187,7 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
     synnax::ranger::Range queued;
     queued.key = x::uuid::create();
     ASSERT_NIL(outbox->create_range(queued, nullptr));
-    {
-        std::unique_lock lock(stall_mu);
-        ASSERT_TRUE(stall_cv.wait_for(lock, std::chrono::seconds(5), [&] {
-            return stalled;
-        }));
-    }
+    ASSERT_NO_FATAL_FAILURE(stall.wait());
     x::errors::Error err;
     for (int i = 0; i < 100 && !err; i++)
         err = outbox->set_status(set_of(std::to_string(i)), nullptr);
@@ -2241,11 +2206,7 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
         BEHIND
     );
     ASSERT_EQ(outbox->refused(), refused_before + 2);
-    {
-        std::lock_guard lock(stall_mu);
-        released = true;
-    }
-    stall_cv.notify_all();
+    stall.release();
 }
 
 /// @brief it should take a call larger than max_unwritten_bytes when nothing waits to

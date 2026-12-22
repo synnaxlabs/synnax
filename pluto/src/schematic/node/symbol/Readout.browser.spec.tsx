@@ -12,8 +12,9 @@ import "@xyflow/react/dist/base.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, scale, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
@@ -148,7 +149,7 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     drawn: () => drawn(),
     region: () => region(),
     readout: () => find(".pluto-symbol__readout"),
-    units: () => find(".pluto-value__units")?.textContent,
+    units: () => find(".pluto-readout__units")?.textContent,
     side: () =>
       ["top", "right", "bottom", "left"].find(
         (loc) =>
@@ -179,10 +180,14 @@ const dragTo = async (s: Setup, to: location.Location): Promise<void> => {
   fireEvent.dragOver(side, { screenX: 1, screenY: 1 });
 };
 
-const expectWord = async ({ drawn }: Setup, word: string): Promise<void> =>
-  await expect.poll(() => drawn()?.text).toBe(word);
+// A name shows on the page, and the canvas draws nothing for it.
+const expectWord = async ({ readout }: Setup, word: string): Promise<void> =>
+  await expect.poll(() => readout()?.textContent).toBe(word);
 
-// The text of a readout sits in its box.
+const expectNumber = async ({ drawn }: Setup, number: string): Promise<void> =>
+  await expect.poll(() => drawn()?.text).toBe(number);
+
+// The number of a readout sits in its box.
 const expectInside = async ({ drawn, region, slot }: Setup): Promise<void> =>
   await vi.waitFor(() => {
     const at = drawn()?.position;
@@ -195,6 +200,14 @@ const expectInside = async ({ drawn, region, slot }: Setup): Promise<void> =>
 const valve = (name = "valve", config: Partial<Config> = {}): SymbolProps => ({
   config: { spec: { type: "builtin", name }, states: [active()], ...config },
 });
+
+// A valve shows the number of an exact match that names no state.
+const NO_STATE = 3;
+const unmatched = (name = "valve", config: Partial<Config> = {}): SymbolProps =>
+  valve(name, {
+    states: [active({ match: { type: "exact" }, precision: 1 })],
+    ...config,
+  });
 
 describe("Readout", () => {
   describe("word", () => {
@@ -221,6 +234,24 @@ describe("Readout", () => {
       await expectWord(s, "Venting");
     });
 
+    it("should name each entry of a four entry enumeration that reads exact values", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Position ${id.create()}`,
+        entries: [0, 1, 2, 3].map((value) => ({
+          key: uuid.create(),
+          name: `Position ${value}`,
+          value,
+        })),
+      });
+      const props = valve("valve", {
+        states: [active({ enumeration, match: { type: "exact" } })],
+      });
+      const s = await setup(props, { [READING]: 3 });
+      await expectWord(s, "Position 3");
+      s.sources.get(READING)?.setValue(2);
+      await expectWord(s, "Position 2");
+    });
+
     it("should follow the channel", async () => {
       const s = await setup(valve(), { [READING]: 0 });
       await expectWord(s, "Closed");
@@ -228,43 +259,112 @@ describe("Readout", () => {
       await expectWord(s, "Open");
     });
 
-    it("should keep its width as the word changes", async () => {
-      const s = await setup(valve(), { [READING]: 1 });
-      await expectWord(s, "Open");
+    it("should fit the longest name, and keep that width as the word changes", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Vent ${id.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Off", value: 0 },
+          { key: uuid.create(), name: "Open (manual) / é_1", value: 1 },
+        ],
+      });
+      const s = await setup(valve("valve", { states: [active({ enumeration })] }), {
+        [READING]: 0,
+      });
+      await expectWord(s, "Off");
       const { width } = s.readout()!.getBoundingClientRect();
-      s.sources.get(READING)?.setValue(0);
-      await expectWord(s, "Closed");
+      s.sources.get(READING)?.setValue(1);
+      await expectWord(s, "Open (manual) / é_1");
       expect(s.readout()!.getBoundingClientRect().width).toBe(width);
+      expect(s.find(".pluto-readout__content .lyra-text")!.clientWidth).toBeLessThan(
+        width,
+      );
+      const other = await setup(valve(), { [READING]: 0 });
+      await expectWord(other, "Closed");
+      expect(other.readout()!.getBoundingClientRect().width).toBeLessThan(width);
     });
 
-    it("should be blank with no data, never the state at rest", async () => {
+    it("should name an entry that has no name by its value", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Vent ${id.create()}`,
+        entries: [{ key: uuid.create(), name: "", value: 1 }],
+      });
+      const s = await setup(valve("valve", { states: [active({ enumeration })] }), {
+        [READING]: 1,
+      });
+      await expectWord(s, "Option 1");
+    });
+
+    it("should show the dashes with no data, never the state at rest", async () => {
       const s = await setup(valve());
-      await vi.waitFor(() => expect(s.drawn()).not.toBeNull());
-      expect(s.drawn()?.text).toBe("");
-      expect(s.readout()).not.toBeNull();
+      await vi.waitFor(() =>
+        expect(s.find(".pluto-readout__names")?.dataset.names).toContain("Closed"),
+      );
+      expect(s.readout()?.textContent).toBe("--");
+      expect(s.drawn()).toBeNull();
+    });
+
+    it("should show the dashes in gray l9 and the word in gray l11", async () => {
+      const s = await setup(valve());
+      await expectWord(s, "--");
+      const word = (): Element => s.find(".pluto-readout__content .lyra-text")!;
+      expect(computed(word(), "color")).toBe(resolve("var(--pluto-gray-l9)"));
+      s.sources.get(READING)?.setValue(1);
+      await expectWord(s, "Open");
+      expect(computed(word(), "color")).toBe(resolve("var(--pluto-gray-l11)"));
+    });
+
+    it("should sit in the box of a new readout, with the word at its level", async () => {
+      const s = await setup(valve(), { [READING]: 1 });
+      await expectWord(s, "Open");
+      expect(s.readout()!.getBoundingClientRect().height).toBe(
+        Component.HEIGHTS.medium,
+      );
+      const word = s.find(".pluto-readout__content .lyra-text")!;
+      expect(computed(word, "font-size")).toBe(
+        resolve("var(--pluto-h4-size)", "font-size"),
+      );
+      expect(computed(word, "font-weight")).toBe(
+        resolve("var(--pluto-h4-weight)", "font-weight"),
+      );
     });
 
     it("should show the number when an exact match names no state", async () => {
-      const s = await setup(
-        valve("valve", {
-          states: [active({ match: { type: "exact" }, precision: 1 })],
-        }),
-        { [READING]: 3 },
-      );
-      await expectWord(s, "3.0");
+      const s = await setup(unmatched(), { [READING]: NO_STATE });
+      await expectNumber(s, "3.0");
+      expect(s.readout()?.textContent).toBe("");
     });
 
-    it("should draw again only for a new name, and measure for neither", async () => {
+    it("should draw a number that names no state in the middle", async () => {
+      const s = await setup(unmatched(), { [READING]: NO_STATE });
+      await expectNumber(s, "3.0");
+      await vi.waitFor(() => {
+        const inner = box.center(s.drawn()!.box);
+        expect(inner.x).toBeCloseTo(box.center(s.slot()).x, 0);
+      });
+    });
+
+    it("should widen for the number, never narrower than its names", async () => {
+      const s = await setup(unmatched(), { [READING]: 1 });
+      await expectWord(s, "Open");
+      const { width } = s.readout()!.getBoundingClientRect();
+      s.sources.get(READING)?.setValue(NO_STATE);
+      await expectNumber(s, "3.0");
+      expect(s.readout()!.getBoundingClientRect().width).toBe(width);
+      s.sources.get(READING)?.setValue(1234567890);
+      await expect
+        .poll(() => s.readout()!.getBoundingClientRect().width)
+        .toBeGreaterThan(width);
+    });
+
+    it("should mount nothing on the canvas for a word", async () => {
       const s = await setup(valve(), { [READING]: 0 });
       await expectWord(s, "Closed");
-      await expectInside(s);
-      const before = s.updates();
-      const measured = vi.spyOn(s.readout()!, "getBoundingClientRect");
+      const before = renders();
       for (const v of [0.1, 0.2, 0.3]) s.sources.get(READING)?.setValue(v);
       s.sources.get(READING)?.setValue(1);
       await expectWord(s, "Open");
-      expect(s.updates()).toBe(before + 1);
-      expect(measured).not.toHaveBeenCalled();
+      expect(renders()).toBe(before);
+      expect(s.updates()).toBe(0);
     });
   });
 
@@ -275,27 +375,51 @@ describe("Readout", () => {
 
     it("should show a pump's rate as a percent by default", async () => {
       const s = await setup(pump(), { [READING]: 62.5 });
-      await expectWord(s, "62.50");
+      await expectNumber(s, "62.50");
       expect(s.units()).toBe("%");
+    });
+
+    it("should show the dashes with no data", async () => {
+      await expectNumber(await setup(pump()), "--");
     });
 
     it("should draw a new rate with no render", async () => {
       const s = await setup(pump(), { [READING]: 10 });
-      await expectWord(s, "10.00");
+      await expectNumber(s, "10.00");
       await expectInside(s);
       const before = renders();
       for (const v of [20, 30, 40]) {
         s.sources.get(READING)?.setValue(v);
-        await expectWord(s, `${v}.00`);
+        await expectNumber(s, `${v}.00`);
       }
       expect(renders()).toBe(before);
+    });
+
+    it("should keep its width over the range of a percent", async () => {
+      const s = await setup(pump(), { [READING]: 1 });
+      await expectNumber(s, "1.00");
+      await expectInside(s);
+      // The recording canvas measures the units narrower than the page draws them, so
+      // this reads the width that the number asks for.
+      const asked = (): string =>
+        s.readout()!.querySelector<HTMLElement>(".pluto-readout__reading")!.style
+          .minWidth;
+      const width = asked();
+      expect(parseFloat(width)).toBeGreaterThan(0);
+      // The box takes a new width a frame after the number that needs it.
+      for (const v of [100, 99.99, 100]) {
+        s.sources.get(READING)?.setValue(v);
+        await expectNumber(s, v.toFixed(2));
+        await new Promise(requestAnimationFrame);
+      }
+      expect(asked()).toBe(width);
     });
 
     it("should show no unit for a range that is not a percent", async () => {
       const s = await setup(pump({ bounds: { lower: 0, upper: 3600 } }), {
         [READING]: 1800,
       });
-      await expectWord(s, "1800.00");
+      await expectNumber(s, "1800.00");
       expect(s.units()).toBeUndefined();
     });
 
@@ -309,7 +433,7 @@ describe("Readout", () => {
         }),
         { [READING]: 1800 },
       );
-      await expectWord(s, "1800");
+      await expectNumber(s, "1800");
       expect(s.units()).toBe("rpm");
     });
   });
@@ -344,6 +468,69 @@ describe("Readout", () => {
       expect(s.readout()).toBeNull();
     });
 
+    it.each([
+      ["an on/off pump", "pump", "Running"],
+      ["a switch", "switch", "On"],
+      ["a contact", "process_switch", "On"],
+      ["a light", "light", "On"],
+    ])("should hide the state of %s until the node shows it", async (_, name, word) => {
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "builtin", name }, states: [active()], readout },
+      });
+      const s = await setup(props({}), { [READING]: 1 });
+      await vi.waitFor(() => expect(s.find("svg")).not.toBeNull());
+      expect(s.readout()).toBeNull();
+      await s.update(props({ hidden: false }));
+      await expectWord(s, word);
+    });
+
+    it("should show the rate of a pump that reads its state and its rate", async () => {
+      const s = await setup(
+        {
+          config: {
+            spec: { type: "builtin", name: "pump" },
+            states: [active(), rate()],
+          },
+        },
+        { [READING]: 1 },
+      );
+      await expectNumber(s, "1.00");
+      expect(s.units()).toBe("%");
+    });
+
+    it("should hide the state of a custom symbol unless the node shows it", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Mode ${id.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Idle", value: 0 },
+          { key: uuid.create(), name: "Purge", value: 1 },
+        ],
+      });
+      const { key } = await client.schematics.symbols.create({
+        name: `Mode ${id.create()}`,
+        data: schematic.symbol.specZ.parse({
+          drawing: { type: "svg", markup: "<svg viewBox='0 0 10 10'/>" },
+          states: [
+            {
+              type: "enumeration",
+              key: "active",
+              name: "Mode",
+              enumeration,
+              match: { type: "exact" },
+            },
+          ],
+        }),
+      });
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "custom", key }, states: [active()], readout },
+      });
+      // The symbol loads from the Core, so the readout shows first, then hides.
+      const s = await setup(props({ hidden: false }), { [READING]: 1 });
+      await expectWord(s, "Purge");
+      await s.update(props({}));
+      await expect.poll(() => s.readout()).toBeNull();
+    });
+
     it("should leave the missing data badge to the symbol", async () => {
       const s = await setup(valve());
       await vi.waitFor(() => expect(s.find("[aria-label=Unknown]")).not.toBeNull());
@@ -361,9 +548,12 @@ describe("Readout", () => {
       "should start away from the actuator of a valve that faces %s",
       async (orientation, side) => {
         for (const mirrored of [false, true]) {
-          const s = await setup(valve("solenoid_valve", { orientation, mirrored }), {
-            [READING]: 1,
-          });
+          const s = await setup(
+            unmatched("solenoid_valve", { orientation, mirrored }),
+            {
+              [READING]: NO_STATE,
+            },
+          );
           await vi.waitFor(() => expect(s.side()).toBe(side));
           await expectInside(s);
         }
@@ -371,18 +561,18 @@ describe("Readout", () => {
     );
 
     it("should turn with a valve until a person moves it", async () => {
-      const s = await setup(valve(), { [READING]: 1 });
+      const s = await setup(unmatched(), { [READING]: NO_STATE });
       await vi.waitFor(() => expect(s.side()).toBe("bottom"));
-      await s.update(valve("valve", { orientation: "top" }));
+      await s.update(unmatched("valve", { orientation: "top" }));
       await vi.waitFor(() => expect(s.side()).toBe("right"));
       await expectInside(s);
     });
 
-    it("should keep a stored side, and its text in its box, as the valve turns", async () => {
+    it("should keep a stored side, and its number in its box, as the valve turns", async () => {
       const readout = { orientation: "right" } as const;
       const turn = (orientation: location.Outer) =>
-        valve("solenoid_valve", { readout, orientation });
-      const s = await setup(turn("left"), { [READING]: 1 });
+        unmatched("solenoid_valve", { readout, orientation });
+      const s = await setup(turn("left"), { [READING]: NO_STATE });
       await expectInside(s);
       // A half turn moves the body in a node that keeps its size.
       for (const orientation of ["right", "top", "bottom"] as const) {
@@ -440,17 +630,17 @@ describe("Readout", () => {
       });
       await dragTo(s, "right");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { hidden: false, orientation: undefined },
+        readout: { orientation: undefined },
       });
     });
 
-    it("should keep its text in its box as the node moves and scales", async () => {
-      const s = await setup(valve(), { [READING]: 1 });
+    it("should keep its number in its box as the node moves and scales", async () => {
+      const s = await setup(unmatched(), { [READING]: NO_STATE });
       await expectInside(s);
-      await s.update({ ...valve(), position: { x: 260, y: 150 } });
+      await s.update({ ...unmatched(), position: { x: 260, y: 150 } });
       await expectInside(s);
       await s.update({
-        ...valve("valve", { scale: 3 }),
+        ...unmatched("valve", { scale: 3 }),
         position: { x: 260, y: 150 },
       });
       await expectInside(s);

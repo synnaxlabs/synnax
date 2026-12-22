@@ -46,7 +46,7 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const options = Options.use(enumeration);
+  const { states: options } = Options.use(enumeration);
   const sink = Telem.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
@@ -93,7 +93,7 @@ export const Symbol = ({
           stateChannel !== 0 && (
             <BasePrimitive.Readout
               size={size}
-              value={readback == null ? "-" : Primitive.optionName(readback)}
+              value={readback == null ? "-" : Options.optionName(readback)}
             />
           )
         }

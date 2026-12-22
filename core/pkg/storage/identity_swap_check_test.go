@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -26,9 +27,12 @@ var _ = Describe("Check: the telemetry directory of a database after the Core ma
 		ctx SpecContext,
 	) {
 		dir := newDataDir()
-		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
 
@@ -41,7 +45,6 @@ var _ = Describe("Check: the telemetry directory of a database after the Core ma
 		Expect(os.RemoveAll(ts)).To(Succeed())
 		Expect(os.Rename(ts+".first", ts)).To(Succeed())
 
-		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(markedBy(cesium.ErrIdentity))
 	})
 })

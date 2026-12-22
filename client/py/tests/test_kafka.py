@@ -59,19 +59,13 @@ class TestKafkaClusterClient:
         )
         assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(
+        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
+    ) -> None:
         """Should delete a cluster."""
-        rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
-        cluster = client.kafka.clusters.create(
-            sy.kafka.cluster.Cluster(
-                rack=rack.key,
-                name=random_name(),
-                brokers=[net.Address(host="127.0.0.1")],
-            )
-        )
-        client.kafka.clusters.delete(cluster.key)
+        client.kafka.clusters.delete(kafka_cluster.key)
         with pytest.raises(sy.NotFoundError):
-            client.kafka.clusters.retrieve(cluster.key)
+            client.kafka.clusters.retrieve(kafka_cluster.key)
 
 
 @pytest.mark.kafka
@@ -142,12 +136,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-read-task",
-            type="kafka_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-read-task")
         parsed = sy.kafka.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
         assert parsed.config.start_offset == "earliest"
@@ -192,12 +181,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-write-task",
-            type="kafka_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-write-task")
         assert sy.kafka.WriteTask(created).config.targets == task.config.targets
 
 

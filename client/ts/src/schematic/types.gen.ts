@@ -186,8 +186,11 @@ export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
 export const controlStateConfigZ: ControlStateConfigZ = controlStateConfigZSchema;
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
 const readoutConfigZSchema = z.object({
-  /** hidden hides the readout. */
-  hidden: z.boolean().default(false),
+  /**
+   * hidden hides the readout. Absent follows the symbol: the readout of a valve state
+   * or a rate shows, and every other readout hides.
+   */
+  hidden: zod.nullToUndefined(z.boolean()),
   /**
    * orientation is the side of the symbol that the readout sits on. Absent puts it on
    * the side away from the actuator.
@@ -196,7 +199,10 @@ const readoutConfigZSchema = z.object({
 });
 type ReadoutConfigZSchema = typeof readoutConfigZSchema;
 export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
-/** ReadoutConfig is the configuration of the readout that shows a symbol's state. */
+/**
+ * ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+ * the symbol. ReadoutNodeConfig is the readout that stands alone.
+ */
 export const readoutConfigZ: ReadoutConfigZ = readoutConfigZSchema;
 export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
 const pageZSchema = z.object({
@@ -540,7 +546,7 @@ const buttonNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("button"),
   /** size is the rendered size preset of the button. */
   size: componentSizeZ.default("medium"),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -587,16 +593,12 @@ const gaugeNodeConfigZSchema = labeledConfigZ
   .extend(stalenessConfigZ.shape)
   .extend({
     variant: z.literal("gauge"),
-    /** position is the offset of the gauge contents within the symbol. */
-    position: spatial.xyZ.prefault({ x: 0, y: 0 }),
     /** strokeColor is the color of the gauge arc, a named color or a fixed color. */
     strokeColor: zod.nullToUndefined(color.refZ),
     /** bounds is the numeric range displayed by the gauge. */
     bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
     /** barWidth is the thickness of the gauge arc in pixels. */
     barWidth: zod.uint16.min(1).default(10),
-    /** location is the anchor of the value within the gauge. */
-    location: spatial.locationXYZ.prefault({ x: "left", y: "center" }),
     /** units is the unit suffix displayed after the value. */
     units: z.string().default(""),
     /** level is the typography level of the displayed value. */
@@ -636,7 +638,7 @@ const inputNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ext
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(150),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -740,7 +742,7 @@ const selectNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).ex
   inlineSize: zod.uint16.min(1).default(100),
   /** disabled indicates whether the select rejects interaction. */
   disabled: z.boolean().default(false),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -762,8 +764,6 @@ const scaleNodeConfigZSchema = labeledConfigZ
      * horizontal. Any other value reads as vertical.
      */
     orientation: spatial.outerLocationZ.default("top"),
-    /** position is the offset of the scale contents within the symbol. */
-    position: spatial.xyZ.prefault({ x: 0, y: 0 }),
     /**
      * dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
      * to the rendered size.
@@ -806,7 +806,7 @@ const setpointNodeConfigZSchema = labeledConfigZ.extend(stalenessConfigZ.shape).
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(100),
-  /** onClickDelay is the debounce delay applied to clicks. */
+  /** onClickDelay is how long a press lasts before its click runs. */
   onClickDelay: telem.numericTimeSpanZ
     .check(z.gte(0), z.lte(2147483647000000))
     .default(0),
@@ -818,67 +818,6 @@ export interface SetpointNodeConfigZ extends SetpointNodeConfigZSchema {}
 /** SetpointNodeConfig is the configuration for numeric setpoint symbols. */
 export const setpointNodeConfigZ: SetpointNodeConfigZ = setpointNodeConfigZSchema;
 export interface SetpointNodeConfig extends z.infer<typeof setpointNodeConfigZ> {}
-
-const stateIndicatorNodeConfigZSchema = labeledConfigZ
-  .extend(stalenessConfigZ.shape)
-  .extend({
-    variant: z.literal("state_indicator"),
-    /**
-     * channel is the channel whose value selects the displayed state, or 0 when none
-     * does.
-     */
-    channel: channel.keyZ.default(0),
-    /**
-     * strokeColor is the border color of the indicator, a named color or a fixed color.
-     */
-    strokeColor: zod.nullToUndefined(color.refZ),
-    /** enumeration is the enumeration whose entries the indicator shows. */
-    enumeration: zod.nullToUndefined(enumeration.keyZ),
-    /** inlineSize is the inline size of the indicator in pixels. */
-    inlineSize: zod.uint16.min(1).default(100),
-    /** size is the rendered size preset of the indicator. */
-    size: componentSizeZ.default("medium"),
-  });
-type StateIndicatorNodeConfigZSchema = typeof stateIndicatorNodeConfigZSchema;
-export interface StateIndicatorNodeConfigZ extends StateIndicatorNodeConfigZSchema {}
-/** StateIndicatorNodeConfig is the configuration for multi-state indicator symbols. */
-export const stateIndicatorNodeConfigZ: StateIndicatorNodeConfigZ =
-  stateIndicatorNodeConfigZSchema;
-export interface StateIndicatorNodeConfig extends z.infer<
-  typeof stateIndicatorNodeConfigZ
-> {}
-
-const stringDisplayNodeConfigZSchema = labeledConfigZ
-  .extend(stalenessConfigZ.shape)
-  .extend({
-    variant: z.literal("string_display"),
-    /** strokeColor is the border color of the display, a named color or a fixed color. */
-    strokeColor: zod.nullToUndefined(color.refZ),
-    /** textColor is the color of the displayed text, a named color or a fixed color. */
-    textColor: zod.nullToUndefined(color.refZ),
-    /** tooltip is the list of tooltip lines shown on hover. */
-    tooltip: z
-      .string()
-      .array()
-      .default(() => []),
-    /** inlineSize is the inline size of the display in pixels. */
-    inlineSize: zod.uint16.min(1).default(100),
-    /**
-     * channel is the channel whose string value the symbol displays, or 0 when it
-     * displays none.
-     */
-    channel: channel.keyZ.default(0),
-    /** level is the typography level of the displayed text. */
-    level: text.levelZ.default("h4"),
-  });
-type StringDisplayNodeConfigZSchema = typeof stringDisplayNodeConfigZSchema;
-export interface StringDisplayNodeConfigZ extends StringDisplayNodeConfigZSchema {}
-/** StringDisplayNodeConfig is the configuration for live string display symbols. */
-export const stringDisplayNodeConfigZ: StringDisplayNodeConfigZ =
-  stringDisplayNodeConfigZSchema;
-export interface StringDisplayNodeConfig extends z.infer<
-  typeof stringDisplayNodeConfigZ
-> {}
 
 const textBoxNodeConfigZSchema = labeledConfigZ.extend({
   variant: z.literal("text_box"),
@@ -901,46 +840,51 @@ export interface TextBoxNodeConfigZ extends TextBoxNodeConfigZSchema {}
 export const textBoxNodeConfigZ: TextBoxNodeConfigZ = textBoxNodeConfigZSchema;
 export interface TextBoxNodeConfig extends z.infer<typeof textBoxNodeConfigZ> {}
 
-const valueNodeConfigZSchema = labeledConfigZ
+const readoutNodeConfigZSchema = labeledConfigZ
   .extend(numericTelemConfigZ.shape)
   .extend(stalenessConfigZ.shape)
   .extend({
-    variant: z.literal("value"),
-    /** position is the offset of the value contents within the symbol. */
-    position: spatial.xyZ.prefault({ x: 0, y: 0 }),
+    variant: z.literal("readout"),
     /**
-     * strokeColor is the color of the value's border and units divider, a named color or
-     * a fixed color.
+     * enumeration is the enumeration whose entries name the values of the channel. Absent
+     * shows the number.
+     */
+    enumeration: zod.nullToUndefined(enumeration.keyZ),
+    /**
+     * strokeColor is the color of the readout's border and units divider, a named color
+     * or a fixed color.
      */
     strokeColor: zod.nullToUndefined(color.refZ),
-    /** textColor is the color of the displayed value, a named color or a fixed color. */
+    /**
+     * textColor is the color of the displayed content, a named color or a fixed color.
+     */
     textColor: zod.nullToUndefined(color.refZ),
     /**
-     * fillColor is the fill behind the value where no redline band paints, a named color
-     * or a fixed color. When absent the value paints no fill.
+     * fillColor is the fill behind the content, a named color or a fixed color. Absent
+     * paints no fill.
      */
     fillColor: zod.nullToUndefined(color.refZ),
-    /** tooltip is the list of tooltip lines shown on hover. */
-    tooltip: z
-      .string()
-      .array()
-      .default(() => []),
-    /** redline is the threshold band mapping applied to the background. */
+    /** redline holds the threshold bands of a number, which a strip under it shows. */
     redline: xcolor.scaleZ.prefault({}),
-    /** units is the unit suffix displayed after the value. */
+    /** units is the unit suffix displayed after a number. */
     units: z.string().default(""),
-    /** inlineSize is the inline size of the value in pixels. */
-    inlineSize: zod.uint16.min(1).default(70),
-    /** level is the typography level of the displayed value. */
+    /**
+     * inlineSize is the width inside the border in pixels, units included. Absent takes
+     * the width from the content and its format.
+     */
+    inlineSize: zod.nullToUndefined(zod.uint16.min(1)),
+    /** level is the typography level of the displayed content. */
     level: text.levelZ.default("h4"),
-    /** location is the anchor of the value within the symbol. */
-    location: spatial.locationXYZ.prefault({ x: "left", y: "center" }),
   });
-type ValueNodeConfigZSchema = typeof valueNodeConfigZSchema;
-export interface ValueNodeConfigZ extends ValueNodeConfigZSchema {}
-/** ValueNodeConfig is the configuration for live telemetry value symbols. */
-export const valueNodeConfigZ: ValueNodeConfigZ = valueNodeConfigZSchema;
-export interface ValueNodeConfig extends z.infer<typeof valueNodeConfigZ> {}
+type ReadoutNodeConfigZSchema = typeof readoutNodeConfigZSchema;
+export interface ReadoutNodeConfigZ extends ReadoutNodeConfigZSchema {}
+/**
+ * ReadoutNodeConfig is the configuration for a symbol that shows a channel: a number,
+ * text, or the name of an enumeration entry. ReadoutConfig is the readout of a symbol
+ * node.
+ */
+export const readoutNodeConfigZ: ReadoutNodeConfigZ = readoutNodeConfigZSchema;
+export interface ReadoutNodeConfig extends z.infer<typeof readoutNodeConfigZ> {}
 
 const cylinderNodeConfigZSchema = labeledConfigZ.extend(scaledConfigZ.shape).extend({
   variant: z.literal("cylinder"),
@@ -965,8 +909,6 @@ const tankNodeConfigZSchema = labeledConfigZ
   .extend(scaleIndicatorConfigZ.omit({ caretHidden: true, scaleHidden: true }).shape)
   .extend({
     variant: z.literal("tank"),
-    /** position is the offset of the tank contents within the symbol. */
-    position: spatial.xyZ.prefault({ x: 0, y: 0 }),
     /** strokeColor is the color of the tank's wall, a named color or a fixed color. */
     strokeColor: zod.nullToUndefined(color.refZ),
     /** fillColor is the fill color of the tank body, a named color or a fixed color. */
@@ -1072,7 +1014,7 @@ const symbolNodeConfigZSchema = labeledConfigZ
     disabled: z.boolean().default(false),
     /** motionDisabled is true when the node draws no motion. */
     motionDisabled: z.boolean().default(false),
-    /** onClickDelay is the debounce delay applied to clicks. */
+    /** onClickDelay is how long a press lasts before its click runs. */
     onClickDelay: telem.numericTimeSpanZ
       .check(z.gte(0), z.lte(2147483647000000))
       .default(0),
@@ -1108,10 +1050,8 @@ export const NODE_CONFIG_TYPES = [
   "select",
   "scale",
   "setpoint",
-  "state_indicator",
-  "string_display",
   "text_box",
-  "value",
+  "readout",
   "cylinder",
   "tank",
   "group_box",
@@ -1135,10 +1075,8 @@ const nodeConfigZSchema = z.discriminatedUnion("variant", [
   z.lazy(() => selectNodeConfigZ),
   z.lazy(() => scaleNodeConfigZ),
   z.lazy(() => setpointNodeConfigZ),
-  z.lazy(() => stateIndicatorNodeConfigZ),
-  z.lazy(() => stringDisplayNodeConfigZ),
   z.lazy(() => textBoxNodeConfigZ),
-  z.lazy(() => valueNodeConfigZ),
+  z.lazy(() => readoutNodeConfigZ),
   z.lazy(() => cylinderNodeConfigZ),
   z.lazy(() => tankNodeConfigZ),
   z.lazy(() => groupBoxNodeConfigZ),
@@ -1163,10 +1101,8 @@ export type NodeConfig =
   | SelectNodeConfig
   | ScaleNodeConfig
   | SetpointNodeConfig
-  | StateIndicatorNodeConfig
-  | StringDisplayNodeConfig
   | TextBoxNodeConfig
-  | ValueNodeConfig
+  | ReadoutNodeConfig
   | CylinderNodeConfig
   | TankNodeConfig
   | GroupBoxNodeConfig
@@ -1186,10 +1122,8 @@ export const NODE_CONFIG_SCHEMAS: {
   select: selectNodeConfigZ,
   scale: scaleNodeConfigZ,
   setpoint: setpointNodeConfigZ,
-  state_indicator: stateIndicatorNodeConfigZ,
-  string_display: stringDisplayNodeConfigZ,
   text_box: textBoxNodeConfigZ,
-  value: valueNodeConfigZ,
+  readout: readoutNodeConfigZ,
   cylinder: cylinderNodeConfigZ,
   tank: tankNodeConfigZ,
   group_box: groupBoxNodeConfigZ,

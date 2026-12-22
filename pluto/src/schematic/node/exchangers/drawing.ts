@@ -1152,8 +1152,6 @@ type KindName = keyof typeof KINDS;
 /** Behavior names what an exchanger shows: a fan that runs, or nothing. */
 type Behavior = "machine" | "still";
 
-const ACTIVE = "active";
-
 /**
  * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
  * media and the walls that hold them take the node's color, and a fan's blades are lit
@@ -1173,7 +1171,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
     looks.push({
       key: "rotor",
       part: "rotor",
-      when: { type: "equals", state: ACTIVE, values: [1] },
+      when: Custom.whenActive(1),
       stroke: Custom.LIT,
     });
   }

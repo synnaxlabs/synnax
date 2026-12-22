@@ -40,7 +40,7 @@ describe("colorFallback", () => {
     expect(Schematic.colorFallback("strokeColor", "polygon", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
     );
-    expect(Schematic.colorFallback("textColor", "value", THEME, SERIES)).toEqual(
+    expect(Schematic.colorFallback("textColor", "readout", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
     );
   });

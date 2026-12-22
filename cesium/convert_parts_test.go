@@ -71,14 +71,12 @@ var _ = Describe("Converted segments in parts", func() {
 			Pointers: ptrs,
 			Files:    map[uint16][]byte{1: telem.NewSeries(stamps).Data},
 		})).To(Succeed())
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog(), cesium.WithPartSize(1))
+		watch, taken := watchHeads()
+		db := openDBOnFS(ctx, disk, cesium.WithPartSize(1), watch)
 		_, first := MustSucceed2(checkpoint.Read(disk, 1))
 		Expect(first.Channels[0].Len()).To(Equal(3))
 		stop := StartRun(db.Run)
-		Eventually(func() error {
-			_, _, err := checkpoint.Read(disk, 2)
-			return err
-		}).WithTimeout(10 * time.Second).Should(Succeed())
+		taken.await(2)
 		_, second := MustSucceed2(checkpoint.Read(disk, 2))
 		Expect(second.Channels[0].Oldest).NotTo(BeZero())
 		Expect(second.Channels[0].Len()).To(BeZero())
@@ -110,7 +108,9 @@ var _ = Describe("Converted segments in parts", func() {
 			}
 			if !deleted {
 				deleted = true
-				Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+				Expect(
+					db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax),
+				).To(Succeed())
 				Expect(bytesOf(ctx, db, keys)[1]).To(BeEmpty())
 				Expect(disk.Exists(file)).To(BeTrue())
 			}
@@ -132,7 +132,7 @@ var _ = Describe("Converted segments in parts", func() {
 		"Should wait for the part scan before deleting one of three segments",
 		func(ctx SpecContext) {
 			gated := &gateFS{FS: disk}
-			db := openDBOnFS(ctx, gated, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, gated)
 			release := gated.arm(".part")
 			stop := StartRun(db.Run)
 			DeferCleanup(release)
@@ -140,11 +140,11 @@ var _ = Describe("Converted segments in parts", func() {
 			waiting, cancel := context.WithCancel(ctx)
 			defer cancel()
 			tr := stamps[0].Range(stamps[bound])
-			Expect(db.DeleteTimeRange(cancelAtWait{waiting, cancel}, keys, tr)).
+			Expect(db.DeleteTimeRange(cancelAtWait{waiting, cancel}, keys, nil, tr)).
 				To(MatchError(context.Canceled))
 			Expect(disk.Exists(file)).To(BeTrue())
 			release()
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			remaining(ctx, bound)
@@ -156,11 +156,11 @@ var _ = Describe("Converted segments in parts", func() {
 		func(ctx SpecContext) {
 			db, closeDB := openConverted(ctx, disk)
 			Expect(
-				db.DeleteTimeRange(ctx, keys, stamps[0].Range(stamps[bound+1])),
+				db.DeleteTimeRange(ctx, keys, nil, stamps[0].Range(stamps[bound+1])),
 			).To(Succeed())
 			closeDB()
 			gated := &gateFS{FS: disk}
-			db = openDBOnFS(ctx, gated, cesium.WithPointerLog())
+			db = openDBOnFS(ctx, gated)
 			release := gated.arm(".part")
 			stop := StartRun(db.Run)
 			DeferCleanup(release)
@@ -168,7 +168,12 @@ var _ = Describe("Converted segments in parts", func() {
 			Expect(disk.Exists(file)).To(BeTrue())
 			release()
 			Expect(
-				db.DeleteTimeRange(ctx, keys, stamps[bound+1].Range(stamps[2*bound])),
+				db.DeleteTimeRange(
+					ctx,
+					keys,
+					nil,
+					stamps[bound+1].Range(stamps[2*bound]),
+				),
 			).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -183,20 +188,18 @@ var _ = Describe("Converted segments in parts", func() {
 			failed.fail(".part")
 			errs := make(chan error, 8)
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			db, closeDB := openConverted(ctx, failed, cesium.WithClock(clock),
+			watch, taken := watchHeads()
+			db, closeDB := openConverted(ctx, failed, watch, cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { errs <- err }))
 			Eventually(errs).Should(Receive(MatchError(cesium.ErrPartReadFailed)))
 			failed.fail("")
-			Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 100, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
-			root := &partRoot{unreadFS: failed, clock: clock, db: db}
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
+			root := &partRoot{unreadFS: failed, clock: clock, db: db, taken: taken}
 			root.switchLog(ctx)
 			closeDB()
 			Expect(xfs.ReadFile(disk, file)).To(Equal(telem.NewSeries(stamps).Data))
 			db, closeDB = openConverted(ctx, disk)
-			Expect(db.DeleteTimeRange(ctx, nil, telem.TimeRange{})).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, nil, nil, telem.TimeRange{})).To(Succeed())
 			Expect(bytesOf(ctx, db, keys)[1]).To(BeEmpty())
 			closeDB()
 			Expect(xfs.ReadFile(disk, file)).To(Equal(telem.NewSeries(stamps).Data))
@@ -217,7 +220,7 @@ var _ = Describe("Converted segments in parts", func() {
 			Eventually(errs).Should(Receive(MatchError(cesium.ErrPartReadFailed)))
 			failed.fail("")
 			Expect(
-				db.DeleteTimeRange(ctx, keys, stamps[0].Range(stamps[bound])),
+				db.DeleteTimeRange(ctx, keys, nil, stamps[0].Range(stamps[bound])),
 			).To(Succeed())
 			closeDB()
 			remaining(ctx, bound)

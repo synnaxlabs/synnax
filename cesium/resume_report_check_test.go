@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -40,7 +41,6 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) {
 					mu.Lock()
@@ -56,17 +56,17 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 			}
 			idx, text := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, text}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: text, Index: idx, DataType: telem.StringT},
-			)).To(Succeed())
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: text, Index: idx, DataType: telem.StringT},
+			)
 			session := func(start telem.TimeStamp, texts ...string) {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    start,
+					Types:    types,
 				}))
 				stamps := make([]telem.TimeStamp, len(texts))
 				for i := range texts {

@@ -277,7 +277,7 @@ describe("WebSocket server", async () => {
           s.key,
           websocket.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.websocket.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

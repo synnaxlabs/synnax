@@ -37,6 +37,42 @@ TEST(Bus, RoundTrips) {
     ASSERT_TRUE(parsed.listen_only);
 }
 
+/// @brief it should round trip a Kvaser adapter through JSON.
+TEST(Bus, RoundTripsKvaserAdapter) {
+    const KvaserAdapter adapter{
+        .ean = "73-30130-01424-4",
+        .serial = 21728,
+        .interface = 1,
+    };
+    const x::json::Parser parser(adapter.to_json());
+    ASSERT_EQ(KvaserAdapter::parse(parser).to_json(), adapter.to_json());
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should refuse a Kvaser adapter whose EAN has another form.
+TEST(Bus, RejectsMalformedEAN) {
+    const x::json::Parser parser(
+        KvaserAdapter{.ean = "7330130014244", .serial = 21728}.to_json()
+    );
+    KvaserAdapter::parse(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should round trip a gs_usb adapter through JSON.
+TEST(Bus, RoundTripsGsUSBAdapter) {
+    const GsUSBAdapter adapter{.serial = "0042002F3033510D35323839", .interface = 1};
+    const x::json::Parser parser(adapter.to_json());
+    ASSERT_EQ(GsUSBAdapter::parse(parser).to_json(), adapter.to_json());
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should refuse a gs_usb adapter with no serial number.
+TEST(Bus, RejectsGsUSBAdapterWithNoSerial) {
+    const x::json::Parser parser(GsUSBAdapter{}.to_json());
+    GsUSBAdapter::parse(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
 /// @brief it should fill the defaults of a bus.
 TEST(Bus, Defaults) {
     x::json::Parser parser(
@@ -79,6 +115,7 @@ TEST(StatusDetails, RoundTripsJSON) {
         .error_frames = 5000000000,
         .dropped = 7,
         .overruns = 2,
+        .bus_load = 37,
     };
     auto j = details.to_json();
     x::json::Parser parser(j);

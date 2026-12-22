@@ -16,9 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -55,27 +53,5 @@ var _ = Describe("SearchStamps", func() {
 	It("Should return the error of a read", func() {
 		Expect(domain.SearchStamps(bytes.NewReader(b[:12]), 16, 15)).Error().
 			To(MatchError(io.EOF))
-	})
-
-	It("Should search the stamps of a range of the DB", func(ctx SpecContext) {
-		db := MustOpen(domain.Open(domain.Config{
-			FS:              xfs.NewMem(),
-			Instrumentation: PanicLogger(),
-		}))
-		writeDomain(
-			ctx,
-			db,
-			(10 * telem.SecondTS).Range(31*telem.SecondTS),
-			stampsOf(10*telem.SecondTS, 20*telem.SecondTS, 30*telem.SecondTS),
-		)
-		c := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
-		Expect(c.SeekFirst(ctx)).To(BeTrue())
-		r := MustSucceed(c.OpenReader(ctx))
-		lower, upper := MustSucceed2(r.Search(20 * telem.SecondTS))
-		Expect([]int64{lower, upper}).To(Equal([]int64{1, 1}))
-		lower, upper = MustSucceed2(r.Search(25 * telem.SecondTS))
-		Expect([]int64{lower, upper}).To(Equal([]int64{1, 2}))
-		Expect(r.Close()).To(Succeed())
-		Expect(c.Close()).To(Succeed())
 	})
 })

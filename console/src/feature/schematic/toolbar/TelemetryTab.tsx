@@ -50,14 +50,10 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
     symbolKeys.length === 0 ? null : { keys: symbolKeys },
   );
   const specs = new Map(symbols?.map(({ key, data }) => [key, data]));
-  const readouts = useSelection(
-    new Map(
-      Array.from(configs).filter(([, c]) =>
-        Category.takesReadout(c, (key) => specs.get(key)),
-      ),
-    ),
+  const specOf: Schematic.Node.SpecOf = (key) => specs.get(key);
+  const readouts = Array.from(configs).flatMap(([key, base]) =>
+    Category.takesReadout(base, specOf) ? [{ key, base }] : [],
   );
-  const readoutCount = readouts.values("readout").length;
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
@@ -88,16 +84,22 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           </Form.Section>
         ),
       )}
-      {readoutCount > 0 && (
+      {readouts.length > 0 && (
         <Form.Section
           title="Readout"
-          actions={<Reach count={readoutCount} total={total} />}
+          actions={<Reach count={readouts.length} total={total} />}
         >
           <Input.Item label="Show readout" align="start" padHelpText={false}>
             <Input.Switch
-              value={readouts.first("readout")?.hidden !== true}
-              onChange={(v) =>
-                readouts.update("readout", (r) => ({ ...r, hidden: !v }))
+              value={Schematic.Node.showsReadout(readouts[0].base, specOf)}
+              onChange={(shown) =>
+                change(
+                  readouts.map(({ key, base }) => ({
+                    key,
+                    base,
+                    next: Schematic.Node.withReadoutShown(base, specOf, shown),
+                  })),
+                )
               }
             />
           </Input.Item>

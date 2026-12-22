@@ -49,7 +49,10 @@ class TestServerClient:
     ) -> None:
         """Should refuse a maximum message size of zero and keep the stored one."""
         created = client.websocket.servers.create(new_websocket_server(rack))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="max_message_size: must be greater than or equal to 1",
+        ):
             client.websocket.servers.dispatch(
                 created.key,
                 websocket.server.set(
@@ -103,7 +106,9 @@ class TestServerClient:
         """Should refuse a login that names a secret the Core does not hold."""
         server = new_websocket_server(rack)
         server.auth = auth.BearerAuth(token=uuid4())
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"auth: secret \S+ does not exist"
+        ):
             client.websocket.servers.create(server)
 
 

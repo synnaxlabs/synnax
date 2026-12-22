@@ -276,46 +276,24 @@ func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
 	})
 }
 
-// createChannels finds or creates the index and metric channels. It returns the metrics
-// bound to their stored channels.
+// createChannels finds or creates the metric channels, and returns the metrics bound to
+// their stored channels. A channel that it creates has no index. One from an older
+// release keeps its index, which times it as before.
 func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,
 ) ([]metric, []channel.Channel, error) {
-	idx := channel.Channel{
-		Name:     namePrefix + "time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-		Group:    &s.group.Key,
-	}
-	var (
-		metrics         []metric
-		metricsChannels []channel.Channel
-	)
+	metrics := s.createMetrics(namePrefix)
+	chs := lo.Map(metrics, func(m metric, _ int) channel.Channel { return m.ch })
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		chWriter := s.cfg.Channel.NewWriter(tx)
-		if err := chWriter.Create(
-			ctx,
-			&idx,
-			channel.RetrieveIfNameExists(),
-		); err != nil {
-			return err
-		}
-		metrics = s.createMetrics(namePrefix, idx.LocalKey)
-		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
-			return m.ch
-		})
-		if err := s.findOrCreate(ctx, tx, metricsChannels); err != nil {
-			return err
-		}
-		for i, ch := range metricsChannels {
-			metrics[i].ch = ch
-		}
-		return nil
+		return s.findOrCreate(ctx, tx, chs)
 	}); err != nil {
 		return nil, nil, err
 	}
-	return metrics, metricsChannels, nil
+	for i, ch := range chs {
+		metrics[i].ch = ch
+	}
+	return metrics, chs, nil
 }
 
 // createCalculatedChannels finds or creates the calculated metrics. A calculated metric
@@ -460,7 +438,7 @@ func (s *Service) openWriter(
 				Name: fmt.Sprintf("Node %v Metrics Writer", s.cfg.HostKey),
 			},
 			Keys:                     channel.KeysFromChannels(s.channels),
-			AutoIndex:                new(true),
+			ArrivalTimed:             new(true),
 			AutoIndexPersistInterval: telem.Second * 30,
 		},
 	)

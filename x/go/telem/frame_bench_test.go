@@ -208,7 +208,7 @@ func BenchmarkKeepTimed(b *testing.B) {
 		b.Run(fmt.Sprintf("clocks=%d", clocks), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = fr.KeepTimed(kept, nil)
+				_ = fr.KeepTimed(kept, nil, nil)
 			}
 		})
 	}

@@ -33,26 +33,120 @@ type LineMove struct {
 // DeclarationHoists returns the moves that put each late declaration of a sequence or
 // stage body above its first step. The comments directly above an item and after it on
 // its last line move with it. Unparsable content yields none, and so does a body whose
-// items share a line with another item or a brace.
-func DeclarationHoists(content string, cfgs ...parser.Config) []LineMove {
-	program, diags := parser.Parse(content, cfgs...)
-	if program == nil || (diags != nil && !diags.Ok()) {
+// items share a line with another item or a brace. A variable of a sequence that copies
+// a stage or sequence is a step and stays. imported reports that for a qualified name,
+// and with a nil imported the moves of a sequence stop at such a name.
+func DeclarationHoists(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) []LineMove {
+	h, program := newHoister(content, imported, cfgs...)
+	if program == nil {
 		return nil
 	}
-	comments := lineComments(content, parser.ConfigOf(cfgs...))
-	lines := SplitLines(content)
 	var moves []LineMove
 	walk(program, func(node antlr.Tree) {
 		if body, ok := node.(parser.IBodyContext); ok {
-			moves = append(moves, bodyHoists(body, lines, comments)...)
+			moves = append(moves, h.bodyHoists(body)...)
 		}
 	})
 	return moves
 }
 
+// SplitBodyLines returns content with a line break in front of each item and closing
+// brace that shares a line, in each body that holds a late declaration. The line moves
+// of DeclarationHoists then apply to that body. Unparsable content comes back as it is.
+func SplitBodyLines(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) string {
+	h, program := newHoister(content, imported, cfgs...)
+	if program == nil {
+		return content
+	}
+	breaks := make(set.Set[int])
+	walk(program, func(node antlr.Tree) {
+		body, ok := node.(parser.IBodyContext)
+		if !ok {
+			return
+		}
+		items := body.AllBodyItem()
+		if !h.late(items) {
+			return
+		}
+		last := body.LBRACE().GetSymbol().GetLine()
+		for _, item := range items {
+			if item.GetStart().GetLine() <= last {
+				breaks.Add(item.GetStart().GetStart())
+			}
+			last = h.comments.lastLine(item) + 1
+		}
+		if stop := body.GetStop(); last >= stop.GetLine() {
+			breaks.Add(stop.GetStart())
+		}
+	})
+	if len(breaks) == 0 {
+		return content
+	}
+	var (
+		out    strings.Builder
+		indent string
+		inLead = true
+	)
+	for i, r := range []rune(content) {
+		if breaks.Contains(i) {
+			// A comma that separates two items of one line has no use at a line end.
+			line := strings.TrimRight(strings.TrimRight(out.String(), " \t"), ",")
+			out.Reset()
+			out.WriteString(strings.TrimRight(line, " \t") + "\n" + indent)
+		}
+		switch {
+		case r == '\n':
+			indent, inLead = "", true
+		case inLead && (r == ' ' || r == '\t'):
+			indent += string(r)
+		default:
+			inLead = false
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+// newHoister parses content and returns the hoister of its document. The program is
+// nil when content does not parse.
+func newHoister(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) (hoister, parser.IProgramContext) {
+	program, diags := parser.Parse(content, cfgs...)
+	if program == nil || (diags != nil && !diags.Ok()) {
+		return hoister{}, nil
+	}
+	h := hoister{
+		comments: lineComments(content, parser.ConfigOf(cfgs...)),
+		lines:    SplitLines(content),
+		bodies:   make(set.Set[string]),
+		imported: imported,
+	}
+	for _, item := range program.AllTopLevelItem() {
+		if d := parser.DeclarationOf(item); d != nil && d.IDENTIFIER() != nil {
+			h.bodies.Add(d.IDENTIFIER().GetText())
+		}
+	}
+	return h, program
+}
+
 // HoistDeclarations applies DeclarationHoists to content.
-func HoistDeclarations(content string, cfgs ...parser.Config) string {
-	moves := DeclarationHoists(content, cfgs...)
+func HoistDeclarations(
+	content string,
+	imported func(parser.Name) bool,
+	cfgs ...parser.Config,
+) string {
+	moves := DeclarationHoists(content, imported, cfgs...)
 	if len(moves) == 0 {
 		return content
 	}
@@ -75,17 +169,22 @@ func HoistDeclarations(content string, cfgs ...parser.Config) string {
 	return strings.Join(out, "\n")
 }
 
+// hoister finds the late declarations of one document.
+type hoister struct {
+	comments commentLines
+	lines    []string
+	// bodies holds the name of each top-level stage and sequence of the document.
+	bodies   set.Set[string]
+	imported func(parser.Name) bool
+}
+
 // bodyHoists returns one move per declaration that follows the body's first step. Each
 // move deletes the blank lines above its declaration. When a step follows a run of
 // declarations directly, the first blank gap in the run stays: it separates that step
 // from the one before the run.
-func bodyHoists(
-	body parser.IBodyContext,
-	lines []string,
-	comments commentLines,
-) []LineMove {
+func (h hoister) bodyHoists(body parser.IBodyContext) []LineMove {
 	items := body.AllBodyItem()
-	if !onSeparateLines(body, items, comments) {
+	if !onSeparateLines(body, items, h.comments) {
 		return nil
 	}
 	closing := body.GetStop().GetLine() - 1
@@ -93,8 +192,13 @@ func bodyHoists(
 	keepGap := false
 	var moves []LineMove
 	for k, item := range items {
-		start := comments.leadingLine(item.GetStart().GetLine() - 1)
-		if item.VariableDeclaration() == nil {
+		start := h.comments.leadingLine(item.GetStart().GetLine() - 1)
+		step, known := h.isStep(item)
+		if !known {
+			// A move across this line can change the order of the steps.
+			return moves
+		}
+		if step {
 			if anchor < 0 {
 				anchor = start
 			}
@@ -104,12 +208,12 @@ func bodyHoists(
 			continue
 		}
 		blank := 0
-		for start-blank-1 > anchor && isBlank(lines[start-blank-1]) {
+		for start-blank-1 > anchor && isBlank(h.lines[start-blank-1]) {
 			blank++
 		}
-		if items[k-1].VariableDeclaration() == nil {
-			after := runEnd(items[k:], comments)
-			keepGap = after < closing && !isBlank(lines[after])
+		if prev, _ := h.isStep(items[k-1]); prev {
+			after := h.runEnd(items[k:])
+			keepGap = after < closing && !isBlank(h.lines[after])
 		}
 		if keepGap && blank > 0 {
 			blank = 0
@@ -118,21 +222,64 @@ func bodyHoists(
 		moves = append(moves, LineMove{
 			Blank:  blank,
 			Start:  start,
-			End:    comments.lastLine(item) + 1,
+			End:    h.comments.lastLine(item) + 1,
 			Anchor: anchor,
 		})
 	}
 	return moves
 }
 
+// late reports whether a declaration of items follows a step, up to the first item that
+// only its module can show to be a step.
+func (h hoister) late(items []parser.IBodyItemContext) bool {
+	seen := false
+	for _, item := range items {
+		step, known := h.isStep(item)
+		if !known {
+			return false
+		}
+		if !step && seen {
+			return true
+		}
+		seen = seen || step
+	}
+	return false
+}
+
+// isStep reports whether item is a step of its body and not a declaration that
+// moves. known is false for a call that only its module can show to be a step.
+func (h hoister) isStep(item parser.IBodyItemContext) (step, known bool) {
+	decl := item.VariableDeclaration()
+	if decl == nil {
+		return true, true
+	}
+	local := decl.LocalVariable()
+	if local == nil || local.Type_() != nil || !parser.InSequence(decl) {
+		return false, true
+	}
+	if local.VariableBody() != nil {
+		return true, true
+	}
+	name, call := parser.ExpressionCall(local.Expression())
+	switch {
+	case call == nil:
+		return false, true
+	case name.Tail == "":
+		return h.bodies.Contains(name.Head), true
+	case h.imported == nil:
+		return false, false
+	}
+	return h.imported(name), true
+}
+
 // runEnd returns the line after the declarations at the front of items.
-func runEnd(items []parser.IBodyItemContext, comments commentLines) int {
+func (h hoister) runEnd(items []parser.IBodyItemContext) int {
 	end := 0
 	for _, item := range items {
-		if item.VariableDeclaration() == nil {
+		if step, known := h.isStep(item); step || !known {
 			break
 		}
-		end = comments.lastLine(item) + 1
+		end = h.comments.lastLine(item) + 1
 	}
 	return end
 }

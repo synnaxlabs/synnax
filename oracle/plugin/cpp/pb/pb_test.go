@@ -934,6 +934,72 @@ var _ = Describe("C++ PB Plugin", func() {
 					"std::int16_t", "cpp.items[key] = v;"),
 			)
 
+			DescribeTable(
+				"Should convert the UUID keys and values of a map through strings",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Ident uuid
+
+					Pair struct {
+						value uint32
+					}
+
+					Items struct {
+						`+field+`
+					}
+				`, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(expected...).
+						ToNotContain("(*pb.mutable_items())[k] = v;")
+				},
+				Entry("a UUID key", "items map<uuid, string>",
+					"(*pb.mutable_items())[k.to_string()] = v",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = v;",
+				),
+				Entry("a UUID key with a struct value", "items map<uuid, Pair>",
+					"(*pb.mutable_items())[k.to_string()] = pb_v;",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = cpp_v;",
+				),
+				Entry("a UUID value", "items map<string, uuid>",
+					"(*pb.mutable_items())[k] = v.to_string()",
+					"auto [cpp_v, err] = x::uuid::UUID::parse(v);",
+					"cpp.items[k] = cpp_v;",
+				),
+				Entry("a distinct UUID key and value", "items map<Ident, Ident>?",
+					"(*pb.mutable_items())[k.to_string()] = v.to_string()",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"(*cpp.items)[key] = cpp_v;",
+				),
+			)
+
+			It("Should convert each enum value of a map", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Mode enum {
+						fast = "fast"
+						slow = "slow"
+					}
+
+					Modes struct {
+						items map<string, Mode>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"auto [pb_v, err] = mode_to_pb(v);",
+					"(*pb.mutable_items())[k] = pb_v;",
+					"auto [cpp_v, err] = mode_from_pb(v);",
+					"cpp.items[k] = cpp_v;",
+				).ToNotContain("(*pb.mutable_items())[k] = v")
+			})
+
 			It("Should check a string enum map key on decode", func() {
 				source := `
 					@cpp output "client/cpp/types"
@@ -1082,7 +1148,76 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should convert a container of a distinct type over a struct as the struct",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;")
+			},
+			Entry("an array", "items Wrapped[]",
+				"auto [v, err] = item.to_proto();",
+				"x::pb::from_proto_repeated<Pair>(cpp.items, pb.items())",
+			),
+			Entry("a map value", "items map<string, Wrapped>",
+				"auto [pb_v, err] = v.to_proto();",
+				"auto [cpp_v, err] = Pair::from_proto(v);",
+			),
+		)
+
 		Context("nested array handling (array of arrays)", func() {
+			DescribeTable(
+				"Should read an optional nested array through its value",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Pairs = Pair[]
+					Words = string[]
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->items.has_value()) {",
+							"for (const auto& item : *this->items) {",
+							"if (!pb.items().empty()) {",
+							"cpp.items.emplace();",
+						).
+						ToContain(expected...).
+						ToNotContain(
+							"for (const auto& item : this->items)",
+							"cpp.items.push_back",
+						)
+				},
+				Entry("of structs", "items Pairs[]?",
+					"cpp.items->push_back(std::move(inner));"),
+				Entry("of primitives", "items Words[]?",
+					"cpp.items->push_back({wrapper.values().begin()"),
+			)
+
 			It(
 				"Should use wrapper messages for nested arrays via alias",
 				func() {

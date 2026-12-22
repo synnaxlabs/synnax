@@ -23,15 +23,21 @@ export const CreatePromptStub = ({ children }: PropsWithChildren): ReactElement 
 );
 
 const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
 
 /**
  * @returns a telem factory that stands in for the Core and the schematic controller. It
  * replaces the remote factory. Each channel reads its value in values, or no data, from
- * one test source kept in sources, which every reader of the channel shares. Each
- * command sink is a test sink kept in sinks. Both are by channel.
+ * one test source kept in sources, which every reader of the channel shares. A text
+ * channel does the same with texts and textSources. Each command sink is a test sink
+ * kept in sinks. All are by channel.
  */
-export const createChannelTelem = (values: Record<number, number> = {}) => {
+export const createChannelTelem = (
+  values: Record<number, number> = {},
+  texts: Record<number, string> = {},
+) => {
   const sources = new Map<number, telemTest.TestSource<number>>();
+  const textSources = new Map<number, telemTest.TestSource<string>>();
   const sinks = new Map<number, telemTest.TestSink<number>>();
   const factory: telem.Factory = {
     type: "remote",
@@ -42,6 +48,12 @@ export const createChannelTelem = (values: Record<number, number> = {}) => {
         sinks.set(channel, sink);
         return sink;
       }
+      if (spec.type === CHANNEL_TEXT_TYPE) {
+        const source =
+          textSources.get(channel) ?? telemTest.source(texts[channel] ?? "");
+        textSources.set(channel, source);
+        return source;
+      }
       if (spec.type !== CHANNEL_VALUE_TYPE) return null;
       let source = sources.get(channel);
       if (source == null) {
@@ -51,7 +63,7 @@ export const createChannelTelem = (values: Record<number, number> = {}) => {
       return source;
     },
   };
-  return { sources, sinks, factory };
+  return { sources, textSources, sinks, factory };
 };
 
 type ResizeHandler = (e: unknown, d: { width: number; height: number }) => void;

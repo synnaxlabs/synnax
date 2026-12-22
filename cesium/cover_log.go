@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -30,6 +31,7 @@ func (e *engine) pushDead(dead []state.Dead) {
 	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
+	e.askDelete()
 }
 
 // covered unlinks, off the step of the log, the file of each dead segment whose record
@@ -489,6 +491,13 @@ func (e *engine) removeDir(key ChannelKey) error {
 	e.cover.ended()
 	e.cover.Unlock()
 	return err
+}
+
+// droppingKeys returns the keys for which dropping reports true.
+func (e *engine) droppingKeys() []ChannelKey {
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	return slices.Collect(maps.Keys(e.cover.dropped))
 }
 
 // dropping reports whether a Drop took key out of the state and the removal of its

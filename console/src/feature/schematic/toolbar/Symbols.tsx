@@ -79,12 +79,16 @@ const createSymbolParams = (
 interface StaticItem {
   key: string;
   name: string;
+  /** More words that a search finds the symbol by. */
+  searchTerms?: string;
 }
 
-const createStaticItem = (key: string): StaticItem => ({
-  key,
-  name: Schematic.Node.builtinName(key) ?? Schematic.Node.resolveSpec(key).name,
-});
+const createStaticItem = (key: string): StaticItem => {
+  const name = Schematic.Node.builtinName(key);
+  if (name != null) return { key, name };
+  const spec = Schematic.Node.resolveSpec(key);
+  return { key, name: spec.name, searchTerms: spec.searchTerms };
+};
 
 const itemsOf = (groups: Schematic.Node.Group[]): StaticItem[] =>
   [...new Set(groups.flatMap((g) => g.symbols))].map(createStaticItem);
@@ -351,9 +355,7 @@ const StaticSymbolList = ({
   );
 };
 
-export interface RemoteListItemProps extends List.ItemProps<string> {}
-
-const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
+const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
   const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
@@ -558,14 +560,12 @@ const SearchSymbolListContextMenu = (
     <StaticSymbolListContextMenu {...props} />
   );
 
-const SearchListItem = (props: List.ItemProps<string>): ReactElement | null => {
-  const { itemKey } = props;
-  const item = List.useItem<string, StaticItem | schematic.symbol.Symbol>(itemKey);
-  if (item == null) return null;
-  const isRemote = z.validate(schematic.symbol.keyZ, itemKey);
-  if (isRemote) return <RemoteListItem {...props} />;
-  return <StaticListItem {...props} />;
-};
+const SearchListItem = (props: List.ItemProps<string>): ReactElement =>
+  z.validate(schematic.symbol.keyZ, props.itemKey) ? (
+    <RemoteListItem {...props} />
+  ) : (
+    <StaticListItem {...props} />
+  );
 
 const searchListItem = Component.renderProp(SearchListItem);
 

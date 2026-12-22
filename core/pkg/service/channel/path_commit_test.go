@@ -46,10 +46,9 @@ var _ = Describe("Paths across a commit", func() {
 		)
 		DeferCleanup(GoRun(ctx, gdb.Run))
 		n := dtestutil.NewNode(ctx, distribution.LayerConfig{Storage: &storage.Layer{
-			PointerLogEnabled: true,
-			KV:                kv,
-			TS:                owned.TS,
-			Gorp:              gdb,
+			KV:   kv,
+			TS:   owned.TS,
+			Gorp: gdb,
 		}})
 		cfg, groups := serviceConfig(ctx, n, gdb)
 		return paused{

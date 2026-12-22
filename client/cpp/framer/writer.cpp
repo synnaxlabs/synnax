@@ -34,7 +34,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(cfg.channels, canceler))
+    if (const auto codec_err = codec.update(cfg.channels, canceler, cfg.data_types))
         return {Writer(), codec_err};
     auto [net_writer, err] = this->writer_client->stream_cancellable(
         "/frame/write",
@@ -122,6 +122,9 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_time_of(this->time_of);
     for (const auto &group: this->time_groups)
         f->add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
+    auto &types = *f->mutable_data_types();
+    for (const auto &[key, dt]: this->data_types)
+        types[key] = dt.name();
     return x::errors::NIL;
 }
 
@@ -263,6 +266,11 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
     }
     if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
     std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (read_lock.owns_lock()) {
+        // wait() can read the response and stop before this call takes the lock.
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->done) read_lock.unlock();
+    }
     if (!read_lock.owns_lock()) {
         // wait() reads the stream, so it hands over the response.
         std::unique_lock ack_lock(this->pending->mu);

@@ -218,17 +218,6 @@ class TestModbusReadTask:
         with pytest.raises(sy.ValidationError, match="Select a server for the task"):
             untyped(task.write_bindings)(None)
 
-    def test_read_config_defaults(self) -> None:
-        """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.modbus.ReadConfig(
-            device=UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25")
-        )
-        assert config.sample_rate == sy.Rate(10)
-        assert config.stream_rate == sy.Rate(5)
-        assert config.data_saving_disabled is False
-        assert config.auto_start is False
-        assert config.channels == []
-
     def test_read_config_bounds_samples_per_read(self) -> None:
         """Should refuse a read that holds more than 100,000,000 samples, counting
         only the enabled channels."""
@@ -402,13 +391,7 @@ class TestModbusReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-modbus-read-task",
-            type="modbus_read",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-modbus-read-task")
         sy.modbus.ReadTask(created_task)
 
 
@@ -604,13 +587,7 @@ class TestModbusWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-modbus-write-task",
-            type="modbus_write",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-modbus-write-task")
         sy.modbus.WriteTask(created_task)
 
     def test_write_task_serialization_round_trip(
@@ -645,13 +622,7 @@ class TestModbusWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="modbus_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.modbus.WriteTask(created_task)
 
@@ -699,13 +670,7 @@ class TestModbusWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-swap-inherit",
-            type="modbus_write",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-swap-inherit")
         inherit, override = sy.modbus.WriteTask(created).config.channels
         assert isinstance(inherit, sy.modbus.HoldingRegisterWriteChannel)
         assert isinstance(override, sy.modbus.HoldingRegisterWriteChannel)

@@ -120,9 +120,7 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			LabeledConfig:      labeledConfig,
 			NumericTelemConfig: variant.NumericTelemConfig,
 			StalenessConfig:    stalenessConfig,
-			Position:           variant.Position,
 			BarWidth:           variant.BarWidth,
-			Location:           variant.Location,
 			Units:              variant.Units,
 			Level:              variant.Level,
 		}}, nil
@@ -208,7 +206,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 		return NodeConfig{Variant: ScaleNodeConfig{
 			LabeledConfig:        labeledConfig,
 			ScaleIndicatorConfig: scaleIndicatorConfig,
-			Position:             variant.Position,
 			Dimensions:           variant.Dimensions,
 		}}, nil
 	case v13.SetpointNodeConfig:
@@ -233,39 +230,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			OnClickDelay:    variant.OnClickDelay,
 			Control:         variant.Control,
 		}}, nil
-	case v13.StateIndicatorNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: StateIndicatorNodeConfig{
-			LabeledConfig:   labeledConfig,
-			StalenessConfig: stalenessConfig,
-			Channel:         variant.Channel,
-			InlineSize:      variant.InlineSize,
-			Size:            variant.Size,
-		}}, nil
-	case v13.StringDisplayNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: StringDisplayNodeConfig{
-			LabeledConfig:   labeledConfig,
-			StalenessConfig: stalenessConfig,
-			Tooltip:         variant.Tooltip,
-			InlineSize:      variant.InlineSize,
-			Channel:         variant.Channel,
-			Level:           variant.Level,
-		}}, nil
 	case v13.TextBoxNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
 		if err != nil {
@@ -278,27 +242,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			AutoFitDisabled: variant.AutoFitDisabled,
 			Level:           variant.Level,
 			Value:           variant.Value,
-		}}, nil
-	case v13.ValueNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		stalenessConfig, err := MigrateStalenessConfig(ctx, variant.StalenessConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: ValueNodeConfig{
-			LabeledConfig:      labeledConfig,
-			NumericTelemConfig: variant.NumericTelemConfig,
-			StalenessConfig:    stalenessConfig,
-			Position:           variant.Position,
-			Tooltip:            variant.Tooltip,
-			Redline:            variant.Redline,
-			Units:              variant.Units,
-			InlineSize:         variant.InlineSize,
-			Level:              variant.Level,
-			Location:           variant.Location,
 		}}, nil
 	case v13.CylinderNodeConfig:
 		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
@@ -327,7 +270,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			LevelHidden:      variant.LevelHidden,
 			CaretSide:        variant.CaretSide,
 			Level:            variant.Level,
-			Position:         variant.Position,
 			Dimensions:       variant.Dimensions,
 			BorderRadius:     variant.BorderRadius,
 			CaretVisible:     variant.CaretVisible,

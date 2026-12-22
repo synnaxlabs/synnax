@@ -132,7 +132,7 @@ func newHarnessOn(
 	})...)
 	channelState := channels.NewProgramState(
 		channelDigests,
-		channels.NewGroups(channelDigests, outputs),
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
@@ -265,7 +265,7 @@ func newTextHarness(
 	})...)
 	channelState := channels.NewProgramState(
 		channelDigests,
-		channels.NewGroups(channelDigests, outputs),
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
@@ -1297,8 +1297,8 @@ sequence main() {
 	r := count_ch + 1
 	r = count_ch + 2
 }
-inline stage {
-    inline main()
+stage {
+    main()
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},

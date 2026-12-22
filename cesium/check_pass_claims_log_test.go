@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"encoding/binary"
 	"time"
 
@@ -50,13 +49,20 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		}
 	})
 
-	// createLate creates the int32 channel lateKey on the clock index.
-	createLate := func(ctx context.Context, db *cesium.DB, index cesium.ChannelKey) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: lateKey, Index: index, DataType: telem.Int32T},
-		)).To(Succeed())
+	// typesOn returns the data types of the clock index, and of int32 channels on it:
+	// lateKey and each of data.
+	typesOn := func(
+		index cesium.ChannelKey,
+		data ...cesium.ChannelKey,
+	) map[cesium.ChannelKey]telem.DataType {
+		types := map[cesium.ChannelKey]telem.DataType{
+			index:   telem.TimestampT,
+			lateKey: telem.Int32T,
+		}
+		for _, key := range data {
+			types[key] = telem.Int32T
+		}
+		return types
 	}
 	// frameOf returns a frame of n samples of lateKey, from 101.
 	frameOf := func(n int) cesium.Frame {
@@ -103,7 +109,6 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			}, opts...)
 			DeferCleanup(disk.unhold)
 			Eventually(disk.waiting).Should(Receive())
-			createLate(ctx, db, root.index)
 		})
 		// waits runs call beside the held cut, expects it to wait for the cut, and
 		// returns once both ended.
@@ -128,6 +133,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 					return db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{root.index, root.data},
+						nil,
 						telem.TimeRange{
 							Start: 3 * telem.SecondTS,
 							End:   4 * telem.SecondTS,
@@ -145,6 +151,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			waits(func() (err error) {
 				w, err = db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{root.index, root.data},
+					Types:    typesOn(root.index, root.data),
 					Clock:    root.index,
 					Start:    3*telem.SecondTS + 500*telem.TimeStamp(telem.Millisecond),
 				})
@@ -164,6 +171,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 				waits(func() (err error) {
 					w, err = db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{lateKey},
+						Types:    typesOn(root.index),
 						Clock:    root.index,
 						Start:    telem.SecondTS,
 						Bounded:  bounded,
@@ -208,6 +216,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			at := 7 * telem.SecondTS
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{root.index},
+				Types:    typesOn(root.index),
 				Clock:    root.index,
 				Start:    at,
 			}))
@@ -273,6 +282,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		at := 7000 * telem.SecondTS
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{root.index},
+			Types:    typesOn(root.index),
 			Clock:    root.index,
 			Start:    at,
 		}))
@@ -335,7 +345,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- db.DeleteTimeRange(
-				ctx, []cesium.ChannelKey{root.index, root.data}, tr,
+				ctx, []cesium.ChannelKey{root.index, root.data}, nil, tr,
 			)
 		}()
 		Eventually(disk.waiting).Should(Receive())
@@ -372,9 +382,9 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			Eventually(gate.waiting).Should(Receive())
 			awaitSwitchArmed(fake)
 			base := fake.Pending()
-			createLate(ctx, db, passIdx)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{lateKey},
+				Types:    typesOn(passIdx),
 				Clock:    passIdx,
 				Start:    old.stamps[5],
 				Bounded:  true,

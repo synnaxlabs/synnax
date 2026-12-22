@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ni, type rack, task } from "@synnaxlabs/client";
+import { ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { settleMath } from "@synnaxlabs/lyra/testutil";
-import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -414,10 +414,10 @@ describe("AnalogRead", () => {
     expect(named.name).toBe(namedChannel);
 
     const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
-    expect(updated.channels.index).not.toBe(0);
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.channels.index);
+    expect(named.index).toBe(dataChannel.index);
+    const index = await client.channels.retrieve(dataChannel.index);
     expect(index.name).toBe(`${identifier}_ai_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -1785,5 +1785,75 @@ describe("AnalogRead channel names", () => {
     });
     const item = await findChannelListItem(`${dev.identifier}_ai_2`);
     expect(within(item).queryByText("No channel")).toBeNull();
+  });
+});
+
+describe("AnalogRead index", () => {
+  const deploy = async (device: string, ports: number[]) => {
+    const { container, draft, unmount } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: ports.map((port) => createChannel("ai_voltage", port, { device })),
+    });
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.ANALOG_READ_SCHEMAS,
+    );
+    unmount();
+    return { key: draft.key, channels: config.channels };
+  };
+
+  const failDeploy = async (device: string, ports: number[], index: string) => {
+    const { container, unmount } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: ports.map((port) => createChannel("ai_voltage", port, { device })),
+    });
+    await clickFailedDeploy(container);
+    await screen.findByText(
+      new RegExp(`A channel named ${index} already exists. Rename or delete it`),
+    );
+    unmount();
+  };
+
+  it("should give a new port the index after the index is renamed", async () => {
+    const dev = await createNIDevice(client);
+    const first = await deploy(dev.key, [0]);
+    const ai0 = await client.channels.retrieve(first.channels[0].channel);
+    await client.channels.rename(ai0.index, `${dev.identifier}_ai_clock`);
+    const second = await deploy(dev.key, [0, 1]);
+    const ai1 = await client.channels.retrieve(second.channels[1].channel);
+    expect(ai1.index).toBe(ai0.index);
+    expect(
+      await client.channels.retrieve({ name: [`${dev.identifier}_ai_time`] }),
+    ).toEqual([]);
+  });
+
+  it("should name the index when every channel on it is deleted", async () => {
+    const dev = await createNIDevice(client);
+    const name = `${dev.identifier}_ai_time`;
+    const first = await deploy(dev.key, [0]);
+    const ai0 = await client.channels.retrieve(first.channels[0].channel);
+    await client.tasks.delete(first.key);
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["analog_input"], value: { channels: {} } }),
+    );
+    await client.write(TimeStamp.now(), { [ai0.index]: [TimeStamp.now()] });
+    await client.channels.delete(ai0.key);
+    await failDeploy(dev.key, [0], name);
+    expect((await client.channels.retrieve(ai0.index)).name).toBe(name);
+  });
+
+  it("should refuse a second device with the same identifier", async () => {
+    const dev = await createNIDevice(client);
+    const other = await createNIDevice(client, { identifier: dev.identifier });
+    const name = `${dev.identifier}_ai_time`;
+    const first = await deploy(dev.key, [0]);
+    const ai0 = await client.channels.retrieve(first.channels[0].channel);
+    await failDeploy(other.key, [0], name);
+    expect((await client.channels.retrieve(ai0.index)).name).toBe(name);
+    const stored = await client.ni.devices.retrieve({ key: other.key });
+    expect(stored.analogInput.channels).toEqual({});
   });
 });

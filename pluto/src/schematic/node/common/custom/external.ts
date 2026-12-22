@@ -17,6 +17,7 @@ export {
 export {
   applies,
   drawn,
+  type EntryNames,
   GRAY_ROLE_NAMES,
   grayOf,
   isStateless,
@@ -25,7 +26,7 @@ export {
   type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
-  useEntryName,
+  useEntryNames,
   usePaints,
   type UsePaintsParams,
   useUnmatched,

@@ -1210,3 +1210,23 @@ class TestConfigBases:
         cfg = sy.task.PersistConfig()
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            sy.modbus.ReadConfig(device=uuid4()),
+            sy.ethercat.ReadConfig(),
+            sy.labjack.ReadConfig(device=uuid4()),
+        ],
+        ids=["modbus", "ethercat", "labjack"],
+    )
+    def test_read_config_defaults(
+        self,
+        config: sy.modbus.ReadConfig | sy.ethercat.ReadConfig | sy.labjack.ReadConfig,
+    ) -> None:
+        """Should apply the shared task config defaults to each read config."""
+        assert config.sample_rate == sy.Rate(10)
+        assert config.stream_rate == sy.Rate(5)
+        assert config.data_saving_disabled is False
+        assert config.auto_start is False
+        assert config.channels == []

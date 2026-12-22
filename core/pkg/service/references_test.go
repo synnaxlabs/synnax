@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -205,7 +206,7 @@ var _ = Describe("References", Ordered, func() {
 					"channel": ch.Key(),
 				}},
 			})
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			sch := schematic.Schematic{
@@ -681,6 +682,23 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.NewTarget("mqtt_broker", br.Key), err
 			}),
+			Entry("RTSP camera", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) (gorp.Target, error) {
+				var c camera.Camera
+				c.SetDefaults()
+				c.Key = uuid.New()
+				c.Rack = layer.Rack.EmbeddedKey
+				c.Name = "Test Stand Camera"
+				c.Address.Host = "camera.example.com"
+				c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: state}}
+				err := gorp.NewCreate[camera.Key, *camera.Camera]().
+					Entry(&c).
+					Exec(ctx, tx)
+				return gorp.NewTarget("rtsp_camera", c.Key), err
+			}),
 		)
 	})
 
@@ -712,7 +730,7 @@ var _ = Describe("References", Ordered, func() {
 		}
 
 		valueSchematic := func(key channel.Key) schematic.Schematic {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = key
 			return schematic.Schematic{
@@ -738,7 +756,7 @@ var _ = Describe("References", Ordered, func() {
 				Where(schematic.MatchKeys(s.Key)).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := res.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := res.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(value.Channel).To(Equal(ch.Key()))
 		})
@@ -788,7 +806,7 @@ var _ = Describe("References", Ordered, func() {
 				Exec(ctx, db)).To(Succeed())
 			channelOf := func(n schematic.Node) channel.Key {
 				GinkgoHelper()
-				value, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+				value, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 				Expect(ok).To(BeTrue())
 				return value.Channel
 			}

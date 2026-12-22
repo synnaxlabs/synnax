@@ -41,6 +41,12 @@ const (
 	recordVersion uint16 = 1
 	tableEntry           = 24
 	sectorCRC            = 508
+	// tableCopy is the offset in the header sector of the copy of the section table.
+	// The copy of the first chunkCopies checksums of the chunk table fills the bytes
+	// from sectorSize to bodyStart. Only a salvage reads the copies, so that one bad
+	// sector at the end of a file does not take both tables.
+	tableCopy   = 100
+	chunkCopies = (bodyStart - sectorSize) / 4
 	// noPart is the part index of a channel that no part holds, and the bitmap offset
 	// of a part with no dead segment.
 	noPart        uint32 = 0xFFFFFFFF
@@ -359,6 +365,8 @@ func (f *format) putSector(b []byte, l *layout, db uint64, bd body) {
 	binary.LittleEndian.PutUint64(h[88:], l.chunks)
 	tableCRC := f.place(db, bd.file, l.chunks, formatVersion).Sum(b[l.chunks:])
 	binary.LittleEndian.PutUint32(h[96:], tableCRC)
+	copy(h[tableCopy:sectorCRC], b[l.table:l.chunks])
+	copy(b[sectorSize:bodyStart], b[l.chunks:])
 	sum := f.place(db, bd.file, 0, formatVersion).Sum(h[:sectorCRC])
 	binary.LittleEndian.PutUint32(h[sectorCRC:], sum)
 }

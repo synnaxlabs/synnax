@@ -51,36 +51,49 @@ const configureDevice = async <C extends ReadChannel>(
 ): Promise<void> => {
   const stored = dev.channels;
   const before = deep.copy(stored);
-  let modified = false;
-  const createIndex = !(await exists(client, stored.index));
   const identifier = channel.escapeInvalidName(dev.identifier ?? "");
+  const indexName = `${identifier}_${spec.prefix}_time`;
+  const found = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      Object.values(stored.channels).map((key) => planner.retrieveVisible(key)),
+      indexName,
+    ),
+  );
+  const created: channel.Key[] = [];
+  let modified = false;
   try {
-    if (createIndex) {
-      modified = true;
-      const name = `${identifier}_${spec.prefix}_time`;
-      [stored.index] = await Task.createIndexes(client, [name], []);
-      stored.channels = {};
-    }
     const toCreate: C[] = [];
     for (const c of Task.firstPerPort(channels, spec.keyOf))
       if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
     if (toCreate.length > 0) {
       modified = true;
-      const created = await Task.createChannels(
+      let index = found;
+      if (primitive.isZero(index))
+        index = await Task.createSharedIndex(client, indexName, created);
+
+      const createdChannels = await Task.createChannels(
         client,
         toCreate.map((c) => ({
           name: spec.name(c, dev),
           dataType: spec.dataType,
-          index: stored.index,
+          index,
         })),
       );
-      created.forEach((key, i) => {
+      createdChannels.forEach((key, i) => {
         stored.channels[spec.keyOf(toCreate[i])] = key;
       });
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, spec.kind, before, stored);
+      await Device.writeChannels(
+        client,
+        dev.key,
+        spec.kind,
+        before,
+        stored,
+        created.at(0),
+      );
   }
 };
 

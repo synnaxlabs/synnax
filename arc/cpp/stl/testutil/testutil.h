@@ -36,7 +36,7 @@ groups_of(const std::vector<channels::Digest> &digests) {
     std::set<types::ChannelKey> outputs;
     for (const auto &d: digests)
         outputs.insert(d.key);
-    return channels::create_groups(digests, outputs);
+    return channels::create_groups(digests, outputs, {});
 }
 
 template<typename>

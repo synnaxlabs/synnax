@@ -66,14 +66,14 @@ func runRepair(dir string, args ...string) (string, error) {
 	return runRepairIn(f, dir, args...)
 }
 
-// openDir opens the data directory dir, on the pointer log when onLog is true, and runs
-// the Layer. The returned close stops the run and closes the Layer.
-func openDir(ctx context.Context, dir string, onLog bool) (*storage.Layer, func()) {
+// openDir opens the data directory dir and runs the Layer. The returned close stops the
+// run and closes the Layer.
+func openDir(ctx context.Context, dir string) (*storage.Layer, func()) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname:           dir,
-		Version:           "0.0.0",
-		PointerLogEnabled: new(onLog),
+		Dirname:     dir,
+		Version:     "0.0.0",
+		LogFileSize: LogFileSize,
 	}))
 	stop := GoRun(ctx, l.Run)
 	return l, func() {
@@ -89,7 +89,7 @@ func createOld(ctx context.Context, dir string, second telem.TimeStamp) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -124,6 +124,7 @@ func commit(ctx context.Context, l *storage.Layer, second telem.TimeStamp) {
 	GinkgoHelper()
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: []cesium.ChannelKey{indexKey},
+		Types:    map[cesium.ChannelKey]telem.DataType{indexKey: telem.TimestampT},
 		Clock:    indexKey,
 		Start:    second * telem.SecondTS,
 	}))
@@ -139,7 +140,7 @@ func commit(ctx context.Context, l *storage.Layer, second telem.TimeStamp) {
 // opens on the pointer log.
 func stamps(ctx context.Context, dir string) []telem.TimeStamp {
 	GinkgoHelper()
-	l, closeLayer := openDir(ctx, dir, true)
+	l, closeLayer := openDir(ctx, dir)
 	defer closeLayer()
 	fr := MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexKey))
 	var all []telem.TimeStamp
@@ -160,7 +161,7 @@ var _ = Describe("Repair", func() {
 		// after it converted the files. The metadata store then lost their database.
 		BeforeEach(func(ctx SpecContext) {
 			createOld(ctx, dir, 1)
-			l, closeLayer := openDir(ctx, dir, true)
+			l, closeLayer := openDir(ctx, dir)
 			Expect(l.TS.Identity().Converted).To(BeTrue())
 			commit(ctx, l, 2)
 			Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
@@ -169,9 +170,9 @@ var _ = Describe("Repair", func() {
 		expectRefused := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           dir,
-				Version:           "0.0.0",
-				PointerLogEnabled: new(true),
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			})).Error().To(MatchError(cesium.ErrIdentity))
 		}
 
@@ -297,12 +298,7 @@ var _ = Describe("Repair", func() {
 		ctx SpecContext,
 		flag string,
 	) {
-		l, closeLayer := openDir(ctx, dir, true)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      indexKey,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		l, closeLayer := openDir(ctx, dir)
 		commit(ctx, l, 1)
 		closeLayer()
 		Expect(runRepair(dir, flag, "--yes")).Error().To(And(
@@ -326,6 +322,8 @@ var _ = Describe("Repair", func() {
 		Expect(out.String()).To(And(
 			ContainSubstring("With no flag, the command finds the damage of the "+
 				"telemetry files"),
+			ContainSubstring("A start of the Core makes the same repair without a "+
+				"question"),
 			ContainSubstring("--adopt keeps every telemetry file. Use it after a lost "+
 				"or restored metadata store"),
 			ContainSubstring("--convert goes back to the old files. Use it after an "+
@@ -342,8 +340,9 @@ var _ = Describe("Repair", func() {
 		}
 		expectCorrupt := func(ctx SpecContext) {
 			GinkgoHelper()
-			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
-				To(MatchError(ContainSubstring("corrupt")))
+			Expect(storage.OpenLayer(ctx, PointerLog(dir), storage.LayerConfig{
+				UpdateDisabled: new(true),
+			})).Error().To(MatchError(ContainSubstring("corrupt")))
 		}
 		// breakHeads changes a byte of the header sector of each head of the
 		// time-series storage of dir.
@@ -432,18 +431,15 @@ var _ = Describe("Repair", func() {
 			Expect(Stamps(ctx, dir)).To(HaveLen(3))
 		})
 
-		It("Should list each channel whose deleted samples can be back, when it loads "+
-			"them from a part older than each log", func(ctx SpecContext) {
+		// writeParts writes one sample of the index at each of 1 to 4 s, each in a
+		// part of the time-series storage of dir.
+		writeParts := func(ctx SpecContext) {
+			GinkgoHelper()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			cfg := PointerLog(dir)
 			cfg.Clock, cfg.PartSize = clock, telem.Byte
 			l := MustSucceed(storage.OpenLayer(ctx, cfg))
 			stop := GoRun(ctx, l.Run)
-			Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-				Key:      IndexKey,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			// The switch after a commit seals its segment, and the next switch moves
 			// its record to a part. The switch to log 5 removes log 3, so the part of
 			// switch 3 is older than each log.
@@ -451,8 +447,11 @@ var _ = Describe("Repair", func() {
 				second := telem.TimeStamp(g - 1)
 				w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{IndexKey},
-					Clock:    IndexKey,
-					Start:    second * telem.SecondTS,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						IndexKey: telem.TimestampT,
+					},
+					Clock: IndexKey,
+					Start: second * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 					IndexKey,
@@ -473,6 +472,11 @@ var _ = Describe("Repair", func() {
 			}
 			Expect(stop()).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
+		}
+
+		It("Should list each channel whose deleted samples can be back, when it loads "+
+			"them from a part older than each log", func(ctx SpecContext) {
+			writeParts(ctx)
 			breakHeads()
 			out := MustSucceed(runRepair(dir, "--yes"))
 			Expect(out).To(MatchRegexp(
@@ -488,6 +492,33 @@ var _ = Describe("Repair", func() {
 				4 * telem.SecondTS,
 			}))
 		})
+
+		It("Should list the channels of a bad part whose records do not read",
+			func(ctx SpecContext) {
+				writeParts(ctx)
+				root := filepath.Join(dir, "cesium")
+				var parts int
+				for _, info := range MustSucceed(os.ReadDir(root)) {
+					if filepath.Ext(info.Name()) != ".part" {
+						continue
+					}
+					// The flip fails both checksums of the one chunk of the part,
+					// which holds its channel records.
+					name := filepath.Join(root, info.Name())
+					b := MustSucceed(os.ReadFile(filepath.Clean(name)))
+					b[4096+8] ^= 0xFF
+					Expect(os.WriteFile(name, b, 0o600)).To(Succeed())
+					parts++
+				}
+				Expect(parts).To(BeNumerically(">", 0))
+				out := MustSucceed(runRepair(dir, "--yes"))
+				Expect(out).To(MatchRegexp(
+					`(?m)^Channels that can lack samples of a bad part\n` +
+						`CHANNEL +PART +SEGMENTS +TIME RANGE\n` +
+						strconv.Itoa(int(IndexKey)) + ` +[1-9][0-9]* +unknown +\S`,
+				))
+				Expect(out).To(ContainSubstring("Repaired. The Core can start."))
+			})
 
 		It("Should list old files that stay in place before and after confirmation",
 			func(ctx SpecContext) {

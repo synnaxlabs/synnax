@@ -353,6 +353,29 @@ var _ = Describe("gRPC Framer Transport", func() {
 			))
 		})
 
+		It("Should translate the data types of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:      keys.Uint32(),
+						DataTypes: map[uint32]string{uint32(keys[0]): "float32"},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{keys[0]: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should send the command, end, and authorization of a response",
 			func(ctx SpecContext, authorized bool) {

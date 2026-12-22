@@ -243,15 +243,15 @@ describe("Schematic", () => {
           {
             key: "myNode_A1",
             position: { x: 0, y: 0 },
-            config: { variant: "value", channel: ch.key, rollingAverage: 5 },
+            config: { variant: "readout", channel: ch.key, rollingAverage: 5 },
           },
         ],
       });
       const retrieved = await client.schematics.retrieve({ key: schem.key });
       expect(retrieved.nodes.map((n) => n.key)).toEqual(["myNode_A1"]);
       const { config } = retrieved.nodes[0];
-      expect(config.variant).toBe("value");
-      if (config.variant !== "value") return;
+      expect(config.variant).toBe("readout");
+      if (config.variant !== "readout") return;
       expect(config.channel).toBe(ch.key);
       expect(config.rollingAverage).toBe(5);
     });

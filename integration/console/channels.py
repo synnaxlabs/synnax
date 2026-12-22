@@ -104,8 +104,6 @@ class ChannelClient(ResourceClient):
             return
         if virtual:
             self._select_kind("Virtual")
-        elif not index:
-            raise ValueError(f"Index must be provided for non-index channel: {name}")
         if data_type is None:
             raise ValueError(
                 f"Data type must be provided for non-index channel: {name}"
@@ -114,8 +112,9 @@ class ChannelClient(ResourceClient):
         self.layout.select_from_dropdown(
             str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
         )
-        if not virtual:
-            self.layout.get_by_text("Select channel", exact=True).click()
+        if index:
+            modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+            modal.get_by_text("No index", exact=True).click()
             self.layout.select_from_dropdown(index, placeholder="Search Channels")
 
     def create(

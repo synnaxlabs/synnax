@@ -176,7 +176,7 @@ const statusDetailsZSchema = z.object({
   rack: rack.keyZ,
   /** server is the key of the server. */
   server: keyZ,
-  /** connected is true when the server passed the last health check. */
+  /** connected is true when the server answered the last health check. */
   connected: z.boolean().default(false),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;

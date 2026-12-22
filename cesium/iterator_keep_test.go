@@ -61,14 +61,13 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(write(ctx, db, start, telem.MultiFrame(
 				[]cesium.ChannelKey{clock, key},
 				[]telem.Series{stamps(start, 2), telem.NewSeriesV(value, value+1)},
-			))).To(Succeed())
+			), withIndex(clock, key, telem.Int64T)...)).To(Succeed())
 		}
 		JustBeforeEach(func(ctx SpecContext) {
 			ins, observed := ObservedInstrumentation(zapcore.DebugLevel)
 			logs, memFS = observed, xfs.NewMem()
 			// The cap of two samples makes each pair a segment of its own.
 			opts := append([]cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithInstrumentation(ins),
 				cesium.WithFileSizeCap(16 * telem.Byte),
 			}, extra...)
@@ -81,8 +80,6 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			}
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			oIdx, other = GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			createWithIndex(ctx, db, oIdx, other, telem.Int64T)
 			for _, value := range []int64{10, 20, 30, 40} {
 				pair(ctx, idx, data, value)
 			}
@@ -152,6 +149,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					(41 * telem.SecondTS).Range(42*telem.SecondTS),
 				)).To(Succeed())
 			}, []int64{40}),
@@ -179,6 +177,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{idx, data},
+								nil,
 								(41 * telem.SecondTS).Range(42*telem.SecondTS),
 							)).To(Succeed())
 						}
@@ -235,6 +234,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				telem.TimeStamp(0).Range(25*telem.SecondTS),
 			)).To(Succeed())
 			Eventually(segments).WithTimeout(10 * time.Second).Should(Equal(2))
@@ -245,6 +245,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				telem.TimeStamp(0).Range(50*telem.SecondTS),
 			)).To(Succeed())
 			Eventually(segments).WithTimeout(10 * time.Second).Should(BeZero())
@@ -264,6 +265,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 						Expect(db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{data},
+							nil,
 							telem.TimeStamp(0).Range(telem.TimeStamp(value-20)*
 								telem.SecondTS),
 						)).To(Succeed())

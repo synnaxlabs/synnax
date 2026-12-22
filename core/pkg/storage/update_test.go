@@ -19,8 +19,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +41,7 @@ func startUpdate(ctx context.Context, dir, version string) *storage.Layer {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version},
+		storage.LayerConfig{Dirname: dir, Version: version, LogFileSize: LogFileSize},
 	))
 	Expect(l.Update).ToNot(BeNil())
 	return l
@@ -58,6 +61,12 @@ func oldIntents(keys ...cesium.ChannelKey) []byte {
 	b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
 	b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
 	return append(b, records...)
+}
+
+// live matches a stored key of the time-series engine that is key and has no delete in
+// progress.
+func live(key cesium.ChannelKey) types.GomegaMatcher {
+	return And(HaveField("Key", key), HaveField("Deleted", false))
 }
 
 func readValue(l *storage.Layer) string {
@@ -86,7 +95,7 @@ var _ = Describe("Update", func() {
 			"0.59.0. Run Core 0.59.0, or fix the cause and run `synnax update retry`."
 	}
 
-	// deleteHeld creates a channel in the time-series engine of dir with no Core open,
+	// deleteHeld writes a channel in the time-series engine of dir with no Core open,
 	// and deletes it while an iterator holds it, so its removal is still open when Run
 	// ends.
 	deleteHeld := func(ctx SpecContext, id uint64) {
@@ -97,7 +106,19 @@ var _ = Describe("Update", func() {
 			cesium.WithIdentity(id),
 		))
 		stop := GoRun(ctx, ts.Run)
-		Expect(ts.CreateChannel(ctx, indexCh)).To(Succeed())
+		w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{indexCh.Key},
+			Types:    testutil.Types(indexCh),
+			Clock:    indexCh.Key,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(indexCh.Key, samples(1, indexCh.Key)),
+			nil,
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
 		i := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{indexCh.Key},
@@ -120,7 +141,7 @@ var _ = Describe("Update", func() {
 			0o644,
 		)).To(Succeed())
 		l := startUpdate(ctx, dir, "0.63.0")
-		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(l.TS.Keys()).To(ContainElement(live(indexCh.Key)))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
 	})
@@ -135,8 +156,7 @@ var _ = Describe("Update", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			deleteHeld(ctx, id)
 			l = startUpdate(ctx, dir, to)
-			Expect(l.TS.RetrieveChannel(ctx, indexCh.Key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(l.TS.Keys()).ToNot(ContainElement(live(indexCh.Key)))
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("a release", "0.63.0", "0.64.0"),
@@ -153,7 +173,11 @@ var _ = Describe("Update", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 		l = MustSucceed(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(l.Update).To(BeNil())
 		Expect(l.Close(ctx)).To(Succeed())
@@ -200,7 +224,11 @@ var _ = Describe("Update", func() {
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().
 			To(And(beRefused(), MatchError(failedAt("0.60.0"))))
 		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
@@ -241,7 +269,11 @@ var _ = Describe("Update", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(failedAt("0.60.0")))
 			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateUndone))
@@ -274,7 +306,11 @@ var _ = Describe("Update", func() {
 		Expect(os.MkdirAll(filepath.Join(lock, "blocked"), 0o700)).To(Succeed())
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(MatchError(SatisfyAll(
 			HavePrefix("Update to Core 0.60.0 failed: "),
 			HaveSuffix(" The data is back at Core 0.59.0. Run Core 0.59.0, or "+
@@ -293,7 +329,11 @@ var _ = Describe("Update", func() {
 			Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring("no data at ")))
 			Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
 			l := startUpdate(ctx, dir, "0.60.0")
@@ -322,6 +362,7 @@ var _ = Describe("Update", func() {
 			Dirname:              dir,
 			Version:              "0.60.0",
 			UpdateBackupDisabled: new(true),
+			LogFileSize:          LogFileSize,
 		}))
 		Expect(l.Update).To(BeNil())
 		Expect(l.Close(ctx)).To(Succeed())
@@ -336,6 +377,7 @@ var _ = Describe("Update", func() {
 				Dirname:        dir,
 				Version:        version,
 				UpdateDisabled: new(true),
+				LogFileSize:    LogFileSize,
 			})
 		}
 
@@ -352,6 +394,7 @@ var _ = Describe("Update", func() {
 				Dirname:        target,
 				Version:        "0.60.0",
 				UpdateDisabled: new(true),
+				LogFileSize:    LogFileSize,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("found no data of a Core in "+target)),

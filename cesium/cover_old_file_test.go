@@ -94,6 +94,7 @@ var _ = Describe("Old data files at a restart", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			keys,
+			nil,
 			stamps[0].Range(stamps[bound]),
 		)).To(Succeed())
 		closeDB()

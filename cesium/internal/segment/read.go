@@ -121,19 +121,26 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 // is nil. It decodes the stamp of a version 2 segment through rd, which must not be
 // nil.
 func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
-	var (
-		b   [stampSize]byte
-		err error
-	)
-	if s.Version == ProgressionVersion {
-		err = rd.Stamps(r, *s, b[:], off/stampSize+int64(i))
-	} else {
-		err = s.read(rd, r, b[:], off+int64(i)*stampSize)
-	}
-	if err != nil {
+	var b [stampSize]byte
+	if err := s.Stamps(rd, r, b[:], off, i); err != nil {
 		return 0, err
 	}
 	return int64(binary.LittleEndian.Uint64(b[:])), nil
+}
+
+// Stamps reads the stamps from stamp i of the samples of s that start at stream offset
+// off into dst, each an int64, little-endian, as Stamp reads one.
+func (s *Committed) Stamps(
+	rd *Reader,
+	r io.ReaderAt,
+	dst []byte,
+	off int64,
+	i int,
+) error {
+	if s.Version == ProgressionVersion {
+		return rd.Stamps(r, *s, dst, off/stampSize+int64(i))
+	}
+	return s.read(rd, r, dst, off+int64(i)*stampSize)
 }
 
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read

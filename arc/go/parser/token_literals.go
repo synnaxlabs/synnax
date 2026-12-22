@@ -23,7 +23,6 @@ const (
 	LiteralSEQUENCE      = "sequence"
 	LiteralSTAGE         = "stage"
 	LiteralNEXT          = "next"
-	LiteralINLINE        = "inline"
 	LiteralCHAN          = "chan"
 	LiteralAUTHORITY     = "authority"
 	LiteralI8            = "i8"

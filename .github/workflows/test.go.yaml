@@ -159,14 +159,15 @@ jobs:
           - shard: ${{ inputs.shards < 5 && 5 }}
           - shard: ${{ inputs.shards < 6 && 6 }}
     steps:
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+
+      # Lint reports only issues since the merge base with origin/main, so it needs
+      # the history back to that commit.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
@@ -797,8 +798,9 @@ jobs:
             if [[ -f $GITHUB_WORKSPACE/$SUITE_FILES ]]; then
               args+=(--files="$GITHUB_WORKSPACE/$SUITE_FILES")
             fi
+            # On Windows, Python ends each line with CRLF.
             runs=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
-              "${args[@]}" "$SHARD" "$SHARDS")
+              "${args[@]}" "$SHARD" "$SHARDS" | tr -d '\r')
           else
             runs=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
@@ -835,14 +837,24 @@ jobs:
             ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
             inputs.ginkgo_flags }}
           COVER: ${{ runner.os != 'macOS' }}
+          BUILT: ${{ steps.build.outcome == 'success' }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           RUNS: ${{ steps.build.outputs.runs }}
+        # A suite with no binary fails the job, unless the build step failed it.
         run: |
           binary() { echo "$1/$(cd "$1" && basename "$PWD").test"; }
           whole=()
           parts=()
+          missing=0
           while IFS= read -r line; do
-            [[ -n $line && -f $(binary "${line%% *}") ]] || continue
+            [[ -n $line ]] || continue
+            dir=${line%% *}
+            if [[ ! -d $dir ]] || [[ ! -f $(binary "$dir") && $BUILT == true ]]; then
+              echo "::error::The suite $dir has no test binary."
+              missing=1
+              continue
+            fi
+            [[ -f $(binary "$dir") ]] || continue
             if [[ $line == *" "* ]]; then
               parts+=("$line")
             else
@@ -850,7 +862,7 @@ jobs:
             fi
           done <<< "$RUNS"
           ((${#whole[@]} + ${#parts[@]} > 0)) || exit 1
-          status=0
+          status=$missing
           call=0
           run_ginkgo() {
             local empty=$1 extra=()

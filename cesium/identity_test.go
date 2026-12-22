@@ -170,7 +170,6 @@ var _ = Describe("Database identity", func() {
 			ctx,
 			"",
 			cesium.WithFS(disk),
-			cesium.WithPointerLog(),
 			cesium.WithIdentity(heldFor(id)),
 			cesium.WithIdentityStore(func(uint64) error {
 				Fail("a refused Open stored an identity")
@@ -202,6 +201,7 @@ var _ = Describe("Database identity", func() {
 				disk := root()
 				var stored []uint64
 				store := func(id uint64) error {
+					GinkgoHelper()
 					Expect(disk.Exists(head)).To(BeFalse())
 					stored = append(stored, id)
 					return nil
@@ -240,7 +240,6 @@ var _ = Describe("Database identity", func() {
 					ctx,
 					"",
 					cesium.WithFS(disk),
-					cesium.WithPointerLog(),
 					cesium.WithIdentityStore(func(uint64) error { return errStore }),
 				)).Error().To(MatchError(errStore))
 				Expect(disk.Exists(head)).To(BeFalse())
@@ -402,7 +401,7 @@ var _ = Describe("Database identity", func() {
 			// converted head whose sealed segment records the first switch moves to a
 			// part.
 			Expect(oldlayout.Write(disk, oldRootOf("one-writer")...)).To(Succeed())
-			db := openDBOnFS(ctx, disk, cesium.WithPointerLog(), cesium.WithPartSize(1))
+			db := openDBOnFS(ctx, disk, cesium.WithPartSize(1))
 			stop := StartRun(db.Run)
 			Eventually(func() []string { return layoutFiles(disk) }).
 				Should(ContainElement(MatchRegexp(`^[0-9a-f]{16}\.part$`)))
@@ -428,7 +427,6 @@ var _ = Describe("Database identity", func() {
 					ctx,
 					"",
 					cesium.WithFS(disk),
-					cesium.WithPointerLog(),
 					cesium.WithIdentity(held),
 				)
 				if err == nil {

@@ -272,7 +272,7 @@ func benchSchematic(
 ) schematic.Schematic {
 	sch := schematic.Schematic{Name: fmt.Sprintf("schematic_%d", n), Project: &proj}
 	for i := range 100 {
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = take()
 		sch.Nodes = append(sch.Nodes, schematic.Node{

@@ -125,10 +125,11 @@ type unlockedFS struct{ vfs.FS }
 func (unlockedFS) Lock(string) (io.Closer, error) { return io.NopCloser(nil), nil }
 
 // convertAgain moves aside the files of the pointer log in the Cesium directory of fs,
-// which an undo of an earlier update left and Cesium refused as another database, then
-// opens Cesium again, which converts the old files again. Call it only inside an update
-// that converts and has not committed: the Core served nothing from those files since
-// the update started, so the move loses nothing that this update wrote.
+// which an undo of an earlier update left and Cesium refused as another database or as
+// damaged, then opens Cesium again, which converts the old files again. Call it only
+// inside an update that converts and has not committed, when db held no identity before
+// the first open: no committed database then wrote those files, and the Core served
+// nothing from them since the update started.
 func convertAgain(
 	ctx context.Context,
 	cfg LayerConfig,

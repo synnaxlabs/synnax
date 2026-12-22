@@ -25,6 +25,7 @@ from tests.driver.outage_case import (
     eventually,
     gap_bound,
 )
+from tests.driver.task import is_running
 
 COMMAND = "outage_coil_cmd"
 STATE = "outage_coil_state"
@@ -81,10 +82,6 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
-
-
 def check_handoff(
     channel: str, times: np.ndarray, values: np.ndarray, *, outage: Outage
 ) -> None:
@@ -111,7 +108,6 @@ class _OutageControl(ModbusOutageCase):
     Core gets the commands of both in order."""
 
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         super().setup()
         for name in (COMMAND, STATE):
             index = create_time_index(self.core, f"{name}_time")
@@ -126,7 +122,7 @@ class _OutageControl(ModbusOutageCase):
         assert task is not None
         start = sy.Timestamp.now()
         task.execute_command("start")
-        wait.task(self.core, task.key, _running, since=start, timeout=STATUS_TIMEOUT)
+        wait.task(self.core, task.key, is_running, since=start, timeout=STATUS_TIMEOUT)
         return task
 
     def run(self) -> None:

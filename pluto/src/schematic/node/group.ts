@@ -44,14 +44,12 @@ const GENERAL = createGroup("general", "General", Icon.Widgets, [
   "line",
   "off_page_reference",
   "polygon",
+  "readout",
   "scale",
   "select",
   "setpoint",
-  "state_indicator",
-  "string_display",
   "switch",
   "text_box",
-  "value",
 ]);
 
 /**

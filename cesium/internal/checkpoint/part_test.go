@@ -734,6 +734,7 @@ var _ = Describe("Parts", func() {
 var _ = Describe("Part determinism", func() {
 	It("Should write the same part bytes for the same state", func() {
 		write := func() []byte {
+			GinkgoHelper()
 			fs := xfs.NewMem()
 			c := MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:         fs,

@@ -77,7 +77,7 @@ x::errors::Error Client::create(Rack &rack) const {
     if (res.racks_size() == 0) return errors::unexpected_missing_error("rack");
     rack.key = res.racks().at(0).key();
     rack.tasks = this->tasks.scope_to_rack(rack.key);
-    return err;
+    return x::errors::NIL;
 }
 
 std::pair<Rack, x::errors::Error> Client::create(const std::string &name) const {
@@ -98,7 +98,6 @@ Client::dispatch(const Key key, const std::vector<Action> &actions) const {
 x::errors::Error Client::del(const Key key) const {
     auto req = grpc::rack::DeleteRequest();
     req.add_keys(key);
-    auto [res, err] = rack_delete_client->send("/rack/delete", req);
-    return err;
+    return rack_delete_client->send("/rack/delete", req).second;
 }
 }

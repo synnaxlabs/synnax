@@ -10,12 +10,15 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
   border,
+  bounds,
   box,
   color,
   location,
   notation,
   type scale,
   text,
+  type TimeSpan,
+  TimeStamp,
   xy,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -26,6 +29,7 @@ import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
+import { RecentWidth } from "@/vis/value/aether/recentWidth";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
@@ -51,19 +55,78 @@ const valueState = staleness.stateZ.extend({
   width: z.number().optional(),
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
-  useWidthForBackground: z.boolean().default(false),
-  valueBackgroundShift: xy.xyZ.default(xy.ZERO),
-  valueBackgroundOverScan: xy.xyZ.default(xy.ZERO),
   // clip restricts canvas drawing to the configured box. Use when the
   // host can't grow to fit the natural text width (e.g. a table cell);
   // overflow gets truncated at the cell edge instead of bleeding past.
   clip: z.boolean().default(false),
-  // borderRadius rounds the clip region, in px. Set it when the host has rounded
-  // corners, so the background fill does not square them off.
+  // borderRadius rounds the clip region and the background, in px. Set it when the
+  // host has rounded corners, so the background fill does not square them off.
   borderRadius: border.crudeRadiusZ.optional(),
+  // placeholder shows in the theme's rest gray while the value is empty. It draws from
+  // the number atlas, so it holds only the characters that a number can.
+  placeholder: z.string().default(""),
+  // group draws the number and its units as one group in the middle of the box, with
+  // the decimal point held still. It takes the place of minWidth and the x of location.
+  group: z
+    .object({
+      // width is the width of the host for the number and its units. Absent holds the
+      // ends of range, or four digits with no range.
+      width: z.number().optional(),
+      // range is where the number stays, when it is known.
+      range: bounds.boundsZ<number>().optional(),
+      units: z.string().default(""),
+      // sample is the number that telem formats. With it, a number too wide for width
+      // drops decimals before the host widens.
+      sample: telem.numberSourceSpecZ.optional(),
+    })
+    .optional(),
+  // groupWidth is the width that a group asks its host for.
+  groupWidth: z.number().optional(),
 });
 
+type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
+
+/** Where a group draws its number, from the left of its host. */
+interface Group {
+  text: string;
+  x: number;
+  /** The width of the host, which grows past the one it has to hold the group. */
+  groupWidth: number;
+  /** The part of the host left of the units. */
+  width: number;
+}
+
 const PASSES = [render.UPPER_2D];
+
+const UNITS_WEIGHT = 400;
+
+// How many digits a group with no width and no range holds, decimals included.
+const DIGITS = 4;
+
+// widestOf returns a text as wide as a number needs in a group with no width. A number
+// inside a range can have a longer exponent than its ends, so only the standard
+// notation reads the range.
+const widestOf = (
+  precision: number,
+  n: notation.Notation,
+  range?: bounds.Bounds,
+): string => {
+  if (n === "scientific") return notation.stringifyNumber(8e-88, precision, n);
+  if (n === "engineering") return notation.stringifyNumber(888e-87, precision, n);
+  if (range != null) {
+    const ends = [range.lower, range.upper].map((v) =>
+      unsigned(notation.stringifyNumber(v, precision, n)).replace(/\d/g, "8"),
+    );
+    return ends[0].length > ends[1].length ? ends[0] : ends[1];
+  }
+  const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
+  return notation.stringifyNumber(whole, precision, n);
+};
+
+// The whole part, the decimals with their point, and the exponent of a shown number.
+const NUMBER_PARTS = /^([^.ᴇ]*)([^ᴇ]*)(.*)$/;
+
+const unsigned = (text: string): string => (text[0] === "-" ? text.slice(1) : text);
 
 /** What a view gives a value to lay out. */
 interface LayoutContext extends render.LayoutContext {
@@ -79,10 +142,15 @@ interface Layout extends render.BoxedLayout {
   position: xy.XY;
   fontHeight: number;
   color: color.Color;
-  background: { region: box.Box; color: color.Color } | null;
+  background: {
+    region: box.Box;
+    color: color.Color;
+    radius?: border.CrudeRadius;
+  } | null;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
   /** The width that the value asks main for after this frame. */
   width: number;
+  groupWidth?: number;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -116,6 +184,15 @@ interface InternalState {
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
+  sample: telem.NumberSource;
+  unitsWidth: number;
+  // A text as wide as a group with no width holds.
+  widest: string;
+  // The room that recent numbers took on each side of their decimals.
+  recentWhole: RecentWidth;
+  recentExponent: RecentWidth;
+  // Lays the group out again when a held width expires, as data may have stopped.
+  release?: ReturnType<typeof setTimeout>;
 }
 
 export class Value
@@ -146,6 +223,16 @@ export class Value
       level: this.state.level,
       variant: "numeric",
     });
+    const { group } = this.state;
+    i.sample = telem.useSource(
+      ctx,
+      group?.sample ?? telem.noopNumericSourceSpec,
+      i.sample,
+    );
+    i.unitsWidth = this.measureUnits(group?.units ?? "");
+    i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
+    i.recentWhole ??= new RecentWidth();
+    i.recentExponent ??= new RecentWidth();
     i.backgroundTelem = telem.useSource(
       ctx,
       this.state.backgroundTelem,
@@ -160,10 +247,12 @@ export class Value
 
   override afterDelete(): void {
     const { internal: i } = this;
+    clearTimeout(i.release);
     i.stopListening?.();
     i.stopListeningBackground?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
+    i.sample.cleanup?.();
     i.backgroundTelem.cleanup?.();
     i.requestRender("layout");
   }
@@ -193,40 +282,129 @@ export class Value
     return c;
   }
 
+  private textWidth(text: string): number {
+    const { renderCtx, fontString } = this.internal;
+    return renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS).width;
+  }
+
+  // measureUnits returns the width of the units and the space before them.
+  private measureUnits(units: string): number {
+    if (units.length === 0) return 0;
+    const { renderCtx, theme: t } = this.internal;
+    const level = text.downLevel(this.state.level);
+    const font = theme.fontString(t, { level, weight: UNITS_WEIGHT });
+    return renderCtx.text.width(units, font) + t.sizes.base;
+  }
+
+  // groupEdge is the least space on each side of a group. It holds a negative sign with
+  // a gap beside it. A range with no negative number needs no gap, only the room for
+  // the sign of a number outside it.
+  private get groupEdge(): number {
+    const { base } = this.internal.theme.sizes;
+    const range = this.state.group?.range;
+    const sign = Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET);
+    if (range != null && range.lower >= 0)
+      return Math.max(Math.round(base * 1.5), sign);
+    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2), sign);
+  }
+
+  private get defaultGroupWidth(): number {
+    const { widest, unitsWidth } = this.internal;
+    return Math.ceil(this.textWidth(widest) + 2 * this.groupEdge + unitsWidth);
+  }
+
+  // slot returns the room that text takes when it holds the room of the longest recent
+  // whole part and exponent, and how far into it text starts.
+  private slot(text: string, now: TimeStamp): { lead: number; width: number } {
+    const { recentWhole, recentExponent } = this.internal;
+    const [, whole, decimals, exponent] = NUMBER_PARTS.exec(text) ?? ["", text, "", ""];
+    const wholeWidth = this.textWidth(whole);
+    const most = recentWhole.push(wholeWidth, now);
+    const tail = recentExponent.push(this.textWidth(exponent), now);
+    this.scheduleRelease(most.expiresIn);
+    this.scheduleRelease(tail.expiresIn);
+    return {
+      lead: most.width - wholeWidth,
+      width: most.width + this.textWidth(decimals) + tail.width,
+    };
+  }
+
+  // One timer is enough: the layout it asks for sets the next while a width is held.
+  private scheduleRelease(expiresIn?: TimeSpan): void {
+    const { internal: i } = this;
+    if (expiresIn == null || i.release != null) return;
+    i.release = setTimeout(() => {
+      i.release = undefined;
+      i.requestRender("data");
+    }, Math.ceil(expiresIn.milliseconds));
+  }
+
+  private layoutGroup(
+    { width, sample }: GroupState,
+    full: string,
+    empty: boolean,
+  ): Group {
+    const { unitsWidth, sample: source } = this.internal;
+    const { precision, notation: n } = this.state;
+    const edge = this.groupEdge;
+    const total = width ?? this.defaultGroupWidth;
+    const now = TimeStamp.now();
+    let text = full;
+    let slot = empty
+      ? { lead: 0, width: this.textWidth(text) }
+      : this.slot(unsigned(text), now);
+    if (width != null && sample != null && !empty) {
+      const room = total - 2 * edge - unitsWidth;
+      for (let p = precision - 1; p >= 0 && slot.width > room; p--) {
+        text = notation.stringifyNumber(source.value().data, p, n);
+        slot = this.slot(unsigned(text), now);
+      }
+    }
+    const side = Math.max(edge, (total - slot.width - unitsWidth) / 2);
+    const left = side + slot.width;
+    const groupWidth = Math.max(total, Math.ceil(left + unitsWidth + side));
+    return {
+      text,
+      x: side + slot.lead,
+      groupWidth,
+      width: unitsWidth > 0 ? Math.ceil(left) : groupWidth,
+    };
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
     const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
-    const { location, box: b } = this.state;
+    const { location, box: b, group: groupState } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
     let text = telem.value().data;
-    const negative = text[0] == "-";
-    if (negative) text = text.slice(1);
+    const empty = text.length === 0;
+    if (empty) text = this.state.placeholder;
+    const group = groupState == null ? null : this.layoutGroup(groupState, text, empty);
+    if (group != null) ({ text } = group);
+    const negative = !empty && text[0] == "-";
+    if (negative) text = unsigned(text);
     const fontHeight = this.fontHeight;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
-    const width = nextWidth(
-      this.state.width,
-      dims.width + theme.sizes.base * 2 + fontHeight,
-      this.state.minWidth,
-      fontHeight,
-    );
+    const width =
+      group?.width ??
+      nextWidth(
+        this.state.width,
+        dims.width + theme.sizes.base * 2 + fontHeight,
+        this.state.minWidth,
+        fontHeight,
+      );
     const offset = { ...xy.ZERO };
-    if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
+    if (group != null) offset.x = group.x;
+    else if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
     let background: Layout["background"] = null;
-    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
-      const { valueBackgroundShift: shift, valueBackgroundOverScan: overScan } =
-        this.state;
-      const bgWidth = this.state.useWidthForBackground ? width : box.width(b);
+    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE)
       background = {
-        region: box.construct(
-          xy.translate(topLeft, shift),
-          bgWidth + overScan.x,
-          box.height(b) + overScan.y,
-        ),
+        region: b,
         color: backgroundTelem.value().data,
+        radius: this.state.borderRadius,
       };
-    }
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
@@ -240,10 +418,11 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: this.getTextColor(),
+      color: empty ? theme.colors.gray.l9 : this.getTextColor(),
       background,
       clip,
       width,
+      groupWidth: group?.groupWidth,
     };
   }
 
@@ -290,12 +469,15 @@ export class Value
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";
     if (background != null) {
+      const { region, radius } = background;
+      const release = radius == null ? null : canvas.scissor(region, xy.ZERO, radius);
       canvas.fillStyle = color.hex(background.color);
       canvas.fillRect(
-        ...xy.couple(box.topLeft(background.region)),
-        box.width(background.region),
-        box.height(background.region),
+        ...xy.couple(box.topLeft(region)),
+        box.width(region),
+        box.height(region),
       );
+      release?.();
     }
     canvas.fillStyle = color.hex(layout.color);
     // A negative sign draws apart from the digits, so the first digit stays in place
@@ -310,8 +492,10 @@ export class Value
   }
 
   afterDraw(layout: Layout | null): void {
-    if (layout == null || layout.width === this.state.width) return;
-    this.setState((p) => ({ ...p, width: layout.width }));
+    if (layout == null) return;
+    const { width, groupWidth } = layout;
+    if (width === this.state.width && groupWidth === this.state.groupWidth) return;
+    this.setState((p) => ({ ...p, width, groupWidth }));
   }
 }
 

@@ -18,12 +18,20 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
+
+// partDelChannels are the channels that the writers of a partWorkload write.
+var partDelChannels = []testutil.Channel{
+	{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+	{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
+	{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+}
 
 // partIterSwitches is the number of switches after the delete. The parts that the
 // delete cuts leave the last two heads within them.
@@ -79,9 +87,12 @@ type partWorkload struct {
 	disk    *fault.FS
 	clock   *timetestutil.Clock
 	sizeCap telem.Size
-	db      *cesium.DB
-	stop    func()
-	nudges  int
+	// watch makes each open of the database log to taken.
+	watch  cesium.Option
+	taken  *heads
+	db     *cesium.DB
+	stop   func()
+	nudges int
 }
 
 // openPartWorkload writes the workload of check 2 to a new disk, and moves two switches
@@ -93,18 +104,14 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 		clock:   timetestutil.NewClock(time.Unix(1_000_000, 0)),
 		sizeCap: sizeCap,
 	}
+	wl.watch, wl.taken = watchHeads()
 	wl.open(ctx)
 	keys := []cesium.ChannelKey{partDelIndex, partDelData}
-	Expect(wl.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	w := MustSucceed(wl.db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    100 * telem.SecondTS,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	for i := range partDelCommits {
 		stamps := make([]telem.TimeStamp, 10)
@@ -131,7 +138,7 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 
 func (wl *partWorkload) open(ctx context.Context) {
 	GinkgoHelper()
-	wl.db = MustSucceed(partDelOpen(ctx, wl.disk, wl.clock, wl.sizeCap))
+	wl.db = MustSucceed(partDelOpen(ctx, wl.disk, wl.clock, wl.sizeCap, wl.watch))
 	wl.stop = StartRun(wl.db.Run)
 }
 
@@ -156,6 +163,7 @@ func (wl *partWorkload) nudge(ctx context.Context) {
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    stamp,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(
 		[]cesium.ChannelKey{partDelNudge},
@@ -168,7 +176,7 @@ func (wl *partWorkload) nudge(ctx context.Context) {
 // switchHead moves the workload to its next head.
 func (wl *partWorkload) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	partDelSwitch(wl.disk, wl.clock, func() { wl.nudge(ctx) })
+	partDelSwitch(wl.taken, wl.clock, func() { wl.nudge(ctx) })
 }
 
 // barrier returns once the state applies the part tags of the last switch, since a
@@ -179,6 +187,7 @@ func (wl *partWorkload) barrier(ctx context.Context) {
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    20_000 * telem.SecondTS,
+		Types:    testutil.Types(partDelChannels...),
 	}))
 	Expect(w.Close(ctx)).To(Succeed())
 }
@@ -218,7 +227,7 @@ func partIterRun(
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(readNext()).To(BeTrue())
 	}
-	Expect(wl.db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+	Expect(wl.db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 	for range partIterSwitches {
 		wl.switchHead(ctx)
 	}

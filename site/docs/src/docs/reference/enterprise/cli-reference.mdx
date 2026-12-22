@@ -334,10 +334,11 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux has `can`, and macOS
-has no `ni`. The Core logs a warning for, and ignores, an integration that the embedded
-Driver does not have on your platform. The Core does not start when the list names a
-value that is not an integration. You cannot use it with `--enable-integrations`.
+`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux and Windows have `can`,
+and macOS has no `ni`. The Core logs a warning for, and ignores, an integration that the
+embedded Driver does not have on your platform. The Core does not start when the list
+names a value that is not an integration. You cannot use it with
+`--enable-integrations`.
 
 </Field.Item>
 
@@ -417,14 +418,6 @@ Compresses old log files on disk.
 
 </Field.Item>
 
-<Field.Item name="--disable-channel-name-validation" env="SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION">
-
-Lets channels have names with special characters and spaces, but not a `.`. By default,
-a channel name can contain only letters, digits, and underscores, and cannot start with
-a digit.
-
-</Field.Item>
-
 </Field.List>
 
 ### Configuration files
@@ -474,8 +467,7 @@ Example files:
   "log-file-max-size": 50,
   "log-file-max-backups": 5,
   "log-file-max-age": 30,
-  "log-file-compress": true,
-  "disable-channel-name-validation": false
+  "log-file-compress": true
 }
 ```
 
@@ -511,7 +503,6 @@ log-file-max-size: 50
 log-file-max-backups: 5
 log-file-max-age: 30
 log-file-compress: true
-disable-channel-name-validation: false
 ```
 
 </Fragment>
@@ -546,7 +537,6 @@ log-file-max-size = 50
 log-file-max-backups = 5
 log-file-max-age = 30
 log-file-compress = true
-disable-channel-name-validation = false
 ```
 
 </Fragment>
@@ -661,6 +651,11 @@ Fields of a provider:
 <Field.Item name="user-creation-disabled" id="oidc-provider-user-creation-disabled">
   Stops the first login of an account from creating a user. An account can then log in
   only after its user links it.
+</Field.Item>
+
+<Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">
+  Stops the Core from copying a user's profile picture from the provider at login.
+  Pictures that it already copied stay.
 </Field.Item>
 
 </Field.List>
@@ -810,7 +805,9 @@ synnax purge 12 13
 The command removes nothing when a key has a channel record or a delete in progress,
 when a key is the index of a channel that keeps its data, or when a key is a clock that
 holds the timestamps of other channels. Purge an index channel together with the
-channels that use it. A key with no data stays as it is, and the command names it.
+channels that use it. A key with no data stays as it is, and the command names it. The
+command also removes each clock with no channel record when the channels that it removes
+were the last channels to use the clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
@@ -833,12 +830,13 @@ of the storage log or a part of a checkpoint that does not read:
 synnax repair
 ```
 
-It lists the data that it rebuilds, the data that it cannot place, and the files that it
-sets aside, then asks. It deletes no file: it adds `.unrecovered` to the name of each
-segment file that it cannot use, and `.damaged` to the name of each bad log or part. The
-next start of the Core can delete the data that the repair cannot place. To keep it,
-copy the files that the list names before you answer. It also repairs a part that does
-not read when the Core can start, and it changes nothing when it finds no damage.
+It lists the data that it rebuilds, the data that it cannot place, the files that it
+sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
+no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
+`.damaged` to the name of each bad log or part. The next start of the Core can delete
+the data that the repair cannot place. To keep it, copy the files that the list names
+before you answer. It also repairs a part that does not read when the Core can start,
+and it changes nothing when it finds no damage.
 
 The command refuses while an update of the data has not finished. Start the Core to undo
 the update, then run the command again. When damaged data fails an update to a new

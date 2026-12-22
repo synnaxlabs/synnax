@@ -27,6 +27,15 @@ Backend enum {
     socketcan = "socketcan" {
         @doc value "reaches the bus through a Linux SocketCAN network interface."
     }
+    kvaser    = "kvaser" {
+        @doc value "reaches the bus through Kvaser's CANlib library on Windows."
+    }
+    gs_usb    = "gs_usb" {
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
+    }
 
     @doc value "is the driver library that the Driver opens a CAN adapter through."
 }
@@ -113,7 +122,7 @@ StatusDetails struct {
     dropped      uint64 = 0 {
         @doc value """
             is the number of frames that the host lost since the first task on the bus
-            started.
+            started. An adapter that reports a loss with no count adds 1.
         """
         @ts type   "number"
     }
@@ -123,6 +132,13 @@ StatusDetails struct {
             bus started. An adapter that reports a loss with no count adds 1.
         """
         @ts type   "number"
+    }
+    bus_load     uint8?   {
+        @doc value """
+            is the part of the bus time that frames use, in percent, as the adapter last
+            measured it. It is unset while the adapter is closed, and when the adapter
+            does not report it.
+        """
     }
 
     @doc value """
@@ -248,6 +264,45 @@ Adapter union on backend Backend {
         }
 
         @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+    kvaser {
+        ean       string {
+            @doc value """
+                is the product number of the adapter, as its label shows it, such as
+                73-30130-01424-4.
+            """
+        }
+        serial    uint64 {
+            @doc value """
+                is the serial number of the adapter. 0 when the adapter has none, as a
+                virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+            """
+            @ts type   "number"
+        }
+        interface uint8  {
+            @doc value """
+                is the number of the CAN interface on the adapter. The first interface
+                is 0.
+            """
+        }
+
+        @doc value "reaches the bus through Kvaser's CANlib library on Windows."
+    }
+    gs_usb {
+        serial    string {
+            @doc value "is the serial number that the adapter reports over USB."
+        }
+        interface uint8  {
+            @doc value """
+                is the number of the CAN interface on the adapter. The first interface
+                is 0.
+            """
+        }
+
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
     }
 
     @doc value  "is the CAN adapter that the Driver opens to reach a bus."

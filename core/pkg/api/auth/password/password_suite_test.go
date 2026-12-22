@@ -17,13 +17,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -60,8 +58,11 @@ var (
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
 	]
-	root  user.User
-	creds = auth.Credentials{Username: "api-password-suite-root", Password: "p"}
+	createUser func(context.Context, string, string) user.User
+	createKey  func(context.Context, resource.ID) string
+	grant      func(context.Context, user.Key, access.Action, resource.ID)
+	root       user.User
+	creds      = auth.Credentials{Username: "api-password-suite-root", Password: "p"}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -71,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	passwordSvc, userSvc = services.Password, services.User
 	apiKeySvc, rbacSvc = services.APIKey, services.RBAC
 	authSvc = services.OpenAuth(ctx, nil)
+	createUser, createKey, grant = services.CreateUser, services.CreateKey, services.Grant
 	apiSvc = newService(authSvc)
 	binder := services.NewBinder()
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
@@ -112,45 +114,7 @@ func requestCtx(ctx context.Context) freighter.Context {
 
 func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
-	fctx := requestCtx(ctx)
-	fctx.Variant = freighter.VariantUnary
-	fctx.Set("Authorization", "Bearer "+token)
-	var seen freighter.Context
-	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
-		func(c freighter.Context) (freighter.Context, error) {
-			seen = c
-			return c, nil
-		},
-	)))
-	return seen
-}
-
-func createUser(ctx context.Context, username, pwd string) user.User {
-	GinkgoHelper()
-	u := MustSucceed(
-		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: username}),
-	)
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return passwordSvc.NewWriter(tx).Set(
-			ctx,
-			u.ResourceID(),
-			username,
-			MustSucceed(passwordSvc.Hash(pwd)),
-		)
-	})).To(Succeed())
-	return u
-}
-
-// createKey creates an API key for subject and returns its token.
-func createKey(ctx context.Context, subject resource.ID) string {
-	GinkgoHelper()
-	var token string
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).
-			Create(ctx, subject, "spec", apikey.Expiry{})
-		return err
-	})).To(Succeed())
-	return token
+	return authtestutil.Authed(ctx, authSvc, token)
 }
 
 func passwordProof(username, pwd string) auth.Proof {
@@ -163,16 +127,4 @@ func keyProof(key string) auth.Proof {
 	return auth.Proof{Variant: auth.APIKeyProof{
 		APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 	}}
-}
-
-// grant grants the action on the object to the subject.
-func grant(
-	ctx context.Context,
-	subject user.Key,
-	action access.Action,
-	object resource.ID,
-) {
-	GinkgoHelper()
-	actions := []access.Action{action}
-	MustSucceed(rbactestutil.Grant(ctx, db, rbacSvc, userSvc, subject, actions, object))
 }

@@ -14,15 +14,13 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Gauge } from "@/schematic/node/general/gauge";
+import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay";
-import { Value } from "@/schematic/node/general/value";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createSynnaxWrapper } from "@/testutil";
 import { gauge } from "@/vis/gauge/aether";
 import { scale } from "@/vis/scale/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
 const Wrapper = createSynnaxWrapper({
@@ -31,10 +29,6 @@ const Wrapper = createSynnaxWrapper({
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
     ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
-    ...stalenessTest.createRegistry(
-      stringValue.StringValue.TYPE,
-      stringValue.StringValue.z,
-    ),
   },
   telemFactories: [],
 });
@@ -49,11 +43,11 @@ const NODE = {
 
 const READOUTS: Array<[string, () => ReactElement]> = [
   [
-    "value",
+    "readout",
     () => (
-      <Value.spec.Node
+      <Readout.spec.Node
         {...NODE}
-        config={schematic.valueNodeConfigZ.parse({ variant: "value", channel: 1 })}
+        config={schematic.readoutNodeConfigZ.parse({ variant: "readout", channel: 1 })}
       />
     ),
   ],
@@ -81,18 +75,6 @@ const READOUTS: Array<[string, () => ReactElement]> = [
       <Tank.spec.Node
         {...NODE}
         config={schematic.tankNodeConfigZ.parse({ variant: "tank", channel: 1 })}
-      />
-    ),
-  ],
-  [
-    "string display",
-    () => (
-      <StringDisplay.spec.Node
-        {...NODE}
-        config={schematic.stringDisplayNodeConfigZ.parse({
-          variant: "string_display",
-          channel: 1,
-        })}
       />
     ),
   ],

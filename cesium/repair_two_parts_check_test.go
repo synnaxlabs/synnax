@@ -41,7 +41,6 @@ var _ = Describe("Repair check of a bad part beside a good part", func() {
 				"",
 				func(cesium.Report) bool { return true },
 				cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
-				cesium.WithPointerLog(),
 				cesium.WithClock(r.clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),

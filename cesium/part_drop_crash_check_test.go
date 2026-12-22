@@ -13,12 +13,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -62,6 +62,11 @@ func partDropRecover(
 		Channels: []cesium.ChannelKey{partDelNudge},
 		Clock:    partDelNudge,
 		Start:    100_000 * telem.SecondTS,
+		Types: testutil.Types(testutil.Channel{
+			Key:      partDelNudge,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}),
 	})
 	if err != nil {
 		return false, nil, errors.Wrap(err, "open writer")
@@ -69,13 +74,14 @@ func partDropRecover(
 	if err = w.Close(ctx); err != nil {
 		return false, nil, errors.Wrap(err, "close writer")
 	}
-	if _, err = db.RetrieveChannel(ctx, partDelData); errors.Is(
-		err,
-		cesium.ErrChannelNotFound,
-	) {
+	stored, err := db.Keys()
+	if err != nil {
+		return false, nil, errors.Wrap(err, "keys")
+	}
+	if !slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
+		return k.Key == partDelData && !k.Deleted
+	}) {
 		return true, nil, nil
-	} else if err != nil {
-		return false, nil, errors.Wrap(err, "retrieve")
 	}
 	values, err = partDelRead(ctx, db)
 	return false, values, err
@@ -94,24 +100,25 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			}
 			clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
 			fs := &partDelFS{FS: disk, im: im}
-			db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap))
+			watch, taken := watchHeads()
+			db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap, watch))
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{partDelIndex, partDelData}
-			index := cesium.Channel{
+			index := testutil.Channel{
 				Key:      partDelIndex,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			}
-			data := cesium.Channel{
+			data := testutil.Channel{
 				Key:      partDelData,
 				Index:    partDelIndex,
 				DataType: telem.Float64T,
 			}
-			Expect(db.CreateChannel(ctx, index, data, cesium.Channel{
+			types := testutil.Types(index, data, testutil.Channel{
 				Key:      partDelNudge,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
-			})).To(Succeed())
+			})
 			nudges := 0
 			nudge := func() {
 				GinkgoHelper()
@@ -121,6 +128,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 					Channels: []cesium.ChannelKey{partDelNudge},
 					Clock:    partDelNudge,
 					Start:    stamp,
+					Types:    types,
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{partDelNudge},
@@ -149,13 +157,14 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 				Channels: keys,
 				Clock:    partDelIndex,
 				Start:    100 * telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range partDelCommits {
 				commit(w, (i+1)*100, 1)
 			}
 			Expect(w.Close(ctx)).To(Succeed())
-			partDelSwitch(disk, clock, nudge)
-			partDelSwitch(disk, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
 			_, parts := partedNewest(disk)
 			Expect(parts).To(BeNumerically(">", 0), "parts after two switches")
 			old := partDelValues(telem.TimeRange{})
@@ -164,28 +173,28 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			im.set(true, false)
 			Expect(db.Delete(keys)).To(Succeed())
 			dropAt := mark()
-			Expect(db.RetrieveChannel(ctx, partDelData)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", partDelData),
+				HaveField("Deleted", false),
+			)))
 			if headFirst {
-				partDelSwitch(disk, clock, nudge)
+				partDelSwitch(taken, clock, nudge)
 			}
-			// A create of a key waits for the files of its drop to go.
-			for _, ch := range []cesium.Channel{index, data} {
-				Eventually(func() error {
-					err := db.CreateChannel(ctx, ch)
-					if err != nil &&
-						!strings.Contains(err.Error(), "its delete has not finished") {
-						return StopTrying("create refused").Wrap(err)
-					}
-					return err
-				}).Should(Succeed())
-			}
+			// A writer of a key waits for the files of its drop to go.
+			Eventually(func() error {
+				var err error
+				w, err = db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    partDelIndex,
+					Start:    2000 * telem.SecondTS,
+					Types:    types,
+				})
+				if err != nil && !errors.Is(err, cesium.ErrChannelNotFound) {
+					return StopTrying("open refused").Wrap(err)
+				}
+				return err
+			}).Should(Succeed())
 			createAt := mark()
-			w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    partDelIndex,
-				Start:    2000 * telem.SecondTS,
-			}))
 			commitAt := make([]int, partDropCommits)
 			// A Commit is durable once a Sync returns, so each image after the Sync of
 			// a commit must hold its samples.
@@ -197,7 +206,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			Expect(w.Close(ctx)).To(Succeed())
 			all := partDropValues(partDropCommits)
 			Expect(partDelRead(ctx, db)).To(Equal(all), "a read after the create")
-			partDelSwitch(disk, clock, nudge)
+			partDelSwitch(taken, clock, nudge)
 			Expect(partDelRead(ctx, db)).To(Equal(all), "a read after the next head")
 			im.set(false, true)
 			stop()
@@ -229,7 +238,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 					case err != nil:
 						failures = append(failures,
 							fmt.Sprintf("%s image %d: %v", kind, i, err))
-					case missing && i < createAt:
+					case missing && acked == 0:
 					case !missing && i < dropAt && slices.Equal(got, old):
 					case !missing && i >= dropAt && fresh:
 					default:

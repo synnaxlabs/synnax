@@ -62,7 +62,7 @@ struct Link {
     [[nodiscard]] bool is_virtual() const;
 };
 
-/// @returns the network interface that the SocketCAN adapter of props names.
+/// @returns the network interface of the adapter of props, which is a SocketCAN one.
 const std::string &interface_name(const synnax::can::bus::Bus &props);
 
 /// @brief checks that a bus with props can use link, its interface. An interface

@@ -190,6 +190,25 @@ describe("Primitive.useCanvasBox", () => {
     expect(result.current.box).toEqual(box.translate(CONTENT, by));
   });
 
+  // A primitive sits inside the node's border, whose width depends on the screen.
+  it("should measure from the node around a primitive", async () => {
+    const el = createSymbol(LAYOUT);
+    const primitive = el.parentElement as HTMLElement;
+    const border = 0.5;
+    const node = document.createElement("div");
+    node.className = "react-flow__node";
+    node.getBoundingClientRect = () =>
+      rect(
+        xy.translate(ROOT_SCREEN, xy.construct(-border)),
+        ROOT_WIDTH + 2 * border,
+        50 + 2 * border,
+      );
+    define(node, { offsetWidth: ROOT_WIDTH + 2 * border });
+    document.body.replaceChildren(node);
+    node.appendChild(primitive);
+    expect(await measure(el)).toEqual(box.translate(CONTENT, xy.construct(border)));
+  });
+
   it("should throw for an element outside a symbol", () => {
     const { result } = renderHook(() => Primitive.useCanvasBox());
     expect(() => result.current.ref(document.createElement("div"))).toThrow(

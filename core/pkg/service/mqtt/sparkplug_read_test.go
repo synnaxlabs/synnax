@@ -208,6 +208,28 @@ var _ = Describe("Sparkplug B read entries", func() {
 		)
 	})
 
+	It("Should skip a birth value that a channel with no index already holds",
+		func(ctx SpecContext) {
+			bare := createBare(ctx)
+			node.setTags("", tagValue{
+				name: "temperature", alias: 1, value: 5.0, timestamp: 1700000000000,
+			})
+			t := start(ctx, readConfig(
+				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
+			))
+			Eventually(func() int64 { return stored(ctx, bare).Len() }).
+				Should(BeEquivalentTo(1))
+			before := node.births()
+			node.birth()
+			Expect(node.births()).To(Equal(before + 1))
+			Consistently(func() status.Variant {
+				return taskStatus(ctx, t).Variant
+			}, 200*time.Millisecond).Should(Equal(status.VariantSuccess))
+			Expect(storedTimes(ctx, bare)).
+				To(Equal([]telem.TimeStamp{1700000000 * telem.SecondTS}))
+		},
+	)
+
 	Describe("Historical values", func() {
 		const (
 			baseMillis = 1700000000000
@@ -304,6 +326,66 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Expect(stored(ctx, idx)).To(MatchSeriesData(telem.NewSeriesV(
 					stamp(1), stamp(2), stamp(3), stamp(4),
 				)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should fill an outage of a channel with no index", func(ctx SpecContext) {
+			bare := createBare(ctx)
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(
+				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
+			))
+			expectStored(ctx, bare, 1)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, bare, 1, 2, 3, 4)
+			base := baseMillis * telem.MillisecondTS
+			Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+				base + 1*telem.SecondTS,
+				base + 2*telem.SecondTS,
+				base + 3*telem.SecondTS,
+				base + 4*telem.SecondTS,
+			}))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
+
+		It("Should fill an outage of several channels with no index beside an index",
+			func(ctx SpecContext) {
+				_, indexed := createIndexed(ctx, telem.Float64T)
+				chs := []channel.Channel{
+					createBare(ctx),
+					createBare(ctx),
+					indexed[0],
+				}
+				names := []string{"temperature", "pressure", "flow"}
+				entries := make([]map[string]any, len(chs))
+				for i, ch := range chs {
+					entries[i] = tagEntry("plant", "line1", "", names[i], ch)
+				}
+				values := func(of func(float64) tagValue, value float64) []tagValue {
+					tags := make([]tagValue, len(names))
+					for i, name := range names {
+						tags[i] = of(value)
+						tags[i].name, tags[i].alias = name, uint64(i+1)
+					}
+					return tags
+				}
+				node.setTags("", values(live, 1)...)
+				t := start(ctx, readConfig(ctx, dev, entries...))
+				for _, ch := range chs {
+					expectStored(ctx, ch, 1)
+				}
+				node.death()
+				node.setTags("", values(live, 4)...)
+				node.birth()
+				node.data("", values(past, 2)...)
+				node.data("", values(past, 3)...)
+				for _, ch := range chs {
+					expectStored(ctx, ch, 1, 2, 3, 4)
+				}
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)

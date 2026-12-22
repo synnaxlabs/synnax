@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -62,6 +63,7 @@ func partStampsClock(ctx context.Context, r *partLoadRun, domains bool) []float6
 				Channels: keys,
 				Clock:    partDelIndex,
 				Start:    stamps[0],
+				Types:    partDelTypes,
 			}))
 		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -121,6 +123,14 @@ func partStampsWrite(
 		Channels: []cesium.ChannelKey{key},
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(first) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{
+				Key:      partDelIndex,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			testutil.Channel{Key: key, Index: partDelIndex, DataType: telem.Float64T},
+		),
 	})
 	if err != nil {
 		return nil, err
@@ -153,6 +163,7 @@ var _ = Describe("Check: a write against stored stamps in a part and in the live
 					Expect(r.db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{partDelIndex, partDelData},
+						nil,
 						partLoadSpan(100, deleted),
 					)).To(Succeed())
 					stored = stored[deleted:]
@@ -166,9 +177,6 @@ var _ = Describe("Check: a write against stored stamps in a part and in the live
 				)
 				for from := 0; from < len(stored); from += 4 {
 					for to := from + 1; to <= len(stored); to += 5 {
-						Expect(r.db.CreateChannel(ctx, cesium.Channel{
-							Key: key, Index: partDelIndex, DataType: telem.Float64T,
-						})).To(Succeed())
 						want := stored[from:to]
 						got, err := partStampsWrite(ctx, r, key, want)
 						if fmt.Sprint(got) != fmt.Sprint(want) {

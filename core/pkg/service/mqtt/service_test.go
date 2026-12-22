@@ -1044,6 +1044,39 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should change when the data type of a channel the task binds changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							f.value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Float32T,
+							}),
+						)
+						return err
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should not change when a channel the task binds is renamed",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channels.NewWriter(tx).Rename(
+							ctx,
+							f.value.Key(),
+							UniqueChannelName(),
+							false,
+						)
+					})).To(Succeed())
+					Expect(hash(ctx)).To(Equal(before))
+				},
+			)
+
 			It("Should return to its value when an edit is undone", func(
 				ctx SpecContext,
 			) {
@@ -1260,6 +1293,39 @@ var _ = Describe("Service", func() {
 					Expect(found).To(BeEmpty())
 				},
 			)
+		})
+
+		It("Should change the config hash when the data type of a command channel "+
+			"changes", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(ctx)
+			cmd := createCommand(ctx, telem.Float64T)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{
+					messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd)),
+				},
+			}))
+			hash := func() string {
+				GinkgoHelper()
+				var t task.Task
+				Expect(tasks.NewRetrieve().
+					Where(task.MatchKeys(key)).
+					Entry(&t).
+					Exec(ctx, db)).To(Succeed())
+				return t.ConfigHash
+			}
+			before := hash()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channels.NewWriter(tx).Apply(
+					ctx,
+					cmd.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Int32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(hash()).ToNot(Equal(before))
 		})
 
 		It("Should default a plain write target to QoS 1 and not retained", func(

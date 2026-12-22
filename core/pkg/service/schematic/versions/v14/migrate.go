@@ -223,7 +223,8 @@ func MigrateStalenessConfig(
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
-// node; see SymbolNode. See MigrateSchematic for colors.
+// node; see SymbolNode. A value, a string display, and a state indicator become a
+// readout; see readoutNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(ctx, old)
 	if err != nil {
@@ -231,6 +232,13 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	}
 	if ok {
 		return NodeConfig{Variant: n}, nil
+	}
+	r, ok, err := readoutNode(ctx, old)
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	if ok {
+		return NodeConfig{Variant: r}, nil
 	}
 	cfg, err := autoMigrateNodeConfig(ctx, old)
 	if err != nil {
@@ -241,7 +249,7 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	} else if n, ok = migrateControlColors(old.Variant, cfg.Variant); ok {
 		cfg.Variant = n
 	} else {
-		cfg.Variant = migrateReadoutColors(old.Variant, cfg.Variant)
+		cfg.Variant = migrateScaledColors(old.Variant, cfg.Variant)
 	}
 	return cfg, nil
 }
@@ -308,15 +316,11 @@ func migrateControlColors(
 	return migrated, false
 }
 
-func migrateReadoutColors(
+func migrateScaledColors(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
 ) NodeConfigVariant {
 	switch o := old.(type) {
-	case v13.StateIndicatorNodeConfig:
-		n := as[StateIndicatorNodeConfig](migrated)
-		n.StrokeColor = fixed(o.StrokeColor)
-		return n
 	case v13.TankNodeConfig:
 		n := as[TankNodeConfig](migrated)
 		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
@@ -329,15 +333,6 @@ func migrateReadoutColors(
 		n := as[GaugeNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
 		n.Bounds = spatial.Endpoints(o.Bounds)
-		return n
-	case v13.StringDisplayNodeConfig:
-		n := as[StringDisplayNodeConfig](migrated)
-		n.StrokeColor, n.TextColor = fixed(o.StrokeColor), fixed(o.TextColor)
-		return n
-	case v13.ValueNodeConfig:
-		n := as[ValueNodeConfig](migrated)
-		n.StrokeColor, n.TextColor = fixed(o.StrokeColor), fixed(o.TextColor)
-		n.FillColor = fixed(o.FillColor)
 		return n
 	}
 	return migrated

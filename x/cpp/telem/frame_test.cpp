@@ -8,6 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -999,5 +1002,32 @@ TEST(FrameIndexTimes, ProtoRoundTrip) {
     const auto out = kept.to_proto();
     ASSERT_EQ(out.keys_size(), 2);
     ASSERT_EQ(out.keys(1), 2);
+}
+
+/// @brief it should find the time of a group among the times of a frame.
+TEST(FrameTime, FindsTheTimeOfAGroup) {
+    Frame fr;
+    fr.emplace_time(0, Series(std::vector{Timestamp(1)}));
+    fr.emplace_time(2, Series(std::vector{Timestamp(5), Timestamp(6)}));
+    const auto *t = std::as_const(fr).time(2);
+    ASSERT_NE(t, nullptr);
+    ASSERT_EQ(t->size(), 2);
+    ASSERT_EQ(t->at<std::int64_t>(0), 5);
+    ASSERT_EQ(fr.time(2), &(*fr.times)[1].series);
+}
+
+/// @brief it should return null for a group that the frame holds no time for.
+TEST(FrameTime, GivesNullForAMissedGroup) {
+    Frame fr;
+    fr.emplace_time(0, Series(std::vector{Timestamp(1)}));
+    ASSERT_EQ(std::as_const(fr).time(1), nullptr);
+    ASSERT_EQ(fr.time(1), nullptr);
+}
+
+/// @brief it should return null for a frame with no times.
+TEST(FrameTime, GivesNullForAFrameWithNoTimes) {
+    Frame fr;
+    ASSERT_EQ(std::as_const(fr).time(0), nullptr);
+    ASSERT_EQ(fr.time(0), nullptr);
 }
 }

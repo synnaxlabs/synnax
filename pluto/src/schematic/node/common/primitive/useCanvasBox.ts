@@ -15,9 +15,11 @@ import { CSS } from "@/css";
 const PRIMITIVE_SELECTOR = `.${CSS.B("symbol-primitive")}`;
 const NODE_SELECTOR = ".react-flow__node";
 
-// An item beside the body of a symbol sits in the node, outside every primitive.
+// The node sits at the position, so a box in a diagram measures from it. A primitive
+// sits inside the node's border, whose width depends on the screen. A symbol outside a
+// diagram measures from its primitive.
 const rootOf = (el: HTMLElement): HTMLElement => {
-  const root = el.closest(PRIMITIVE_SELECTOR) ?? el.closest(NODE_SELECTOR);
+  const root = el.closest(NODE_SELECTOR) ?? el.closest(PRIMITIVE_SELECTOR);
   if (!(root instanceof HTMLElement))
     throw new Error(
       "useCanvasBox needs an element inside a symbol primitive or a node",

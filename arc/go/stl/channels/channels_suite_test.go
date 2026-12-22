@@ -36,7 +36,7 @@ func newState(digests []channels.Digest) *channels.ProgramState {
 	for _, d := range digests {
 		outputs.Add(d.Key)
 	}
-	return channels.NewProgramState(digests, channels.NewGroups(digests, outputs))
+	return channels.NewProgramState(digests, channels.NewGroups(digests, outputs, nil))
 }
 
 // clocked returns fr with each series of a channel that digests name on the index of

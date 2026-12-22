@@ -73,9 +73,9 @@ struct Fixture {
 /// backend finds, in its order.
 TEST(ScanTask, ListsInterfaces) {
     Fixture f;
-    f.backend->set_interfaces(
-        {socketcan("can0", "PCAN-USB FD", "0042"), socketcan("vcan0")}
-    );
+    f.backend->set_listing({
+        .interfaces = {socketcan("can0", "PCAN-USB FD", "0042"), socketcan("vcan0")},
+    });
     const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(status.message, "Listed CAN interfaces");
@@ -92,7 +92,8 @@ TEST(ScanTask, ListsInterfaces) {
                     "serial": "0042"
                 },
                 {"adapter": {"backend": "socketcan", "interface": "vcan0"}}
-            ]
+            ],
+            "failures": []
         })"));
 }
 
@@ -103,23 +104,48 @@ TEST(ScanTask, ListsNoInterfaces) {
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(
         x::json::json(status.details.data.value()),
-        x::json::json::parse(R"({"interfaces": []})")
+        x::json::json::parse(R"({"interfaces": [], "failures": []})")
     );
 }
 
-/// @brief it should answer a failed list with an error status that holds the reason.
-TEST(ScanTask, ListFailed) {
+/// @brief it should answer with the interfaces of one backend and the failures of the
+/// others, as a warning.
+TEST(ScanTask, ListsInterfacesBesideFailures) {
     Fixture f;
-    f.backend->fail_list(
-        x::errors::Error(transport::CRITICAL_ERROR, "failed to read `/sys/class/net`")
-    );
+    f.backend->set_listing({
+        .interfaces = {socketcan("can0")},
+        .failures = {
+            {
+                .backend = synnax::can::bus::BACKEND_KVASER,
+                .error = x::errors::Error(
+                    transport::CRITICAL_ERROR,
+                    "CANlib is missing."
+                ),
+            },
+            {
+                .backend = synnax::can::bus::BACKEND_GS_USB,
+                .error = x::errors::Error(
+                    transport::UNREACHABLE_ERROR,
+                    "An adapter has no driver."
+                ),
+            },
+        },
+    });
     const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
-    ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    ASSERT_EQ(status.message, "Failed to list CAN interfaces");
-    ASSERT_EQ(status.description, "failed to read `/sys/class/net`");
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    ASSERT_EQ(status.message, "Failed to list all CAN interfaces");
+    ASSERT_EQ(status.description, "CANlib is missing.\nAn adapter has no driver.");
     ASSERT_TRUE(status.details.running);
     ASSERT_EQ(status.details.cmd, "cmd");
-    ASSERT_FALSE(status.details.data.has_value());
+    ASSERT_EQ(x::json::json(status.details.data.value()), x::json::json::parse(R"({
+            "interfaces": [
+                {"adapter": {"backend": "socketcan", "interface": "can0"}}
+            ],
+            "failures": [
+                {"backend": "kvaser", "message": "CANlib is missing."},
+                {"backend": "gs_usb", "message": "An adapter has no driver."}
+            ]
+        })"));
 }
 
 /// @brief it should reject a command that it does not accept.

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,15 +35,13 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
 		y, z = GenerateChannelKey(), GenerateChannelKey()
 	})
-	create := func(ctx SpecContext) {
-		GinkgoHelper()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: y, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: z, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+	chs := func() []testutil.Channel {
+		return []testutil.Channel{
+			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			{Key: d, Index: idx, DataType: telem.Int64T},
+			{Key: y, Index: idx, DataType: telem.Int64T},
+			{Key: z, Index: idx, DataType: telem.Int64T},
+		}
 	}
 	open := func(
 		ctx SpecContext,
@@ -53,6 +52,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels:         keys,
+			Types:            testutil.Types(chs()...),
 			Clock:            idx,
 			Start:            start,
 			EnableAutoCommit: new(autoCommit),
@@ -102,11 +102,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					"stamp of the write after a write that skipped it",
 				func(ctx SpecContext, stamps []telem.TimeStamp) {
 					db = mustOpenDBOnFS(ctx, openFS())
-					create(ctx)
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
 						idx,
 						telem.NewSeriesSecondsTSV(slices.Clone(stamps)...),
-					))).To(Succeed())
+					), chs()...)).To(Succeed())
 					w := open(ctx, 10*telem.SecondTS, false, y, z)
 					mustWrite(ctx, w, yz(1, 2))
 					_, skipped := MustSucceed2(w.Write(ctx, yz(3), skipZ))
@@ -132,7 +131,6 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					"frame skipped at the stamp of its own first write",
 				func(ctx SpecContext, skips int) {
 					db = mustOpenDBOnFS(ctx, openFS())
-					create(ctx)
 					stamps := make([]telem.TimeStamp, skips+1)
 					for i := range stamps {
 						stamps[i] = telem.TimeStamp(10 + i)
@@ -140,7 +138,7 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
 						idx,
 						telem.NewSeriesSecondsTSV(stamps...),
-					))).To(Succeed())
+					), chs()...)).To(Succeed())
 					w := open(ctx, 10*telem.SecondTS, false, y, z)
 					for i := range skips {
 						_, skipped := MustSucceed2(w.Write(ctx, yz(int64(i+1)), skipZ))

@@ -565,30 +565,35 @@ class TestWorkflowSwitch:
         assert deploy["runs-on"] == "ubuntu-latest"
         assert deploy["permissions"]["id-token"] == "write"
 
-    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
-        """Runs the deploy step's script with a fake command sender, and returns the
-        command it would send."""
+    @staticmethod
+    def send(step: dict[str, Any], tmp_path: Path, **values: str) -> str:
+        """Runs the step's script with a fake command sender and values added to the
+        environment, and returns the command it would send."""
         write_stubs(
             tmp_path / ".github" / "scripts", {"run_preview_command.sh": SENDER}
         )
-        step = self.step(deploy, "run_preview_command.sh")
-        assert "up" in step["run"]
-        env = {
-            **os.environ,
-            "PR": "12",
-            "IMAGE": f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
-            "MARK": "human 1764000000",
-            "DRIVER_FOUND": found,
-        }
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", step["run"]],
             cwd=tmp_path,
-            env=env,
+            env={**os.environ, **values},
             capture_output=True,
             text=True,
             check=True,
         )
         return result.stdout
+
+    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
+        """Returns the command the deploy step would send."""
+        step = self.step(deploy, "run_preview_command.sh")
+        assert "up" in step["run"]
+        return self.send(
+            step,
+            tmp_path,
+            PR="12",
+            IMAGE=f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
+            MARK="human 1764000000",
+            DRIVER_FOUND=found,
+        )
 
     def test_should_send_an_up_command_the_document_admits_without_devices(
         self, deploy: dict[str, Any], tmp_path: Path
@@ -608,21 +613,10 @@ class TestWorkflowSwitch:
     def test_should_send_a_down_command_the_document_admits(
         self, jobs: dict[str, Any], tmp_path: Path
     ) -> None:
-        write_stubs(
-            tmp_path / ".github" / "scripts", {"run_preview_command.sh": SENDER}
-        )
         step = self.step(jobs["teardown"], "preview down")
-        env = {**os.environ, "PR": "12", "CLOSED_AT": "2026-12-17T22:00:00Z"}
-        result = subprocess.run(
-            ["bash", "-euo", "pipefail", "-c", step["run"]],
-            cwd=tmp_path,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert result.stdout == "/usr/local/bin/preview down 12 1797544800"
-        assert re.fullmatch(allowed_pattern(), result.stdout)
+        command = self.send(step, tmp_path, PR="12", CLOSED_AT="2026-12-17T22:00:00Z")
+        assert command == "/usr/local/bin/preview down 12 1797544800"
+        assert re.fullmatch(allowed_pattern(), command)
 
     def test_should_admit_no_other_argument_after_up(self) -> None:
         image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
@@ -1331,9 +1325,15 @@ class TestConsole:
 POST = Path(__file__).resolve().parents[1] / "post_preview_notices.sh"
 
 # Prints the notices in the file "notices" the way SSM does, with a tab before standard
-# error, and logs every command.
+# error, and logs every command. A command whose name is a file ends with the status in
+# that file, as a host that did not finish it or failed it does.
 FAKE_RUN = """#!/usr/bin/env bash
 echo "run $COMMAND" >> "$FAKE_DIR/calls"
+read -r _ name _ <<< "$COMMAND"
+if [[ -f "$FAKE_DIR/status-$name" ]]; then
+    echo "Status: $(cat "$FAKE_DIR/status-$name")"
+    exit 1
+fi
 if [[ $COMMAND == *" notices" ]]; then
     cat "$FAKE_DIR/notices" 2> /dev/null || true
     printf '\\t\\n'
@@ -1367,13 +1367,10 @@ class Poster:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        scripts = path / "scripts"
-        scripts.mkdir()
-        for script in (POST, POST.parent / "gh_api.sh"):
-            (scripts / script.name).write_text(script.read_text())
-        write_stubs(scripts, {"run_preview_command.sh": FAKE_RUN})
-        for script in scripts.iterdir():
-            script.chmod(0o755)
+        copies = {s.name: s.read_text() for s in (POST, POST.parent / "gh_api.sh")}
+        scripts = write_stubs(
+            path / "scripts", {**copies, "run_preview_command.sh": FAKE_RUN}
+        )
         bin_dir = write_stubs(path / "bin", {"gh": FAKE_GH})
         (path / "calls").touch()
         self.script = scripts / POST.name
@@ -1440,6 +1437,27 @@ class TestPostNotices:
         (poster.path / "patch_fails").touch()
         assert poster.run().returncode != 0
         assert poster.acks() == []
+
+    @pytest.mark.parametrize("status", ["Pending", "InProgress", "Delayed", "TimedOut"])
+    @pytest.mark.parametrize("command", ["notices", "ack"])
+    def test_should_pass_with_a_warning_when_the_host_is_busy(
+        self, poster: Poster, command: str, status: str
+    ) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / f"status-{command}").write_text(status)
+        result = poster.run()
+        assert result.returncode == 0, result.stderr
+        assert "::warning::The preview host is busy" in result.stdout
+
+    @pytest.mark.parametrize("command", ["notices", "ack"])
+    def test_should_fail_when_the_command_fails(
+        self, poster: Poster, command: str
+    ) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / f"status-{command}").write_text("Failed")
+        result = poster.run()
+        assert result.returncode != 0
+        assert "Status: Failed" in result.stdout
 
     def test_should_retry_a_server_error(self, poster: Poster) -> None:
         (poster.path / "notices").write_text(f"12 {AT} expired\n")

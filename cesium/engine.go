@@ -93,11 +93,13 @@ type engine struct {
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
 	partSize int
-	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
+	// cursors, readers, and views pool the *logCursor, *logReader, and *logView
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
-	cursors, readers, clocks sync.Pool
+	cursors, readers, views sync.Pool
+	// reads holds the Reads of each key that the iterators of the key share.
+	reads keyReads
 	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
 	// blocks is the cache of checked blocks that the segment readers share, or nil when
@@ -1181,13 +1183,24 @@ func scanPart(
 	chs []*state.Channel,
 	f func(key ChannelKey, record state.Segment),
 ) error {
-	return c.Scan(p, func(key ChannelKey) ([]state.Kill, bool) {
+	return c.Scan(p, killsIn(p, keys, chs), f)
+}
+
+// killsIn returns the kills lookup of Scan and Salvage for the part p: the kills of
+// the channel of chs at the position of a key in keys, and false for a key whose
+// channel cannot hold a live record of p.
+func killsIn(
+	p state.Part,
+	keys []ChannelKey,
+	chs []*state.Channel,
+) func(key ChannelKey) ([]state.Kill, bool) {
+	return func(key ChannelKey) ([]state.Kill, bool) {
 		i, ok := slices.BinarySearch(keys, key)
 		if !ok || !mayHold(p, chs[i]) {
 			return nil, false
 		}
 		return chs[i].Kills, true
-	}, f)
+	}
 }
 
 // mayHold reports whether p can hold a live record of the key of ch.
@@ -1258,6 +1271,10 @@ func (e *engine) orphansOf(
 	}
 	return copies, nil
 }
+
+// deletedDirInfix marks a channel directory that a delete of an older Core renamed and
+// that waits for removal.
+const deletedDirInfix = "-DELETE-"
 
 // truncatedTmpSuffix is the suffix of the copy of the bytes that an old truncate cuts,
 // which it renames once whole. The data file still holds those bytes.

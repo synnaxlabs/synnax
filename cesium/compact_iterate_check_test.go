@@ -51,6 +51,7 @@ var _ = Describe("Check: an iterator partway through a segment that a rewrite re
 					Expect(w.db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{waitIndex, waitData},
+						nil,
 						waitCut2,
 					)).To(Succeed())
 					stored = waitValues([]int{0, 1, 2}, waitCut1, waitCut2)

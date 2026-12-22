@@ -88,6 +88,7 @@ var _ = Describe("Clock users in parts", func() {
 		}
 		loads, after, stamps = 0, nil, nil
 		load = func(needs state.Needs) []state.Preload {
+			GinkgoHelper()
 			loads++
 			// Key 6 is timed by clock 5, so only the clock loads users.
 			Expect(needs.Users).To(ConsistOf(slices.DeleteFunc(

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -36,7 +37,7 @@ var _ = Describe("Check: a failed open leaves its channels free to delete", func
 	BeforeEach(func(spec SpecContext) {
 		key = GenerateChannelKey()
 		db = mustOpenDBOnFS(context.WithoutCancel(spec), fs.NewMem())
-		Expect(db.CreateChannel(spec, cesium.Channel{
+		Expect(db.CreateChannel(spec, cesiumtestutil.Channel{
 			Key:      key,
 			IsIndex:  true,
 			DataType: telem.TimestampT,

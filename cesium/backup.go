@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -64,31 +65,26 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// HoldsHead reports whether fs holds a head of the pointer log, also an incomplete one.
-// A root with no head is on the old layout: a backup of a root with a head holds no
-// file of fs, and its restore leaves fs as it is. No DB may be open on fs.
-func HoldsHead(fs xfs.FS) (bool, error) {
+// HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
+// an incomplete one, or a part or a segment file whose heads and logs are lost. Any
+// other root is on the old layout: a backup of a root on the pointer log holds no file
+// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+func HoldsPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return false, err
 	}
-	return len(r.heads) > 0, nil
+	if len(r.heads) > 0 {
+		return true, nil
+	}
+	name, err := r.dataFile()
+	return name != "", err
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller
 // of RestoreMeta set aside. A dash and a number can follow it. Open skips these
 // directories.
 const OrphansDir = "orphaned"
-
-func isOrphansDir(name string) bool {
-	suffix, ok := strings.CutPrefix(name, OrphansDir)
-	if !ok || suffix == "" {
-		return ok
-	}
-	number, ok := strings.CutPrefix(suffix, "-")
-	_, err := strconv.ParseUint(number, 10, 64)
-	return ok && err == nil
-}
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
@@ -105,7 +101,7 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	if _, err = UndoPointerLog(fs); err != nil {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
@@ -350,8 +346,8 @@ func undoOf(fs xfs.FS) (undo, error) {
 }
 
 // UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
-// aside in the root of fs, in rising order. It returns no suffix for a root that holds
-// none of them.
+// aside in fs, in its root or in a channel directory, in rising order. It returns no
+// suffix for a root that holds none of them.
 func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -359,6 +355,18 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return nil, err
+		}
+		undoneIDs(ids, dir, infos)
+	}
 	found := set.New[uint64]()
 	for _, named := range ids {
 		found.Add(named...)
@@ -439,7 +447,7 @@ func ClearDeletes(fs xfs.FS) (err error) {
 	if err != nil || !exists {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
@@ -473,6 +481,24 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		}
 	}
 	return kept, nil
+}
+
+// namedIndex returns the index that the metadata file in dir names, or zero when the
+// file is missing, does not decode, or names no index. It reads the file as stored, so
+// it finds the index of a channel whose metadata does not validate.
+func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
+	exists, err := dir.Exists(meta.File)
+	if err != nil || !exists {
+		return 0, err
+	}
+	ch, err := meta.Read(dir, codec)
+	if errors.Is(err, meta.ErrInvalid) {
+		return 0, nil
+	}
+	if err != nil || ch.IsIndex {
+		return 0, err
+	}
+	return ch.Index, nil
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

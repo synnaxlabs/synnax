@@ -219,7 +219,8 @@ Codec::State::State(
 
 x::errors::Error Codec::update(
     const std::vector<channel::Key> &keys,
-    const std::shared_ptr<freighter::Canceler> &canceler
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    const std::unordered_map<channel::Key, x::telem::DataType> &types
 ) {
     // The Core counts every update that carries keys, and both sides must agree on the
     // sequence number of each state.
@@ -230,7 +231,8 @@ x::errors::Error Codec::update(
     std::vector<x::telem::DataType> data_types;
     for (const auto &ch: channels) {
         state_keys.push_back(ch.key);
-        data_types.push_back(ch.data_type);
+        const auto named = types.find(ch.key);
+        data_types.push_back(named == types.end() ? ch.data_type : named->second);
     }
     std::lock_guard lock(*this->mu);
     this->states[++this->seq_num] = State(state_keys, data_types);

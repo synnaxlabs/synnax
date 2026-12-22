@@ -10,6 +10,8 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -23,15 +25,15 @@ namespace synnax::framer {
 /// @brief it should correctly write a frame of telemetry to the DB.
 TEST(WriterTests, testWriteBasic) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto now = x::telem::Timestamp::now();
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config(synnax::channel::keys_from_channels(time, data), now)
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
 
-    auto frame = x::telem::Frame(2);
-    frame.emplace(
-        time.key,
+    auto frame = x::telem::Frame(1);
+    frame.emplace_time(
+        0,
         x::telem::Series(
             std::vector{
                 (now + x::telem::SECOND),
@@ -60,12 +62,12 @@ TEST(WriterTests, testWriteBasic) {
 /// a non-existent channel.
 TEST(WriterTests, testOpenWriterOnNonexistentChannel) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     const auto now = x::telem::Timestamp::now();
     ASSERT_OCCURRED_AS_P(
         client.telem.open_writer(
             synnax::framer::WriterConfig{
-                std::vector<synnax::channel::Key>{time.key, 1000},
+                std::vector<synnax::channel::Key>{data.key, 1000},
                 now,
                 std::vector{x::control::AUTHORITY_ABSOLUTE},
                 x::control::Subject{"test_writer"},
@@ -79,9 +81,9 @@ TEST(WriterTests, testOpenWriterOnNonexistentChannel) {
 /// an unknown channel.
 TEST(WriterTests, testWriteToUnspecifiedChannel) {
     auto client = new_test_client();
-    auto [time, _] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({time.key}, x::telem::Timestamp::now())
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     auto frame = x::telem::Frame(1);
     frame.emplace(1000, x::telem::Series(x::telem::Timestamp::now()));
@@ -93,14 +95,9 @@ TEST(WriterTests, testWriteToUnspecifiedChannel) {
 /// @brief it should end a wait once close ends the stream.
 TEST(WriterTests, testWaitEndsOnClose) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            std::vector{time.key, data.key},
-            x::telem::Timestamp::now(),
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"},
-        }
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
     ASSERT_NIL(writer.set_authority({}, {100}, false));
@@ -112,20 +109,15 @@ TEST(WriterTests, testWaitEndsOnClose) {
 /// the stream.
 TEST(WriterTests, testAcksWhileWaiting) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     const auto start = x::telem::Timestamp::now();
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            std::vector{time.key, data.key},
-            start,
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"},
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, start))
+    );
     auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
     for (int i = 0; i < 20; i++) {
-        auto frame = x::telem::Frame(2);
-        frame.emplace(time.key, x::telem::Series(start + x::telem::SECOND * i));
+        auto frame = x::telem::Frame(1);
+        frame.emplace_time(0, x::telem::Series(start + x::telem::SECOND * i));
         frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
         ASSERT_NIL(writer.write(frame));
         ASSERT_TRUE(ASSERT_NIL_P(writer.commit_result()).authorized);
@@ -139,20 +131,16 @@ TEST(WriterTests, testAcksWhileWaiting) {
 /// should return that error.
 TEST(WriterTests, testWaitEndsOnACoreError) {
     auto client = new_test_client();
-    auto [time, _] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     const auto now = x::telem::Timestamp::now();
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            std::vector{time.key},
-            now,
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"},
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
     auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
     auto frame = x::telem::Frame(1);
-    frame.emplace(
-        time.key,
+    frame.emplace(data.key, x::telem::Series(std::vector<float>{1, 2}));
+    frame.emplace_time(
+        0,
         x::telem::Series(
             std::vector<x::telem::Timestamp>{
                 now + x::telem::SECOND * 2,
@@ -170,52 +158,81 @@ TEST(WriterTests, testWaitEndsOnACoreError) {
 /// type, so the error arrives at the next commit.
 TEST(WriterTests, testWriteSeriesWithMismatchedDataType) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now())
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
-    auto frame = x::telem::Frame(2);
-    frame.emplace(time.key, x::telem::Series(x::telem::Timestamp::now()));
+    auto frame = x::telem::Frame(1);
+    frame.emplace_time(0, x::telem::Series(x::telem::Timestamp::now()));
     frame.emplace(data.key, x::telem::Series(std::vector<uint32_t>{1}));
     ASSERT_NIL(writer.write(frame));
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 
+/// @brief it should write a series in the data type that the writer names for a
+/// channel, and store it in that type.
+TEST(WriterTests, testWriteNamedDataType) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto cfg = absolute_writer_config({time.key, data.key}, start);
+    cfg.data_types = {{data.key, x::telem::UINT32_T}};
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    auto frame = x::telem::Frame(2);
+    frame.emplace(time.key, x::telem::Series(start));
+    frame.emplace(data.key, x::telem::Series(std::vector<uint32_t>{7}));
+    ASSERT_NIL(writer.write(frame));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key},
+            .bounds = x::telem::TimeRange(start, start + x::telem::SECOND),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND)));
+    ASSERT_EQ(iter.value.size(), 1);
+    const auto &got = iter.value.series->at(0);
+    ASSERT_EQ(got.data_type(), x::telem::UINT32_T);
+    ASSERT_EQ(got.values<uint32_t>(), std::vector<uint32_t>{7});
+    ASSERT_NIL(iter.close());
+}
+
+/// @brief it should refuse to open a writer that names another data type for an index
+/// channel.
+TEST(WriterTests, testOpenWriterRefusesAnotherTypeForAnIndex) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto cfg = absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now());
+    cfg.data_types = {{time.key, x::telem::INT64_T}};
+    ASSERT_OCCURRED_AS_P(client.telem.open_writer(cfg), x::errors::VALIDATION);
+}
+
 /// @brief it should return an error when attempting to open a writer on channels that
 /// are already being written to and err_on_unauthorized is true.
 TEST(WriterTests, testWriteErrOnUnauthorized) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("err_on_unauthorized_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("err_on_unauthorized_data"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
+    const auto data = create_stored_channel(client, x::telem::UINT8_T);
     auto w1 = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = std::vector{time.key, data.key},
+            .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
-            .authorities = std::
-                vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
+            .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"test_writer_1"},
-            .err_on_unauthorized = true
+            .err_on_unauthorized = true,
+            .time_groups = {{data.key}},
         }
     ));
     auto [w2, err] = client.telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = std::vector{time.key, data.key},
+            .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
-            .authorities = std::
-                vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
+            .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"test_writer_2"},
-            .err_on_unauthorized = true
+            .err_on_unauthorized = true,
+            .time_groups = {{data.key}},
         }
     );
     ASSERT_OCCURRED_AS(err, x::errors::UNAUTHORIZED);
@@ -237,24 +254,22 @@ TEST(WriterTests, testCommitResultFromProto) {
 /// @brief it should report a commit without control and keep the writer open.
 TEST(WriterTests, testCommitResultReportsControl) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("commit_result_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
+    const auto data = create_stored_channel(client);
     const auto start = x::telem::Timestamp::now();
     auto config = [&](const x::control::Authority authority, const std::string &key) {
         return synnax::framer::WriterConfig{
-            .channels = std::vector{time.key},
+            .channels = std::vector{data.key},
             .start = start,
             .authorities = std::vector{authority},
             .subject = x::control::Subject{key},
             .enable_auto_commit = false,
+            .time_groups = {{data.key}},
         };
     };
     auto frame_at = [&](const x::telem::TimeSpan offset) {
-        return x::telem::Frame(time.key, x::telem::Series(start + offset));
+        x::telem::Frame frame(data.key, x::telem::Series(1.0f));
+        frame.emplace_time(0, x::telem::Series(start + offset));
+        return frame;
     };
     auto low = ASSERT_NIL_P(client.telem.open_writer(config(1, "low")));
     ASSERT_NIL(low.write(frame_at(x::telem::SECOND)));
@@ -278,24 +293,19 @@ TEST(WriterTests, testCommitResultReportsControl) {
 /// err_on_unauthorized is true.
 TEST(WriterTests, testWriteErrOnUnauthorizedSharedIndex) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("shared_index_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data_1 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("shared_index_data_1"),
+    auto time = create_index_channel(client, "shared_index_time");
+    auto data_1 = create_indexed_channel(
+        client,
+        "shared_index_data_1",
         x::telem::UINT8_T,
-        time.key,
-        false
-    ));
-    auto data_2 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("shared_index_data_2"),
+        time.key
+    );
+    auto data_2 = create_indexed_channel(
+        client,
+        "shared_index_data_2",
         x::telem::UINT8_T,
-        time.key,
-        false
-    ));
+        time.key
+    );
     auto w1 = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = std::vector{time.key, data_1.key},
@@ -321,37 +331,18 @@ TEST(WriterTests, testWriteErrOnUnauthorizedSharedIndex) {
 /// @brief it should correctly change the authority of a writer.
 TEST(WriterTests, testSetAuthority) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data1 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_data1"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
-    auto data2 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_data2"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
+    const auto data1 = create_stored_channel(client, x::telem::UINT8_T);
+    const auto data2 = create_stored_channel(client, x::telem::UINT8_T);
 
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = std::vector{time.key, data1.key, data2.key},
+            .channels = std::vector{data1.key, data2.key},
             .start = x::telem::Timestamp::now(),
-            .authorities =
-                std::vector{
-                    x::control::AUTHORITY_ABSOLUTE,
-                    x::control::AUTHORITY_ABSOLUTE,
-                    x::control::AUTHORITY_ABSOLUTE
-                },
+            .authorities = std::
+                vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"test_writer"},
-            .err_on_unauthorized = true
+            .err_on_unauthorized = true,
+            .time_groups = {{data1.key, data2.key}},
         }
     ));
 
@@ -363,7 +354,7 @@ TEST(WriterTests, testSetAuthority) {
 
     // Test setting different authorities for multiple channels
     ASSERT_NIL(writer.set_authority(
-        std::vector{time.key, data2.key},
+        std::vector{data1.key, data2.key},
         std::vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE}
     ));
 
@@ -373,37 +364,18 @@ TEST(WriterTests, testSetAuthority) {
 /// @brief it should correctly set authority without waiting for acknowledgment.
 TEST(WriterTests, testSetAuthorityFireAndForget) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_ff_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data1 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_ff_data1"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
-    auto data2 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("set_authority_ff_data2"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
+    const auto data1 = create_stored_channel(client, x::telem::UINT8_T);
+    const auto data2 = create_stored_channel(client, x::telem::UINT8_T);
 
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = std::vector{time.key, data1.key, data2.key},
+            .channels = std::vector{data1.key, data2.key},
             .start = x::telem::Timestamp::now(),
-            .authorities =
-                std::vector{
-                    x::control::AUTHORITY_ABSOLUTE,
-                    x::control::AUTHORITY_ABSOLUTE,
-                    x::control::AUTHORITY_ABSOLUTE
-                },
+            .authorities = std::
+                vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"test_writer_ff"},
-            .err_on_unauthorized = true
+            .err_on_unauthorized = true,
+            .time_groups = {{data1.key, data2.key}},
         }
     ));
 
@@ -414,8 +386,8 @@ TEST(WriterTests, testSetAuthorityFireAndForget) {
     ));
 
     auto now = x::telem::Timestamp::now();
-    auto frame = x::telem::Frame(3);
-    frame.emplace(time.key, x::telem::Series(now + x::telem::SECOND));
+    auto frame = x::telem::Frame(2);
+    frame.emplace_time(0, x::telem::Series(now + x::telem::SECOND));
     frame.emplace(data1.key, x::telem::Series(std::vector<uint8_t>{1}));
     frame.emplace(data2.key, x::telem::Series(std::vector<uint8_t>{2}));
     ASSERT_NIL(writer.write(frame));
@@ -427,33 +399,22 @@ TEST(WriterTests, testSetAuthorityFireAndForget) {
 /// authority via fire-and-forget.
 TEST(WriterTests, testSetAuthorityFireAndForgetTakesEffect) {
     auto client = new_test_client();
-    auto time = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("ff_effect_time"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("ff_effect_data"),
-        x::telem::UINT8_T,
-        time.key,
-        false
-    ));
+    const auto data = create_stored_channel(client, x::telem::UINT8_T);
 
     auto w1 = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = std::vector{time.key, data.key},
+            .channels = std::vector{data.key},
             .start = x::telem::Timestamp::now(),
-            .authorities = std::
-                vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
+            .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"writer_1"},
-            .err_on_unauthorized = true
+            .err_on_unauthorized = true,
+            .time_groups = {{data.key}},
         }
     ));
 
     ASSERT_NIL(w1.set_authority(
-        std::vector{time.key, data.key},
-        std::vector<x::control::Authority>{0, 0},
+        std::vector{data.key},
+        std::vector<x::control::Authority>{0},
         false
     ));
 
@@ -462,21 +423,18 @@ TEST(WriterTests, testSetAuthorityFireAndForgetTakesEffect) {
     const auto take_control = [&]() -> x::errors::Error {
         auto [w2, open_err] = client.telem.open_writer(
             synnax::framer::WriterConfig{
-                .channels = std::vector{time.key, data.key},
+                .channels = std::vector{data.key},
                 .start = x::telem::Timestamp::now(),
-                .authorities =
-                    std::vector{
-                        x::control::AUTHORITY_ABSOLUTE,
-                        x::control::AUTHORITY_ABSOLUTE
-                    },
+                .authorities = std::vector{x::control::AUTHORITY_ABSOLUTE},
                 .subject = x::control::Subject{"writer_2"},
-                .err_on_unauthorized = true
+                .err_on_unauthorized = true,
+                .time_groups = {{data.key}},
             }
         );
         if (open_err) return open_err;
         const auto now = x::telem::Timestamp::now();
-        auto frame = x::telem::Frame(2);
-        frame.emplace(time.key, x::telem::Series(now + x::telem::SECOND));
+        auto frame = x::telem::Frame(1);
+        frame.emplace_time(0, x::telem::Series(now + x::telem::SECOND));
         frame.emplace(data.key, x::telem::Series(std::vector<uint8_t>{42}));
         auto err = w2.write(frame);
         if (!err) err = w2.commit().second;
@@ -496,14 +454,14 @@ TEST(WriterTests, testSetAuthorityFireAndForgetTakesEffect) {
 /// when the writer has a nominal shutdown.
 TEST(WriterTests, testCloseIdempotency) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto now = x::telem::Timestamp::now();
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config(synnax::channel::keys_from_channels(time, data), now)
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
 
-    auto frame = x::telem::Frame(2);
-    frame.emplace(time.key, x::telem::Series(now));
+    auto frame = x::telem::Frame(1);
+    frame.emplace_time(0, x::telem::Series(now));
     frame.emplace(data.key, x::telem::Series(std::vector<float>{2}));
 
     ASSERT_NIL(writer.write(frame));
@@ -521,14 +479,14 @@ TEST(WriterTests, testCloseIdempotency) {
 /// sizes are mismatched.
 TEST(WriterTests, testSetAuthorityMismatchedSizes) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now())
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     ASSERT_OCCURRED_AS(
         writer.set_authority(
-            std::vector{time.key, data.key},
-            std::vector<x::control::Authority>{200, 200, 200}
+            std::vector{data.key},
+            std::vector<x::control::Authority>{200, 200}
         ),
         x::errors::VALIDATION
     );
@@ -539,9 +497,9 @@ TEST(WriterTests, testSetAuthorityMismatchedSizes) {
 /// are provided with no keys.
 TEST(WriterTests, testSetAuthorityMultipleAuthoritiesNoKeys) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now())
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     ASSERT_OCCURRED_AS(
         writer.set_authority({}, std::vector<x::control::Authority>{200, 100}),
@@ -554,12 +512,12 @@ TEST(WriterTests, testSetAuthorityMultipleAuthoritiesNoKeys) {
 /// on any subsequent method calls.
 TEST(WriterTests, testErrorCommunication) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({time.key, data.key}, x::telem::Timestamp::now())
+        timed_writer_config({data.key}, x::telem::Timestamp::now())
     ));
-    auto frame = x::telem::Frame(2);
-    frame.emplace(time.key, x::telem::Series(x::telem::Timestamp::now()));
+    auto frame = x::telem::Frame(1);
+    frame.emplace_time(0, x::telem::Series(x::telem::Timestamp::now()));
     frame.emplace(data.key, x::telem::Series(std::vector<uint32_t>{1}));
     ASSERT_NIL(writer.write(frame));
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
@@ -575,17 +533,106 @@ TEST(WriterTests, testErrorCommunication) {
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 
+/// @brief it should return SAMPLES_DROPPED on close when nothing stamps the index of
+/// the written samples.
+TEST(WriterTests, testCloseReturnsSamplesDropped) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
+    ));
+    auto frame = x::telem::Frame(1);
+    frame.emplace(data.key, x::telem::Series(std::vector<float>(40, 1.0F)));
+    ASSERT_NIL(writer.write(frame));
+    ASSERT_NIL_P(writer.commit());
+    const auto err = writer.close();
+    ASSERT_TRUE(err.matches(x::errors::SAMPLES_DROPPED));
+    ASSERT_TRUE(err.matches(x::errors::VALIDATION));
+    ASSERT_NE(
+        err.data().find("channel \"" + data.name + "\": count 40: dropped samples"),
+        std::string::npos
+    );
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key},
+            .bounds = x::telem::TimeRange(
+                x::telem::Timestamp::zero(),
+                x::telem::Timestamp::max()
+            ),
+        }
+    ));
+    ASSERT_FALSE(ASSERT_NIL_P(iter.seek_ge(x::telem::Timestamp::zero())));
+    ASSERT_NIL(iter.close());
+}
+
+/// @brief it should store each sample of each channel that a writer sends before
+/// another writer sends its stamp at that stamp.
+TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto text = create_indexed_channel(client, "text", x::telem::STRING_T, time.key);
+    const auto start = x::telem::Timestamp::now();
+    std::vector<float> values;
+    std::vector<std::string> texts;
+    std::vector<x::telem::Timestamp> stamps;
+    for (int i = 0; i < 10; i++) {
+        values.push_back(static_cast<float>(i));
+        texts.push_back("s" + std::to_string(i));
+        stamps.push_back(start + x::telem::SECOND * i);
+    }
+    auto data_writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({data.key, text.key}, start))
+    );
+    auto data_frame = x::telem::Frame(2);
+    data_frame.emplace(data.key, x::telem::Series(values));
+    data_frame.emplace(text.key, x::telem::Series(texts));
+    ASSERT_NIL(data_writer.write(data_frame));
+    auto time_writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key}, start))
+    );
+    auto time_frame = x::telem::Frame(1);
+    time_frame.emplace(time.key, x::telem::Series(stamps));
+    ASSERT_NIL(time_writer.write(time_frame));
+    ASSERT_NIL_P(time_writer.commit());
+    ASSERT_NIL(time_writer.close());
+    ASSERT_NIL_P(data_writer.commit());
+    ASSERT_NIL(data_writer.close());
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key, text.key},
+            .bounds = x::telem::TimeRange(start, start + x::telem::SECOND * 10),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    for (std::size_t v = 0; v < values.size(); v++) {
+        ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND)));
+        std::vector<float> got;
+        std::vector<std::string> got_text;
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            const auto &s = iter.value.series->at(i);
+            const auto key = iter.value.channels->at(i);
+            if (key == data.key) {
+                const auto vals = s.values<float>();
+                got.insert(got.end(), vals.begin(), vals.end());
+            } else if (key == text.key) {
+                const auto vals = s.strings();
+                got_text.insert(got_text.end(), vals.begin(), vals.end());
+            }
+        }
+        ASSERT_EQ(got, std::vector<float>{values[v]});
+        ASSERT_EQ(got_text, std::vector<std::string>{texts[v]});
+    }
+    ASSERT_NIL(iter.close());
+}
+
 /// @brief it should fail the commit of an open writer with CANCELLED once its canceler
 /// cancels.
 TEST(WriterTests, CancelsOpenWriter) {
     auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     const auto canceler = std::make_shared<freighter::Canceler>();
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config(
-            channel::keys_from_channels(time, data),
-            x::telem::Timestamp::now()
-        ),
+        timed_writer_config({data.key}, x::telem::Timestamp::now()),
         canceler
     ));
     canceler->cancel();
@@ -702,12 +749,7 @@ TEST(WriterTests, TimeGroupsInSeparateFrames) {
 TEST(WriterTests, TimeGroupsThatShareAnIndex) {
     auto client = new_test_client();
     auto [time, data_a] = create_indexed_pair(client);
-    auto data_b = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("data"),
-        x::telem::FLOAT32_T,
-        time.key,
-        false
-    ));
+    auto data_b = create_indexed_channel(client, "data", x::telem::FLOAT32_T, time.key);
     const auto start = x::telem::Timestamp::now();
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
@@ -899,28 +941,23 @@ std::vector<float> read_floats(
     return out;
 }
 
-/// @returns a data channel on time, and its source, which holds three samples a second
-/// apart from start.
+/// @returns a data channel, and its source, which holds three samples a second apart
+/// from start.
 std::pair<channel::Channel, channel::Channel>
 create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
-    auto [time, source] = create_indexed_pair(client);
-    auto data = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("data"),
-        x::telem::FLOAT32_T,
-        time.key,
-        false
-    ));
+    const auto source = create_stored_channel(client);
+    const auto data = create_stored_channel(client);
     auto writer = ASSERT_NIL_P(
-        client.telem.open_writer(absolute_writer_config({time.key, source.key}, start))
+        client.telem.open_writer(timed_writer_config({source.key}, start))
     );
-    x::telem::Frame fr(2);
-    fr.emplace(
-        time.key,
+    x::telem::Frame fr(1);
+    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace_time(
+        0,
         x::telem::Series(
             std::vector{start, start + x::telem::SECOND, start + x::telem::SECOND * 2}
         )
     );
-    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
     EXPECT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
     EXPECT_NIL(writer.close());

@@ -66,6 +66,8 @@ export interface Spec<
 > {
   key: Variant;
   name: string;
+  /** Other words that a search finds the symbol by, such as the names it had before. */
+  searchTerms?: string;
   /** The name that a new node takes. Defaults to name. Empty for a part that draws no
    * label, which its own text or its kind tells better. */
   defaultName?: string;

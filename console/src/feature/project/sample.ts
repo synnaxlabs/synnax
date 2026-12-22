@@ -153,7 +153,7 @@ const createSchematic = (ch: Channels): schematic.New => ({
       position: { x: 310, y: 244 },
       name: "Tank pressure",
       config: {
-        variant: "value",
+        variant: "readout",
         channel: ch[TANK_PT],
         units: "psi",
         precision: 1,

@@ -236,12 +236,18 @@ func killed(
 	key uint32,
 	segment uint64,
 ) bool {
-	all, dropped := kills[killTarget{key: key, all: true}]
-	if dropped && all.Generation >= generation {
+	if dropped(kills, generation, key) {
 		return true
 	}
 	seg, cut := kills[killTarget{key: key, segment: segment}]
 	return cut && seg.Generation >= generation
+}
+
+// dropped reports whether kills drops key, and so each record of key, in a part that
+// the switch of generation wrote.
+func dropped(kills map[killTarget]state.Kill, generation uint64, key uint32) bool {
+	all, ok := kills[killTarget{key: key, all: true}]
+	return ok && all.Generation >= generation
 }
 
 // live reports whether record i of a part that the switch of generation wrote, the

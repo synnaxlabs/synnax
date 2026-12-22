@@ -18,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/command_log.h"
 #include "driver/common/common.h"
+#include "driver/common/data_types.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -101,15 +103,11 @@ private:
     std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the commands of the current write.
     Commands commands;
-    /// @brief the keys of the state channels.
-    std::set<synnax::channel::Key> state_channels;
-    /// @brief the keys of the state channels that the Core stores, which share one
-    /// time group.
-    std::set<synnax::channel::Key> stored_states;
-    /// @brief the index of each stored state channel. The writer opens on them in no
-    /// group: the Core stores the time of the group under each, and refuses a writer
-    /// with no start that does not hold them.
-    std::set<synnax::channel::Key> state_indexes;
+    /// @brief the state channels, by key.
+    std::map<synnax::channel::Key, synnax::channel::Channel> states;
+    /// @brief whether the Core stores a state channel, so each state frame holds the
+    /// time of the group of stored states.
+    bool timed = false;
     /// @brief whether data saving is disabled for the task.
     bool data_saving_disabled;
     /// @brief the warning reported during the current write.
@@ -265,11 +263,9 @@ public:
             this->outputs.push_back(out);
             if (!out.state) continue;
             this->chan_state[out.state->key] = out.state->data_type.cast(0);
-            this->state_channels.insert(out.state->key);
-            if (out.state->is_virtual) continue;
-            this->stored_states.insert(out.state->key);
-            if (out.state->index != 0) this->state_indexes.insert(out.state->index);
+            this->states.emplace(out.state->key, *out.state);
         }
+        this->timed = !this->writer_config().time_groups.empty();
     }
 
     /// @brief an optional function called to start the sink.
@@ -326,20 +322,15 @@ public:
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys(
-            this->state_channels.begin(),
-            this->state_channels.end()
+        std::vector<synnax::channel::Channel> chs;
+        chs.reserve(this->states.size());
+        for (const auto &ch: this->states | std::views::values)
+            chs.push_back(ch);
+        auto cfg = one_group_writer_config(
+            chs,
+            data_saving_writer_mode(this->data_saving_disabled)
         );
-        keys.insert(keys.end(), this->state_indexes.begin(), this->state_indexes.end());
-        synnax::framer::WriterConfig cfg{
-            .channels = std::move(keys),
-            .mode = data_saving_writer_mode(this->data_saving_disabled),
-        };
-        if (!this->stored_states.empty())
-            cfg.time_groups.emplace_back(
-                this->stored_states.begin(),
-                this->stored_states.end()
-            );
+        name_data_types(cfg, chs);
         return cfg;
     }
 
@@ -370,7 +361,7 @@ public:
         fr.reserve(this->chan_state.size());
         for (const auto &[key, value]: this->chan_state)
             fr.emplace(key, x::telem::Series(value));
-        if (!this->stored_states.empty())
+        if (this->timed)
             fr.emplace_time(0, x::telem::Series(x::telem::Timestamp::now()));
         return x::errors::NIL;
     }
@@ -532,26 +523,24 @@ class WriteTask final : public driver::task::Task {
 
         /// @brief implements pipeline::Sink.
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening) {
-                    this->p.state.error(err, "Failed to start task");
-                    this->p.answer_pending_starts();
-                } else if (
-                    err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->p.cmd_write_pipe.running()
-                )
-                    this->p.state.error(
-                        {err,
-                         error_sentence(err) +
-                             " The task stopped after too many failed tries. Check the "
-                             "hardware, then start the task again."},
-                        "Failed to write commands"
-                    );
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening) {
+                this->p.state.error(err, "Failed to start task");
+                this->p.answer_pending_starts();
+            } else if (
+                err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                this->p.cmd_write_pipe.running()
+            )
+                this->p.state.error(
+                    {err,
+                     error_sentence(err) +
+                         " The task stopped after too many failed tries. Check the "
+                         "hardware, then start the task again."},
+                    "Failed to write commands"
+                );
+            else
+                this->p.state.error(err, "Failed to write commands");
+            this->p.request_stop();
         }
 
         // The start status waits for the streamer, so a client that waits for it can
@@ -671,15 +660,13 @@ class WriteTask final : public driver::task::Task {
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening || !this->writer_open)
-                    this->p.state.error(err, "Failed to start task");
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                if (this->p.opening) this->p.answer_pending_starts();
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening || !this->writer_open)
+                this->p.state.error(err, "Failed to start task");
+            else
+                this->p.state.error(err, "Failed to write commands");
+            if (this->p.opening) this->p.answer_pending_starts();
+            this->p.request_stop();
         }
 
         x::errors::Error read(

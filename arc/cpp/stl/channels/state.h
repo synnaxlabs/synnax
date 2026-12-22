@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -50,12 +51,15 @@ struct Group {
 };
 
 /// @brief returns the groups of the outputs among digests. Outputs on one index form
-/// one group, virtual outputs too. A stored output with no index forms a group of its
-/// own with clock zero. An index, and a virtual output with no index, are in no group.
-/// The groups are in the order of their lowest key.
+/// one group, virtual outputs too. The stored outputs with no index in one group of
+/// compiled, the groups that the compiler merged, form one group with clock zero. Any
+/// other stored output with no index forms a group of its own with clock zero. An
+/// index, and a virtual output with no index, are in no group. The groups are in the
+/// order of their lowest key.
 std::vector<Group> create_groups(
     const std::vector<Digest> &digests,
-    const std::set<types::ChannelKey> &outputs
+    const std::set<types::ChannelKey> &outputs,
+    const std::vector<std::vector<types::ChannelKey>> &compiled
 );
 
 /// @brief returns the channels of each group with clock zero, in the order of groups.
@@ -78,23 +82,35 @@ struct Read {
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
-    /// @brief the time of each series of data that came from the bus with clock zero
-    /// and a time group, in the order of data: the time that its writer gave the
-    /// group in the same frame. Nullopt for every other series.
-    std::vector<std::optional<x::telem::Series>> group_times;
+    /// @brief the time that the frame of each series of data held beside its channels,
+    /// in the order of data: the time that the writer gave the time group of a series
+    /// with clock zero, or a time of the clock of the series that holds its alignments.
+    /// Nullopt for every other series.
+    std::vector<std::optional<x::telem::Series>> frame_times;
     /// @brief the writer of each series of data that has a group time, in the order
     /// of data. Zero for every other series.
     std::vector<std::uint64_t> writers;
+};
+
+/// @brief a channel whose samples lose their fraction when the program reads them,
+/// because its data type changed after the compile.
+struct Truncation {
+    /// @brief the name and key of the channel, as errors give them.
+    std::string channel;
+    /// @brief the data type of the samples that arrived.
+    x::telem::DataType from;
+    /// @brief the integer type that the program reads them as.
+    x::telem::DataType to;
 };
 
 class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the writer of data gave its time group in the same
-        /// frame, or null when data has a clock or no group.
+        /// @brief the time that the frame of data held for it beside its channels, or
+        /// null for none. See Read::frame_times.
         Series time;
-        /// @brief the writer of data when time is not null, else zero.
+        /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
     };
 
@@ -104,6 +120,9 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
+        /// @brief is true once ingest recorded a truncation of the channel. A reset
+        /// clears it.
+        bool truncated = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -138,6 +157,13 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
+    /// @brief holds each channel and clock that a digest or a group names. Storage or
+    /// a calculator picks every other clock, and a channel can leave such a clock for
+    /// good.
+    std::unordered_set<types::ChannelKey> named;
+    /// @brief holds each clock out of named that times the newest series of a channel.
+    /// clear_reads fills it again on each call.
+    std::unordered_set<types::ChannelKey> in_use;
     /// @brief holds this cycle's samples, except the writes that unstamped holds.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to the outputs of a group, and every write to the clock
@@ -156,6 +182,8 @@ class State {
     std::vector<size_t> writers;
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
+    /// @brief the truncations since the last take_truncations.
+    std::vector<Truncation> truncations;
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -166,7 +194,8 @@ class State {
     [[nodiscard]] bool times_kept(types::ChannelKey key, const Series &time) const;
 
     /// @brief drops each buffered series but the newest of its channel and those that
-    /// time the newest series of another channel.
+    /// time the newest series of another channel. It drops a clock that the program
+    /// does not name once it times no such series.
     void clear_reads();
 
     /// @brief the number of a group that no key is in.
@@ -286,8 +315,13 @@ public:
 
     /// @brief buffers each series of frame for reading, and moves it out of frame. A
     /// series with clock zero and a time group keeps the time that the writer of frame
-    /// gave the group in frame.
+    /// gave the group in frame. It records a truncation for the first float series of
+    /// each channel that the program reads as an integer.
     void ingest(const x::telem::Frame &frame);
+
+    /// @brief returns and clears the truncations that ingest recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<Truncation> take_truncations();
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
 

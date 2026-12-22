@@ -347,9 +347,9 @@ class LayoutClient:
         :param match: Substring to search for in the notification message.
         :returns: True if a matching error was found, False otherwise.
         """
-        for notification in self.notifications.check():
+        for i, notification in enumerate(self.notifications.check()):
             if match.lower() in notification.message.lower():
-                self.notifications.close(notification_index=0)
+                self.notifications.close(notification_index=i)
                 return True
         return False
 

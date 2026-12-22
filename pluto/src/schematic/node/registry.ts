@@ -24,7 +24,11 @@ import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
-import { readoutState } from "@/schematic/node/symbol/readoutState";
+import {
+  readoutShown,
+  readoutState,
+  showReadout,
+} from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -334,6 +338,20 @@ export type SpecOf = (
   key: schematic.symbol.Key,
 ) => Pick<schematic.symbol.Spec, "states"> | undefined;
 
+const readoutStateOf = (
+  { spec, states }: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+): schematic.symbol.State | undefined => {
+  switch (spec.type) {
+    case "builtin":
+      return readoutState(BUILTINS.get(spec.name), true, states);
+    case "custom":
+      return readoutState(specOf(spec.key), false, states);
+    case "missing":
+      return undefined;
+  }
+};
+
 /**
  * @returns whether the symbol that the config draws can show a readout. A custom symbol
  * cannot while its spec is not known.
@@ -341,17 +359,33 @@ export type SpecOf = (
 export const takesReadout = (
   config: Config,
   specOf: SpecOf,
-): config is schematic.SymbolNodeConfig => {
-  if (config.variant !== SYMBOL_VARIANT) return false;
-  const { spec } = config;
-  switch (spec.type) {
-    case "builtin":
-      return readoutState(BUILTINS.get(spec.name), true) != null;
-    case "custom":
-      return readoutState(specOf(spec.key), false) != null;
-    case "missing":
-      return false;
-  }
+): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT && readoutStateOf(config, specOf) != null;
+
+/**
+ * @returns whether the readout of the config shows: as the config stores, else by the
+ * default of its symbol. False for a config that takes no readout.
+ */
+export const showsReadout = (
+  config: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+): boolean => {
+  const state = readoutStateOf(config, specOf);
+  return state != null && readoutShown(state, config.readout);
+};
+
+/**
+ * @returns the config with its readout shown or hidden. A choice that is the default of
+ * the symbol stores none. A config that takes no readout returns unchanged.
+ */
+export const withReadoutShown = (
+  config: schematic.SymbolNodeConfig,
+  specOf: SpecOf,
+  shown: boolean,
+): schematic.SymbolNodeConfig => {
+  const state = readoutStateOf(config, specOf);
+  if (state == null) return config;
+  return { ...config, readout: showReadout(state, config.readout, shown) };
 };
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its

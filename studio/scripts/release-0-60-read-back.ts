@@ -75,7 +75,7 @@ type Config = NonNullable<schematic.New["nodes"]>[number]["config"];
 const label = (text: string) => ({ label: text, level: "h4" as const });
 
 const value = (text: string, ch: channel.Key): Config => ({
-  variant: "value",
+  variant: "readout",
   label: label(text),
   channel: ch,
   units: "psi",

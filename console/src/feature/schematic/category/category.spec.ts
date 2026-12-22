@@ -17,6 +17,9 @@ import { Category } from "@/feature/schematic/category";
 const RED: color.Ref = { type: "fixed", value: [255, 0, 0, 255] };
 const BLUE: color.Ref = { type: "fixed", value: [0, 0, 255, 255] };
 
+const readoutOf = (config: Schematic.ElementConfig) =>
+  "readout" in config ? config.readout : undefined;
+
 const createValve = (): Schematic.ElementConfig => ({
   ...Schematic.Node.createConfig({
     variant: "symbol",
@@ -41,8 +44,8 @@ const createPipe = (): Schematic.ElementConfig =>
     label: { text: "N2", level: "small", positions: [] },
   });
 
-const createValue = (precision: number): Schematic.ElementConfig => ({
-  ...Schematic.Node.createConfig({ variant: "value" }),
+const createReadout = (precision: number): Schematic.ElementConfig => ({
+  ...Schematic.Node.createConfig({ variant: "readout" }),
   channel: 7,
   precision,
 });
@@ -197,7 +200,7 @@ describe("Category", () => {
         scale: 1.5,
       });
       expect(
-        Category.paste(createValve(), createValue(2), ["style"]),
+        Category.paste(createValve(), createReadout(2), ["style"]),
       ).not.toHaveProperty("scale");
     });
 
@@ -402,17 +405,38 @@ describe("Category", () => {
       });
     });
 
-    it("should paste the readout of a valve onto a pump", () => {
-      const source = {
-        ...createValve(),
-        readout: { hidden: true, orientation: "left" as const },
-      };
-      const pump = Schematic.Node.createConfig({
-        variant: "symbol",
-        spec: { type: "builtin", name: "pump" },
+    describe("readout", () => {
+      const builtin = (name: string, readout: schematic.ReadoutConfig = {}) => ({
+        ...Schematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+        }),
+        readout,
       });
-      expect(Category.paste(source, pump, ["telemetry"])).toMatchObject({
-        readout: { hidden: true, orientation: "left" },
+      it("should paste a hidden readout onto a symbol that hides it by default", () => {
+        const source = builtin("valve", { hidden: true, orientation: "left" });
+        const pasted = Category.paste(source, builtin("pump"), ["telemetry"]);
+        expect(readoutOf(pasted)).toEqual({ orientation: "left" });
+      });
+
+      it("should show the readout of a light when the source shows its own", () => {
+        const pasted = Category.paste(builtin("valve"), builtin("light"), [
+          "telemetry",
+        ]);
+        expect(readoutOf(pasted)).toEqual({ hidden: false });
+      });
+
+      it("should clear a choice that is the default of the target", () => {
+        const source = builtin("light", { hidden: false });
+        const pasted = Category.paste(source, builtin("valve"), ["telemetry"]);
+        expect(readoutOf(pasted)).toEqual({});
+      });
+
+      it("should hide the readout of a valve when the source hides its own", () => {
+        const pasted = Category.paste(builtin("switch"), builtin("valve"), [
+          "telemetry",
+        ]);
+        expect(readoutOf(pasted)).toEqual({ hidden: true });
       });
     });
 
@@ -456,9 +480,14 @@ describe("Category", () => {
         ["with no state", LAMP],
         ["that is not loaded", "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a03"],
       ])("should not paste onto one %s", (_, key) => {
-        expect(
-          Category.paste(source, custom(key), ["telemetry"], false, lookup),
-        ).toMatchObject({ readout: { hidden: false } });
+        const pasted = Category.paste(
+          source,
+          custom(key),
+          ["telemetry"],
+          false,
+          lookup,
+        );
+        expect(readoutOf(pasted)).toEqual({});
       });
     });
 
@@ -543,8 +572,8 @@ describe("Category", () => {
     });
 
     it("should paste the number format and keep the channel", () => {
-      const target = { ...createValue(2), channel: 9 };
-      expect(Category.paste(createValue(5), target, ["telemetry"])).toMatchObject({
+      const target = { ...createReadout(2), channel: 9 };
+      expect(Category.paste(createReadout(5), target, ["telemetry"])).toMatchObject({
         precision: 5,
         channel: 9,
       });

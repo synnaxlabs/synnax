@@ -167,6 +167,28 @@ func (r Resolver) Hash(
 	return nil
 }
 
+// HashChannels writes to h the data type of the channel of each binding of reads, read
+// through snap, so a change to the data type of a bound channel changes the hash. A
+// binding of a channel that a client has yet to create writes nothing.
+func (r Resolver) HashChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	h *content.Hash,
+	reads []Read,
+) error {
+	var keys []channel.Key
+	for _, rd := range reads {
+		for _, rm := range rd.Messages {
+			for _, b := range rm.Bindings {
+				if b.Channel != 0 {
+					keys = append(keys, b.Channel)
+				}
+			}
+		}
+	}
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
+}
+
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the channels that each read writes.
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
@@ -596,6 +618,21 @@ func selectionOf(f icd.BinaryField) selection {
 		multiplexor: *b.Multiplexor,
 		values:      slices.Sorted(slices.Values(b.MultiplexValues)),
 	}
+}
+
+// selectionIn returns the selection of the field key of p. It is zero for a payload
+// that is not binary, which has no multiplexors.
+func selectionIn(p icd.Payload, key icd.FieldKey) selection {
+	b, ok := p.Variant.(icd.BinaryPayload)
+	if !ok {
+		return selection{}
+	}
+	for _, f := range b.Fields {
+		if f.Base().Key == key {
+			return selectionOf(f)
+		}
+	}
+	return selection{}
 }
 
 func (s selection) equal(o selection) bool {

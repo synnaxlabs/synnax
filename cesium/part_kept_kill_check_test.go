@@ -117,7 +117,8 @@ func (r *partFailRun) unreadSwitch(ctx context.Context, during func()) {
 	r.nudge(ctx)
 	Expect(r.newest()).To(Equal(before))
 	close(gate.release)
-	Eventually(r.newest).Should(Equal(before + 2))
+	r.taken.await(before + 2)
+	Expect(r.newest()).To(Equal(before + 2))
 	Eventually(r.events).Should(ContainElement(
 		ContainSubstring(cesium.ErrPartReadFailed.Error()),
 	))
@@ -127,7 +128,7 @@ func (r *partFailRun) unreadSwitch(ctx context.Context, during func()) {
 // part that cannot be read. The DB must refuse it.
 func (r *partFailRun) refuse(ctx context.Context, first, last int) {
 	GinkgoHelper()
-	Expect(r.db.DeleteTimeRange(ctx, partFailKeys, telem.TimeRange{
+	Expect(r.db.DeleteTimeRange(ctx, partFailKeys, nil, telem.TimeRange{
 		Start: telem.TimeStamp(first) * telem.SecondTS,
 		End:   telem.TimeStamp(last) * telem.SecondTS,
 	})).To(SatisfyAll(
