@@ -213,11 +213,13 @@
   list of items. The items on a side stack or sit side by side, and line up at its
   start, center, or end. An item can sit off its place by a nudge.
 - A node stores only what a person moved. An item with no place takes its start side: a
-  name above, a control chip below, and a readout away from the actuator. A side with no
-  layout stacks above and below the body, sits side by side beside it, and centers.
+  name above, or inside an instrument bubble, a control chip below, and a readout away
+  from the actuator. A side with no layout stacks above and below the body, sits side by
+  side beside it, and centers.
 - Places turn and mirror with a body that turns. Text stays level, unless its label is
-  vertical. A name that nobody moved stays above. A body that stays still, such as a
-  tank, a box, or a gauge, keeps its places on the sides of the screen.
+  vertical. A name or a control chip that nobody moved keeps its side of the screen. A
+  body that stays still, such as a tank, a box, or a gauge, keeps its places on the
+  sides of the screen.
 - Items grow away from the body, so a long name or a live number never covers it.
 - The stale and unknown badges sit on the top right corner of the body. They take no
   room, so a badge that comes or goes moves nothing, and a click on one goes to the
@@ -323,9 +325,9 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol to a bubble moves a default name inside it and keeps a written name
-  above. A label inside a node that cannot hold it, such as a tank's changed to a valve,
-  draws above the node.
+  Change symbol to a bubble moves a default name that nobody placed inside it and keeps
+  a written name above. A label inside a node that cannot hold it, such as a tank's
+  changed to a valve, draws above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
