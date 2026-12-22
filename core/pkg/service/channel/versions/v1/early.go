@@ -66,9 +66,8 @@ func (e EarlyUses) RewriteAll(ctx context.Context, srcs []Source) ([]Result, err
 }
 
 // Rewrite puts the channel name of each such alias in quotes, so the alias reads the
-// same channel. The References of the result are each early use of a name that Kept
-// does
-// not hold, in order, and each that is not an alias is kept (Reference.Kept).
+// same channel. The References of the result are, in order, each early use of a name
+// that Kept does not hold. Each one that is not an alias is kept (Reference.Kept).
 func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text}
 	w := Rewriter{Renames: e.Names, Ambient: e.Ambient}
@@ -78,8 +77,8 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	}
 	res.Parsed = true
 	base.analyze()
-	// A sequence that a variable declares has a template and a copy of each symbol,
-	// which share the declaration in the text.
+	// A sequence that a variable declares has a template and a copy of each symbol.
+	// Both share the declaration in the text.
 	declared := make(set.Set[antlr.ParserRuleContext])
 	for _, sym := range base.scope.UsedAsChannel() {
 		declared.Add(sym.AST)
