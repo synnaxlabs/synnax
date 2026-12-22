@@ -712,6 +712,48 @@ describe("control/aether/Controller", SUITE, () => {
       expect(statusesOf(handle)).toEqual([]);
     });
 
+    it("should not take control when a channel is released after the writer ended", async () => {
+      const ends: ((err: Error) => void)[] = [];
+      let opened = 0;
+      const { controller, ch } = await acquire(async (client, config) => {
+        opened++;
+        const w = await client.openWriter(config);
+        return Object.assign(Object.create(w) as framer.Writer, {
+          onEnd: (handler: (err: Error) => void) => {
+            ends.push(handler);
+            return () => {};
+          },
+          close: async () => await w.close(),
+        });
+      });
+      ends[0](new framer.WriterClosedError());
+      await controller.releaseAuthority([ch.key]);
+      expect(opened).toEqual(1);
+      expect(controller.state.status).toEqual("failed");
+    });
+
+    it("should release a channel whose writer still opens", async () => {
+      const ch = await createIndexed();
+      const authorities: (number | undefined)[] = [];
+      const { controller } = await setup([ch.key], async (client, config) => {
+        const w = await client.openWriter(config);
+        return Object.assign(Object.create(w) as framer.Writer, {
+          setAuthority: async (value: Map<channel.Key, number>) => {
+            authorities.push(value.get(ch.key));
+            await w.setAuthority(value);
+          },
+          close: async () => await w.close(),
+        });
+      });
+      controller.create<control.SetChannelValue>(
+        control.setChannelValue({ channel: ch.key }),
+      );
+      const taken = controller.setAuthority([ch.key], 250);
+      await controller.releaseAuthority([ch.key]);
+      await taken;
+      expect(authorities).toEqual([250, controller.state.authority]);
+    });
+
     it("should keep control when an old writer ends late", async () => {
       const ends: ((err: Error) => void)[] = [];
       const { controller, handle, ch } = await acquire(async (client, config) => {
