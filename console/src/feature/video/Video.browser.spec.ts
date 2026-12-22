@@ -85,13 +85,14 @@ describe("Video tab content", () => {
     expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
   });
 
-  it("should say whether the picture is live beside the pause button", async () => {
+  it("should say beside the pause button that the picture is paused", async () => {
     const { key: channel } = await createCameraChannel();
     await renderVideo(Content, { video: { channel }, live: true });
     const controls = within(await screen.findByRole("toolbar"));
-    expect(await controls.findByText("Live")).toBeTruthy();
-    fireEvent.click(controls.getByRole("button", PAUSE));
+    fireEvent.click(await controls.findByRole("button", PAUSE));
     expect(await controls.findByText("Paused")).toBeTruthy();
+    fireEvent.click(controls.getByRole("button", PAUSE));
+    await waitFor(() => expect(controls.queryByText("Paused")).toBeNull());
   });
 
   it("should return to live when the channel of the view changes", async () => {

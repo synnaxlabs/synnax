@@ -64,10 +64,12 @@
 
 ## Video view
 
-- A sign to the left of the pause button always says the state of the picture: "Live",
-  "Paused, 2s ago", or "No new picture for 2s". It stays when the pointer leaves and the
-  button fades. Rejected: a sign that shows only when the picture is not live, because
-  an operator can take a silent picture for a live one.
+- A live picture has no sign. A sign to the left of the pause button shows only while
+  the picture is paused ("Paused 2s ago") or late ("No new picture for 2s"), and stays
+  when the pointer leaves. A late picture also dims. Rejected: a "Live" sign, because it
+  says only that nothing is wrong, and "Live" as the pause button, because in other
+  players a click on it returns to live.
+- The sign has an l2 background and an l7 border, so it reads over any picture.
 - The pause button keeps the corner, so it does not move when the text of the sign
   changes.
 

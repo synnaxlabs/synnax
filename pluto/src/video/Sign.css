@@ -12,6 +12,7 @@
 .pluto-video-sign {
     padding: 0 1.5rem;
     border-radius: var(--pluto-border-radius-small);
-    background: var(--pluto-gray-l0);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l7);
+    background: var(--pluto-gray-l2);
     white-space: nowrap;
 }

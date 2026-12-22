@@ -14,7 +14,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { TimeStamp } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
@@ -48,31 +48,27 @@ export { SignContext };
 export interface SignProps extends Pick<Text.TextProps, "className"> {}
 
 /**
- * Says whether the picture is live, and how old it is when it is not. Render it within
- * a video view. It shows nothing while the view has no picture.
+ * Says how old the picture is while it is paused or late. Render it within a video
+ * view. It shows nothing while the picture is live, or while the view has none.
  */
 export const Sign = ({ className }: SignProps): ReactElement | null => {
   const state = useSignState();
   if (state == null) return null;
   const { paused, stale, pictureTime } = state;
+  if (!paused && !stale) return null;
   const age = pictureTime === "" ? null : <Age time={pictureTime} />;
-  let variant: Status.Variant = "success";
-  let content: ReactNode = "Live";
-  if (paused) {
-    variant = "disabled";
-    content = <>Paused{age != null && <>, {age} ago</>}</>;
-  } else if (stale) {
-    variant = "warning";
-    content = <>No new picture{age != null && <> for {age}</>}</>;
-  }
   return (
     <Text.Text
       level="small"
       variant="numeric"
       className={CSS.cls(CSS.B("video-sign"), className)}
     >
-      <Status.Indicator variant={variant} />
-      <span>{content}</span>
+      <Status.Indicator variant={paused ? "disabled" : "warning"} />
+      {paused ? (
+        <span>Paused{age != null && <> {age} ago</>}</span>
+      ) : (
+        <span>No new picture{age != null && <> for {age}</>}</span>
+      )}
     </Text.Text>
   );
 };
