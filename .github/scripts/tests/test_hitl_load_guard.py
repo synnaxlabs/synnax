@@ -29,7 +29,7 @@ echo "$1:" >&2
 printf ' %s' $FUSER_OUT
 """
 PS = """#!/usr/bin/env bash
-echo "$4 S 97.0 process-$4"
+echo "$4 S process-$4"
 """
 TOP = """#!/usr/bin/env bash
 printf '%s\\n' "$TOP_OUT"
@@ -165,8 +165,8 @@ class TestWait:
         harness.env["FUSER_OUT"] = "201 202"
         error = harness.run("wait").stdout.splitlines()[-1]
         holding = error.split("hold the slots")[1].split("The busiest")[0]
-        assert "%0A201 S 97.0 process-201 in " in holding
-        assert "%0A202 S 97.0 process-202 in " in holding
+        assert "%0A201 S process-201 in " in holding
+        assert "%0A202 S process-202 in " in holding
 
     def test_names_the_processes_that_are_busy_now(self, harness: Harness) -> None:
         harness.set_load("16.46")

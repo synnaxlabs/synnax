@@ -63,7 +63,7 @@ holders() {
     for slot in $1; do
         fuser "$dir/slots/$slot" 2> /dev/null | xargs -n 1 || true
     done | sort -un | while read -r pid; do
-        ps -o pid=,stat=,pcpu=,comm= -p "$pid" || true
+        ps -o pid=,stat=,comm= -p "$pid" || true
     done | add_folders
 }
 
@@ -126,8 +126,9 @@ wait_idle() {
                 "1-minute load of server-2 is $load (the limit is $max_load)," \
                 "and the factory-bench slots held are: ${held:-none}. The" \
                 "factory-bench jobs:%0A$(escape "${jobs:-none}")%0AThe processes" \
-                "that hold the slots (PID, state, CPU %):%0A$(escape "${holding:-none}")" \
-                "%0AThe busiest processes (PID, state, CPU %):%0A$(escape "${busy:-none}")"
+                "that hold the slots (PID, state):%0A$(escape "${holding:-none}")" \
+                "%0AThe busiest processes (PID, state, CPU %):" \
+                "%0A$(escape "${busy:-none}")"
             exit 1
         fi
         echo "Waiting: the 1-minute load is $load, and the slots held are:" \
