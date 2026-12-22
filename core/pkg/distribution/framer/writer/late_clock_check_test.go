@@ -132,9 +132,10 @@ var _ = Describe("Check: old stamps after another writer gave its channels up", 
 			2*telem.Hour, 91*telem.Minute, false),
 	)
 
-	DescribeTable("Should store no sample of a script that writes history at another "+
-		"time than its own, when the script waited for a live writer that closed",
-		func(ctx SpecContext, liveFor telem.TimeSpan) {
+	DescribeTable(
+		"Should keep the stamps of a script that writes history, or refuse "+
+			"it over stored samples, when it waited for a live writer that closed",
+		func(ctx SpecContext, liveFor telem.TimeSpan, free bool) {
 			now := telem.Now()
 			liveFrom, liveTo := now.Add(-liveFor), now
 			sent := make([]telem.TimeStamp, 3)
@@ -165,18 +166,22 @@ var _ = Describe("Check: old stamps after another writer gave its channels up", 
 			}
 			MustSucceed(fmt.Fprintf(&out, "error of the script: %v", err))
 			AddReportEntry("history", out.String())
-			if err != nil {
-				Expect(err).To(MatchError(validate.ErrValidation))
-				Expect(got).To(Equal(map[int64]telem.TimeStamp{
-					1: liveFrom, 2: liveTo,
-				}))
-				return
+			want := map[int64]telem.TimeStamp{1: liveFrom, 2: liveTo}
+			if free {
+				want[10], want[11], want[12] = sent[0], sent[1], sent[2]
 			}
-			Expect(got).To(Equal(map[int64]telem.TimeStamp{
-				1: liveFrom, 2: liveTo, 10: sent[0], 11: sent[1], 12: sent[2],
-			}))
+			Expect(got).To(Equal(want))
+			if free {
+				Expect(err).ToNot(HaveOccurred())
+			} else {
+				Expect(err).To(MatchError(validate.ErrValidation))
+			}
 		},
-		Entry("inside the time that the live writer stored", 4*telem.Hour),
-		Entry("in free time before the samples of the live writer", 10*telem.Minute),
+		Entry("inside the time that the live writer stored", 4*telem.Hour, false),
+		Entry(
+			"in free time before the samples of the live writer",
+			10*telem.Minute,
+			true,
+		),
 	)
 })
