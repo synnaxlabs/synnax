@@ -797,6 +797,72 @@ Board struct {
 			},
 			[]string{"make(map[string]Item", "Entries(old)", "Named(old)", "Flat(old)"},
 		),
+		Entry("routes an array that becomes a map to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+List = Item[]
+Names = string[]
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+List = map<string, Item>
+Names = map<string, string>
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+List = map<string, Item>
+Names = map<string, string>
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+}
+`,
+			true,
+			[]string{
+				"return migrateList(ctx, old)",
+				"return migrateNames(ctx, old)",
+			},
+			[]string{"lo.Map", "List(old)", "Names(old)"},
+		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",
 			`Item struct {

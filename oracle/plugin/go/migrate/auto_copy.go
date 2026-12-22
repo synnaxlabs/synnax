@@ -1319,6 +1319,17 @@ func (c *collector) addField(
 	}
 }
 
+// stillArray reports whether the new version of typ is still an array. Go converts no
+// array to another kind of type.
+func (c *collector) stillArray(typ resolution.Type) bool {
+	newT, ok := c.newCounterpart(typ)
+	if !ok {
+		return true
+	}
+	_, isArr := arrayBaseRef(newT, c.newTable)
+	return isArr
+}
+
 func (c *collector) sliceFunc(
 	typ resolution.Type,
 	goName, oldTypeName, newTypeName string,
@@ -1329,16 +1340,17 @@ func (c *collector) sliceFunc(
 	if newT, ok := c.newCounterpart(typ); ok {
 		newSize = typeArraySize(newT, c.newTable)
 	}
-	// Go cannot convert a fixed-size array to another size or to a slice, and a
-	// conversion from a slice to an array panics on a short slice and drops the items
-	// of a long one, so a hand-written step that the build requires carries it.
+	// Go cannot convert an array to another kind of type, a fixed-size array to another
+	// size or to a slice, and a conversion from a slice to an array panics on a short
+	// slice and drops the items of a long one, so a hand-written step that the build
+	// requires carries it.
 	fd := funcData{
 		GoName:      goName,
 		OldTypeName: oldTypeName,
 		NewTypeName: newTypeName,
 		Kind:        "cast",
 	}
-	if !equalSize(oldSize, newSize) {
+	if !c.stillArray(typ) || !equalSize(oldSize, newSize) {
 		call := "migrate" + goName
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 		return fd
@@ -1389,7 +1401,7 @@ func (c *collector) classifyField(
 		}
 		return classification{inline: accessor}
 	}
-	if elemRef, ok := arrayBaseRef(resolved, c.oldTable); ok {
+	if elemRef, ok := arrayBaseRef(resolved, c.oldTable); ok && c.stillArray(resolved) {
 		cls := c.classifySlice(
 			elemRef, accessor, goName, arrays.Size(ref, c.oldTable), isOptional,
 		)
