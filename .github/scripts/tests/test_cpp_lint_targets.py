@@ -27,6 +27,11 @@ TARGETS = [
     Target("//driver/can:bench", "driver/can", {"driver/can/bench.cpp"}, linted=False),
     Target("//driver/ni:ni", "driver/ni", {"driver/ni/ni.cpp", "driver/ni/shared.h"}),
     Target("//driver/ni:mock", "driver/ni", {"driver/ni/shared.h"}),
+    Target(
+        "//vendor/open62541:patch_test",
+        "vendor/open62541",
+        {"vendor/open62541/patch_test.cpp"},
+    ),
 ]
 
 
@@ -106,6 +111,14 @@ class TestSelect:
     def test_should_pick_the_new_name_of_a_renamed_file(self) -> None:
         got = pick("driver/can/can.cpp", deleted=("driver/can/old.cpp",))
         assert got == ["//driver/can:can"]
+
+    @pytest.mark.parametrize("name", ["patch_test.cpp", "BUILD.bazel"])
+    def test_should_pick_a_target_that_a_pattern_names(self, name: str) -> None:
+        got = pick(f"vendor/open62541/{name}")
+        assert got == ["//vendor/open62541:patch_test"]
+
+    def test_should_ignore_the_other_files_next_to_a_named_target(self) -> None:
+        assert pick("vendor/open62541/other.cpp") == []
 
     def test_should_leave_files_outside_the_patterns_to_their_job(self) -> None:
         assert pick("x/cpp/telem/telem.h", "driver_tools/a.cpp") == []

@@ -120,6 +120,16 @@ def _covers(patterns: list[str], path: str) -> bool:
     )
 
 
+def _names(patterns: list[str], path: str) -> bool:
+    """Returns True if a pattern names a target in the directory of path."""
+    parent = str(PurePosixPath(path).parent)
+    return any(
+        p.removeprefix("//").partition(":")[0] == parent
+        for p in patterns
+        if not p.endswith("/...")
+    )
+
+
 def _log(message: str) -> None:
     print(message, file=sys.stderr)
 
@@ -138,7 +148,9 @@ def select(
         _log(f"Full lint: {', '.join(inputs)} can change every finding.")
         return patterns
     # A deleted file has no finding. Its BUILD.bazel changes too if it listed the file.
-    files = [p for p in paths if _covers(patterns, p) and exists(p)]
+    files = [
+        p for p in paths if (_covers(patterns, p) or _names(patterns, p)) and exists(p)
+    ]
     packages = {
         str(PurePosixPath(p).parent)
         for p in files
@@ -150,7 +162,8 @@ def select(
         return []
     known = targets(patterns)
     owned = {f for t in known for f in t.files}
-    orphans = [p for p in sources if p not in owned]
+    # The other targets of a package that a pattern names in part can own a file there.
+    orphans = [p for p in sources if p not in owned and _covers(patterns, p)]
     if orphans:
         _log(
             f"::warning::Full lint: no C++ target owns {', '.join(orphans)}. Add each "
