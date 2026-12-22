@@ -43,6 +43,9 @@ var _ = Describe("Calculations while others change", func() {
 			confluence.Outlet[framer.StreamerResponse], func(),
 		)
 		input, doubled, average, sibling, other, joined channel.Channel
+		// wider holds calculations that read the input and one more channel each, so
+		// the group of each also fits the calculations of the input alone.
+		wider []channel.Channel
 	}
 	DescribeTable("Should give a stream each value of its calculations once, in order",
 		func(ctx SpecContext, change func(SpecContext, env)) {
@@ -80,9 +83,11 @@ var _ = Describe("Calculations while others change", func() {
 				Name: "change_input", DataType: telem.Float32T,
 				LocalIndex: index.LocalKey,
 			})
-			create(channel.Channel{
-				Name: "change_slow", DataType: telem.Float32T, Virtual: true,
-			})
+			for _, name := range []string{"change_slow", "change_idle"} {
+				create(channel.Channel{
+					Name: name, DataType: telem.Float32T, Virtual: true,
+				})
+			}
 			e := env{
 				input:   input,
 				doubled: calculate("change_doubled", "change_input * 2"),
@@ -93,6 +98,10 @@ var _ = Describe("Calculations while others change", func() {
 				sibling: calculate("change_sibling", "change_input + 7"),
 				other:   calculate("change_other", "change_slow * 3"),
 				joined:  calculate("change_joined", "change_doubled + change_other"),
+				wider: []channel.Channel{
+					calculate("change_wide_slow", "change_input + change_slow"),
+					calculate("change_wide_idle", "change_input + change_idle"),
+				},
 				rename: func(ctx SpecContext, ch channel.Channel, name string) {
 					GinkgoHelper()
 					Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -215,8 +224,12 @@ var _ = Describe("Calculations while others change", func() {
 				closeJoined()
 			},
 		),
-		Entry("when a user renames an input and an output",
+		Entry("when a user renames calculations that fit several groups",
 			func(ctx SpecContext, e env) {
+				for _, ch := range e.wider {
+					_, closeWider := e.open(ctx, ch)
+					defer closeWider()
+				}
 				for _, suffix := range []string{"_renamed", ""} {
 					e.rename(ctx, e.input, "change_input"+suffix)
 					e.rename(ctx, e.doubled, "change_doubled"+suffix)
