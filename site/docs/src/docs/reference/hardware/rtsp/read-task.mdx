@@ -77,7 +77,9 @@ Create the channel, and bind it to the path of the stream on the camera.
 ```typescript
 import { rtsp } from "@synnaxlabs/client";
 
-const camera = await client.rtsp.cameras.retrieve({ name: "Test stand camera" });
+const [camera] = await client.rtsp.cameras.retrieve({
+  where: { name: { eq: "Test stand camera" } },
+});
 const video = await client.channels.create({
   name: "test_stand_camera_video",
   dataType: "video",
