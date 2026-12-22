@@ -583,17 +583,11 @@ var _ = Describe("Read", func() {
 					Expect(checkMuxed(ctx, a, b, flowKey, dutyKey)).To(Succeed())
 				})
 
-				It("Should reject two fields on stored channels with no index "+
-					"channel that different multiplexor values select", func(
+				It("Should accept fields that different multiplexor values select on "+
+					"two stored channels with no index channel", func(
 					ctx SpecContext,
 				) {
-					Expect(checkMuxed(ctx, a, b, massKey, volumeKey)).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError("reads.0.messages.0.bindings.1: fields a and b "+
-							"write to stored channels with no index channel, which "+
-							"share one time, but different multiplexor values "+
-							"select them"),
-					))
+					Expect(checkMuxed(ctx, a, b, massKey, volumeKey)).To(Succeed())
 				})
 
 				DescribeTable("Should reject two fields on one index channel that "+

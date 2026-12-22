@@ -27,8 +27,8 @@ import (
 )
 
 // Group is the channels of a read that a document writes or drops together: the
-// channels on one index channel, the stored channels with no index channel, or one
-// virtual channel.
+// channels on one index channel, stored channels with no index channel that the same
+// multiplexor values select, or one virtual channel.
 type Group struct {
 	// Read is the position of the read message of the group in the messages of its
 	// Read.
@@ -127,6 +127,8 @@ func (t text) Decode(
 
 type group struct {
 	Group
+	// selection selects each field of a group with no index channel.
+	selection selection
 	// stamp is the position in the codec bindings of the field that times the group, or
 	// -1.
 	stamp int
@@ -147,9 +149,11 @@ type sourceRead struct {
 // holds the channels of the bindings, and enumerations the enumerations that the fields
 // of ic link. A field on an index channel and the fields on its data channels make one
 // group, which the field on the index channel times. The fields of a message on stored
-// channels with no index channel make one more group. The time field of a read that
-// writes no index channel times each other group. Each field on a virtual channel with
-// no index channel is a group of its own, with no time.
+// channels with no index channel make one more group for each selection of multiplexor
+// values, since a payload holds only the fields that its values select. The time field
+// of a read that writes no index channel times each other group. Each field on a
+// virtual
+// channel with no index channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -280,10 +284,14 @@ func (s *Source) add(
 			index = b.Channel
 		}
 		virtual := ch.Virtual && index == 0
+		var sel selection
+		if index == 0 {
+			sel = selectionIn(msg.Payload, b.Field)
+		}
 		g := -1
 		if !virtual {
 			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return g.Index == index && !g.Virtual
+				return g.Index == index && !g.Virtual && g.selection.equal(sel)
 			}); k >= 0 {
 				g = rd.first + k
 			}
@@ -291,11 +299,12 @@ func (s *Source) add(
 		if g < 0 {
 			g = len(s.groups)
 			s.groups = append(s.groups, group{
-				Read:    r,
-				Message: msg.Name,
-				Index:   index,
-				Virtual: virtual,
-				stamp:   -1,
+				Read:      r,
+				Message:   msg.Name,
+				Index:     index,
+				Virtual:   virtual,
+				selection: sel,
+				stamp:     -1,
 			})
 		}
 		rd.groups[i] = g

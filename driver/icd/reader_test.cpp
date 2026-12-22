@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,11 +18,14 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
+#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
@@ -30,6 +34,7 @@
 
 #include "driver/codec/errors.h"
 #include "driver/codec/json.h"
+#include "driver/codec/testutil/fixture.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
 
@@ -439,6 +444,65 @@ TEST(Reader, RejectsIndexGroupWithDifferentSelections) {
         "message frame: fields a and b share index channel 1, but different "
         "multiplexor values select them"
     );
+}
+
+/// @brief it should group and read a multiplexed message as the Core does, whose Source
+/// spec reads the same fixture.
+TEST(Reader, ReadsMultiplexedMessageAsTheCoreDoes) {
+    const auto doc = nlohmann::json::parse(
+        codec::testutil::read_fixture(
+            "core/pkg/service/icd/testdata/read/multiplexed.json"
+        )
+    );
+    x::json::Parser parser(doc["message"]);
+    const auto msg = synnax::icd::Message::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_FALSE(doc["cases"].empty());
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        Config e{.reads = {{.message = msg.key}}};
+        e.ic.name = "bus";
+        e.ic.messages = {msg};
+        for (const auto &b: c["bindings"]) {
+            auto ch = channel(
+                b["channel"].get<synnax::channel::Key>(),
+                x::telem::FLOAT64_T,
+                b["index"].get<synnax::channel::Key>()
+            );
+            ch.is_virtual = b["virtual"].get<bool>();
+            e.reads[0].bindings.push_back({
+                .field = ASSERT_NIL_P(
+                    x::uuid::UUID::parse(b["field"].get<std::string>())
+                ),
+                .channel = ch.key,
+            });
+            e.channels.insert_or_assign(ch.key, ch);
+        }
+        if (c.value("refused", false)) {
+            ASSERT_OCCURRED_AS_P(e.create(), driver::errors::CONFIGURATION_ERROR);
+            continue;
+        }
+        auto r = ASSERT_NIL_P(e.create());
+        const auto groups = r.time_groups();
+        ASSERT_EQ(groups, c["groups"].get<std::vector<std::vector<std::uint32_t>>>());
+        for (const auto &p: c["payloads"]) {
+            SCOPED_TRACE(p["hex"].get<std::string>());
+            x::telem::Frame fr(e.channels.size());
+            ASSERT_NIL_P(
+                r.read(codec::testutil::bytes_at(p.dump(), "/hex"), RECEIVED, fr)
+            );
+            auto written = *fr.channels;
+            std::ranges::sort(written);
+            ASSERT_EQ(written, p["channels"].get<std::vector<std::uint32_t>>());
+            for (std::size_t g = 0; g < groups.size(); g++)
+                ASSERT_EQ(
+                    times(fr, static_cast<std::uint32_t>(g)),
+                    std::ranges::contains(written, groups[g][0])
+                        ? std::vector{RECEIVED.nanoseconds()}
+                        : std::vector<std::int64_t>{}
+                );
+        }
+    }
 }
 
 /// @brief it should add one sample for each channel of a message, timed by the time

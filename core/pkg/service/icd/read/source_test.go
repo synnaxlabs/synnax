@@ -11,6 +11,9 @@ package read_test
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
+	"os"
 	"slices"
 	"uuid"
 
@@ -26,9 +29,49 @@ import (
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
+// muxedFixture is ../testdata/read/multiplexed.json, which the reader test of the
+// Driver also reads.
+type muxedFixture struct {
+	Message icd.Message `json:"message"`
+	Cases   []muxedCase `json:"cases"`
+}
+
+// muxedCase is one read of the message of the fixture.
+type muxedCase struct {
+	Name     string         `json:"name"`
+	Bindings []muxedBinding `json:"bindings"`
+	Refused  bool           `json:"refused"`
+	Groups   []channel.Keys `json:"groups"`
+	Payloads []muxedPayload `json:"payloads"`
+}
+
+type muxedBinding struct {
+	Field   icd.FieldKey `json:"field"`
+	Channel channel.Key  `json:"channel"`
+	Index   channel.Key  `json:"index"`
+	Virtual bool         `json:"virtual"`
+}
+
+type muxedPayload struct {
+	Hex      string       `json:"hex"`
+	Channels channel.Keys `json:"channels"`
+}
+
+func readMuxed() muxedFixture {
+	GinkgoHelper()
+	var f muxedFixture
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile("../testdata/read/multiplexed.json")), &f,
+	)).To(Succeed())
+	Expect(f.Cases).ToNot(BeEmpty())
+	return f
+}
+
 var _ = Describe("Source", func() {
+	muxed := readMuxed()
 	const (
 		clock   channel.Key = 1
 		tempCh  channel.Key = 2
@@ -687,6 +730,74 @@ var _ = Describe("Source", func() {
 			read.Group{Virtual: true, Channels: channel.Keys{flowCh}},
 			channel.Keys{flowCh},
 		),
+	)
+
+	DescribeTable("Should group and read a multiplexed message as the Driver does",
+		func(ctx SpecContext, c muxedCase) {
+			held := map[channel.Key]icdv0.Channel{}
+			rm := icd.ReadMessage{Message: muxed.Message.Key}
+			for _, b := range c.Bindings {
+				held[b.Channel] = icdv0.Channel{
+					Name:     "data",
+					DataType: telem.Float64T,
+					IndexKey: b.Index,
+					Virtual:  b.Virtual,
+				}
+				if b.Index != 0 {
+					held[b.Index] = icdv0.Channel{
+						Name:     "index",
+						DataType: telem.TimestampT,
+						Index:    true,
+						IndexKey: b.Index,
+					}
+				}
+				rm.Bindings = append(
+					rm.Bindings, icd.ReadBinding{Field: b.Field, Channel: b.Channel},
+				)
+			}
+			resolver := read.NewResolver(icdSvc, func(
+				context.Context,
+				gorp.Snapshot,
+				[]channel.Key,
+			) (map[channel.Key]icdv0.Channel, error) {
+				return held, nil
+			})
+			ic := icd.ICD{
+				Key: uuid.New(), Name: "Bus", Messages: []icd.Message{muxed.Message},
+			}
+			rd := readAt(0, ic.Key, rm)
+			checker := MustSucceed(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+			))
+			if c.Refused {
+				Expect(checker.Read(rd, nil)).To(MatchError(validate.ErrValidation))
+				return
+			}
+			Expect(checker.Read(rd, nil)).To(Succeed())
+			src := MustSucceed(checker.Bind(rd))
+			var timed []channel.Keys
+			for _, g := range src.Groups() {
+				if !g.Virtual {
+					timed = append(timed, g.Channels)
+				}
+			}
+			Expect(timed).To(Equal(c.Groups))
+			for _, p := range c.Payloads {
+				samples, ok := MustSucceed2(
+					src.Decode(MustSucceed(hex.DecodeString(p.Hex))),
+				)
+				Expect(ok).To(BeTrue())
+				var written channel.Keys
+				for _, sample := range samples {
+					written = append(written, src.Groups()[sample.Group].Channels...)
+				}
+				slices.Sort(written)
+				Expect(written).To(Equal(p.Channels), p.Hex)
+			}
+		},
+		lo.Map(muxed.Cases, func(c muxedCase, _ int) TableEntry {
+			return Entry(c.Name, c)
+		}),
 	)
 
 	DescribeTable("Should give the channel that holds the time of a group",
