@@ -10,25 +10,35 @@
 package join
 
 import (
+	"math"
 	"math/bits"
+	"slices"
+	"sort"
 
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 )
 
-// pace is what the intervals of an input say about its median over a stretch: it is
-// slow, or fast with a median from least to longest.
+// widest is the most by which the median of an input that leads alone can change over a
+// stretch.
+const widest = 1e6
+
+// pace is the band that the median of an input stays in over a settled stretch.
 type pace struct {
-	slow           bool
-	least, longest telem.TimeSpan
+	// fast is true when the input is fast over the stretch, and median is its median at
+	// the start of it.
+	fast      bool
+	median    telem.TimeSpan
+	low, high telem.TimeSpan
 	// start is the input's first sample in the stretch, and held the stamp before it.
 	start int
 	held  telem.TimeStamp
 }
 
 // settled finds a stretch of stamps, from stamp on and up to until, over which one
-// input leads or none does, whatever the median of each input is at each of them. It
-// returns the place of the lead, or -1 for none, and the end of the stretch, or false
-// when it finds none. Only a history join has one, as it knows all samples up to until.
+// input leads or none does, with no median at each of them. It returns the place of the
+// lead, or -1 for none, and the end of the stretch, or false when it finds none. Only a
+// history join has one, as it knows all samples up to until.
 func (j *Join) settled(
 	stamp, until telem.TimeStamp,
 ) (place int, end telem.TimeStamp, ok bool) {
@@ -37,11 +47,9 @@ func (j *Join) settled(
 		a.single = max(0, a.single-1)
 		return -1, 0, false
 	}
-	// Until a stretch is found, the next stamps are joined one at a time, so a join
-	// that
-	// has none does not pay for the search at each of them.
+	// After a search that finds nothing, the next stamps are joined one at a time, so a
+	// join that has no stretch does not pay for a search at each of them.
 	a.single = intervals
-	end = min(until, a.to-1)
 	shared := len(j.inputs) > 1
 	for i, in := range j.inputs {
 		loaded := in.loaded && in.first < len(in.stamps) &&
@@ -51,118 +59,161 @@ func (j *Join) settled(
 		}
 		shared = shared && a.inputs[i].held.clock == a.inputs[0].held.clock
 	}
+	if place = -1; !shared {
+		place = a.band()
+	}
+	end = min(until, a.to-1)
 	for i, in := range j.inputs {
-		if end, ok = a.inputs[i].settle(in, &a.paces[i], end, a.span, shared); !ok {
-			return -1, 0, false
+		p := &a.paces[i]
+		p.start, p.held = in.first, in.heldStamp
+		if shared {
+			// No input leads on one clock, whatever its median is.
+			*p = pace{high: telem.TimeSpanMax, start: in.first, held: in.heldStamp}
 		}
+		end = a.inputs[i].settle(in, *p, end, a.span)
 	}
-	if end < stamp {
-		return -1, 0, false
-	}
-	place = -1
-	if !shared {
-		if place, ok = settledLead(a.paces); !ok {
-			return -1, 0, false
-		}
-	}
-	return place, end, true
+	return place, end, end >= stamp
 }
 
-// settle sets p to the pace of in over the stretch up to the end that it returns, which
-// is at most end and holds at most span samples of in. The stretch ends before in
-// changes its pace or its clock, or repeats a stamp. It returns false when in has no
-// pace at the start. With shared, no input leads, so in needs none.
+// band sets the pace of each input from its median, and returns the place of the input
+// that leads while each median stays in its band, or -1 for none.
+func (a *auto) band() int {
+	least := -1
+	for i := range a.inputs {
+		median, ok := a.inputs[i].samples.of()
+		a.paces[i] = pace{low: fastest + 1, high: telem.TimeSpanMax}
+		if !ok || median > fastest {
+			continue
+		}
+		a.paces[i] = pace{fast: true, median: median}
+		if least < 0 || median < a.paces[least].median {
+			least = i
+		}
+	}
+	if least < 0 {
+		return -1
+	}
+	// The input with the least median can lead, so the lead is not after it.
+	lead, limit := 0, 7*a.paces[least].median
+	for !a.paces[lead].fast || 5*a.paces[lead].median > limit {
+		lead++
+	}
+	// slack is how near the medians that decide the lead are to another decision. Each
+	// of two medians can change by its root.
+	slack := widest * widest
+	for i, p := range a.paces {
+		if !p.fast || i == lead {
+			continue
+		}
+		if i < lead {
+			slack = min(slack, 5*float64(p.median)/float64(limit))
+		} else {
+			slack = min(slack, 7*float64(p.median)/(5*float64(a.paces[lead].median)))
+		}
+	}
+	if a.widen(math.Sqrt(slack)); !a.decided(lead, least) {
+		a.widen(1)
+	}
+	return lead
+}
+
+// widen sets the band of each fast input to its median divided and multiplied by by.
+func (a *auto) widen(by float64) {
+	for i := range a.paces {
+		p := &a.paces[i]
+		if !p.fast {
+			continue
+		}
+		p.low, p.high = p.median, p.median
+		if by > 1 {
+			p.low = telem.TimeSpan(math.Ceil(float64(p.median) / by))
+			p.high = telem.TimeSpan(
+				min(math.Floor(float64(p.median)*by), float64(fastest)),
+			)
+		}
+	}
+}
+
+// decided reports whether the input at lead leads for all medians in the bands.
+func (a *auto) decided(lead, least int) bool {
+	for i, p := range a.paces {
+		switch {
+		case !p.fast || i == lead:
+		case i < lead && 5*p.low <= 7*a.paces[least].high,
+			i > lead && 5*a.paces[lead].high > 7*p.low:
+			return false
+		}
+	}
+	return true
+}
+
+// settle returns the end of the stretch, at most end, over which the median of in stays
+// in the band of p. The stretch holds at most span samples of in, and ends before in
+// changes its clock, stops while it is fast, or repeats a stamp.
 func (t *timed) settle(
 	in *input,
-	p *pace,
+	p pace,
 	end telem.TimeStamp,
 	span int,
-	shared bool,
-) (telem.TimeStamp, bool) {
-	*p = pace{least: telem.TimeSpanMax, start: in.first, held: in.heldStamp}
+) telem.TimeStamp {
 	var (
 		m = &t.samples
 		n = m.n
-		// quick has a bit for each of the last intervals, set for one of a fast input.
-		quick uint16
+		// below and above have a bit for each of the last intervals, set for one that
+		// is
+		// out of the band.
+		below, above uint16
 	)
 	add := func(interval telem.TimeSpan) {
-		quick <<= 1
-		if interval <= fastest {
-			quick |= 1
+		below, above = below<<1, above<<1
+		if interval < p.low {
+			below |= 1
+		} else if interval > p.high {
+			above |= 1
 		}
-		p.least, p.longest = min(p.least, interval), max(p.longest, interval)
 	}
-	// A median is over fastest when the lower of the two middle intervals is.
-	slow := func() bool { return n < 2 || bits.OnesCount16(quick) <= (n-1)/2 }
+	// The median is in the band when the two middle intervals are.
+	outside := func() bool {
+		return n > 1 && (bits.OnesCount16(below) > (n-1)/2 ||
+			bits.OnesCount16(above) > n-1-n/2)
+	}
 	for k := range n {
 		add(m.last[(m.next+intervals-n+k)%intervals])
 	}
-	p.slow = slow()
-	if !shared && !p.slow && p.longest > fastest {
-		return end, false
+	if outside() {
+		return telem.TimeStampMin
 	}
-	fast, last := !shared && !p.slow, in.heldStamp
-	for k := in.first; ; k++ {
-		if k == len(in.stamps) {
-			if fast {
-				end = min(end, last)
-			}
-			return end, true
-		}
+	last := in.heldStamp
+	for k := in.first; k < len(in.stamps); k++ {
 		stamp := in.stamps[k]
 		interval := telem.TimeSpan(stamp - last)
-		stops := stamp > end || k-in.first == span || stamp == last ||
-			in.clocks[k] != t.held.clock || fast && interval > fastest
-		if !stops && !shared && p.slow {
+		stops := p.fast && interval > Stop
+		ends := stops || stamp > end || k-in.first == span || stamp == last ||
+			in.clocks[k] != t.held.clock
+		if !ends {
 			n = min(n+1, intervals)
 			add(interval)
-			stops = !slow()
+			ends = outside()
 		}
-		if stops {
-			end = min(end, stamp-1)
-			if fast && interval > Stop {
-				end = min(end, last)
+		if ends {
+			if stops {
+				return min(end, last)
 			}
-			return end, true
-		}
-		if fast {
-			add(interval)
+			return min(end, stamp-1)
 		}
 		last = stamp
 	}
-}
-
-// settledLead returns the place of the input that leads for each median that the paces
-// allow, or -1 when all are slow. It returns false when more than one can.
-func settledLead(paces []pace) (int, bool) {
-	for i, p := range paces {
-		if p.slow {
-			continue
-		}
-		// p leads when its median is at most 1.4 times that of each other fast input.
-		always, never := true, false
-		for k, other := range paces {
-			if k == i || other.slow {
-				continue
-			}
-			always = always && 5*p.longest <= 7*other.least
-			never = never || 5*p.least > 7*other.longest
-		}
-		if always {
-			return i, true
-		}
-		if !never {
-			return 0, false
-		}
+	if p.fast {
+		return min(end, last)
 	}
-	return -1, true
+	return end
 }
 
 // emitSettled joins the stamps up to end, over which the input at place leads, or none
 // for -1.
 func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
-	a, n := j.auto, 0
+	a := j.auto
+	n := j.emitEqual(place, end, out)
 	for ; ; n++ {
 		stamp, found := end, false
 		for i, in := range j.inputs {
@@ -192,6 +243,79 @@ func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
 	if spanned || n >= intervals {
 		a.single = 0
 	}
+}
+
+// emitEqual joins the next stamps up to end in bulk while each input has a sample at
+// each of them, and returns how many. The input at place leads, or none for -1.
+func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
+	first := j.inputs[0]
+	stamps := first.stamps[first.first:]
+	n := sort.Search(len(stamps), func(k int) bool { return stamps[k] > end })
+	for _, in := range j.inputs {
+		if in.density == 0 || n == 0 {
+			return 0
+		}
+		n = min(n, len(in.stamps)-in.first)
+		n = prefix(in.stamps[in.first:in.first+n], stamps)
+	}
+	for _, in := range j.inputs {
+		n = even(in.alignments[in.first : in.first+n])
+	}
+	// One sample has no step.
+	if n < 2 {
+		return 0
+	}
+	j.passSettled(stamps[0])
+	number := j.number(place)
+	// The number of an output steps by the steps of the samples that it counts.
+	var step telem.Alignment
+	for i, in := range j.inputs {
+		if i == place || place < 0 && slices.Contains(j.auto.newest, i) {
+			step += in.alignments[in.first] - in.alignments[in.first-1]
+		}
+	}
+	if !j.whole && step != 1 ||
+		uint64(number.SampleIndex())+uint64(step)*uint64(n-1) > math.MaxUint32 {
+		j.emitHeld(number, stamps[0], out)
+		return 1
+	}
+	run := j.runAt(out, number, stamps[0])
+	for i, in := range j.inputs {
+		from, to := in.first-1, in.first-1+n
+		values := &run.Values[i]
+		values.Data = append(
+			values.Data,
+			in.data[from*in.density:to*in.density]...,
+		)
+		j.auto.inputs[i].held.alignment = in.alignments[to-1]
+		in.skip(n - 1)
+	}
+	if j.whole {
+		for k := range n {
+			run.Numbers = append(run.Numbers, number+telem.Alignment(k)*step)
+		}
+	}
+	run.Time.Data = append(
+		run.Time.Data,
+		unsafe.CastSlice[telem.TimeStamp, byte](stamps[:n])...,
+	)
+	run.Time.TimeRange.End = after(stamps[n-1])
+	j.last, j.joined = number+telem.Alignment(n-1)*step, true
+	return n
+}
+
+// even returns how many alignments of a, from the first, are in one domain and rise by
+// one step.
+func even(a []telem.Alignment) int {
+	if len(a) < 2 {
+		return len(a)
+	}
+	step, n := a[1]-a[0], 1
+	for n < len(a) && a[n] > a[n-1] && a[n]-a[n-1] == step &&
+		a[n].DomainIndex() == a[0].DomainIndex() {
+		n++
+	}
+	return n
 }
 
 // passSettled is passAll without the medians, which emitSettled adds at its end.
