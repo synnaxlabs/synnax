@@ -456,11 +456,9 @@ State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
         return {.series = b.time.get()};
     }
     if (b.arrival == nullptr) {
-        if (!b.arrived.has_value() && !reserve) return {};
+        if (!reserve) return {};
         const auto n = data.size();
-        const auto first = b.arrived.has_value()
-                             ? *b.arrived - (static_cast<int64_t>(n) - 1)
-                             : reserve(n);
+        const auto first = reserve(n);
         b.arrival = x::mem::make_local_shared<x::telem::Series>(
             x::telem::TIMESTAMP_T,
             n
@@ -504,6 +502,7 @@ x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
         return x::telem::Timestamp(0);
     auto &last = it->second.series.back();
     if (last.data->empty()) return x::telem::Timestamp(0);
+    if (last.arrived.has_value()) return *last.arrived;
     const auto stamps = this->find_stamps(last, this->reserve);
     if (stamps.series == nullptr) return x::telem::Timestamp(0);
     const auto at = stamps.offset + last.data->size() - 1;
@@ -766,7 +765,10 @@ void State::clear_reads(const x::telem::Timestamp now) {
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
         if (series.empty()) continue;
-        if (!series.back().arrived.has_value()) series.back().arrived = now;
+        auto &last = series.back();
+        if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
+            !last.arrived.has_value())
+            last.arrived = now;
         if (series.size() == 1) continue;
         size_t kept = 0;
         for (size_t i = 0; i < series.size(); i++) {
