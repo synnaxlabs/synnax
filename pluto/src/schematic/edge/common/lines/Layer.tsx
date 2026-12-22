@@ -176,6 +176,7 @@ interface WallMarkProps {
   /** half is half the width of the line. */
   half: number;
   pins: number[];
+  faded: boolean;
 }
 
 /** WallMark draws the mark of a wall where a line passes through it, in a frame along
@@ -184,6 +185,7 @@ const WallMark = ({
   crossing: { mark, at, out, depth },
   half,
   pins,
+  faded,
 }: WallMarkProps): ReactElement => (
   <g
     className={CSS.BE("lines", "mark")}
@@ -194,8 +196,8 @@ const WallMark = ({
       <path
         key={i}
         d={shape.d}
-        fill={shape.fill ?? "none"}
-        stroke={shape.stroke}
+        style={{ fill: shape.fill == null ? "none" : Lens.ink(shape.fill, faded) }}
+        stroke={shape.stroke == null ? undefined : Lens.ink(shape.stroke, faded)}
         strokeWidth={shape.width}
         strokeLinecap={shape.cap}
         strokeLinejoin="round"
@@ -483,6 +485,7 @@ export const Paths = ({
           crossing={crossing}
           half={ln.width / 2}
           pins={crossing.pins}
+          faded={look.faded}
         />,
       );
     });
