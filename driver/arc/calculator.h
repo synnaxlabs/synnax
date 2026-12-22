@@ -153,8 +153,8 @@ private:
         local_clocks;
 
     /// @brief gives each series of frame that has the time of a group of a local writer
-    /// the clock of that group in local_clocks, and its time the same one. The keys
-    /// have the last node key, which no Core has.
+    /// the clock of that group in local_clocks in place of the group, and its time the
+    /// same one. The keys have the last node key, which no Core has.
     void name_groups(x::telem::Frame &frame) {
         if (frame.groups == nullptr) return;
         const auto clock_of = [&](const std::uint32_t group) {
@@ -163,12 +163,16 @@ private:
             return this->local_clocks.try_emplace({frame.writer, group}, next)
                 .first->second;
         };
+        const auto name = [&](std::uint32_t &group, x::telem::Series &series) {
+            if (group == x::telem::NO_GROUP) return;
+            series.clock = clock_of(group);
+            group = x::telem::NO_GROUP;
+        };
         for (size_t i = 0; i < frame.size(); i++)
-            if (const auto group = frame.groups->at(i); group != x::telem::NO_GROUP)
-                frame.series->at(i).clock = clock_of(group);
+            name(frame.groups->at(i), frame.series->at(i));
         if (frame.times == nullptr) return;
         for (auto &t: *frame.times)
-            if (t.group != x::telem::NO_GROUP) t.series.clock = clock_of(t.group);
+            name(t.group, t.series);
     }
 
     /// @brief reports whether program has a join with no primary.

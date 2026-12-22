@@ -35,7 +35,7 @@ void join_frames(benchmark::State &state) {
     };
     auto [join, err] = Join::create(cfg);
     if (err) {
-        state.SkipWithError(err.message().c_str());
+        state.SkipWithError(err.message());
         return;
     }
     const auto interval = x::telem::SECOND.nanoseconds() / rate;

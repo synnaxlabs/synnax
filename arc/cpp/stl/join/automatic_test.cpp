@@ -86,9 +86,7 @@ struct Fixture {
                 .data_type = x::telem::FLOAT64_T,
                 .arrival_timed = i < arrival.size() && arrival[i],
             });
-        auto [j, err] = Join::create(cfg);
-        EXPECT_NIL(err);
-        this->join = std::move(j);
+        this->join = ASSERT_NIL_P(Join::create(cfg));
     }
 
     Fixture(const Fixture &) = delete;
@@ -291,9 +289,7 @@ TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
         SCOPED_TRACE(c["name"].get<std::string>());
         const auto &starts = c["starts"];
         Fixture f(starts.size());
-        std::vector<Samples> pushed;
-        for (size_t i = 0; i < starts.size(); i++)
-            pushed.push_back(numbered(0, 0, {}));
+        std::vector pushed(starts.size(), numbered(0, 0, {}));
         for (size_t s = 0; s < c["steps"].size(); s++) {
             SCOPED_TRACE("step " + std::to_string(s));
             const auto &step = c["steps"][s];
@@ -458,6 +454,7 @@ TEST(Automatic, GivesOneOutputForEachStampOfOneTask) {
 /// their order, as a sort of them gives it.
 TEST(Automatic, TakesTheMedianOfTheLastRandomIntervals) {
     constexpr std::int64_t MS = x::telem::MILLISECOND.nanoseconds();
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): the rounds must repeat.
     std::mt19937_64 random(16);
     for (int round = 0; round < 20; round++) {
         SCOPED_TRACE("round " + std::to_string(round));
@@ -473,8 +470,12 @@ TEST(Automatic, TakesTheMedianOfTheLastRandomIntervals) {
         auto stamps = uneven;
         stamps.insert(stamps.end(), even.begin(), even.end());
         std::ranges::sort(stamps);
-        // Both inputs run up to here.
         const auto last = std::min(uneven.back(), even.back());
+        // Past its last sample at or before last, an input has stopped.
+        const auto end = std::min(
+            *std::prev(std::ranges::upper_bound(uneven, last)),
+            *std::prev(std::ranges::upper_bound(even, last))
+        );
 
         Fixture f(2);
         f.now = SECOND;
@@ -502,7 +503,7 @@ TEST(Automatic, TakesTheMedianOfTheLastRandomIntervals) {
             std::ranges::sort(gaps);
             const auto low = gaps[(gaps.size() - 1) / 2];
             const auto median = low + (gaps[gaps.size() / 2] - low) / 2;
-            const bool leads = 5 * median <= 7 * 100 * MS;
+            const bool leads = 5 * median <= 700 * MS;
             first_leads += leads;
             if (t == (leads ? uneven[next[0] - 1] : even[next[1] - 1]))
                 want.push_back(t);
@@ -512,8 +513,8 @@ TEST(Automatic, TakesTheMedianOfTheLastRandomIntervals) {
         ASSERT_FALSE(want.empty());
         std::vector<std::int64_t> got;
         for (const auto &o: joined(out))
-            if (o.stamp >= want.front() && o.stamp < last) got.push_back(o.stamp);
-        while (want.back() >= last)
+            if (o.stamp >= want.front() && o.stamp < end) got.push_back(o.stamp);
+        while (want.back() >= end)
             want.pop_back();
         EXPECT_EQ(got, want);
     }

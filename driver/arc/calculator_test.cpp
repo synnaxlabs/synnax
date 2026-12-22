@@ -634,7 +634,7 @@ constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey U = 106;
-constexpr ::arc::types::ChannelKey JOINED = 110;
+constexpr ::arc::types::ChannelKey JOINED = (1U << 20) + 110;
 
 /// @brief returns an on node keyed key over ch.
 ::arc::ir::Node on_node(const std::string &key, const ::arc::types::ChannelKey ch) {
@@ -1599,6 +1599,7 @@ TEST(CalculatorAutomaticTest, JoinsTwoChannelsOfOneLocalGroup) {
             joined.push_back(v);
     }
     std::vector<double> want(40);
+    // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
     std::iota(want.begin(), want.end(), 0);
     EXPECT_EQ(joined, want);
 }

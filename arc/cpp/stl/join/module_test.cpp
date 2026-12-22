@@ -84,7 +84,7 @@ struct Program {
         const std::vector<double> &seconds,
         const std::uint64_t alignment = 0,
         const std::uint32_t clock = 0
-    ) {
+    ) const {
         auto source = ASSERT_NIL_P(this->state->node(i == 0 ? "a" : "b"));
         std::vector<x::telem::Timestamp> ts;
         ts.reserve(seconds.size());
@@ -100,13 +100,13 @@ struct Program {
     }
 
     /// @brief returns the output i of the join.
-    [[nodiscard]] runtime::state::Series output(const size_t i) {
+    [[nodiscard]] runtime::state::Series output(const size_t i) const {
         auto join = ASSERT_NIL_P(this->state->node("join"));
         return join.output(i);
     }
 
     /// @brief returns the stamps of output i of the join.
-    [[nodiscard]] runtime::state::Series output_time(const size_t i) {
+    [[nodiscard]] runtime::state::Series output_time(const size_t i) const {
         auto join = ASSERT_NIL_P(this->state->node("join"));
         return join.output_time(i);
     }

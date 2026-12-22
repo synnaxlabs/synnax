@@ -56,14 +56,14 @@ void Join::Median::add(const std::int64_t interval) {
     this->last[this->next] = interval;
     this->next = (this->next + 1) % COUNT;
     if (full && old == interval) return;
-    auto end = this->sorted.begin() + this->n;
+    auto *end = this->sorted.data() + this->n;
     if (full) {
-        const auto at = std::lower_bound(this->sorted.begin(), end, old);
+        auto *const at = std::lower_bound(this->sorted.data(), end, old);
         std::copy(at + 1, end, at);
         end--;
     } else
         this->n++;
-    const auto at = std::lower_bound(this->sorted.begin(), end, interval);
+    auto *const at = std::lower_bound(this->sorted.data(), end, interval);
     std::copy_backward(at, end, end + 1);
     *at = interval;
 }
@@ -74,8 +74,9 @@ void Join::Median::extend(
     const size_t n
 ) {
     for (size_t k = n > COUNT ? n - COUNT : 0; k < n; k++) {
-        if (k == 0 && !held.has_value()) continue;
-        this->last[this->next] = stamps[k] - (k > 0 ? stamps[k - 1] : *held);
+        const auto before = k > 0 ? std::optional(stamps[k - 1]) : held;
+        if (!before.has_value()) continue;
+        this->last[this->next] = stamps[k] - *before;
         this->next = (this->next + 1) % COUNT;
         this->n = std::min(this->n + 1, COUNT);
         this->stale = true;
@@ -96,13 +97,13 @@ std::optional<std::int64_t> Join::Median::median() {
 
 std::optional<std::int64_t> Join::Median::median_with(const std::int64_t interval) {
     this->sort();
-    const auto begin = this->sorted.begin();
-    const auto end = begin + this->n;
+    auto *const begin = this->sorted.data();
+    auto *const end = begin + this->n;
     const bool full = this->n == COUNT;
     const auto count = full ? COUNT : this->n + 1;
     if (count < 2) return std::nullopt;
-    const auto dropped = full ? std::lower_bound(begin, end, this->last[this->next])
-                              : end;
+    auto *const dropped = full ? std::lower_bound(begin, end, this->last[this->next])
+                               : end;
     // The place of interval among the others that stay.
     auto place = std::lower_bound(begin, end, interval) - begin;
     if (place > dropped - begin) place--;
