@@ -324,7 +324,8 @@ var _ = Describe("Handoff", func() {
 			)
 		}
 
-		It("Should claim the clock from its newest stored sample on", func(
+		It("Should leave the time before later stored data to a backfill until the "+
+			"waiting writer commits", func(
 			ctx SpecContext,
 		) {
 			db := openDBOnFS(ctx, fs.NewMem())
@@ -338,11 +339,17 @@ var _ = Describe("Handoff", func() {
 				cfg.Start, cfg.Bounded = start*telem.SecondTS, true
 				return db.OpenWriter(ctx, cfg)
 			}
+			store := func(w *cesium.Writer, seconds ...telem.TimeStamp) error {
+				if _, _, err := w.Write(ctx, telem.UnaryFrame(
+					clock, telem.NewSeriesSecondsTSV(seconds...),
+				), nil); err != nil {
+					return err
+				}
+				_, _, err := w.Commit(ctx, nil)
+				return err
+			}
 			stored := MustSucceed(backfill(30))
-			MustSucceed2(stored.Write(ctx, telem.UnaryFrame(
-				clock, telem.NewSeriesSecondsTSV(30, 31),
-			), nil))
-			MustSucceed2(stored.Commit(ctx, nil))
+			Expect(store(stored, 30, 31)).To(Succeed())
 			Expect(stored.Close(ctx)).To(Succeed())
 			cfg := config(clock)
 			cfg.Start = 10 * telem.SecondTS
@@ -351,11 +358,25 @@ var _ = Describe("Handoff", func() {
 			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
 			Expect(db.Handoff(ctx, clock, holder, waiting)).To(Succeed())
 			Expect(holder.Close(ctx)).To(Succeed())
-			gap := MustSucceed(backfill(25))
-			Expect(gap.Close(ctx)).To(Succeed())
 			Expect(backfill(40)).Error().
 				To(MatchError(ContainSubstring("held by another writer")))
-			Expect(waiting.Close(ctx)).To(Succeed())
+			gap := MustSucceed(backfill(25))
+			Expect(store(gap, 25)).To(Succeed())
+			Expect(gap.Close(ctx)).To(Succeed())
+			Expect(store(waiting, 20, 21)).To(Succeed())
+			Expect(backfill(22)).Error().
+				To(MatchError(ContainSubstring("held by another writer")))
+			overlap := MatchError(ContainSubstring("overlaps its stored data"))
+			Expect(store(waiting, 25)).To(overlap)
+			Expect(waiting.Close(ctx)).To(overlap)
+			got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock)).Get(clock)
+			var seconds []int64
+			for _, s := range got.Series {
+				for _, stamp := range s.Unmarshal[telem.TimeStamp]() {
+					seconds = append(seconds, int64(stamp/telem.SecondTS))
+				}
+			}
+			Expect(seconds).To(Equal([]int64{20, 21, 25, 30, 31}))
 		})
 	})
 
