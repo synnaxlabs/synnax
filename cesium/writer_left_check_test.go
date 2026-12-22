@@ -255,12 +255,14 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		}
 
 		// The last writer wrote both channels. The one before it wrote only one of
-		// them, at a later stamp.
+		// them, at a later stamp. last opens before late, since it holds beside from
+		// its open on.
 		It("Should move a sample past the latest one of the writers that were open at "+
 			"the same time", func(ctx SpecContext) {
-			first, late := open(ctx, 0), openOf(ctx, 0, clock, data, beside)
-			store(ctx, first, 100*s)
+			first := open(ctx, 0)
 			last := openOf(ctx, 0, clock, data, beside)
+			late := openOf(ctx, 0, clock, data, beside)
+			store(ctx, first, 100*s)
 			putBoth(ctx, last, 50*s)
 			Expect(last.Close(ctx)).To(Succeed())
 			putBoth(ctx, late, 30*s)
@@ -274,6 +276,8 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 			"stamps", func(ctx SpecContext) {
 			first := open(ctx, 0)
 			put(ctx, first, 100*s)
+			// placed closes only when the stamps that it uses are durable.
+			Expect(first.Sync(ctx)).To(Succeed())
 			placed := openOf(ctx, 100*s, beside)
 			late := openOf(ctx, 0, clock, data, beside)
 			mustWrite(ctx, placed, telem.UnaryFrame(
