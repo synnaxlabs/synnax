@@ -754,11 +754,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Load: func(
 					_ context.Context,
 					ch channel.Channel,
-					first telem.TimeStamp,
-					before int64,
+					first, before telem.TimeStamp,
+					count int64,
 				) ([]stljoin.Part, error) {
 					Expect(first).To(Equal(at * telem.SecondTS))
-					Expect(before).To(BeEquivalentTo(1))
+					Expect(before).To(Equal(telem.TimeStampMax))
+					Expect(count).To(BeEquivalentTo(1))
 					loaded = append(loaded, ch.Key())
 					return []stljoin.Part{{
 						Data: telem.NewSeriesV[float32](200),

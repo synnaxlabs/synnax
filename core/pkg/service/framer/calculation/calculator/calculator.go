@@ -228,8 +228,8 @@ type Config struct {
 	Load func(
 		ctx context.Context,
 		ch channel.Channel,
-		at telem.TimeStamp,
-		before int64,
+		at, before telem.TimeStamp,
+		count int64,
 	) ([]stljoin.Part, error)
 	// From is the first stamp of a history read that gets an output.
 	//
@@ -388,10 +388,10 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		jc.Load = func(
 			ctx context.Context,
 			i int,
-			at telem.TimeStamp,
-			before int64,
+			at, before telem.TimeStamp,
+			count int64,
 		) ([]stljoin.Part, error) {
-			parts, err := cfg.Load(ctx, inputs[i], at, before)
+			parts, err := cfg.Load(ctx, inputs[i], at, before, count)
 			if times.Contains(i) {
 				for p := range parts {
 					parts[p].Data = parts[p].Time
