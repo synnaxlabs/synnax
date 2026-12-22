@@ -51,7 +51,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 	) {
 		GinkgoHelper()
 		putBack := takeOldMeta(fs)
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
+		db := openDBOnFS(ctx, fs, cesium.WithRandom(src))
 		stop := StartRun(db.Run)
 		writeSamples(ctx, db, start, keys...)
 		stop()
@@ -108,7 +108,6 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 				return openDBOnFS(
 					ctx,
 					fs,
-					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) {
 						mu.Lock()
 						defer mu.Unlock()

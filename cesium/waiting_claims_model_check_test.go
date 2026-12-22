@@ -348,7 +348,6 @@ var _ = Describe("Check: the time of the samples that wait for a commit", func()
 				return openDBOnFS(
 					ctx,
 					fs,
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 				)

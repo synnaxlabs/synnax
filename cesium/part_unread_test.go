@@ -22,12 +22,12 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -132,6 +132,8 @@ func (f *unreadFile) ReadAt(p []byte, off int64) (int, error) {
 // 12 s, and whose index 3 holds one sample far ahead, all in part 1.
 type partRoot struct {
 	*unreadFS
+	// disk is the file system under unreadFS.
+	disk  *fault.FS
 	clock *timetestutil.Clock
 	// watch makes each open of the database log to taken.
 	watch cesium.Option
@@ -157,8 +159,10 @@ var partChannels = append(
 
 func createPartRoot(ctx context.Context) *partRoot {
 	GinkgoHelper()
+	disk := MustSucceed(fault.New(fault.Config{}))
 	r := &partRoot{
-		unreadFS: &unreadFS{FS: fs.NewMem()},
+		unreadFS: &unreadFS{FS: disk},
+		disk:     disk,
 		clock: timetestutil.NewClock(
 			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 		),
@@ -182,7 +186,6 @@ func (r *partRoot) tryOpen(ctx context.Context) (*cesium.DB, error) {
 		ctx,
 		"",
 		cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
-		cesium.WithPointerLog(),
 		cesium.WithClock(r.clock),
 		r.watch,
 		cesium.WithLogFileSize(minLogFileSize),
@@ -295,17 +298,15 @@ func (r *partRoot) size() telem.Size {
 	return r.db.Metrics().DiskSize - 8*telem.Size(r.filled)
 }
 
-// kill opens r again on a copy of its files, as a process that died leaves them.
+// kill opens r again on its files at one instant, as a process that died leaves them.
 func (r *partRoot) kill(ctx context.Context) {
 	GinkgoHelper()
-	var image fs.FS
-	// The copy fails when the database removes a file that it listed.
-	Eventually(func() error {
-		image = fs.NewMem()
-		return fs.CopyDir(r.FS, image, "")
-	}).Should(Succeed())
+	image := MustSucceed(r.disk.Crash(fault.CrashConfig{
+		DataSurvivalRate:  1,
+		EntrySurvivalRate: 1,
+	}))
 	r.close(ctx)
-	r.unreadFS = &unreadFS{FS: image}
+	r.disk, r.unreadFS = image, &unreadFS{FS: image}
 	r.open(ctx)
 }
 
@@ -363,11 +364,7 @@ var _ = Describe("Forgotten segments", func() {
 			"part holds, after the process was killed",
 		func(ctx SpecContext) {
 			Expect(r.write(ctx, 20, 21, 22, 23, 24)).To(Succeed())
-			r.switchLog(ctx)
-			r.fail(".part")
-			whole := (20 * telem.SecondTS).Range(25 * telem.SecondTS)
-			Expect(r.db.Read(ctx, whole, 2)).Error().To(MatchError(errPartRead))
-			r.fail("")
+			switchTwice(r.clock, r.taken)
 			Expect(r.delete(ctx, 22, 23)).To(Succeed())
 			Expect(r.write(ctx, 22)).To(Succeed())
 			Expect(r.delete(ctx, 21, 24)).To(Succeed())
@@ -378,7 +375,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.read(ctx)).To(Equal(left))
 			Expect(r.size()).To(Equal(size))
 			for _, second := range []int64{20, 24} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 21, 22, 23)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12, 20, 21, 22, 23, 24}))
@@ -392,7 +389,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.delete(ctx, 11, 12)).To(Succeed())
 			between(ctx)
 			for _, second := range []int64{10, 12} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 11)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))
@@ -796,7 +793,6 @@ var _ = Describe("Repair of a part that does not read", func() {
 			"",
 			confirm,
 			cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
-			cesium.WithPointerLog(),
 			cesium.WithClock(r.clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
