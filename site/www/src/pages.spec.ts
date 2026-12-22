@@ -111,6 +111,25 @@ describe("pages", () => {
       });
     });
 
+    describe("customers", () => {
+      const names = ["Honeywell Aerospace", "Rigetti", "X-Bow", "Firehawk"];
+
+      it("should show and name the logo of each customer", () => {
+        const logos = all(doc, ".customer-logo");
+        expect(logos.map((l) => l.getAttribute("aria-label"))).toEqual(
+          names.map((name) => `${name} logo`),
+        );
+        for (const logo of logos) expect(logo.querySelector("svg path")).not.toBeNull();
+      });
+
+      it("should link a customer to its announcement", () => {
+        const links = all<HTMLAnchorElement>(doc, ".customer a");
+        expect(links.map((a) => a.href)).toEqual([
+          "https://docs.synnaxlabs.com/blog/rigetti",
+        ]);
+      });
+    });
+
     describe("videos", () => {
       it("should not download or play a video at load", () => {
         const videos = all<HTMLVideoElement>(doc, "video:not(noscript video)");
