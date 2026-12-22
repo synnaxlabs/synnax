@@ -205,9 +205,6 @@ x::telem::Frame place_times(
     const std::vector<std::vector<std::uint32_t>> &indexes
 );
 
-/// @returns the time group of each channel of header, by key.
-std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header);
-
 /// @returns the channels of header that the authority filter kept while it dropped
 /// their index.
 /// @param dropped sorted, as from Reader::dropped after a sort.
