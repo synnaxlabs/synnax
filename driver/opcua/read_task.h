@@ -294,8 +294,9 @@ public:
     }
 
     /// @brief the config of the writer of the task. When grouped, each of index_keys
-    /// times one group of the channels on it. The writer also opens on each of
-    /// index_keys, in no group, as the Core stores the time of a group under it.
+    /// times one group of the channels on it. The writer also opens on each index
+    /// channel of index_keys, in no group, as the Core stores the time of a group under
+    /// it.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
         std::vector<synnax::channel::Key> channel_keys;
         channel_keys.reserve(this->channels.size() + this->index_keys.size());

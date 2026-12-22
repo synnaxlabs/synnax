@@ -2736,6 +2736,42 @@ TEST_F(TestReadTask, testBadValueSkipsOnlyChannelsWithNoIndex) {
     ASSERT_NIL(source->stop());
 }
 
+/// @brief it should skip only the channels with no index when the node of one of them
+/// returns a bad array.
+TEST_F(TestReadTask, testBadArraySkipsOnlyChannelsWithNoIndex) {
+    ASSERT_NO_FATAL_FAILURE(
+        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
+    );
+    const auto bad = this->create_bare();
+    const auto good = this->create_bare();
+    auto cfg = this->bare_cfg(
+        {bad, good, this->double_channel},
+        "NS=1;S=TestDoubleArray",
+        false,
+        {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
+    );
+    cfg["channels"][0]["node_id"] = "NS=1;S=NonExistentNode";
+    auto p = x::json::Parser(cfg);
+    ArrayReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(p.error());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_FALSE(fr.contains(bad.key));
+    EXPECT_FALSE(fr.contains(good.key));
+    EXPECT_TRUE(group_times(fr, 0).empty());
+    EXPECT_EQ(
+        samples<double>(fr, this->double_channel.key).size(),
+        testutil::DOUBLE_ARRAY_SIZE
+    );
+    EXPECT_EQ(group_times(fr, 1).size(), testutil::DOUBLE_ARRAY_SIZE);
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should drop a time of the time node that is not after the newest one
 /// stored in any of the channels with no index.
 TEST_F(TestReadTask, testContinuesAfterNewestTimeOfChannelsWithNoIndex) {
@@ -2754,20 +2790,23 @@ TEST_F(TestReadTask, testContinuesAfterNewestTimeOfChannelsWithNoIndex) {
         *this->create_source(this->bare_cfg({older}, "NS=1;S=TestDouble", true)),
         fr
     ));
-    const auto source = this->create_source(
-        this->bare_cfg({newer, older}, "NS=1;S=TestDouble", true)
-    );
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    this->set_times({UA_DateTime_fromUnixTime(1700000005)});
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_TRUE(fr.empty());
-    this->set_times({UA_DateTime_fromUnixTime(1700000006)});
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000006)});
-    EXPECT_EQ(samples<double>(fr, newer.key).size(), 1);
-    EXPECT_EQ(samples<double>(fr, older.key).size(), 1);
-    ASSERT_NIL(source->stop());
+    // Both orders, so the time of no one position in the group is enough.
+    for (const auto &channels: {std::vector{newer, older}, std::vector{older, newer}}) {
+        const auto source = this->create_source(
+            this->bare_cfg(channels, "NS=1;S=TestDouble", true)
+        );
+        ASSERT_NIL(source->start("start_cmd", this->cancel));
+        x::breaker::Breaker breaker;
+        this->set_times({UA_DateTime_fromUnixTime(1700000005)});
+        ASSERT_NIL(source->read(breaker, fr).error);
+        EXPECT_TRUE(fr.empty());
+        this->set_times({UA_DateTime_fromUnixTime(1700000006)});
+        ASSERT_NIL(source->read(breaker, fr).error);
+        EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000006)});
+        EXPECT_EQ(samples<double>(fr, newer.key).size(), 1);
+        EXPECT_EQ(samples<double>(fr, older.key).size(), 1);
+        ASSERT_NIL(source->stop());
+    }
 }
 
 /// @brief it should reject a stored channel with no index in a task that reads a node
