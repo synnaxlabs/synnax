@@ -47,6 +47,11 @@ export interface AxisProps extends Omit<TickFactoryRenderParams, "size"> {
 /** A tick with the size of the label that it draws. */
 export interface MeasuredTick extends Tick {
   dimensions: dimensions.Dimensions;
+  /**
+   * The start in pixels of a label along an x axis, when the label moved inward from its
+   * tick to stay inside the container.
+   */
+  labelStart?: number;
 }
 
 /** What an axis draws in a frame. */

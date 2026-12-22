@@ -186,12 +186,18 @@ export class Base {
     const seams = seamPositions(props.segments, size);
     if (seams.length === 0) return { ticks, seams };
     const kept = ticks.filter((t) => !nearSeam(seams, t.position));
-    const ends = {
-      lower: box.left(props.container) - props.position.x,
-      upper: box.right(props.container) - props.position.x,
-    };
-    const labels = labelsOf(kept, seams, ends, measure);
+    const labels = labelsOf(kept, seams, labelEnds(props), measure);
     return { ticks: kept.map((t) => ({ ...t, label: labels.get(t) ?? "" })), seams };
+  }
+
+  // layoutX lays out an x axis. A label with no place inside the container is empty, and
+  // still counts in the size, so the axis keeps its height as labels come and go.
+  protected layoutX(props: AxisProps): Layout {
+    const measure = this.measurer();
+    const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
+    const { ticks: measured, max } = this.measureTicks(ticks, measure);
+    const size = max.height + TICK_LINE_SIZE + TICK_PADDING;
+    return { props, ticks: placeLabels(measured, labelEnds(props)), seams, size };
   }
 
   private static START_BOUND = bounds.construct(-1, 1);
@@ -221,7 +227,38 @@ export class Base {
   }
 }
 
+// labelStart returns the start of the label of an x axis tick, centered on the tick.
+const labelStart = ({ position, dimensions: { width } }: MeasuredTick): number =>
+  position - width / 2;
+
+// placeLabels moves each label of an x axis that passes ends inward until it is inside
+// them. A label that would then come too close to the next one, or that is wider than
+// ends, is empty.
+const placeLabels = (ticks: MeasuredTick[], ends: bounds.Bounds): MeasuredTick[] =>
+  ticks.map((tick, i) => {
+    const { width } = tick.dimensions;
+    const centered = labelStart(tick);
+    const last = ends.upper - width;
+    if (centered >= ends.lower && centered <= last) return tick;
+    if (last < ends.lower) return { ...tick, label: "" };
+    const start = bounds.clamp({ lower: ends.lower, upper: last }, centered);
+    const [before, after] = [ticks[i - 1], ticks[i + 1]];
+    const clear =
+      start < centered
+        ? before == null ||
+          labelStart(before) + before.dimensions.width + LABEL_GAP <= start
+        : after == null || start + width + LABEL_GAP <= labelStart(after);
+    return clear ? { ...tick, labelStart: start } : { ...tick, label: "" };
+  });
+
 type Measure = (label: string) => dimensions.Dimensions;
+
+// labelEnds returns the positions along an x axis of the edges of its container, which
+// no label passes.
+const labelEnds = ({ container, position }: AxisProps): bounds.Bounds => ({
+  lower: box.left(container) - position.x,
+  upper: box.right(container) - position.x,
+});
 
 // labelsOf returns the label that each tick draws. The first tick of each segment whose
 // anchor label is clear of the seams and of the anchors before it, and inside ends,
@@ -281,11 +318,7 @@ const nearSeam = (seams: number[], position: number): boolean =>
 
 export class Bottom extends Base implements Axis {
   layout(props: AxisProps): Layout {
-    const measure = this.measurer();
-    const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
-    const measured = this.measureTicks(ticks, measure);
-    const size = measured.max.height + TICK_LINE_SIZE + TICK_PADDING;
-    return { props, ticks: measured.ticks, seams, size };
+    return this.layoutX(props);
   }
 
   draw({ props, ticks, seams }: Layout): void {
@@ -294,7 +327,8 @@ export class Bottom extends Base implements Axis {
     const { width: size, height: gridSize } = box.dims(plot);
     this.beginDraw();
     this.drawBreakAxis(pos, size, seams);
-    ticks.forEach(({ position, label, dimensions: d }) => {
+    ticks.forEach((tick) => {
+      const { position, label, dimensions: d } = tick;
       this.drawLine(
         xy.translateX(pos, position),
         xy.translate(pos, { x: position, y: TICK_LINE_SIZE }),
@@ -302,7 +336,7 @@ export class Bottom extends Base implements Axis {
       if (label === "") return;
       canvas.fillText(
         label,
-        pos.x + position - d.width / 2,
+        pos.x + (tick.labelStart ?? labelStart(tick)),
         pos.y + TICK_LINE_SIZE + d.height + TICK_PADDING,
         FILL_TEXT_OPTIONS,
       );
@@ -318,11 +352,7 @@ export class Bottom extends Base implements Axis {
 
 export class Top extends Base implements Axis {
   layout(props: AxisProps): Layout {
-    const measure = this.measurer();
-    const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
-    const measured = this.measureTicks(ticks, measure);
-    const size = measured.max.height + TICK_LINE_SIZE + TICK_PADDING;
-    return { props, ticks: measured.ticks, seams, size };
+    return this.layoutX(props);
   }
 
   draw({ props, ticks, seams }: Layout): void {
@@ -331,7 +361,8 @@ export class Top extends Base implements Axis {
     const p = xy.translate(props.position, "y", props.size);
     this.beginDraw();
     this.drawBreakAxis(p, size, seams);
-    ticks.forEach(({ position, label, dimensions: d }) => {
+    ticks.forEach((tick) => {
+      const { position, label, dimensions: d } = tick;
       this.drawLine(
         xy.translateX(p, position),
         xy.translate(p, { x: position, y: -TICK_LINE_SIZE }),
@@ -339,7 +370,7 @@ export class Top extends Base implements Axis {
       if (label === "") return;
       canvas.fillText(
         label,
-        p.x + position - d.width / 2,
+        p.x + (tick.labelStart ?? labelStart(tick)),
         p.y - TICK_LINE_SIZE - TICK_PADDING,
         FILL_TEXT_OPTIONS,
       );

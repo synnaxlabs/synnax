@@ -125,6 +125,78 @@ describe("axis/canvas", () => {
     );
   });
 
+  describe("edges", () => {
+    // An axis of one hour that ends at the right edge of its container.
+    const HOUR: axis.AxisProps = {
+      ...PROPS,
+      plot: box.construct({ x: 0, y: 0 }, { width: 600, height: 200 }),
+      container: box.construct({ x: 0, y: 0 }, { width: 620, height: 450 }),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 3.6e12),
+    };
+
+    interface Label {
+      text: string;
+      left: number;
+      right: number;
+    }
+
+    const layoutHour = (
+      loc: location.Outer,
+      props: axis.AxisProps,
+      tickSpacing: number = 140,
+    ) => {
+      const r = canvasTest.record();
+      const canvas = axis.newCanvas(loc, r.context, {
+        ...state(loc),
+        type: "relative",
+        tickSpacing,
+      });
+      const layout = frame(canvas, props);
+      const labels = r.lower2d.calls
+        .filter((c) => c.op === "fillText")
+        .map(({ args }): Label => {
+          const text = args[0] as string;
+          const left = args[1] as number;
+          return { text, left, right: left + text.length * canvasTest.GLYPH_WIDTH };
+        });
+      return { layout, labels };
+    };
+
+    (["bottom", "top"] as const).forEach((loc) => {
+      it(`should move the end label of a ${loc} axis inside its container`, () => {
+        const { layout, labels } = layoutHour(loc, HOUR);
+        expect(layout.ticks.at(-1)?.position).toEqual(600);
+        expect(labels.at(-1)).toMatchObject({ text: "T+1:00:00", right: 620 });
+      });
+
+      it(`should move the first label of a ${loc} axis inside its container`, () => {
+        const container = box.construct({ x: 20, y: 0 }, { width: 700, height: 450 });
+        const { labels } = layoutHour(loc, { ...HOUR, container });
+        expect(labels[0]).toMatchObject({ text: "T0", left: 20 });
+      });
+
+      it(`should center the end label of a ${loc} axis with room for it`, () => {
+        const container = box.construct({ x: 0, y: 0 }, { width: 700, height: 450 });
+        const end = layoutHour(loc, { ...HOUR, container }).labels.at(-1);
+        if (end == null) throw new Error("the axis drew no label");
+        expect(end.text).toEqual("T+1:00:00");
+        expect((end.left + end.right) / 2).toEqual(POSITION.x + 600);
+      });
+
+      it(`should drop an end label of a ${loc} axis with no room beside it`, () => {
+        const { labels } = layoutHour(loc, HOUR, 75);
+        expect(labels.at(-1)?.text).toEqual("T+0:50:00");
+      });
+
+      it(`should keep the size of a ${loc} axis with no label that fits`, () => {
+        const container = box.construct({ x: 20, y: 0 }, { width: 1, height: 450 });
+        const { layout, labels } = layoutHour(loc, { ...HOUR, container });
+        expect(labels).toEqual([]);
+        expect(layout.size).toEqual(layoutHour(loc, HOUR).layout.size);
+      });
+    });
+  });
+
   describe("breaks", () => {
     const render = (ticks: axis.Tick[]) => {
       const r = canvasTest.record();
