@@ -226,8 +226,13 @@ var _ = Describe("Background sync", func() {
 			for _, h := range []*syncHold{first, next, last} {
 				DeferCleanup(h.free)
 			}
-			// The faults wrap the holds, so a held sync does not see them.
-			fsys := &segmentSyncFaultFS{
+			// The fault refuses only a sync of the clock. The held sync of the other
+			// clock
+			// syncs its files in separate jobs, and one can start during the fault.
+			refused := newSyncHold()
+			refused.fault = errSegmentSyncFault
+			refused.free()
+			fsys := syncHoldFS{
 				FS: syncHoldFS{
 					FS: syncHoldFS{
 						FS:   syncHoldFS{FS: xfs.NewMem(), hold: first},
@@ -235,7 +240,7 @@ var _ = Describe("Background sync", func() {
 					},
 					hold: last,
 				},
-				failing: &atomic.Bool{},
+				hold: refused,
 			}
 			now := timetestutil.NewClock(time.Now())
 			db := openEndGateDB(ctx, fsys, now)
@@ -247,6 +252,7 @@ var _ = Describe("Background sync", func() {
 				idx, data, otherIdx, otherData = otherIdx, otherData, idx, data
 			}
 			first.dir = strconv.FormatUint(uint64(idx), 10)
+			refused.dir = first.dir
 			next.dir = strconv.FormatUint(uint64(otherIdx), 10)
 			last.dir = next.dir
 			first.armed.Store(true)
@@ -272,9 +278,8 @@ var _ = Describe("Background sync", func() {
 			Eventually(ctx, next.held).Should(BeClosed())
 			taker := db.openSyncing(ctx, "taker", 200, false, keys)
 			Expect(taker.Write(endGateFrame(keys, 16))).To(BeTrue())
-			fsys.failing.Store(true)
+			refused.armed.Store(true)
 			Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
-			fsys.failing.Store(false)
 			last.armed.Store(true)
 			next.free()
 			now.Advance(2 * time.Second)
