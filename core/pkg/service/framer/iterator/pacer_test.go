@@ -1417,6 +1417,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(d.Clock).To(Equal(uint32(own)))
 					Expect(time[i].AlignmentBounds()).To(Equal(d.AlignmentBounds()))
 					stamps := time[i].Unmarshal[telem.TimeStamp]()
+					Expect(d.TimeRange).To(Equal(
+						stamps[0].Range(stamps[len(stamps)-1] + 1),
+					))
 					for k, v := range d.Unmarshal[float32]() {
 						out = append(out, output{
 							stamp:  stamps[k],
@@ -1516,10 +1519,8 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should give a latest read the last outputs beside an old setpoint", func(
 			ctx SpecContext,
 		) {
-			create(ctx, "typed_fast", every(1, 0.1, 100), seconds)
-			create(ctx, "typed_setpoint", []float64{1}, tens)
-			calc := sum(ctx, "typed", "typed_fast", "typed_setpoint")
-			full := outputs(ctx, calc, telem.TimeRangeMax)
+			calc := sum(ctx, "typed", [][]float64{every(1, 0.1, 100)}, [][]float64{{1}})
+			full := outputs(ctx, calc, telem.TimeRangeMax, 0)
 			Expect(full).To(HaveLen(100))
 			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 				Keys: channel.Keys{
