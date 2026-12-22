@@ -841,8 +841,7 @@ void Manager::execute_op(
                         status.description = err.data();
                         operation.answer(status);
                     }
-                    // The error does not say whether the task still exists. The drop
-                    // writes the answer first.
+                    // The rack finds neither a deleted task nor a moved one.
                     this->discard(op.task_key, Departure::DELETED, true);
                     break;
                 }
