@@ -406,6 +406,7 @@ var _ = Describe("Service", func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			keys := []channel.Key{calc.Key(), fast.Key()}
 			s := MustSucceed(svc.NewStreamer(ctx, framer.StreamerConfig{
