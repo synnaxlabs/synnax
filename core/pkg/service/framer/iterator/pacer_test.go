@@ -1026,7 +1026,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					calc := calculate(ctx, "equal", "equal_in * 2")
 					iter := open(ctx, 2, calc)
 					var pages [][]float32
-					for iter.Prev(iterator.AutoSpan) {
+					for len(pages) < 8 && iter.Prev(iterator.AutoSpan) {
 						pages = append(pages, values(iter.Value().Get(calc).Series))
 					}
 					Expect(iter.Error()).To(Succeed())
