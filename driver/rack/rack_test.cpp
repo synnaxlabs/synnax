@@ -992,7 +992,7 @@ protected:
     }
 
     /// @brief starts the task with key until its status answers that key.
-    void start(const synnax::task::Key &key, const std::string &cmd) {
+    void start(const synnax::task::Key &key, const std::string &cmd) const {
         const auto ch = ASSERT_NIL_P(
             this->client.channels.retrieve(synnax::task::CMD_CHANNEL)
         );
@@ -1025,7 +1025,7 @@ protected:
     }
 
     /// @brief creates task on the rack and starts it, then reads it back.
-    void deploy(synnax::task::Task &task) {
+    void deploy(synnax::task::Task &task) const {
         task.rack = this->rack.key;
         ASSERT_NIL(this->rack.tasks.create(task));
         ASSERT_NO_FATAL_FAILURE(
@@ -1042,12 +1042,12 @@ protected:
         const x::json::json &actions
     ) {
         const x::json::json req{{"key", key.to_string()}, {"actions", actions}};
-        ASSERT_NIL(post_api(path, req).second);
+        ASSERT_NIL_P(post_api(path, req));
     }
 
     /// @brief waits until the Core holds another config hash for task than the deployed
     /// one.
-    void wait_for_edit(const synnax::task::Task &task) {
+    void wait_for_edit(const synnax::task::Task &task) const {
         ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
             ASSERT_NIL_P(this->client.tasks.retrieve(task.key)).config_hash !=
                 task.config_hash,
@@ -1058,11 +1058,16 @@ protected:
 
     /// @brief waits until the Driver is back and has handled its stored tasks, which
     /// the answer of the HTTP scanner shows.
-    void wait_for_driver() {
-        const auto scanner = ASSERT_NIL_P(
-            this->rack.tasks.retrieve(synnax::task::Where{.type = http::SCAN_TASK_TYPE})
+    void wait_for_driver() const {
+        const synnax::task::Where where{.type = http::SCAN_TASK_TYPE};
+        // The Driver creates its scanners one by one at its first start.
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            ASSERT_NIL_P(this->rack.tasks.retrieve(where)).size(),
+            1,
+            TIMEOUT,
+            INTERVAL
         );
-        ASSERT_EQ(scanner.size(), 1);
+        const auto scanner = ASSERT_NIL_P(this->rack.tasks.retrieve(where));
         ASSERT_NO_FATAL_FAILURE(
             this->start(scanner[0].key, "back-" + x::uuid::create().to_string())
         );
@@ -1071,7 +1076,7 @@ protected:
 
     /// @brief expects the status of task to say that it runs its deployed config, which
     /// the Core no longer holds.
-    void expect_runs_deployed(const synnax::task::Task &task) {
+    void expect_runs_deployed(const synnax::task::Task &task) const {
         const auto after = ASSERT_NIL_P(this->client.tasks.retrieve(
             task.key,
             synnax::task::RetrieveOptions{.include_status = true}
@@ -1130,7 +1135,7 @@ protected:
 
     /// @brief types 100 before the 0 that the count starts from, and waits until the
     /// task has its new hash.
-    void edit_text() {
+    void edit_text() const {
         const auto &doc = std::get<synnax::arc::TextSource>(this->automation.source)
                               .text.doc;
         const auto zero = this->text(0).find("0\n");
@@ -1303,9 +1308,9 @@ TEST_F(OutageTest, TasksOnAnEditedServerRunOn) {
 TEST_F(OutageTest, ScannerDisabledDuringTheOutageRunsOnUntilItsNextStart) {
     const synnax::task::Where where{.type = opcua::SCAN_TASK_TYPE};
     const synnax::task::RetrieveOptions options{.include_status = true};
+    ASSERT_NO_FATAL_FAILURE(wait_for_driver());
     const auto is_running = [&] {
-        const auto [found, err] = rack.tasks.retrieve(where, options);
-        EXPECT_NIL(err);
+        const auto found = ASSERT_NIL_P(rack.tasks.retrieve(where, options));
         return found.size() == 1 && found[0].status.has_value() &&
                found[0].status->details.running;
     };

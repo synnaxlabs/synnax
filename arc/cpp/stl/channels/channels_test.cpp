@@ -2338,7 +2338,7 @@ TEST(ChannelTruncationTest, ReturnsAChannelOnce) {
     EXPECT_EQ(truncations[0].to, ::x::telem::INT64_T);
     ingest(::x::telem::Series(std::vector<float>{2.5F}));
     EXPECT_TRUE(f.state->take_truncations().empty());
-    f.state->reset();
+    (*f.state).reset();
     ingest(::x::telem::Series(std::vector<float>{2.5F}));
     EXPECT_EQ(f.state->take_truncations().size(), 1);
 }
