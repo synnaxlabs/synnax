@@ -40,15 +40,11 @@ import (
 const useOrigin = 100_000 * telem.SecondTS
 
 func useStamp(s float64) telem.TimeStamp {
-	return useOrigin + telem.TimeStamp(
-		math.Round(s*1e6),
-	)*telem.TimeStamp(
-		telem.Microsecond,
-	)
+	return useOrigin + telem.TimeStamp(math.Round(s*1e9))
 }
 
 func useSeconds(t telem.TimeStamp) float64 {
-	return math.Round(float64(t-useOrigin)/float64(telem.Microsecond)) / 1e6
+	return float64(t-useOrigin) / 1e9
 }
 
 // useEvery returns the seconds from from to to, step apart.
@@ -429,18 +425,41 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}
 			}
 			want := u.want(prior, live, from)
-			for len(outputs) < len(want) {
-				take(s.next("%d of %d live outputs", len(outputs), len(want)))
+			// Live, two samples at one stamp give an output each, the second 1 ns after
+			// the first, as each comes in a frame of its own. In history they give one,
+			// that of the second sample.
+			apart := slices.Clone(live)
+			for i := range live[1:] {
+				if live[i+1].at == live[i].at {
+					apart[i+1].at += 1e-9
+				}
+			}
+			streamed := u.want(prior, apart, from)
+			for len(outputs) < len(streamed) {
+				take(s.next("%d of %d live outputs", len(outputs), len(streamed)))
 			}
 			Expect(w.Close()).To(Succeed())
 			s.close()
 			Expect(want).ToNot(BeEmpty())
-			Expect(outputs).To(Equal(want), "live")
-			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
-				To(Equal(want), "history")
+			Expect(firstDifference(outputs, streamed)).To(BeEmpty(), "live")
+			Expect(firstDifference(
+				c.history(ctx, output, from, live[len(live)-1].at),
+				want,
+			)).To(BeEmpty(), "history")
 			c.expectPagesBack(ctx, output, from, want)
+			var kept []telem.Alignment
+			for i, n := range numbers {
+				// The numbers rise in one stretch of the inputs, which a domain names.
+				if i > 0 && n.DomainIndex() == numbers[i-1].DomainIndex() {
+					Expect(n).To(BeNumerically(">", numbers[i-1]))
+				}
+				if i+1 == len(streamed) ||
+					useStamp(streamed[i+1].stamp) > useStamp(streamed[i].stamp)+1 {
+					kept = append(kept, n)
+				}
+			}
 			all := c.storedNumbers(ctx, output)
-			Expect(slices.Equal(numbers, all[len(all)-len(numbers):])).
+			Expect(slices.Equal(kept, all[len(all)-len(want):])).
 				To(BeTrue(), "the numbers live and in history")
 		},
 		both("a sensor each minute, first in the text", useCase{
@@ -645,16 +664,25 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			"total f64 $= 0\ntotal = total + offset\nreturn total"),
 	)
 
-	// The window of a stream that opens inside it holds only the samples from the open
-	// on, so its average differs from history until the next multiple of the window.
+	// An average with a window gives one value for each window of a batch: live for
+	// each
+	// sample, and in history for each page. So the averages of two reads differ, but in
+	// each read the sum has the newest pressure and the newest average of that read.
 	DescribeTable("Should load an average with a window at the open", func(
 		ctx SpecContext,
-		quietFrom, equalFrom float64,
+		quietFrom float64,
 	) {
+		const (
+			opens = 205.0
+			last  = 400.0
+			// loaded is the average at the open. Its window starts at 200 s and holds
+			// one sample.
+			loaded = 200_000.0
+		)
 		c := openUseCore(ctx)
 		pressure := c.stored(ctx, "pressure", telem.Float64T)
 		offset := c.stored(ctx, "offset", telem.Float64T)
-		MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
+		average := MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
 			Name: "average", Expression: "return offset",
 			Operations: []calculation.Operation{{
 				Variant: calculation.AvgOperation{
@@ -671,41 +699,78 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			}))).To(BeTrue())
 		}
 		var (
-			s    useStream
-			got  []useOutput
-			last = 400.0
+			s             useStream
+			got, averages []useOutput
+			sent          []float64
 		)
 		for at := 0.0; at <= last; at++ {
-			if at == 205 {
+			if at == opens {
 				MustSucceed2(w.Commit())
-				s = c.stream(ctx, output)
+				s = c.stream(ctx, output, average)
 			}
 			if at < quietFrom && math.Mod(at, 10) == 0 {
 				write(offset, at, 1000*at)
+				if at >= opens {
+					sent = append(sent, at)
+				}
 			}
 			write(pressure, at+0.5, at)
-			for at >= 205 && (len(got) == 0 || got[len(got)-1].stamp < at+0.5) {
-				got = outputsOf(s.next("no output at %v s", at+0.5), output, got)
+			for at >= opens && (len(got) == 0 || got[len(got)-1].stamp < at+0.5) {
+				fr := s.next("no output at %v s", at+0.5)
+				got = outputsOf(fr, output, got)
+				averages = outputsOf(fr, average, averages)
 			}
 		}
 		MustSucceed2(w.Commit())
-		Expect(got[0].stamp).To(Equal(205.5))
-		want := c.history(ctx, output, 205.5, last+0.5)
-		Expect(got).To(HaveLen(len(want)))
-		firstEqual := last
-		for i := len(got) - 1; i >= 0 && got[i] == want[i]; i-- {
-			firstEqual = got[i].stamp
-		}
-		AddReportEntry("live equals history from", firstEqual)
-		Expect(firstEqual).To(BeNumerically("<=", equalFrom))
-		for i := range got {
-			Expect(got[i].stamp).To(Equal(want[i].stamp))
-		}
 		Expect(w.Close()).To(Succeed())
 		s.close()
+		// sums returns the outputs from the open on in a read that gave averages.
+		sums := func(averages []useOutput) (want []useOutput) {
+			held, next := loaded, 0
+			for at := opens; at <= last; at++ {
+				for ; next < len(averages) && averages[next].stamp <= at+0.5; next++ {
+					if held = averages[next].value; averages[next].stamp >= opens {
+						want = append(want, useOutput{
+							averages[next].stamp, at - 1 + held,
+						})
+					}
+				}
+				want = append(want, useOutput{at + 0.5, at + held})
+			}
+			return want
+		}
+		stamps := make([]float64, 0, len(averages))
+		for _, a := range averages {
+			stamps = append(stamps, a.stamp)
+		}
+		Expect(slices.Equal(stamps, sent)).To(BeTrue(), "live averages at %v", stamps)
+		Expect(firstDifference(got, sums(averages))).To(BeEmpty(), "live")
+		var stored, storedAverages []useOutput
+		it := MustSucceed(c.svc.OpenIterator(ctx, framer.IteratorConfig{
+			Keys: useRequest(output, average),
+			Bounds: telem.TimeRange{
+				Start: useStamp(0), End: useStamp(last+0.5) + 1,
+			},
+		}))
+		for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; {
+			stored = outputsOf(it.Value(), output, stored)
+			storedAverages = outputsOf(it.Value(), average, storedAverages)
+			ok = it.Next(framer.IteratorAutoSpan)
+		}
+		Expect(it.Error()).To(Succeed())
+		Expect(it.Close()).To(Succeed())
+		Expect(storedAverages).ToNot(BeEmpty())
+		stored = slices.DeleteFunc(stored, func(o useOutput) bool {
+			return o.stamp < opens
+		})
+		Expect(firstDifference(stored, sums(storedAverages))).To(BeEmpty(), "history")
+		if quietFrom <= opens {
+			Expect(firstDifference(got, stored)).
+				To(BeEmpty(), "live and history of a quiet input")
+		}
 	},
-		Entry("of an input that is quiet since before the open", 205.0, 205.5),
-		Entry("of an input that goes on", 1000.0, 240.0),
+		Entry("of an input that is quiet since before the open", 205.0),
+		Entry("of an input that goes on", 1000.0),
 	)
 })
 
