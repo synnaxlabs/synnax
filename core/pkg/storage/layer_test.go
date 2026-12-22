@@ -260,16 +260,22 @@ var _ = Describe("storage", func() {
 			Expect(info.Size()).To(Equal(int64(8 << 20)))
 		})
 
-	It("Should use small log files in memory", func(ctx SpecContext) {
-		tsFS := xfs.NewMem()
-		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory: new(true),
-			TSFS:     tsFS,
-		}))
-		StartRun(l.Run)
-		info := MustSucceed(tsFS.Stat("cesium/0000000000000001.log"))
-		Expect(info.Size()).To(Equal(int64(8 << 20)))
-	})
+	DescribeTable("Should use small log files in memory",
+		func(ctx SpecContext, reserve telem.Size, expected int64) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:         new(true),
+				TSFS:             tsFS,
+				LogDeleteReserve: reserve,
+			}))
+			StartRun(l.Run)
+			info := MustSucceed(tsFS.Stat("cesium/0000000000000001.log"))
+			Expect(info.Size()).To(Equal(expected))
+		},
+		Entry("with the default delete reserve", telem.Size(0), int64(8<<20)),
+		Entry("with a small delete reserve", telem.Size(64<<10), int64(8<<20)),
+		Entry("with a large delete reserve", telem.Size(2<<20), int64(16<<20)),
+	)
 
 	It("Should keep a small WAL in memory", func(ctx SpecContext) {
 		kvFS := vfs.NewMem()
