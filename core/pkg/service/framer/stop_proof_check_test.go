@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"time"
@@ -80,7 +81,7 @@ var _ = Describe("Proof: a pause of the writer", func() {
 							return
 						case sent := <-pause:
 							sent <- next - 1
-							time.Sleep(1600 * time.Millisecond)
+							time.Sleep(3200 * time.Millisecond)
 						default:
 							write()
 							time.Sleep(2 * time.Millisecond)
@@ -122,32 +123,52 @@ var _ = Describe("Proof: a pause of the writer", func() {
 				}
 				s.close()
 				MustSucceed2(w.Commit())
-				equal, err := Equal(stampsOf(echoed)).Match(stampsOf(got))
-				Expect(err).ToNot(HaveOccurred())
-				echoes := make(map[float64]bool, len(echoed))
-				for _, e := range echoed {
-					echoes[e.stamp] = true
+				right := c.history(ctx, output, got[0].stamp, last)
+				// pair shows an output as its stamp and the samples that it used.
+				pair := func(o useOutput) string {
+					flow := math.Floor(o.value / 1000000)
+					return fmt.Sprintf("%.3f p%d f%d",
+						o.stamp, int(o.value-flow*1000000), int(flow))
 				}
-				var extra []float64
-				for _, g := range got {
-					if !echoes[g.stamp] {
-						extra = append(extra, g.stamp)
+				only := func(a, b []useOutput) (alone []useOutput, other int) {
+					held := make(map[float64]float64, len(b))
+					for _, o := range b {
+						held[o.stamp] = o.value
 					}
+					for _, o := range a {
+						if v, ok := held[o.stamp]; !ok {
+							alone = append(alone, o)
+						} else if v != o.value {
+							other++
+						}
+					}
+					return alone, other
 				}
-				flowEnd := useSeconds(
-					useOrigin.Add(step*telem.TimeSpan(paused) + step/2),
-				)
+				extra, wrong := only(got, right)
+				missing, _ := only(right, got)
+				show := func(outputs []useOutput) (shown []string) {
+					for i, o := range outputs {
+						if i < 3 || i >= len(outputs)-2 {
+							shown = append(shown, pair(o))
+						}
+					}
+					return shown
+				}
 				fmt.Printf(
-					"PROOF size %d together %t open %d: old assertion holds %t, "+
-						"%d live, %d echoes, extra %v, last flow sample before the pause %v\n",
+					"\nVALUES size %d together %t open %d: live %d, history %d, "+
+						"only live %d %v, only history %d %v, other value %d, "+
+						"last sample before the pause p%d\n",
 					frameSize,
 					together,
 					open,
-					equal,
 					len(got),
-					len(echoed),
-					extra[:min(5, len(extra))],
-					flowEnd,
+					len(right),
+					len(extra),
+					show(extra),
+					len(missing),
+					show(missing),
+					wrong,
+					paused,
 				)
 			}
 			Expect(w.Close()).To(Succeed())
