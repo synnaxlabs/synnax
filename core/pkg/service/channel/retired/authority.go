@@ -11,7 +11,7 @@ package retired
 
 import (
 	"fmt"
-	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,7 +27,9 @@ import (
 // data channel and its time channel, so the level of an Arc on a data channel was the
 // lower one of its two levels. A call that set the level of a data channel, with none
 // for the time channel beside it, also set the level of the time channel to the highest
-// of its data channels, so the time channel did not limit them any more.
+// of its data channels, so the time channel did not limit them any more. The last one
+// of
+// the calls in one cycle gave the level.
 
 // setAuthority is the name of the function that sets a level.
 const setAuthority = "set_authority"
@@ -72,8 +74,10 @@ type call struct {
 	site   site
 	// valueStart and valueEnd are the runes of the level.
 	valueStart, valueEnd int
-	// start and end are the runes of the flow that ends in the call, and sourceEnd the
-	// end of its node before the call. They are 0 when the call ends no flow.
+	// start and end are the runes of the flow that ends in the call, or of a call that
+	// is an item of a stage or a sequence. sourceEnd is the end of the node before the
+	// call. For an entry of a routing table, start and sourceEnd are the start of the
+	// entry.
 	start, sourceEnd, end int
 	// calls is true when the flow calls another function before the call.
 	calls bool
@@ -119,13 +123,36 @@ func (a authority) reach(k channel.Key) levels {
 	return l
 }
 
-// beside reports whether a call for k acts together with c, with the value of c when
-// same is true.
-func (a authority) beside(c call, k channel.Key, same bool) bool {
-	return slices.ContainsFunc(a.calls, func(o call) bool {
-		return o.key == k && c.trigger != "" && o.trigger == c.trigger &&
-			(!same || o.value == c.value)
-	})
+// last returns the index of the call that gives k its level when the call at index i
+// acts, or -1 when none does.
+func (a authority) last(i int, k channel.Key) int {
+	for j, o := range slices.Backward(a.calls) {
+		if (o.key == k || o.key == 0) &&
+			(j == i || (o.trigger != "" && o.trigger == a.calls[i].trigger)) {
+			return j
+		}
+	}
+	return -1
+}
+
+// limits reports whether the level of time can be lower than the one of data. It looks
+// at
+// calls with different triggers as if each acted in a cycle of its own.
+func (a authority) limits(time, data channel.Key) bool {
+	if a.base(time) < a.base(data) {
+		return true
+	}
+	for i := range a.calls {
+		t, d := a.last(i, time), a.last(i, data)
+		if t < 0 || t == d {
+			continue
+		}
+		if d < 0 || (a.calls[t].value != a.calls[d].value &&
+			a.calls[t].level.lo < a.calls[d].level.hi) {
+			return true
+		}
+	}
+	return false
 }
 
 // setting is a level that a program gives to a data channel.
@@ -146,7 +173,7 @@ type levelPlan struct {
 	calls map[int][]setting
 	// lowered holds the new level of each call for a data channel that acts together
 	// with a call for the time channel, by its index in authority.calls.
-	lowered map[int]int
+	lowered map[int]string
 }
 
 // plan returns what happens to the levels that a gives ch, whose data channels held
@@ -155,11 +182,14 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 	p := levelPlan{
 		users:   held,
 		calls:   make(map[int][]setting),
-		lowered: make(map[int]int),
+		lowered: make(map[int]string),
 	}
 	if len(held) == 0 {
 		// The program kept other writers from every data channel of ch.
 		p.users = ch.Users
+	}
+	if !a.sets(ch.Key) {
+		return p
 	}
 	time := a.reach(ch.Key)
 	for _, u := range p.users {
@@ -167,11 +197,7 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 			p.base = append(p.base, setting{user: u, value: strconv.Itoa(low)})
 		}
 		data := a.reach(u.Key)
-		if time.lo >= data.hi {
-			continue
-		}
-		if lowered, ok := a.paired(ch.Key, u.Key); ok {
-			maps.Copy(p.lowered, lowered)
+		if time.lo >= data.hi || !a.limits(ch.Key, u.Key) {
 			continue
 		}
 		if a.lifted(ch.Key, u.Key, p.users) {
@@ -179,77 +205,55 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 			return p
 		}
 		for i, c := range a.calls {
-			if c.key != ch.Key || a.beside(c, u.Key, true) {
+			if a.last(i, ch.Key) != i {
 				continue
 			}
-			value := c.value
-			switch {
-			case a.beside(c, u.Key, false):
-				// One of two values that act together would win by chance.
-				p.calls = nil
-				return p
-			case c.level.hi <= data.lo:
-			case c.level.constant() && data.constant():
-				value = strconv.Itoa(min(c.level.lo, data.lo))
-			default:
-				p.calls = nil
-				return p
+			j := a.last(i, u.Key)
+			if j == i || (j >= 0 && a.calls[j].value == c.value) {
+				continue
 			}
-			p.calls[i] = append(p.calls[i], setting{user: u, value: value})
+			own, value := data, c.value
+			if j >= 0 {
+				own = a.calls[j].level
+			}
+			if c.level.hi > own.lo {
+				if !c.level.constant() || !own.constant() {
+					p.calls = nil
+					return p
+				}
+				value = strconv.Itoa(own.lo)
+			}
+			if j < 0 || a.calls[j].key == 0 {
+				p.calls[i] = append(p.calls[i], setting{user: u, value: value})
+			} else if value != a.calls[j].value {
+				p.lowered[j] = value
+			}
 		}
 	}
 	return p
 }
 
-// paired returns the lower level of each pair of calls that act together, one for time
-// and one for data, by the index of the call for data. It returns false when a call for
-// one of them has no single partner, or when a level is not a number.
-func (a authority) paired(time, data channel.Key) (map[int]int, bool) {
-	lowered := make(map[int]int)
-	for i, c := range a.calls {
-		if c.key != time && c.key != data {
-			continue
-		}
-		partner := -1
-		for j, o := range a.calls {
-			if o.key == c.key || (o.key != time && o.key != data) ||
-				c.trigger == "" || o.trigger != c.trigger {
-				continue
-			}
-			if partner >= 0 {
-				return nil, false
-			}
-			partner = j
-		}
-		if partner < 0 || !c.level.constant() {
-			return nil, false
-		}
-		if c.key == data {
-			lowered[i] = min(c.level.lo, a.calls[partner].level.lo)
-		}
-	}
-	return lowered, len(lowered) > 0
-}
-
 // lowered returns the plan that lowers the call at index i of authority.calls, and the
 // new level.
-func lowered(plans map[channel.Key]plan, i int) (plan, int, bool) {
+func lowered(plans map[channel.Key]plan, i int) (plan, string, bool) {
 	for _, p := range plans {
 		if level, ok := p.levels.lowered[i]; ok && p.levels.calls != nil && !p.extra {
 			return p, level, true
 		}
 	}
-	return plan{}, 0, false
+	return plan{}, "", false
 }
 
 // lifted reports whether a call for another one of users ends the limit that the time
 // channel puts on user, which no call for user shows.
 func (a authority) lifted(time, user channel.Key, users []User) bool {
-	return slices.ContainsFunc(a.calls, func(c call) bool {
-		return c.key != user &&
-			slices.ContainsFunc(users, func(u User) bool { return u.Key == c.key }) &&
-			!a.beside(c, time, false) && !a.beside(c, user, false)
-	})
+	for i, c := range a.calls {
+		if c.key != user && a.last(i, time) < 0 && a.last(i, user) < 0 &&
+			slices.ContainsFunc(users, func(u User) bool { return u.Key == c.key }) {
+			return true
+		}
+	}
+	return false
 }
 
 // newAuthority returns what the texts and the graph nodes of a program set.
@@ -317,12 +321,28 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 			give([]string{"value", channelInput}[min(i, 1)], e)
 		}
 	}
+	key := func(from, to int) {
+		c.trigger = fmt.Sprintf("%d %p %s", s.index, at, string(s.runes[from:to]))
+	}
+	begin := fn.GetStart().GetStart()
+	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
+		c.start, c.end = begin, item.GetStop().GetStop()+1
+		c.trigger = fmt.Sprintf("%d %p %d", s.index, at, together(item, fn))
+		return c
+	}
 	node, ok := fn.GetParent().(parser.IFlowNodeContext)
 	if !ok {
 		return c
 	}
-	flow, ok := node.GetParent().(parser.IFlowStatementContext)
-	if !ok || antlr.Tree(node) != flow.GetChild(flow.GetChildCount()-1) {
+	var (
+		last  = antlr.Tree(node)
+		entry parser.IRoutingEntryContext
+	)
+	if entry, ok = node.GetParent().(parser.IRoutingEntryContext); ok {
+		last = entry.GetParent()
+	}
+	flow, ok := last.GetParent().(parser.IFlowStatementContext)
+	if !ok || last != flow.GetChild(flow.GetChildCount()-1) {
 		return c
 	}
 	before, ok := flow.GetChild(flow.GetChildCount() - 3).(antlr.ParserRuleContext)
@@ -331,14 +351,105 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	}
 	c.start, c.end = flow.GetStart().GetStart(), flow.GetStop().GetStop()+1
 	c.sourceEnd = before.GetStop().GetStop() + 1
-	c.trigger = fmt.Sprintf(
-		"%d %p %s", s.index, at,
-		string(s.runes[c.start:fn.GetStart().GetStart()]),
-	)
+	if entry != nil {
+		c.calls = true
+		key(c.start, c.sourceEnd)
+		start := entry.GetStart().GetStart()
+		c.trigger += string(s.runes[start:begin])
+		if len(entry.GetParent().(parser.IRoutingTableContext).AllRoutingEntry()) > 1 {
+			c.start, c.sourceEnd = start, start
+			c.end = entry.GetStop().GetStop() + 1
+		}
+		return c
+	}
+	if key(c.start, begin); acts(flow.GetParent(), fn) {
+		c.trigger = fmt.Sprintf("%d %p %d", s.index, at, together(flow, fn))
+	} else if kind(flow) == inSequence {
+		// The flow waits for a value that comes after the step before it.
+		c.trigger = ""
+	}
 	for _, child := range flow.GetChildren()[:flow.GetChildCount()-1] {
 		c.calls = c.calls || hasCall(child)
 	}
 	return c
+}
+
+// place is what the item of a body is an item of.
+type place int
+
+const (
+	inProgram place = iota
+	inStage
+	inSequence
+)
+
+// kind returns what item, a statement, is an item of.
+func kind(item antlr.Tree) place {
+	parent, ok := item.GetParent().(parser.IBodyItemContext)
+	if !ok {
+		return inProgram
+	}
+	switch parent.GetParent().GetParent().(type) {
+	case parser.IStageDeclarationContext:
+		return inStage
+	case parser.ISequenceDeclarationContext:
+		return inSequence
+	}
+	return inProgram
+}
+
+// constant matches a source that gives its value when its stage or step starts.
+var constant = regexp.MustCompile(`^[1-9]\d*$`)
+
+// acts reports whether tree is an item of a body that calls what fn calls when its
+// stage or step starts: the call alone, or a constant that flows to it.
+func acts(tree antlr.Tree, fn parser.IFunctionContext) bool {
+	item, ok := tree.(parser.IBodyItemContext)
+	if !ok {
+		return false
+	}
+	own := item.GetStop().GetTokenIndex() == fn.GetStop().GetTokenIndex()
+	if single := item.SingleInvocation(); single != nil {
+		return own ||
+			(single.Function() != nil && callee(single.Function()) == callee(fn))
+	}
+	flow := item.FlowStatement()
+	if flow == nil || flow.GetChildCount() != 3 || len(flow.AllFlowNode()) != 2 ||
+		!constant.MatchString(flow.FlowNode(0).GetText()) {
+		return false
+	}
+	to := flow.FlowNode(1).Function()
+	return own || (to != nil && callee(to) == callee(fn))
+}
+
+// together returns the start of the first of the calls that act in one cycle with item,
+// a statement that acts. All of a stage do. A sequence makes the calls of steps that
+// follow each other in one cycle.
+func together(item antlr.Tree, fn parser.IFunctionContext) int {
+	own, ok := item.GetParent().(parser.IBodyItemContext)
+	if !ok {
+		return fn.GetStart().GetStart()
+	}
+	body := own.GetParent().(parser.IBodyContext)
+	if kind(item) == inStage {
+		return body.GetStart().GetStart()
+	}
+	first := own.GetStart().GetStart()
+	for _, other := range slices.Backward(body.AllBodyItem()) {
+		if start := other.GetStart().GetStart(); start < first {
+			if !acts(other, fn) {
+				break
+			}
+			first = start
+		}
+	}
+	return first
+}
+
+// callee returns the text of the name that fn calls.
+func callee(fn parser.IFunctionContext) string {
+	name, _, _ := strings.Cut(fn.GetText(), "(")
+	return name
 }
 
 // hasCall reports whether tree calls a function.
@@ -364,7 +475,7 @@ func (c *conversion) settleCalls() {
 					{
 						Start: call.valueStart,
 						End:   call.valueEnd,
-						Text:  strconv.Itoa(level),
+						Text:  level,
 					},
 				},
 				site: call.site,
@@ -424,6 +535,27 @@ func (c *conversion) settleEntries() {
 		edits := c.rebase(c.levels, c.levels.entries[st.key], p.levels)
 		c.changes = append(c.changes, change{edits: edits, site: st, plan: p})
 	}
+	// With no entry, the time channel has the default level, and only data channels
+	// with
+	// an entry have a higher one.
+	for key, p := range c.plans {
+		if _, ok := c.levels.entries[key]; ok || p.levels.calls == nil || p.extra {
+			continue
+		}
+		for _, b := range p.levels.base {
+			own := c.levels.entries[b.user.Key]
+			if !slices.ContainsFunc(c.sites, func(st site) bool {
+				return st.role == roleAuthority && st.ref == own.site.ref
+			}) {
+				continue
+			}
+			c.changes = append(c.changes, change{
+				edits: []text.Edit{{Start: own.start, End: own.end, Text: b.value}},
+				site:  own.site,
+				plan:  p,
+			})
+		}
+	}
 }
 
 // settle returns the edits that put to in the place of c, or false when no text does.
@@ -444,10 +576,10 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		switch {
 		case c.end == 0:
 			return nil, false
-		case c.calls:
+		case c.calls && c.sourceEnd > c.start:
 			return []text.Edit{{Start: c.sourceEnd, End: c.end}}, true
 		}
-		return []text.Edit{s.removal(c.start, c.end)}, true
+		return []text.Edit{s.removal(c.start, s.comma(c.end))}, true
 	}
 	edits, ok := set(to[0])
 	if !ok || (len(to) > 1 && (c.end == 0 || c.calls)) {
@@ -471,6 +603,19 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		edits = append(edits, text.Edit{Start: c.end, End: c.end, Text: more.String()})
 	}
 	return edits, true
+}
+
+// comma returns the end of the comma that follows the item of a body that ends at end,
+// or end with none.
+func (s *source) comma(end int) int {
+	next := end
+	for next < len(s.runes) && blank(s.runes[next]) {
+		next++
+	}
+	if next < len(s.runes) && s.runes[next] == ',' {
+		return next + 1
+	}
+	return end
 }
 
 // indent returns the blank runes that start the line of the rune at i.
