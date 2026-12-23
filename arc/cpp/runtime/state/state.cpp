@@ -337,6 +337,10 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     };
 }
 
+bool State::reads_clock(const types::ChannelKey clock) const {
+    return this->channel->reads_clock(clock);
+}
+
 void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }

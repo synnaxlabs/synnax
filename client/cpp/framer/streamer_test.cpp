@@ -12,6 +12,7 @@
 #include <future>
 #include <memory>
 #include <thread>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -108,7 +109,7 @@ TEST(StreamerTests, CalculationHasTheTimeOfItsInput) {
             ASSERT_NE(time, got.times->end());
             ASSERT_EQ(time->series.size(), series.size());
             const auto scale = key == calc.key ? 2 : 1;
-            for (int j = 0; j < static_cast<int>(series.size()); j++) {
+            for (int j = 0; std::cmp_less(j, series.size()); j++) {
                 const auto input = static_cast<int>(series.at<float>(j)) / scale;
                 EXPECT_EQ(
                     time->series.at<std::int64_t>(j),

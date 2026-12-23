@@ -472,6 +472,9 @@ public:
     /// @brief returns the most series that ingest added to one channel since the reads
     /// were cleared.
     [[nodiscard]] std::uint64_t most_added() const;
+    /// @brief returns true if the newest series of a channel that the program read is
+    /// on clock.
+    [[nodiscard]] bool reads_clock(types::ChannelKey clock) const;
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

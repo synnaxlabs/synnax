@@ -1253,6 +1253,56 @@ TEST(ChannelStateTest, ReadStamp_GivesTheCycleOfTheArrival) {
     EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(900));
 }
 
+/// @brief it should give a sample the stamp that comes for it in a later frame.
+TEST(ChannelStateTest, ReadStamp_GivesAStampOfALaterFrame) {
+    auto channel_state = state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
+    );
+    channel_state.ingest(::x::telem::Frame(1, clocked(::x::telem::Series(1.0f), 8)));
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(0));
+    ::x::telem::Frame out;
+    channel_state.flush_into(out, FLUSH_NOW);
+    ::x::telem::Frame times;
+    times.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(static_cast<int64_t>(100)), 8)
+    );
+    channel_state.ingest(times);
+    EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(100));
+}
+
+/// @brief it should hold the stamps of a clock only while a channel has its newest
+/// series on the clock.
+TEST(ChannelStateTest, FlushInto_DropsTheStampsOfAClockThatEveryChannelLeft) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+        }
+    );
+    const auto write =
+        [&](const std::uint32_t clock, const std::uint32_t key, const bool timed) {
+            ::x::telem::Frame frame(key, clocked(::x::telem::Series(1.0f), clock));
+            if (timed)
+                frame.emplace_time(
+                    ::x::telem::NO_GROUP,
+                    clocked(::x::telem::Series(static_cast<int64_t>(100)), clock)
+                );
+            channel_state.ingest(frame);
+            const auto found = channel_state.time_of(key, 1, {}).has_value();
+            ::x::telem::Frame out;
+            channel_state.flush_into(out, FLUSH_NOW);
+            return found;
+        };
+    write(8, 1, true);
+    write(8, 2, true);
+    EXPECT_TRUE(write(9, 1, true));
+    EXPECT_TRUE(write(8, 1, false)) << "channel 2 has its newest series on the clock";
+    EXPECT_TRUE(write(9, 1, true));
+    EXPECT_TRUE(write(9, 2, true));
+    EXPECT_FALSE(write(8, 1, false));
+}
+
 /// @brief it should make the arrival stamps of a series once and give the same ones on
 /// each ask, until a reset drops the series.
 TEST(ChannelStateTest, TimeOf_MakesArrivalStampsOnce) {
@@ -2833,6 +2883,21 @@ public:
         this->on.s->ingest(frame);
     }
 
+    /// @brief buffers stamps on index from alignment a, in a frame with no channel, as
+    /// the Core streams the stamps of samples that went ahead of their clock.
+    void write_times(
+        const types::ChannelKey index,
+        const std::vector<int64_t> &stamps,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(0);
+        frame.emplace_time(
+            ::x::telem::NO_GROUP,
+            clocked(aligned_at(::x::telem::Series(stamps), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
     /// @brief drops every read series but the latest on each channel, as a flush does.
     void clear_reads() const {
         ::x::telem::Frame out;
@@ -3013,6 +3078,78 @@ TEST(OnStretchTest, FiresOnALaterSeriesPastAnEarlierOneWithNoTime) {
     EXPECT_FLOAT_EQ(later.value().first, 2);
     EXPECT_EQ(later.value().second, 200);
     EXPECT_FALSE(t.fire().has_value()) << "the earlier series is behind the mark";
+}
+
+/// @brief it should fire on a series whose stamps come in a later frame.
+TEST(OnStretchTest, FiresOnASeriesWhoseTimeComesInALaterFrame) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(1, 3));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write_times(98, {100}, ::x::telem::Alignment(1, 3));
+    EXPECT_FALSE(t.fire().has_value()) << "the stamps of another clock";
+    t.clear_reads();
+    t.write_times(99, {100, 200, 300}, ::x::telem::Alignment(1, 2));
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 1);
+    EXPECT_EQ(fired.value().second, 200);
+    t.clear_reads();
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should fire on each of two series that wait for their stamps.
+TEST(OnStretchTest, FiresOnEachSeriesThatWaitsForItsTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(1, 0));
+    t.write_data(10, 99, 2, ::x::telem::Alignment(1, 1));
+    EXPECT_FALSE(t.fire().has_value());
+    t.write_times(99, {100, 200}, ::x::telem::Alignment(1, 0));
+    t.expect_fire(1);
+    t.expect_fire(2);
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should fire on the newest of the series that wait over a flush, which
+/// drops the others.
+TEST(OnStretchTest, FiresOnTheNewestSeriesThatWaitsOverAFlush) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(1, 0));
+    t.write_data(10, 99, 2, ::x::telem::Alignment(1, 1));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write_times(99, {100, 200}, ::x::telem::Alignment(1, 0));
+    t.expect_fire(2);
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should fire on a series whose stamps came in an earlier frame, for another
+/// channel, since the Core does not stream them again.
+TEST(OnStretchTest, FiresOnASeriesWhoseTimeCameInAnEarlierFrame) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}, {12, ::x::telem::FLOAT32_T}});
+    t.write_data(12, 99, 9, ::x::telem::Alignment(1, 0));
+    t.clear_reads();
+    t.write_times(99, {100}, ::x::telem::Alignment(1, 0));
+    t.clear_reads();
+    t.write_times(99, {200}, ::x::telem::Alignment(1, 1));
+    t.clear_reads();
+    t.write_data(10, 99, 1, ::x::telem::Alignment(1, 0));
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 1);
+    EXPECT_EQ(fired.value().second, 100);
+}
+
+/// @brief it should ignore data buffered before a reset whose stamps come after it.
+TEST(OnStretchTest, IgnoresDataBufferedBeforeAResetWhoseTimeComesAfterIt) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
+    t.reset(100);
+    t.write_times(99, {200}, ::x::telem::Alignment(0, 0));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(10, 99, 2, 300, ::x::telem::Alignment(0, 1));
+    t.expect_fire(2);
 }
 
 /// @brief it should drop a stale series of a lower stretch after it fires on that

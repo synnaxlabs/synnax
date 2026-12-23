@@ -349,7 +349,7 @@ class Task final : public task::Task {
                 this->timer_thread = std::thread([this] { this->run_timer(); });
             this->timer_cv.notify_one();
         }
-        if (frame.empty()) return x::errors::NIL;
+        if (frame.empty() && !frame.has_times()) return x::errors::NIL;
         const auto err = this->runtime->write(std::move(frame));
         // A runtime that stopped itself already reported why, so the frame drops.
         if (err.matches(::arc::runtime::errors::CLOSED)) return x::errors::NIL;
@@ -523,7 +523,7 @@ class Task final : public task::Task {
         explicit Sink(Task &task): task(task) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
-            if (frame.empty()) return x::errors::NIL;
+            if (frame.empty() && !frame.has_times()) return x::errors::NIL;
             std::lock_guard lock(this->task.compute_mu);
             return this->task.compute(std::move(frame));
         }

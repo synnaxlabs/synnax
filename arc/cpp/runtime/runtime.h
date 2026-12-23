@@ -313,6 +313,12 @@ public:
 
     bool read(Output &out) { return this->outputs.pop(out); }
 
+    /// @brief returns true while the newest series of a channel that the program read
+    /// is on clock, so the program uses a time of clock with no other series.
+    [[nodiscard]] bool reads_clock(const types::ChannelKey clock) const {
+        return this->state->reads_clock(clock);
+    }
+
     /// @brief runs the program on frame on the caller's thread, one cycle after
     /// another until each series of frame had its cycle and a cycle writes nothing.
     /// Call it only on a runtime that is not started. A node error goes to the node

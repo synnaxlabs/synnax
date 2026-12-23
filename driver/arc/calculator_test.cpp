@@ -526,6 +526,59 @@ TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsInput) {
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
 }
 
+/// @brief it should compute a calculation, and one that reads it, once the time of the
+/// input comes in a later frame, which holds no series or one of another channel.
+TEST(CalculatorClockTest, ComputesOnceTheTimeOfItsInputComes) {
+    for (const auto beside: {false, true}) {
+        auto calculator = load_local(
+            {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
+        );
+        auto first = base_frame();
+        x::telem::Frame later(1);
+        later.times = std::move(first.times);
+        if (beside) later.emplace(PLAIN, x::telem::Series(5.0));
+        calculator.compute(first);
+        EXPECT_FALSE(first.contains(CALC));
+        calculator.compute(later);
+        ASSERT_TRUE(later.contains(OUTER));
+        EXPECT_EQ(later.at<double>(CALC, 2), -3.0);
+        EXPECT_EQ(later.at<double>(OUTER, 2), 3.0);
+        for (const auto key: {CALC, OUTER})
+            EXPECT_EQ(times_of(later, key), std::vector<std::int64_t>({100, 200, 300}));
+        // A repeat of the times gives no result again.
+        x::telem::Frame repeat(1);
+        repeat.times = std::move(base_frame().times);
+        calculator.compute(repeat);
+        EXPECT_FALSE(repeat.contains(CALC));
+    }
+}
+
+/// @brief it should compute an input whose time came in an earlier frame, for another
+/// channel of the clock, as the Core does not stream it again.
+TEST(CalculatorClockTest, ComputesAnInputWhoseTimeCameBefore) {
+    auto calculator = load_local({calculation(BASE, CALC, "neg")});
+    auto first = base_frame();
+    calculator.compute(first);
+    ASSERT_TRUE(first.contains(CALC));
+    const auto on_clock = [](x::telem::Series series) {
+        series.clock = CLOCK;
+        series.alignment = x::telem::Alignment(1, 3);
+        return series;
+    };
+    x::telem::Frame times;
+    times.emplace_time(
+        x::telem::NO_GROUP,
+        on_clock(x::telem::Series(static_cast<std::int64_t>(400)))
+    );
+    calculator.compute(times);
+    EXPECT_FALSE(times.contains(CALC));
+    x::telem::Frame data(BASE, on_clock(x::telem::Series(4.0)));
+    calculator.compute(data);
+    ASSERT_TRUE(data.contains(CALC));
+    EXPECT_EQ(data.at<double>(CALC, 0), -4.0);
+    EXPECT_EQ(times_of(data, CALC), std::vector<std::int64_t>{400});
+}
+
 /// @brief it should give an averaged result the clock of its input and the time of the
 /// last input it averaged.
 TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsInput) {

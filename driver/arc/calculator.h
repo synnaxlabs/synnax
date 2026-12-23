@@ -742,7 +742,8 @@ public:
     /// @brief adds to frame the series of each calculated channel that its inputs in
     /// frame let it compute, and the time of each to the times of frame. A calculation
     /// reads the series that the ones before it added. A calculation with no input in
-    /// frame does not run, unless its time to wake has come.
+    /// frame does not run, unless frame holds a time for its inputs or its time to wake
+    /// has come.
     void compute(x::telem::Frame &frame) {
         this->used = true;
         auto changed = false;
@@ -757,11 +758,22 @@ public:
                     read = true;
                     break;
                 }
-            if (!read) continue;
+            const auto uses = [&m](const x::telem::GroupTime &t) {
+                return t.group == x::telem::NO_GROUP &&
+                       m.runtime->reads_clock(t.series.clock);
+            };
+            if (!read &&
+                (!frame.has_times() || !std::ranges::any_of(*frame.times, uses)))
+                continue;
             follow_primary(m, frame);
             auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
+            // The times of samples in other frames.
+            if (frame.has_times())
+                for (const auto &t: *frame.times)
+                    if (!in.timed_by(t) && uses(t))
+                        in.emplace_time(t.group, t.series.shallow_copy());
             if (m.primary == 0 && m.clock != 0) this->name_groups(in);
             auto &missing = (*this->missing)[i];
             missing.clear();
