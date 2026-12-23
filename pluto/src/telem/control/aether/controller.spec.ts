@@ -298,6 +298,16 @@ describe("control/aether/Controller", SUITE, () => {
     expect(controller.state.status).toBeUndefined();
   });
 
+  it("should take control as a person", async () => {
+    const ch = await createStored();
+    const { controller } = await setup([ch.key]);
+    controller.create(control.setChannelValue({ channel: ch.key }));
+    controller.acquire();
+    await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+    const [state] = await client.control.retrieve([ch.key]);
+    expect(state.subject).toMatchObject({ key: controller.key, person: true });
+  });
+
   it("should open a single writer when acquire is called twice", async () => {
     const ch = await createStored();
     const { openWriter, openCount } = interceptWrites();
