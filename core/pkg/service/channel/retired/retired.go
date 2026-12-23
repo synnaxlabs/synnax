@@ -49,6 +49,10 @@ type Channel struct {
 	// Extra is the path of the channel that takes the times that a program writes with
 	// no data.
 	Extra string
+	// Kept is true when a calculation takes the path, since a view uses it. The
+	// calculation gives the time of the user that Source returns for no reads. A
+	// program can still read the path, but not write it.
+	Kept bool
 }
 
 // Source returns the data channel whose times stand in for those of c in a program that

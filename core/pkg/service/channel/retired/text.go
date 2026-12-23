@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -402,7 +403,9 @@ func (c converter) convert(
 	var kept []change
 	for i, ch := range conv.changes {
 		if !good[i] {
-			conv.stop(ch.site, ch.plan, nil)
+			if !ch.reads || !ch.plan.channel.Kept {
+				conv.stop(ch.site, ch.plan, nil)
+			}
 			continue
 		}
 		kept = append(kept, ch)
@@ -436,6 +439,7 @@ func (c *conversion) names() {
 			})
 		case st.role == roleWrite || p.indirect:
 			c.stop(st, p, p.writes)
+		case p.channel.Kept:
 		default:
 			c.stop(st, p, nil)
 		}
@@ -546,6 +550,7 @@ func (s *source) apply(changes []change) string {
 
 // good reports which of changes keep the text of s free of new errors. It analyzes the
 // text with all of them, and with each alone only when the first shows a new error.
+// None is good when those that are good alone still show one together.
 func (c converter) good(
 	ctx context.Context,
 	s *source,
@@ -572,6 +577,16 @@ func (c converter) good(
 		if good[i], err = clean(changes[i : i+1]); err != nil {
 			return nil, err
 		}
+	}
+	if all {
+		return good, nil
+	}
+	kept := lo.Filter(changes, func(_ change, i int) bool { return good[i] })
+	if all, err = clean(kept); err != nil {
+		return nil, err
+	}
+	if !all {
+		clear(good)
 	}
 	return good, nil
 }

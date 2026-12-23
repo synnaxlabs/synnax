@@ -10,6 +10,7 @@
 package retired
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -26,9 +27,8 @@ import (
 // nothing and left nothing.
 func Description(res Result) string {
 	if !res.Parsed {
-		return "The upgrade could not read this program, so it still uses the time " +
-			"channels that are gone. Replace each of them with `time.of` and a data " +
-			"channel, such as `time.of(ai_0)`."
+		return "The upgrade could not read this program. If it uses a time channel, " +
+			"replace it with `time.of` and a data channel, such as `time.of(ai_0)`."
 	}
 	var lines []string
 	for _, group := range byChannel(res.Stops) {
@@ -36,7 +36,7 @@ func Description(res Result) string {
 	}
 	read := make(set.Set[channel.Key])
 	for _, r := range res.Reads {
-		if !read.Contains(r.Channel.Key) {
+		if !r.Channel.Kept && !read.Contains(r.Channel.Key) {
 			read.Add(r.Channel.Key)
 			lines = append(lines, fmt.Sprintf(
 				"It reads the time of `%s` in place of `%s`, which is gone.",
@@ -45,11 +45,21 @@ func Description(res Result) string {
 		}
 	}
 	for _, c := range res.Extra {
+		why := "is gone"
+		if c.Kept {
+			why = shows(c)
+		}
 		lines = append(lines, fmt.Sprintf(
-			"It writes to `%s` in place of `%s`, which is gone.", c.Extra, c.Path,
+			"It writes to `%s` in place of `%s`, which %s.", c.Extra, c.Path, why,
 		))
 	}
 	return strings.Join(lines, " ")
+}
+
+// shows returns what the kept channel c is now, as the end of a sentence about it.
+func shows(c Channel) string {
+	user, _ := c.Source(nil)
+	return fmt.Sprintf("now only shows the time of `%s`", user.Path)
 }
 
 // byChannel returns stops in groups of one channel and one kind, in their order.
@@ -71,19 +81,26 @@ func byChannel(stops []Stop) [][]Stop {
 // stopText returns the text for stops, the uses of one channel that need one change.
 func stopText(stops []Stop) string {
 	first, where := stops[0], places(stops)
+	state := fmt.Sprintf("`%s` is gone.", first.Channel.Path)
+	if first.Channel.Kept {
+		state = fmt.Sprintf("`%s` %s.", first.Channel.Path, shows(first.Channel))
+	}
 	if len(first.Authority) > 0 {
 		return fmt.Sprintf(
-			"`%s` is gone. On %s, set the authority of %s in its place.",
-			first.Channel.Path, where,
+			"%s On %s, set the authority of %s in its place.",
+			state, where,
 			join(lo.Map(first.Authority, func(u User, _ int) string {
 				return "`" + u.Path + "`"
 			})),
 		)
 	}
+	if len(first.Writes) == 0 && first.Channel.Kept {
+		return fmt.Sprintf("%s Change %s to write another channel.", state, where)
+	}
 	if len(first.Writes) == 0 {
 		return fmt.Sprintf(
-			"`%s` is gone. Change %s, for example to `time.of(%s)`.",
-			first.Channel.Path, where,
+			"%s Change %s, for example to `time.of(%s)`.",
+			state, where,
 			parser.ChannelText(first.Source.Path, func(string) bool { return false }),
 		)
 	}
@@ -92,10 +109,7 @@ func stopText(stops []Stop) string {
 		verb = "write"
 	}
 	var out strings.Builder
-	fmt.Fprintf(
-		&out,
-		"`%s` is gone. Remove %s, which %s it.", first.Channel.Path, where, verb,
-	)
+	fmt.Fprintf(&out, "%s Remove %s, which %s it.", state, where, verb)
 	var own []string
 	for _, w := range first.Writes {
 		if w.Copy == "" {
@@ -132,6 +146,9 @@ func places(stops []Stop) string {
 	for _, group := range groups {
 		var names []string
 		one, many := "line ", "lines "
+		slices.SortStableFunc(group, func(a, b Stop) int {
+			return cmp.Compare(a.Line, b.Line)
+		})
 		for _, s := range group {
 			name := strconv.Itoa(s.Line)
 			if s.Node != "" {

@@ -11,6 +11,7 @@ package retired
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,6 +101,13 @@ func (a authority) sets(k channel.Key) bool {
 	return ok || slices.ContainsFunc(a.calls, func(c call) bool { return c.key == k })
 }
 
+// node returns the index in a.calls of the set_authority node of key.
+func (a authority) node(key string) int {
+	return slices.IndexFunc(a.calls, func(c call) bool {
+		return c.source < 0 && c.node == key
+	})
+}
+
 // reach returns the lowest and the highest level that the program gives k.
 func (a authority) reach(k channel.Key) levels {
 	l := levels{lo: a.base(k), hi: a.base(k)}
@@ -136,12 +144,19 @@ type levelPlan struct {
 	// calls holds the calls that take the place of each call for the time channel, by
 	// its index in authority.calls. It is nil when no text gives the levels of v0.62.
 	calls map[int][]setting
+	// lowered holds the new level of each call for a data channel that acts together
+	// with a call for the time channel, by its index in authority.calls.
+	lowered map[int]int
 }
 
 // plan returns what happens to the levels that a gives ch, whose data channels held
 // are those that the program holds.
 func (a authority) plan(ch Channel, held []User) levelPlan {
-	p := levelPlan{users: held, calls: make(map[int][]setting)}
+	p := levelPlan{
+		users:   held,
+		calls:   make(map[int][]setting),
+		lowered: make(map[int]int),
+	}
 	if len(held) == 0 {
 		// The program kept other writers from every data channel of ch.
 		p.users = ch.Users
@@ -153,6 +168,10 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 		}
 		data := a.reach(u.Key)
 		if time.lo >= data.hi {
+			continue
+		}
+		if lowered, ok := a.paired(ch.Key, u.Key); ok {
+			maps.Copy(p.lowered, lowered)
 			continue
 		}
 		if a.lifted(ch.Key, u.Key, p.users) {
@@ -180,6 +199,47 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 		}
 	}
 	return p
+}
+
+// paired returns the lower level of each pair of calls that act together, one for time
+// and one for data, by the index of the call for data. It returns false when a call for
+// one of them has no single partner, or when a level is not a number.
+func (a authority) paired(time, data channel.Key) (map[int]int, bool) {
+	lowered := make(map[int]int)
+	for i, c := range a.calls {
+		if c.key != time && c.key != data {
+			continue
+		}
+		partner := -1
+		for j, o := range a.calls {
+			if o.key == c.key || (o.key != time && o.key != data) ||
+				c.trigger == "" || o.trigger != c.trigger {
+				continue
+			}
+			if partner >= 0 {
+				return nil, false
+			}
+			partner = j
+		}
+		if partner < 0 || !c.level.constant() {
+			return nil, false
+		}
+		if c.key == data {
+			lowered[i] = min(c.level.lo, a.calls[partner].level.lo)
+		}
+	}
+	return lowered, len(lowered) > 0
+}
+
+// lowered returns the plan that lowers the call at index i of authority.calls, and the
+// new level.
+func lowered(plans map[channel.Key]plan, i int) (plan, int, bool) {
+	for _, p := range plans {
+		if level, ok := p.levels.lowered[i]; ok && p.levels.calls != nil && !p.extra {
+			return p, level, true
+		}
+	}
+	return plan{}, 0, false
 }
 
 // lifted reports whether a call for another one of users ends the limit that the time
@@ -298,6 +358,20 @@ func (st site) setsLevel() bool {
 // settleCalls changes the calls that set the level of a channel in the plans.
 func (c *conversion) settleCalls() {
 	for i, call := range c.levels.calls {
+		if p, level, ok := lowered(c.plans, i); ok && call.source == c.index {
+			c.changes = append(c.changes, change{
+				edits: []text.Edit{
+					{
+						Start: call.valueStart,
+						End:   call.valueEnd,
+						Text:  strconv.Itoa(level),
+					},
+				},
+				site: call.site,
+				plan: p,
+			})
+			continue
+		}
 		p, ok := c.plans[call.key]
 		if !ok || call.source != c.index || p.extra {
 			continue

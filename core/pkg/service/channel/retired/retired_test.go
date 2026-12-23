@@ -210,6 +210,28 @@ var _ = Describe("Convert", func() {
 			"cmd -> control.set_authority(value=5, channel=daq_time)\n"+
 				"cmd -> control.set_authority(value=5, channel=ai_0)",
 			"cmd -> control.set_authority(value=5, channel=ai_0)"),
+		Entry("a call beside a higher one for the data",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)"),
+		Entry("a call beside a lower one for the data",
+			"cmd -> control.set_authority(value=150, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)"),
+		Entry("two pairs of calls whose levels cross",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=200, channel=daq_time)\n"+
+				"u8(guard) -> control.set_authority(value=50, channel=ai_0)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a call beside one for the first of two data channels",
+			"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)",
+			"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=100, channel='rig.ai 1')\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)"),
 		Entry("a call that never gives less than the data has",
 			"authority (50 daq_time 100)\n"+
 				"cmd -> control.set_authority(value=60, channel=daq_time)",
@@ -245,9 +267,10 @@ var _ = Describe("Convert", func() {
 		Entry("levels that cross",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"u8(trig) -> control.set_authority(value=50, channel=ai_0)", 3, "ai_0"),
-		Entry("two levels at one time",
+		Entry("two levels at one time, and one more for the data",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
-				"cmd -> control.set_authority(value=150, channel=ai_0)", 3, "ai_0"),
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=20, channel=ai_0)", 3, "ai_0"),
 		Entry("a call for one of two data channels",
 			"trig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=5, channel=daq_time)\n"+
@@ -270,6 +293,19 @@ var _ = Describe("Convert", func() {
 		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
 		Expect(retired.Description(res)).To(Equal(
 			"`daq_time` is gone. On line 3, set the authority of `ai_0` in its place.",
+		))
+	})
+
+	It("Should name the lines of levels that no text gives in their order", func(
+		ctx SpecContext,
+	) {
+		const text = "import control\n\nauthority (100 daq_time 90)\n" +
+			"cmd -> control.set_authority(value=cmd, channel=daq_time)\ntrig -> ai_0"
+		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+		Expect(res.Program.Sources[0].Text).To(Equal(text))
+		Expect(retired.Description(res)).To(Equal(
+			"`daq_time` is gone. On lines 3 and 4, set the authority of `ai_0` in its " +
+				"place.",
 		))
 	})
 
@@ -426,6 +462,62 @@ var _ = Describe("Convert", func() {
 		Entry("that does not parse", "daq_time -> -> {", false),
 	)
 
+	It("Should keep all levels when the new ones fit alone but not together", func(
+		ctx SpecContext,
+	) {
+		// Two time channels of one data channel, which no cluster has.
+		const text = "authority (200 daq_time 50 'rig.daq time' 60)\ntrig -> ai_0"
+		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+		Expect(res.Program.Sources[0].Text).To(Equal(text))
+		Expect(retired.Description(res)).To(Equal(
+			"`daq_time` is gone. On line 1, set the authority of `ai_0` in its place. " +
+				"`rig.daq time` is gone. On line 1, set the authority of `ai_0` in its " +
+				"place.",
+		))
+	})
+
+	DescribeTable("Should convert a program that uses a kept channel",
+		func(ctx SpecContext, text, want, description string) {
+			f := facts()
+			kept := daq
+			kept.Kept = true
+			f.Channels = map[channel.Key]retired.Channel{daqTime: kept}
+			res := MustSucceed(retired.Convert(ctx, program(text), f))
+			Expect(res.Parsed).To(BeTrue())
+			Expect(res.Program.Sources[0].Text).To(Equal(want))
+			Expect(retired.Description(res)).To(Equal(description))
+		},
+		Entry("a read", "daq_time -> stamp_in",
+			"import time\n\ntime.of('rig.ai 1') -> stamp_in", ""),
+		Entry(
+			"a read that no replacement fits",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"",
+		),
+		Entry("a write beside its data",
+			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
+			"`daq_time` now only shows the time of `rig.ai 1`. Remove line 1, which "+
+				"writes it. Then `ai_0` has the time of `trig`."),
+		Entry("an authority entry",
+			"authority (200 daq_time 50)\ntrig -> ai_0",
+			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
+		Entry("an authority entry that no text gives",
+			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
+				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(150, ai_0)",
+			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
+				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(150, ai_0)",
+			"`daq_time` now only shows the time of `rig.ai 1`. On line 3, set the "+
+				"authority of `ai_0` and `rig.ai 1` in its place."),
+		Entry(
+			"event marks",
+			"stamp_in -> daq_time\ntrig -> guard",
+			"stamp_in -> daq_time_extra\ntrig -> guard",
+			"It writes to `daq_time_extra` in place of `daq_time`, which now only shows "+
+				"the time of `rig.ai 1`.",
+		),
+	)
+
 	It("Should replace a read in a calculation with no import", func(ctx SpecContext) {
 		calc := retired.Program{Sources: []channelv1.Source{
 			{Text: "return daq_time", Form: channelv1.FormCalculation},
@@ -556,6 +648,21 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).To(Succeed())
 		})
 
+		It("Should lower the node of the data that acts with a node of the time", func(
+			ctx SpecContext,
+		) {
+			before := withLevel(100)
+			before.Graph.Nodes = append(before.Graph.Nodes, graph.Node{Key: "own"})
+			before.Graph.Inputs["own"] = level(150, ai0)
+			before.Graph.Edges = append(before.Graph.Edges, trigger("cr", "own"))
+			res := MustSucceed(retired.Convert(ctx, before, facts()))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(res.Program.Graph.Inputs["own"]).To(Equal(level(100, ai0)))
+			Expect(res.Program.Graph.Inputs["auth"]).To(Equal(level(100, ai1)))
+			Expect(before.Graph.Inputs["own"]).To(Equal(level(150, ai0)))
+			Expect(compileGraph(ctx, res.Program)).To(Succeed())
+		})
+
 		It("Should name a node whose level crosses the one of the data", func(
 			ctx SpecContext,
 		) {
@@ -636,8 +743,9 @@ var _ = Describe("Channel", func() {
 
 var _ = Describe("Description", func() {
 	It("Should tell that a program does not parse", func() {
-		Expect(retired.Description(retired.Result{})).To(HavePrefix(
-			"The upgrade could not read this program",
+		Expect(retired.Description(retired.Result{})).To(Equal(
+			"The upgrade could not read this program. If it uses a time channel, " +
+				"replace it with `time.of` and a data channel, such as `time.of(ai_0)`.",
 		))
 	})
 	It("Should be empty for a program with no change", func() {

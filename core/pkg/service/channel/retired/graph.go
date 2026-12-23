@@ -110,15 +110,19 @@ func convertGraph(
 	g.Inputs = maps.Clone(g.Inputs)
 	for _, u := range uses {
 		p, ok := plans[u.key]
+		if !ok && u.role == roleCommand {
+			if _, level, ok := lowered(plans, levels.node(u.node)); ok {
+				inputs := maps.Clone(g.Inputs[u.node])
+				inputs["value"] = float64(level)
+				g.Inputs[u.node] = inputs
+			}
+		}
 		if !ok {
 			continue
 		}
 		site := Site{Source: -1, Node: u.node}
 		switch {
 		case u.role == roleCommand && !p.extra:
-			i := slices.IndexFunc(levels.calls, func(c call) bool {
-				return c.source < 0 && c.node == u.node
-			})
 			if p.levels.calls == nil {
 				res.Stops = append(res.Stops, Stop{
 					Site: site, Channel: p.channel, Source: p.source,
@@ -126,7 +130,7 @@ func convertGraph(
 				})
 				continue
 			}
-			g = settleNode(g, u.node, p.levels.calls[i])
+			g = settleNode(g, u.node, p.levels.calls[levels.node(u.node)])
 		case p.extra && (u.role == roleWrite || u.role == roleCommand):
 			// Retarget moves the node once the new channel has a key.
 		case u.role == roleWrite:
@@ -141,6 +145,7 @@ func convertGraph(
 			res.Reads = append(res.Reads, Read{
 				Site: site, Channel: p.channel, Source: p.source,
 			})
+		case p.channel.Kept:
 		default:
 			res.Stops = append(res.Stops, Stop{
 				Site: site, Channel: p.channel, Source: p.source,
