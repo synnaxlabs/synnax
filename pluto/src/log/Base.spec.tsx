@@ -614,6 +614,17 @@ describe("log/Base", () => {
       expect(fireEvent.copy(getLogDiv(container))).toBe(true);
     });
 
+    it("should leave the clipboard alone when the selection is empty", async () => {
+      const write = stubClipboard();
+      setupAether({ ...SELECTED, selectionEnd: 1, selectionEmpty: true });
+      const { container } = renderLog({ children: <Messages /> });
+      await act(async () => {
+        expect(fireEvent.copy(getLogDiv(container))).toBe(true);
+      });
+      expect(write).not.toHaveBeenCalled();
+      expect(screen.queryByText(/to clipboard/)).toBeNull();
+    });
+
     it("should start the write within the copy event", async () => {
       const write = stubClipboard();
       setupAether({ ...SELECTED, selectionEnd: 1 });

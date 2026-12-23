@@ -43,6 +43,7 @@ export interface UseProps
         | "selectionEnd"
         | "selectionStartChar"
         | "selectionEndChar"
+        | "selectionEmpty"
         | "channelNames"
         | "channelDataTypes"
         | "channelColors"
