@@ -59,7 +59,7 @@ func ConfigDir() string {
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
 func makeConfigDir(dir string) error {
-	_, _, err := xfs.RestrictDir(dir)
+	_, err := xfs.RestrictDir(dir)
 	return err
 }
 

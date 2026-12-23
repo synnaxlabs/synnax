@@ -63,7 +63,7 @@ func createTemp(dir, prefix string) (*os.File, error) {
 // warning when it cannot, and when the file's own entries give access to other
 // accounts, because an operator set those entries and the Core can still run.
 func restrictToOwner(ins alamos.Instrumentation, path string) {
-	changed, explicit, err := xfs.RestrictFile(path)
+	restriction, err := xfs.RestrictFile(path)
 	if err != nil {
 		ins.L.Warn(
 			"could not restrict access to the secrets key file to its owner",
@@ -72,13 +72,13 @@ func restrictToOwner(ins alamos.Instrumentation, path string) {
 		)
 		return
 	}
-	if changed {
+	if restriction.Changed {
 		ins.L.Info(
 			"restricted access to the secrets key file to its owner",
 			zap.String("path", path),
 		)
 	}
-	if explicit {
+	if restriction.Explicit {
 		ins.L.Warn(
 			"the secrets key file's own access entries give access to other accounts",
 			zap.String("path", path),

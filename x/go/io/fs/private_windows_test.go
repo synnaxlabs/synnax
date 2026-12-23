@@ -147,6 +147,35 @@ func ownerSID(path string) string {
 	return owner.String()
 }
 
+var _ = Describe("UntrustedAccount", func() {
+	It("Should return the name of a user that is not an administrator", func() {
+		Expect(xfs.UntrustedAccount(LocalSID(windows.WinAccountGuestSid))).
+			To(HaveSuffix(`\Guest`))
+	})
+
+	DescribeTable("Should return no name for a trusted account",
+		func(sid func() string) {
+			Expect(xfs.UntrustedAccount(sid())).To(BeEmpty())
+		},
+		Entry("SYSTEM", func() string { return systemSID }),
+		Entry("the Administrators group", func() string { return adminsSID }),
+		Entry("a member of the group", func() string {
+			return LocalSID(windows.WinAccountAdministratorSid)
+		}),
+		Entry("the user of this process", processUserSID),
+	)
+
+	It("Should fail for another group", func() {
+		Expect(xfs.UntrustedAccount(EveryoneSID)).Error().
+			To(MatchError(ContainSubstring("should be user account type")))
+	})
+
+	It("Should fail for a SID that no account has", func() {
+		Expect(xfs.UntrustedAccount("S-1-5-21-1-1-1-1")).Error().
+			To(MatchError(windows.ERROR_NONE_MAPPED))
+	})
+})
+
 var _ = Describe("RestrictFile", func() {
 	var file string
 	BeforeEach(func() {
@@ -158,9 +187,9 @@ var _ = Describe("RestrictFile", func() {
 	})
 
 	It("Should remove the access that the file inherits", func() {
-		changed, explicit := MustSucceed2(xfs.RestrictFile(file))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeFalse())
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
 		protected, sids := readDACL(file)
 		Expect(protected).To(BeTrue())
 		Expect(sids).To(ContainElements(processUserSID(), ownerSID(file)))
@@ -171,17 +200,17 @@ var _ = Describe("RestrictFile", func() {
 
 	It("Should keep and report access that the file's own entries give", func() {
 		SetDACL(file, "D:(A;;FR;;;WD)")
-		changed, explicit := MustSucceed2(xfs.RestrictFile(file))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeTrue())
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeTrue())
 		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
 	})
 
 	It("Should not change a file that is already restricted", func() {
-		MustSucceed2(xfs.RestrictFile(file))
-		changed, explicit := MustSucceed2(xfs.RestrictFile(file))
-		Expect(changed).To(BeFalse())
-		Expect(explicit).To(BeFalse())
+		MustSucceed(xfs.RestrictFile(file))
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeFalse())
+		Expect(restriction.Explicit).To(BeFalse())
 	})
 
 	It("Should fail when the file does not exist", func() {
@@ -209,7 +238,7 @@ var _ = Describe("RestrictDir", func() {
 	}
 
 	It("Should create a folder that other accounts cannot open", func() {
-		MustSucceed2(xfs.RestrictDir(dir))
+		MustSucceed(xfs.RestrictDir(dir))
 		expectRestricted(dir)
 		file := filepath.Join(dir, "config.yaml")
 		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
@@ -223,9 +252,9 @@ var _ = Describe("RestrictDir", func() {
 		file := filepath.Join(nested, "0.domain")
 		Expect(os.WriteFile(file, []byte("telemetry"), xfs.UserRW)).To(Succeed())
 		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
-		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeFalse())
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
 		protected, _ := readDACL(dir)
 		Expect(protected).To(BeTrue())
 		expectRestricted(dir)
@@ -238,21 +267,29 @@ var _ = Describe("RestrictDir", func() {
 	It("Should keep and report access that the folder's own entries give", func() {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
 		SetDACL(dir, "D:(A;OICI;FR;;;WD)")
-		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeTrue())
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeTrue())
 		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
 	})
 
 	It("Should not change a folder that is already restricted", func() {
-		MustSucceed2(xfs.RestrictDir(dir))
-		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
-		Expect(changed).To(BeFalse())
-		Expect(explicit).To(BeFalse())
+		MustSucceed(xfs.RestrictDir(dir))
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeFalse())
+		Expect(restriction.Explicit).To(BeFalse())
+	})
+
+	It("Should return the owner, which keeps its access", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		guest := LocalSID(windows.WinAccountGuestSid)
+		SetOwner(ctx, dir, guest)
+		Expect(MustSucceed(xfs.RestrictDir(dir)).Owner).To(Equal(guest))
+		Expect(AllowedSIDs(dir)).To(ContainElement(guest))
 	})
 
 	It("Should finish a change that stopped partway", func() {
-		MustSucceed2(xfs.RestrictDir(dir))
+		MustSucceed(xfs.RestrictDir(dir))
 		// A moved file keeps the access that it inherited, as a file that the change
 		// did not reach does.
 		file := filepath.Join(dir, "0.domain")
@@ -262,9 +299,9 @@ var _ = Describe("RestrictDir", func() {
 		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
 		marker := filepath.Join(dir, "RESTRICTING")
 		Expect(os.WriteFile(marker, nil, xfs.UserRW)).To(Succeed())
-		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeFalse())
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
 		expectRestricted(dir)
 		expectRestricted(file)
 		Expect(marker).ToNot(BeAnExistingFile())
@@ -276,9 +313,9 @@ var _ = Describe("RestrictDir", func() {
 		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
 		link := filepath.Join(parent, "link")
 		LinkDir(ctx, link, dir)
-		changed, explicit := MustSucceed2(xfs.RestrictDir(link))
-		Expect(changed).To(BeTrue())
-		Expect(explicit).To(BeFalse())
+		restriction := MustSucceed(xfs.RestrictDir(link))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
 		expectRestricted(dir)
 		expectRestricted(file)
 	})
@@ -294,7 +331,7 @@ var _ = Describe("RestrictDir", func() {
 		Expect(os.Symlink(`..\kv`, filepath.Join(inner, "kv"))).To(Succeed())
 		outer := filepath.Join(dir, "outer")
 		LinkDir(ctx, outer, inner)
-		MustSucceed2(xfs.RestrictDir(filepath.Join(outer, "kv")))
+		MustSucceed(xfs.RestrictDir(filepath.Join(outer, "kv")))
 		Expect(AllowedSIDs(target)).ToNot(ContainElement(EveryoneSID))
 		Expect(filepath.Join(dir, "kv")).ToNot(BeADirectory())
 	})

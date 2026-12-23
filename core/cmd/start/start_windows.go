@@ -27,7 +27,8 @@ func DisablePermissionBits() {}
 // the service, and the owner of each folder open the config folder and the data folder
 // of a Windows service, and each store that is a link to another folder. It does
 // nothing for a Core that no service runs. It logs a warning when it cannot restrict a
-// folder, because the Core can still run.
+// folder, and when a user that is not an administrator owns one, because the Core can
+// still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return
@@ -45,7 +46,7 @@ func restrictServiceDirs(cfg CoreConfig) {
 	}
 	for _, dir := range dirs {
 		path := zap.String("path", dir)
-		changed, explicit, err := xfs.RestrictDir(dir)
+		restriction, err := xfs.RestrictDir(dir)
 		if err != nil {
 			cfg.L.Warn(
 				"could not restrict access to a folder of the service",
@@ -54,15 +55,39 @@ func restrictServiceDirs(cfg CoreConfig) {
 			)
 			continue
 		}
-		if changed {
+		if restriction.Changed {
 			cfg.L.Info("restricted access to a folder of the service", path)
 		}
-		if explicit {
+		if restriction.Explicit {
 			cfg.L.Warn(
 				"the own access entries of a folder of the service give access to "+
 					"other accounts",
 				path,
 			)
 		}
+		warnOwner(cfg, path, restriction.Owner)
+	}
+}
+
+// warnOwner logs a warning when the account with the SID owner is not the account of
+// the service, SYSTEM, or an administrator, and when it cannot tell.
+func warnOwner(cfg CoreConfig, path zap.Field, owner string) {
+	name, err := xfs.UntrustedAccount(owner)
+	if err != nil {
+		cfg.L.Warn(
+			"could not check that an administrator owns a folder of the service",
+			path,
+			zap.String("owner", owner),
+			zap.Error(err),
+		)
+		return
+	}
+	if name != "" {
+		cfg.L.Warn(
+			"a user that is not an administrator owns a folder of the service, and "+
+				"keeps full access to it",
+			path,
+			zap.String("owner", name),
+		)
 	}
 }

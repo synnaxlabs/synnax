@@ -25,6 +25,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"golang.org/x/sys/windows"
 )
 
 var _ = Describe("Access to the folders of a service", func() {
@@ -73,6 +74,7 @@ var _ = Describe("Access to the folders of a service", func() {
 		Expect(AllowedSIDs(telemetry)).ToNot(ContainElement(EveryoneSID))
 		restricted := logs.FilterMessage("restricted access to a folder of the service")
 		Expect(restricted.Len()).To(Equal(2))
+		Expect(logs.FilterMessageSnippet("owns a folder").Len()).To(BeZero())
 		Expect(filepath.Join(viper.GetString(start.FlagData), "kv")).
 			ToNot(BeADirectory())
 	})
@@ -133,6 +135,31 @@ var _ = Describe("Access to the folders of a service", func() {
 		Expect(AllowedSIDs(config)).To(ContainElement(EveryoneSID))
 		Expect(logs.FilterMessageSnippet("give access to other accounts").Len()).
 			To(Equal(1))
+	})
+
+	It("Should warn about an owner that is not an administrator", func(
+		ctx SpecContext,
+	) {
+		folder := filepath.Dir(config)
+		SetOwner(ctx, folder, LocalSID(windows.WinAccountGuestSid))
+		prepare(ctx, config)
+		warnings := logs.FilterMessageSnippet("that is not an administrator owns").All()
+		Expect(warnings).To(HaveLen(1))
+		Expect(warnings[0].Level).To(Equal(zapcore.WarnLevel))
+		Expect(warnings[0].ContextMap()).To(And(
+			HaveKeyWithValue("path", folder),
+			HaveKeyWithValue("owner", HaveSuffix(`\Guest`)),
+		))
+	})
+
+	It("Should warn when it cannot tell if an administrator owns a folder", func(
+		ctx SpecContext,
+	) {
+		guests := "S-1-5-32-546"
+		SetOwner(ctx, filepath.Dir(config), guests)
+		prepare(ctx, config)
+		Expect(logs.FilterMessageSnippet("could not check that an administrator").
+			FilterField(zap.String("owner", guests)).Len()).To(Equal(1))
 	})
 
 	It("Should run when it cannot restrict a folder", func(ctx SpecContext) {

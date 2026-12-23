@@ -41,6 +41,30 @@ func SetDACL(path, sddl string) {
 	)).To(gomega.Succeed())
 }
 
+// LocalSID returns the SID of the built-in account of this computer with the given
+// type, such as windows.WinAccountGuestSid. The account can have any name.
+func LocalSID(sidType windows.WELL_KNOWN_SID_TYPE) string {
+	ginkgo.GinkgoHelper()
+	computer, _, _, err := windows.LookupSID("", testutil.MustSucceed(os.Hostname()))
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	return testutil.MustSucceed(
+		windows.CreateWellKnownDomainSid(sidType, computer),
+	).String()
+}
+
+// SetOwner makes the account with sid the owner of the file or folder at path. Only an
+// administrator can give a file to another account, so it skips the spec for any other
+// user.
+func SetOwner(ctx context.Context, path, sid string) {
+	ginkgo.GinkgoHelper()
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		ginkgo.Skip("only an administrator can give a folder to another account")
+	}
+	gomega.Expect(
+		exec.CommandContext(ctx, "icacls", path, "/setowner", "*"+sid).Run(),
+	).To(gomega.Succeed())
+}
+
 // LinkDir makes a link at path that leads to the folder target, and removes it when the
 // spec ends. It needs no rights that a normal user lacks.
 func LinkDir(ctx context.Context, path, target string) {
