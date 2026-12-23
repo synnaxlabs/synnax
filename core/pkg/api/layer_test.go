@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
@@ -111,62 +112,74 @@ var _ = Describe("Layer", func() {
 		Entry("channel delete", "/channel/delete"),
 	)
 
+	// createSchematic creates a project and a schematic in it.
+	createSchematic := func(ctx SpecContext, name string) schematic.Schematic {
+		GinkgoHelper()
+		proj := project.Project{Name: name}
+		sch := schematic.Schematic{Name: name, Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		return sch
+	}
+	// folderBody returns a batch that creates a folder with key under the project of
+	// sch
+	// and moves sch into the group with key into.
+	folderBody := func(key uuid.UUID, sch schematic.Schematic, into uuid.UUID) string {
+		return fmt.Sprintf(`{"requests": [
+			{
+				"endpoint": "/group/create",
+				"payload": {"groups": [{"key": %[1]q, "name": "Batched", "parent": {"type": "project", "key": %[2]q}}]}
+			},
+			{
+				"endpoint": "/schematic/dispatch",
+				"payload": {"key": %[3]q, "actions": [
+					{"type": "set", "set": {"path": ["group"], "value": %[4]q}}
+				]}
+			}
+		]}`, key, *sch.Project, sch.Key, into)
+	}
+	retrieveSchematic := func(ctx SpecContext, key schematic.Key) schematic.Schematic {
+		GinkgoHelper()
+		var stored schematic.Schematic
+		Expect(svc.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		return stored
+	}
+
 	It(
-		"Should create a group and move a project into it in one transaction",
+		"Should create a folder and move a schematic into it in one transaction",
 		func(ctx SpecContext) {
-			u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
-			proj := project.Project{Name: "batched"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			u := newUser(
+				ctx,
+				resource.TypeGroup,
+				resource.TypeProject,
+				resource.TypeSchematic,
+			)
+			sch := createSchematic(ctx, "batched")
 			key := uuid.New()
-			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-				{
-					"endpoint": "/group/create",
-					"payload": {"groups": [{"key": %[1]q, "name": "Batched", "scope": "project"}]}
-				},
-				{
-					"endpoint": "/project/dispatch",
-					"payload": {"key": %[2]q, "actions": [
-						{"type": "set", "set": {"path": ["group"], "value": %[1]q}}
-					]}
-				}
-			]}`, key, proj.Key)))
-			var stored project.Project
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Group).To(Equal(&key))
+			MustSucceed(execBatch(ctx, u, folderBody(key, sch, key)))
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(Equal(&key))
 		},
 	)
 
 	It(
 		"Should commit nothing when the subject cannot make every change",
 		func(ctx SpecContext) {
-			u := newUser(ctx, resource.TypeGroup)
-			proj := project.Project{Name: "denied"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
+			sch := createSchematic(ctx, "denied")
 			key := uuid.New()
-			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-				{
-					"endpoint": "/group/create",
-					"payload": {"groups": [{"key": %[1]q, "name": "Denied", "scope": "project"}]}
-				},
-				{
-					"endpoint": "/project/dispatch",
-					"payload": {"key": %[2]q, "actions": [
-						{"type": "set", "set": {"path": ["group"], "value": %[1]q}}
-					]}
-				}
-			]}`, key, proj.Key))).Error().To(SatisfyAll(
+			Expect(execBatch(ctx, u, folderBody(key, sch, key))).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot update %s",
 					u.ResourceID(),
-					proj.ResourceID(),
+					sch.ResourceID(),
 				)),
 			))
 			Expect(svc.Group.NewRetrieve().
@@ -217,24 +230,15 @@ var _ = Describe("Layer", func() {
 	)
 
 	It("Should commit nothing when a later request fails", func(ctx SpecContext) {
-		u := newUser(ctx, resource.TypeGroup, resource.TypeProject)
-		proj := project.Project{Name: "unbatched"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		u := newUser(
+			ctx,
+			resource.TypeGroup,
+			resource.TypeProject,
+			resource.TypeSchematic,
+		)
+		sch := createSchematic(ctx, "unbatched")
 		key, missing := uuid.New(), uuid.New()
-		Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-			{
-				"endpoint": "/group/create",
-				"payload": {"groups": [{"key": %[1]q, "name": "Discarded", "scope": "project"}]}
-			},
-			{
-				"endpoint": "/project/dispatch",
-				"payload": {"key": %[2]q, "actions": [
-					{"type": "set", "set": {"path": ["group"], "value": %[3]q}}
-				]}
-			}
-		]}`, key, proj.Key, missing))).Error().To(MatchError(
+		Expect(execBatch(ctx, u, folderBody(key, sch, missing))).Error().To(MatchError(
 			"requests.1.group: group " + missing.String() + " does not exist: " +
 				"validation error",
 		))
@@ -410,13 +414,17 @@ var _ = Describe("Layer", func() {
 
 	Describe("Dispatch entries", func() {
 		var (
-			proj                           project.Project
-			sym                            symbol.Symbol
-			rck                            rack.Rack
-			projGroup, symGroup, rackGroup group.Group
+			sch                           schematic.Schematic
+			sym                           symbol.Symbol
+			rck                           rack.Rack
+			schGroup, symGroup, rackGroup group.Group
 		)
 		BeforeEach(func(ctx SpecContext) {
-			proj = project.Project{Name: "moved"}
+			sch = createSchematic(ctx, "moved")
+			schGroup = group.Group{
+				Name:   "Plots",
+				Parent: new(project.ResourceID(*sch.Project)),
+			}
 			sym = defaults.Fill(symbol.Symbol{
 				Name: "moved",
 				Data: symbol.Spec{
@@ -426,18 +434,14 @@ var _ = Describe("Layer", func() {
 				},
 			})
 			rck = rack.Rack{Name: "moved"}
-			projGroup = group.Group{Name: "Projects", Scope: resource.TypeProject}
 			symGroup = group.Group{Name: "Symbols", Scope: resource.TypeSchematicSymbol}
 			rackGroup = group.Group{Name: "Racks", Scope: resource.TypeDevice}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				gw := svc.Group.NewWriter(tx)
-				for _, g := range []*group.Group{&projGroup, &symGroup, &rackGroup} {
+				for _, g := range []*group.Group{&schGroup, &symGroup, &rackGroup} {
 					if err := gw.Create(ctx, g); err != nil {
 						return err
 					}
-				}
-				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-					return err
 				}
 				if err := svc.Schematic.Symbol.NewWriter(tx).
 					Create(ctx, &sym); err != nil {
@@ -446,11 +450,12 @@ var _ = Describe("Layer", func() {
 				return svc.Rack.NewWriter(tx).Create(ctx, &rck)
 			})).To(Succeed())
 		})
-		// moveBody returns a batch that moves the project, symbol, and rack into their
+		// moveBody returns a batch that moves the schematic, symbol, and rack into
+		// their
 		// groups with a set of the group on each.
 		moveBody := func() string {
 			return fmt.Sprintf(`{"requests": [
-				{"endpoint": "/project/dispatch", "payload": {"key": %[1]q, "actions": [
+				{"endpoint": "/schematic/dispatch", "payload": {"key": %[1]q, "actions": [
 					{"type": "set", "set": {"path": ["group"], "value": %[2]q}}
 				]}},
 				{"endpoint": "/schematic/symbol/dispatch", "payload": {
@@ -462,7 +467,7 @@ var _ = Describe("Layer", func() {
 				{"endpoint": "/rack/dispatch", "payload": {"key": %[5]d, "actions": [
 					{"type": "set", "set": {"path": ["group"], "value": %[6]q}}
 				]}}
-			]}`, proj.Key, projGroup.Key, sym.Key, symGroup.Key, rck.Key, rackGroup.Key)
+			]}`, sch.Key, schGroup.Key, sym.Key, symGroup.Key, rck.Key, rackGroup.Key)
 		}
 
 		It("Should move records of several types in one transaction", func(
@@ -471,21 +476,16 @@ var _ = Describe("Layer", func() {
 			u := newUser(
 				ctx,
 				resource.TypeGroup,
-				resource.TypeProject,
+				resource.TypeSchematic,
 				resource.TypeSchematicSymbol,
 				resource.TypeRack,
 			)
 			MustSucceed(execBatch(ctx, u, moveBody()))
 			var (
-				storedProj project.Project
 				storedSym  symbol.Symbol
 				storedRack rack.Rack
 			)
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&storedProj).
-				Exec(ctx, db)).To(Succeed())
-			Expect(storedProj.Group).To(Equal(&projGroup.Key))
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(Equal(&schGroup.Key))
 			Expect(svc.Schematic.Symbol.NewRetrieve().
 				Where(symbol.MatchKeys(sym.Key)).
 				Entry(&storedSym).
@@ -504,7 +504,7 @@ var _ = Describe("Layer", func() {
 			u := newUser(
 				ctx,
 				resource.TypeGroup,
-				resource.TypeProject,
+				resource.TypeSchematic,
 				resource.TypeSchematicSymbol,
 			)
 			Expect(execBatch(ctx, u, moveBody())).Error().To(SatisfyAll(
@@ -515,12 +515,7 @@ var _ = Describe("Layer", func() {
 					rck.ResourceID(),
 				)),
 			))
-			var storedProj project.Project
-			Expect(svc.Project.NewRetrieve().
-				Where(project.MatchKeys(proj.Key)).
-				Entry(&storedProj).
-				Exec(ctx, db)).To(Succeed())
-			Expect(storedProj.Group).To(BeNil())
+			Expect(retrieveSchematic(ctx, sch.Key).Group).To(BeNil())
 		})
 	})
 
