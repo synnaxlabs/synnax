@@ -7,26 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
 import { pretendSnapshot } from "@/native/testutil";
 
-const task = (name: string, autoStart: boolean): Core.Activity => ({
+const task = (name: string, autoStart: boolean): installation.Activity => ({
   type: "task",
   name,
   started: TimeStamp.now(),
   autoStart,
 });
 
-const writer: Core.Activity = {
+const writer: installation.Activity = {
   type: "writer",
   name: "Valve control",
   started: TimeStamp.now(),
 };
 
-const ask = (question: Core.Question, activities: Core.Activity[]): Core.Prompt =>
+const ask = (
+  question: Core.Question,
+  activities: installation.Activity[],
+): Core.Prompt =>
   Core.describeQuestion(
     question,
     pretendSnapshot("running", { state: { activities } }),
@@ -34,7 +38,7 @@ const ask = (question: Core.Question, activities: Core.Activity[]): Core.Prompt 
 
 describe("questions", () => {
   describe("Core.describeQuestion", () => {
-    it.each<[Core.Question, Core.Activity[], string]>([
+    it.each<[Core.Question, installation.Activity[], string]>([
       ["stop", [], "Stop the Core?"],
       ["stop", [writer], "Stop 1 recording and the Core?"],
       ["stop", [writer, task("A", true)], "Stop 2 recordings and the Core?"],
@@ -59,6 +63,11 @@ describe("questions", () => {
         );
       },
     );
+
+    it("should not promise that a client writer comes back after a restart", () => {
+      const { detail } = ask("restart", [writer]);
+      expect(detail).toBe("Recording stops when the Core restarts.");
+    });
 
     it("should say who can start a Core that the tool stops", () => {
       expect(ask("stop", []).detail).toContain(

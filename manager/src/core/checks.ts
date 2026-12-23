@@ -9,8 +9,6 @@
 
 import type { installation } from "@synnaxlabs/client";
 
-import type { State } from "@/core/state";
-
 export interface Check {
   label: string;
   /** What the start of the Core found, in one or two words. */
@@ -34,7 +32,7 @@ const STEPS: Step[] = [
 ];
 
 /** @returns what each step found, for the state of a Core that failed to start. */
-export const listChecks = ({ step, cause }: State): Check[] => {
+export const listChecks = ({ step, cause }: installation.State): Check[] => {
   const failed = STEPS.findIndex(({ key }) => key === step);
   return STEPS.map(({ key, label, passed }, i) => {
     if (i < failed) return { label, result: passed, outcome: "passed" };

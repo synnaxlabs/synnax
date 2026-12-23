@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import type { Snapshot } from "@/core/snapshot";
-import type { Activity } from "@/core/state";
 
 export const questionZ = z.enum(["stop", "restart", "port"]);
 /** What the window asks before a change. */
@@ -23,10 +23,10 @@ export const canAsk = (question: Question, { condition, state }: Snapshot): bool
 };
 
 /** @returns whether the activity needs a person to start it after the Core starts. */
-export const staysStopped = (activity: Activity): boolean =>
+export const staysStopped = (activity: installation.Activity): boolean =>
   activity.type === "task" && !activity.autoStart;
 
-const describeLeftStopped = (activities: Activity[]): string => {
+const describeLeftStopped = (activities: installation.Activity[]): string => {
   const count = activities.filter(staysStopped).length;
   if (count === 0) return "";
   if (count === 1)
@@ -34,7 +34,7 @@ const describeLeftStopped = (activities: Activity[]): string => {
   return ` After that, ${count} tasks stay stopped until someone starts them.`;
 };
 
-const countRecordings = (activities: Activity[]): string =>
+const countRecordings = (activities: installation.Activity[]): string =>
   `${activities.length} recording${activities.length === 1 ? "" : "s"}`;
 
 export interface Prompt {
@@ -61,7 +61,7 @@ export const describeQuestion = (question: Question, { state }: Snapshot): Promp
           ? `Interrupt ${countRecordings(activities)} to restart the Core?`
           : "Restart the Core?",
         detail: recording
-          ? `Recording stops while the Core is away.${describeLeftStopped(activities)}`
+          ? `Recording stops when the Core restarts.${describeLeftStopped(activities)}`
           : "The Core is away for a moment.",
       };
     case "port":

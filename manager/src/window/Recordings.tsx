@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Activity } from "@/activity";
-import type { Core } from "@/core";
 import { Group } from "@/window/Group";
 
 // A list up to this long always shows in full.
 const MAX_WHOLE = 3;
 
 export interface RecordingsProps extends Activity.ListProps {
-  activities: Core.Activity[];
+  activities: installation.Activity[];
   title?: string;
 }
 

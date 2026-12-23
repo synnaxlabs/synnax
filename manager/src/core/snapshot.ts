@@ -11,7 +11,6 @@ import { installation } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { type Change, requestZ } from "@/core/change";
-import { stateZ } from "@/core/state";
 
 export const conditionZ = z.enum([
   "running",
@@ -35,7 +34,7 @@ export const snapshotZ = z.object({
   host: z.string(),
   condition: conditionZ,
   /** What the Core wrote last. Absent when it never wrote, or no longer counts. */
-  state: stateZ.optional(),
+  state: installation.stateZ.optional(),
   hold: installation.holdZ.optional(),
   /** Absent once the change is done, or when the person declined it. */
   request: requestZ.optional(),

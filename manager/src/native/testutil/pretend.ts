@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Core } from "@/core";
@@ -14,7 +15,7 @@ import type { Bridge } from "@/native/bridge";
 
 const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
 
-const RECORDINGS: Core.Activity[] = [
+const RECORDINGS: installation.Activity[] = [
   {
     type: "task",
     name: "Tank pressures",
@@ -30,7 +31,7 @@ const RECORDINGS: Core.Activity[] = [
   { type: "writer", name: "Valve control", started: ago(TimeSpan.seconds(751)) },
 ];
 
-const PORT_IN_USE: Core.State["cause"] = {
+const PORT_IN_USE: installation.State["cause"] = {
   type: "port_in_use",
   message: "listen tcp :9090: bind: address already in use",
   port: 9090,
@@ -38,7 +39,7 @@ const PORT_IN_USE: Core.State["cause"] = {
 };
 
 // Where the state of each condition differs from the state of a Core that records.
-const STATES: Record<Core.Condition, Partial<Core.State>> = {
+const STATES: Record<Core.Condition, Partial<installation.State>> = {
   running: {},
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
@@ -57,7 +58,7 @@ const STATES: Record<Core.Condition, Partial<Core.State>> = {
 
 export interface PretendOptions {
   /** What differs from the state that the condition usually has. */
-  state?: Partial<Core.State>;
+  state?: Partial<installation.State>;
   /** What differs from the rest of the snapshot. */
   snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
 }

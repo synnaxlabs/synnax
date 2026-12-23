@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
 import { pretendSnapshot } from "@/native/testutil";
 
-const listChecks = (state: Partial<Core.State>): Core.Check[] =>
-  Core.listChecks(pretendSnapshot("failed", { state }).state as Core.State);
+const listChecks = (state: Partial<installation.State>): Core.Check[] =>
+  Core.listChecks(pretendSnapshot("failed", { state }).state as installation.State);
 
 describe("Core.listChecks", () => {
   it("should pass each step before the one that failed, and skip each one after", () => {

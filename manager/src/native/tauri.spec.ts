@@ -26,6 +26,7 @@ const SNAPSHOT = {
   hold: { user: "ana", created: STARTED.toString(), start_type: "delayed" },
   state: {
     version: "0.63.0",
+    data: "/Library/Application Support/synnax-core/data",
     phase: "stopped",
     step: "driver",
     process: 412,
@@ -67,7 +68,7 @@ describe("Native.tauri", () => {
       condition: "held",
       fileVault: true,
       hold: { user: "ana", created: new TimeStamp(STARTED), startType: "delayed" },
-      state: { activities: [{ name: "Load cells", autoStart: false }] },
+      state: { activities: [{ type: "task", name: "Load cells", autoStart: false }] },
     });
     await emit("core", { ...SNAPSHOT, condition: "starting" });
     expect(onChange).toHaveBeenCalledTimes(2);

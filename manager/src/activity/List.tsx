@@ -9,6 +9,7 @@
 
 import "@/activity/List.css";
 
+import type { installation } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -19,7 +20,7 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 
 interface ItemProps {
-  activity: Core.Activity;
+  activity: installation.Activity;
   markStaysStopped: boolean;
 }
 
@@ -42,7 +43,7 @@ const Item = ({ activity, markStaysStopped }: ItemProps): ReactElement => (
 );
 
 export interface ListProps extends Omit<Flex.BoxProps<"ul">, "el" | "children"> {
-  activities: Core.Activity[];
+  activities: installation.Activity[];
   /** Whether to mark each task that a person must start again after a stop. */
   markStaysStopped?: boolean;
 }

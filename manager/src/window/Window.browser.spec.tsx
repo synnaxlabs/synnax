@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -31,7 +32,7 @@ const isInView = (el: Element): boolean => {
   return top >= 0 && bottom <= window.innerHeight;
 };
 
-const ACTIVITIES = Array.from({ length: 24 }, (_, i): Core.Activity => ({
+const ACTIVITIES = Array.from({ length: 24 }, (_, i): installation.Activity => ({
   type: "task",
   name: `Task ${i}`,
   started: TimeStamp.now(),

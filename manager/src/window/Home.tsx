@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -147,7 +148,7 @@ const OUTCOMES: Record<Core.Check["outcome"], Status.Variant> = {
 };
 
 interface ChecksProps {
-  state: Core.State;
+  state: installation.State;
 }
 
 const Checks = ({ state }: ChecksProps): ReactElement => (
@@ -234,7 +235,7 @@ const Facts = (): ReactElement | null => {
           {version}
         </Text.Text>
       </Line>
-      {data != null && data.length > 0 && (
+      {data.length > 0 && (
         <Line label="Data">
           <CopyValue name="path">{data}</CopyValue>
         </Line>
