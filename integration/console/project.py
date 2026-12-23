@@ -10,6 +10,7 @@
 import json
 import os
 import random
+import re
 import shutil
 import zipfile
 
@@ -21,9 +22,7 @@ from console.layout import LayoutClient
 
 class ProjectClient(ResourceClient):
     """Project entity management: creation, selection, rename, delete, and
-    import/export of whole projects."""
-
-    ITEM_PREFIX = "project:"
+    import/export of whole projects, through the project switcher."""
 
     def __init__(self, layout: LayoutClient):
         super().__init__(layout)
@@ -34,55 +33,74 @@ class ProjectClient(ResourceClient):
         """Name of the project activated through this client, if any."""
         return self._active_project
 
-    def get_item(self, name: str) -> Locator:
-        """Get a project item locator from the resources toolbar.
+    def _dialog(self) -> Locator:
+        return self.layout.page.locator(".console-project-selector-dialog")
 
-        Note: Returns a Locator that can be waited on, even if the item isn't
-        visible yet. Use exists() to check if an item is currently visible.
+    def _open_switcher(self, search: str) -> Locator:
+        """Open the project switcher and search it for ``search``.
+
+        :returns: The switcher dialog.
+        """
+        dialog = self._dialog()
+        if not dialog.is_visible():
+            self._selector_trigger().click(timeout=5000)
+            dialog.wait_for(state="visible", timeout=5000)
+        dialog.get_by_placeholder("Search projects...").fill(search)
+        return dialog
+
+    def _close_switcher(self) -> None:
+        dialog = self._dialog()
+        if dialog.is_visible():
+            self.layout.press_escape()
+            dialog.wait_for(state="hidden", timeout=5000)
+
+    def get_item(self, name: str) -> Locator:
+        """Get the switcher entry of a project, opening the switcher first.
 
         :param name: Name of the project.
-        :returns: Locator for the project item.
+        :returns: Locator for the project's entry in the switcher.
         """
+        pattern = re.compile(rf"^\s*{re.escape(name)}\s*$")
         return (
-            self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']")
-            .filter(has_text=name)
+            self._open_switcher(name)
+            .get_by_role("option")
+            .filter(has_text=pattern)
             .first
         )
 
     def exists(self, name: str) -> bool:
-        """Check if a project exists in the resources toolbar.
+        """Check if a project exists in the project switcher.
 
         :param name: Name of the project to check.
         :returns: True if the project exists, False otherwise.
         """
-        self.layout.show_resource_toolbar("Projects")
+        item = self.get_item(name)
         try:
-            self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']").first.wait_for(
-                state="visible", timeout=5000
-            )
+            item.wait_for(state="visible", timeout=5000)
         except PlaywrightTimeoutError:
+            self._close_switcher()
             return False
-        return self.tree.find_by_name(self.ITEM_PREFIX, name) is not None
+        self._close_switcher()
+        return True
 
     def wait_for_removed(self, name: str) -> None:
-        """Wait for a project to be removed from the resources toolbar.
+        """Wait for a project to leave the project switcher.
 
         :param name: Name of the project to wait for removal.
         """
         if self.on_splash():
             return
         try:
-            self.layout.show_resource_toolbar("Projects")
+            item = self.get_item(name)
         except PlaywrightTimeoutError:
             # Deleting the active project drops the Console to the Splash screen, and
-            # that transition can land after the check above, taking the nav with it.
+            # that transition can land after the check above, taking the switcher
+            # with it.
             if self.on_splash():
                 return
             raise
-        project_item = self.layout.page.locator(
-            f"div[id^='{self.ITEM_PREFIX}']"
-        ).filter(has_text=name)
-        project_item.first.wait_for(state="hidden", timeout=5000)
+        item.wait_for(state="hidden", timeout=5000)
+        self._close_switcher()
 
     def import_from_directory(self, directory_path: str) -> None:
         """Import a project via the real "Import project" command flow.
@@ -116,7 +134,6 @@ class ProjectClient(ResourceClient):
         Saves the bundle zip under the results dir and extracts it into a real directory
         the import test can consume.
         """
-        self.layout.show_resource_toolbar("Projects")
         project_item = self.get_item(name)
         project_item.wait_for(state="visible", timeout=5000)
         zip_path = self.layout.download(
@@ -136,8 +153,8 @@ class ProjectClient(ResourceClient):
         with zipfile.ZipFile(zip_path) as zf:
             zf.extractall(export_dir)
 
+        self._close_switcher()
         self.notifications.close_all()
-        self.layout.close_left_toolbar()
         return export_dir
 
     def create(self, name: str) -> bool:
@@ -157,20 +174,18 @@ class ProjectClient(ResourceClient):
         if random.choice([True, False]):
             self.layout.command_palette("Create project")
         else:
-            self.layout.close_left_toolbar()
             self._selector_trigger().click(timeout=5000)
             self.layout.page.locator("button.lyra-create-list-item").filter(
                 has_text="New project"
             ).click(timeout=5000)
 
         self._submit_create_modal(name)
-        self.layout.show_resource_toolbar("Projects")
         self.get_item(name).wait_for(state="visible", timeout=5000)
-        self.layout.close_left_toolbar()
+        self._close_switcher()
         return True
 
     def select(self, name: str) -> None:
-        """Select a project from the resources toolbar.
+        """Select a project from the project switcher.
 
         :param name: Name of the project to select.
         """
@@ -181,11 +196,10 @@ class ProjectClient(ResourceClient):
 
         if self._active_project == name:
             return
-        self.layout.show_resource_toolbar("Projects")
-        self.get_item(name).dblclick(timeout=5000)
+        self.get_item(name).click(timeout=5000)
+        self._dialog().wait_for(state="hidden", timeout=5000)
         self.wait_for_active(name)
         self._active_project = name
-        self.layout.close_left_toolbar()
 
     def _selector_trigger(self) -> Locator:
         return self.layout.page.locator("button.console-project-selector__trigger")
@@ -228,7 +242,6 @@ class ProjectClient(ResourceClient):
         :param old_name: Current name of the project.
         :param new_name: New name for the project.
         """
-        self.layout.show_resource_toolbar("Projects")
         project = self.get_item(old_name)
         project.wait_for(state="visible", timeout=5000)
         self.ctx_menu.action(project, "Rename")
@@ -236,7 +249,7 @@ class ProjectClient(ResourceClient):
         self.layout.press_enter()
         if self._active_project == old_name:
             self._active_project = new_name
-        self.layout.close_left_toolbar()
+        self._close_switcher()
 
     def delete(self, name: str) -> None:
         """Delete a project via context menu.
@@ -244,14 +257,12 @@ class ProjectClient(ResourceClient):
         :param name: Name of the project to delete.
         """
         if self.on_splash():
-            # The resources toolbar only exists inside the app. Select the project to
-            # delete so it becomes active and the app loads; the delete then drops back
-            # to the Splash screen.
+            # The switcher only exists inside the Console. Select the project to delete
+            # so it becomes active and the Console loads; the delete then drops back to
+            # the Splash screen.
             if not self._select_from_splash(name):
                 return
             self._wait_for_app()
-
-        self.layout.show_resource_toolbar("Projects")
 
         project = self.get_item(name)
         project.wait_for(state="visible", timeout=5000)
@@ -259,7 +270,6 @@ class ProjectClient(ResourceClient):
         self.wait_for_removed(name)
         if self._active_project == name:
             self._active_project = None
-        self.layout.close_left_toolbar()
 
     def select_bootstrap(self, name: str) -> None:
         """Select the per-test project ``name`` from the Splash screen after login.

@@ -9,69 +9,69 @@
 
 import { project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { listTreeRoot } from "@/feature/project/tree";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
-import { Project as PlatformProject } from "@/platform/project";
+import { Selector } from "@/platform/selector";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 
-const Actions = (): ReactElement | null => {
-  const openCreate = PlatformProject.useCreateModal();
-  const hasCreatePermission = Access.useCreateGranted(project.TYPE_RESOURCE_ID);
-  if (!hasCreatePermission) return null;
+const Actions = (): ReactElement => {
+  const openSelector = Selector.useOpenTab();
   return (
     <Toolbar.Actions>
-      <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create project" />
+      <Toolbar.CreateAction
+        onClick={() => openSelector()}
+        tooltip="Create visualization"
+      />
     </Toolbar.Actions>
   );
 };
 
-const Content = (): ReactElement => (
-  <Toolbar.Content>
-    <Toolbar.Header>
-      <Toolbar.Title>
-        <Icon.Project />
-        Projects
-      </Toolbar.Title>
-      <Actions />
-    </Toolbar.Header>
-    <Toolbar.Body>
-      <Body />
-    </Toolbar.Body>
-  </Toolbar.Content>
-);
-
-const Body = (): ReactElement => (
-  <Tree.Tree
-    root={project.TYPE_RESOURCE_ID}
-    listRoot={listTreeRoot}
-    emptyContent={<EmptyContent />}
-  />
-);
-
-const EmptyContent = () => {
-  const openCreate = PlatformProject.useCreateModal();
-  const hasCreatePermission = Access.useCreateGranted(project.TYPE_RESOURCE_ID);
-  const handleClick = () => openCreate();
+const EmptyContent = (): ReactElement => {
+  const openSelector = Selector.useOpenTab();
   return (
     <Empty.Action
-      message="No projects found"
-      action={hasCreatePermission ? "Create project" : undefined}
-      onClick={handleClick}
+      message="No visualizations"
+      action="Create visualization"
+      onClick={() => openSelector()}
     />
   );
 };
 
+const Content = (): ReactElement => {
+  const key = Session.Project.useSelectSelected();
+  return (
+    <Toolbar.Content>
+      <Toolbar.Header>
+        <Toolbar.Title>
+          <Icon.Visualize />
+          Visualizations
+        </Toolbar.Title>
+        <Actions />
+      </Toolbar.Header>
+      <Toolbar.Body>
+        {/* The tree keeps its store across renders, so a new project remounts it. */}
+        <Tree.Tree
+          key={key}
+          root={project.resourceID(key)}
+          emptyContent={<EmptyContent />}
+        />
+      </Toolbar.Body>
+    </Toolbar.Content>
+  );
+};
+
+/** Lists the visualizations of the open project, in its folders. */
 export const TOOLBAR: Nav.Toolbar = {
+  // Windows store the open toolbar and custom shortcuts by this key.
   key: "project",
-  icon: <Icon.Project />,
+  icon: <Icon.Visualize />,
   content: <Content />,
-  tooltip: "Projects",
-  name: "projects",
+  tooltip: "Visualizations",
+  name: "visualizations",
   keys: ["W"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },

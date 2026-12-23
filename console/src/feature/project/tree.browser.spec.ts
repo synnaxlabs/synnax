@@ -229,7 +229,7 @@ describe("project tree item", () => {
 });
 
 describe("project tree children", () => {
-  it("should list the project's groups and ungrouped visualizations", async () => {
+  it("should list the project's groups and ungrouped visualizations, not panels", async () => {
     const p = await createProject();
     const id = project.resourceID(p.key);
     const g = await client.groups.create({ parent: id, name: uniqueName("group") });
@@ -239,6 +239,12 @@ describe("project tree children", () => {
     });
     const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
     await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
+    // The panel strip lists panels, so the project tree leaves them out.
+    await client.panels.create({
+      project: p.key,
+      name: uniqueName("panel"),
+      root: { variant: "leaf", tabs: [] },
+    });
     await client.lineplots.create({
       project: (await createProject()).key,
       name: "other",
