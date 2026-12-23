@@ -48,41 +48,15 @@ var dataTypes = map[telem.DataType]typev1.ChannelDataType{
 	telem.BytesT:     typev1.ChannelDataType_CHANNEL_DATA_TYPE_BYTES,
 }
 
-// flow is the Sift flow for the channels that share one index, or for every channel
-// with no index. Sift maps each value of a request to a channel by its position in
-// channels.
+// flow is the Sift flow for the channels that one index timed on a v0.62 Core, or for
+// every other channel. Sift maps each value of a request to a channel by its position
+// in channels.
 type flow struct {
-	// index is the index of channels, or the zero channel for the channels with no
-	// index.
-	index channel.Channel
+	// index is the key of that index, or 0 for the other channels.
+	index channel.Key
 	// name is the name of the flow in Sift.
 	name     string
 	channels []channel.Channel
-}
-
-// timed reports whether f holds the channels with no index. Each series of such a
-// channel takes its stamps from the series of its clock, and each channel has its own
-// position.
-func (f flow) timed() bool { return f.index.Key() == 0 }
-
-// keys returns the keys the engine reads for the flow: the index first.
-func (f flow) keys() channel.Keys {
-	keys := make(channel.Keys, 0, len(f.channels)+1)
-	if !f.timed() {
-		keys = append(keys, f.index.Key())
-	}
-	for _, ch := range f.channels {
-		keys = append(keys, ch.Key())
-	}
-	return keys
-}
-
-// positionKeys returns the keys that hold the positions of the flow.
-func (f flow) positionKeys() channel.Keys {
-	if f.timed() {
-		return f.keys()
-	}
-	return channel.Keys{f.index.Key()}
 }
 
 func (f flow) config() *ingestionconfigsv2.FlowConfig {
@@ -99,61 +73,82 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	return cfg
 }
 
-// buildFlows groups the data channels in channels into one flow per index, ordered by
-// index key, then one flow for the channels with no index, named name or, when name is
-// empty, too long for Sift, or the name of another flow, after its first channel. Each
-// flow's channels are ordered by key. indexes holds the index channels of the data
-// channels. It returns a validation error when Sift cannot take a channel or the name
-// of an index.
-func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error) {
-	byIndex := make(map[channel.Key]*flow)
-	for _, idx := range indexes {
-		byIndex[idx.Key()] = &flow{index: idx, name: idx.Name}
+// buildFlows groups the data channels in channels into one flow for each index of
+// indexes, ordered by index key and named after the index, then one flow for the other
+// channels. It names that one name or, when name is empty, too long for Sift, or the
+// name of another flow, after its first channel. The channels of each flow are ordered
+// by key. facts holds the fact of each of channels. buildFlows returns a validation
+// error when Sift cannot take a channel or the name of an index.
+func buildFlows(
+	channels []channel.Channel,
+	facts, indexes map[channel.Key]channel.IndexFact,
+	name string,
+) ([]flow, error) {
+	byIndex := make(map[channel.Key]*flow, len(indexes))
+	for key, idx := range indexes {
+		// Sift names each flow after its index.
+		if err := validateName(idx.Name); err != nil {
+			return nil, err
+		}
+		byIndex[key] = &flow{index: key, name: idx.Name}
 	}
-	noIndex := &flow{}
+	others := &flow{}
 	for _, ch := range channels {
-		if ch.IsIndex {
+		fact := facts[ch.Key()]
+		if fact.IsIndex {
 			continue
 		}
 		if err := validateChannel(ch); err != nil {
 			return nil, err
 		}
-		f := noIndex
-		if ch.Index() != 0 {
-			f = byIndex[ch.Index()]
+		f, ok := byIndex[fact.Index]
+		if !ok {
+			f = others
 		}
 		f.channels = append(f.channels, ch)
 	}
 	flows := make([]flow, 0, len(byIndex)+1)
 	for _, f := range byIndex {
-		if len(f.channels) == 0 {
-			continue
-		}
-		// Sift names each flow after its index.
-		if err := validateName(f.index); err != nil {
-			return nil, err
-		}
 		sortChannels(f.channels)
 		flows = append(flows, *f)
 	}
-	slices.SortFunc(flows, func(a, b flow) int {
-		return cmp.Compare(a.index.Key(), b.index.Key())
-	})
-	if len(noIndex.channels) > 0 {
-		sortChannels(noIndex.channels)
-		noIndex.name = name
+	slices.SortFunc(flows, func(a, b flow) int { return cmp.Compare(a.index, b.index) })
+	if len(others.channels) > 0 {
+		sortChannels(others.channels)
+		others.name = name
 		taken := slices.ContainsFunc(flows, func(f flow) bool {
 			return f.name == name
 		})
 		if name == "" || taken || len(name) > maxNameLength {
-			noIndex.name = noIndex.channels[0].Name
+			others.name = others.channels[0].Name
 		}
-		flows = append(flows, *noIndex)
+		flows = append(flows, *others)
 	}
 	if len(flows) == 0 {
 		return nil, validate.Errorf("select at least one channel that is not an index")
 	}
 	return flows, nil
+}
+
+// starts returns the position of each channel of flows: its own in from, else the one
+// of its index, where a v0.62 Core kept it, else start.
+func starts(flows []flow, from Positions, start telem.TimeStamp) Positions {
+	p := make(Positions)
+	for _, f := range flows {
+		// No channel has the key 0, so from holds no position for it.
+		shared, ok := from[f.index]
+		if !ok {
+			shared = start
+		}
+		for _, ch := range f.channels {
+			pos, ok := from[ch.Key()]
+			if !ok {
+				pos = shared
+			}
+			p[ch.Key()] = pos
+		}
+	}
+	return p
 }
 
 func sortChannels(channels []channel.Channel) {
@@ -164,28 +159,23 @@ func sortChannels(channels []channel.Channel) {
 
 // widen sets the data type of each channel of flows to the one type that holds its
 // declared type and the type of each of its stored samples in tr, by telem.Widen. A
-// channel with an entry in since, for its key or its index, starts there instead when
-// that is earlier. widen leaves out each channel that has no such type, such as one
-// with text and numbers, and each flow that then has no channel, and returns a
-// validation error that names each channel left out. It returns that error as err when
-// no flow is left.
+// channel whose time in since is before tr starts there instead. widen leaves out each
+// channel that has no such type, such as one with text and numbers, and each flow that
+// then has no channel, and returns a validation error that names each channel left out.
+// It returns that error as err when no flow is left.
 func widen(
 	ctx context.Context,
 	svc *channel.Service,
 	flows []flow,
 	tr telem.TimeRange,
-	since map[channel.Key]telem.TimeStamp,
+	since Positions,
 ) (widened []flow, dropped []error, err error) {
 	widened = make([]flow, 0, len(flows))
 	for _, f := range flows {
 		kept := make([]channel.Channel, 0, len(f.channels))
 		for _, ch := range f.channels {
 			sent := tr
-			for _, key := range []channel.Key{ch.Key(), ch.Index()} {
-				if s, ok := since[key]; ok {
-					sent.Start = min(sent.Start, s)
-				}
-			}
+			sent.Start = min(sent.Start, since[ch.Key()])
 			stored, err := svc.DataTypes(ctx, ch.Key(), sent)
 			if err != nil {
 				return nil, nil, err
@@ -241,25 +231,24 @@ func validateChannel(ch channel.Channel) error {
 	case !storable:
 		reason = fmt.Sprintf("has data type %s, which Sift cannot store", ch.DataType)
 	default:
-		return validateName(ch)
+		return validateName(ch.Name)
 	}
 	return validate.Errorf("channel %s %s", ch.Name, reason)
 }
 
-func validateName(ch channel.Channel) error {
-	if len(ch.Name) <= maxNameLength {
+func validateName(name string) error {
+	if len(name) <= maxNameLength {
 		return nil
 	}
 	return validate.Errorf(
 		"channel %s has a name longer than the %d characters Sift allows",
-		ch.Name,
+		name,
 		maxNameLength,
 	)
 }
 
 // clientKey returns the ingestion config key for flows on asset. Equal flows on the
-// same asset give the same key, so the engine finds the config it made before. The flow
-// of the channels with no index comes last, so flows without it keep their key.
+// same asset give the same key, so the engine finds the config it made before.
 func clientKey(asset string, flows []flow) string {
 	h := sha256.New()
 	write := func(s string) {

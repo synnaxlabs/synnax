@@ -10,7 +10,6 @@
 package sift
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -19,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -102,21 +102,17 @@ func (r *progressRegistry) track(
 	key task.Key,
 	keys channel.Keys,
 ) (*progress, error) {
-	var channels []channel.Channel
-	if err := r.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&channels).
-		Exec(ctx, r.cfg.DB); err != nil {
+	facts, err := channel.IndexFactsOf(ctx, r.cfg.DB, keys)
+	if err != nil {
 		return nil, err
 	}
-	indexes := make(map[channel.Key]channel.Key, len(channels))
-	for _, ch := range channels {
-		// An index in the config sends nothing itself.
-		if !ch.IsIndex {
-			indexes[ch.Key()] = ch.Index()
-		}
-	}
+	// An index in the config sends nothing.
+	data := lo.Reject(
+		slices.Collect(maps.Keys(facts)),
+		func(k channel.Key, _ int) bool {
+			return facts[k].IsIndex
+		},
+	)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.tasks[key]
@@ -124,7 +120,7 @@ func (r *progressRegistry) track(
 		p = &progress{cfg: r.cfg, key: key, fills: ingest.NewFills()}
 		r.tasks[key] = p
 	}
-	p.fills.Track(indexes)
+	p.fills.Track(data)
 	return p, nil
 }
 
@@ -263,12 +259,16 @@ type taskProgress struct {
 	samples uint64
 }
 
-// from returns the saved positions of the task, and the channels that are behind them.
-func (p *taskProgress) from() (ingest.Positions, ingest.ChannelPositions) {
+// from returns the saved positions of the task. A v0.62 Core kept one position for each
+// index, and in Behind an earlier one for each channel whose values lagged its index.
+func (p *taskProgress) from() ingest.Positions {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d := p.status.Details
-	return fromPositions(d.Positions), fromChannelPositions(d.Behind)
+	from := fromPositions(p.status.Details.Positions)
+	for _, pos := range p.status.Details.Behind {
+		from[pos.Channel] = pos.Time
+	}
+	return from
 }
 
 // through returns the time the task started to send from, the time before which Sift
@@ -286,6 +286,7 @@ func (p *taskProgress) begin(ctx context.Context, from ingest.Positions) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.status.Details.Positions = toPositions(from)
+	p.status.Details.Behind = []ChannelPosition{}
 	p.sent = slices.Min(slices.Collect(maps.Values(from)))
 	p.write(ctx)
 }
@@ -299,7 +300,6 @@ func (p *taskProgress) advance(ctx context.Context, cp ingest.Checkpoint) bool {
 	confirmed := cp.Samples > 0 || cp.Through > p.sent ||
 		!slices.Equal(positions, p.status.Details.Positions)
 	p.status.Details.Positions = positions
-	p.status.Details.Behind = toChannelPositions(cp.Behind)
 	p.sent = cp.Through
 	p.samples += cp.Samples
 	p.write(ctx)
@@ -311,25 +311,6 @@ func (p *taskProgress) setRunsThrough(ctx context.Context, ts telem.TimeStamp) {
 	defer p.mu.Unlock()
 	p.status.Details.RunsThrough = ts
 	p.write(ctx)
-}
-
-func toChannelPositions(p ingest.ChannelPositions) []ChannelPosition {
-	positions := make([]ChannelPosition, 0, len(p))
-	for ch, t := range p {
-		positions = append(positions, ChannelPosition{Channel: ch, Time: t})
-	}
-	slices.SortFunc(positions, func(a, b ChannelPosition) int {
-		return cmp.Compare(a.Channel, b.Channel)
-	})
-	return positions
-}
-
-func fromChannelPositions(positions []ChannelPosition) ingest.ChannelPositions {
-	p := make(ingest.ChannelPositions, len(positions))
-	for _, pos := range positions {
-		p[pos.Channel] = pos.Time
-	}
-	return p
 }
 
 // write saves the status under the name of the task, unless the task was deleted. p.mu
