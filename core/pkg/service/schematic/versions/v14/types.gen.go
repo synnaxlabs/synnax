@@ -1027,7 +1027,7 @@ type ControlStateConfig struct {
 // the symbol. ReadoutNodeConfig is the readout that stands alone.
 type ReadoutConfig struct {
 	// Hidden hides the readout. Absent follows the symbol: the readout of a valve state
-	// or a rate shows, and every other readout hides.
+	// or a number state shows, and every other readout hides.
 	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 

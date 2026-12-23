@@ -20,9 +20,8 @@ WriterCommand enum {
     SetAuthority = 3
 
     @doc value """
-        defines commands controlling the lifecycle of frame write operations in the
-        Synnax framer protocol. Writers follow a strict sequence: Open → Write+ → Commit
-        → Close.
+        defines the commands of a frame writer in the Synnax framer protocol. A writer
+        opens first, and then writes, commits, and sets its authority.
     """
 }
 
