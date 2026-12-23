@@ -28,9 +28,17 @@ import (
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/stl/constant"
 	"github.com/synnaxlabs/arc/stl/control"
+	stlerrors "github.com/synnaxlabs/arc/stl/errors"
+	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/op"
+	"github.com/synnaxlabs/arc/stl/selector"
+	"github.com/synnaxlabs/arc/stl/series"
+	"github.com/synnaxlabs/arc/stl/stable"
+	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	"github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/stl/variable"
+	"github.com/synnaxlabs/arc/stl/wasm"
 	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -38,6 +46,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/tetratelabs/wazero"
 )
 
 const (
@@ -57,6 +66,12 @@ var levelUsers = []retired.User{
 	{Key: ai0, Path: "ai_0", Last: 5},
 	{Key: ai1, Path: "rig.ai 1", Last: 9},
 	{Key: ai2, Path: "ai_2", Last: 7},
+}
+
+// levelCluster is the channels of a cluster before and after the upgrade.
+type levelCluster struct {
+	before, after symtestutil.StaticResolver
+	clocks        []levelClock
 }
 
 // levelClock is a time channel with its data channels.
@@ -118,9 +133,13 @@ type levelProgram struct {
 	prog  arc.Program
 	sched *scheduler.Scheduler
 	state *channels.ProgramState
+	time  *time.Host
+	types map[channel.Key]telem.DataType
 	calls []levelCall
-	at    telem.TimeStamp
-	next  telem.Alignment
+	// setters are the nodes that set a level, and acted those that did.
+	setters, acted set.Set[string]
+	at             telem.TimeStamp
+	next           telem.Alignment
 }
 
 func openLevelProgram(
@@ -131,28 +150,27 @@ func openLevelProgram(
 	GinkgoHelper()
 	prog, err := arc.CompileText(ctx, arc.Text{Raw: text}, symtestutil.NewRoot(names))
 	Expect(err).ToNot(HaveOccurred(), text)
-	p := &levelProgram{prog: prog, at: telem.SecondTS}
+	p := &levelProgram{
+		prog:    prog,
+		at:      telem.SecondTS,
+		types:   make(map[channel.Key]telem.DataType),
+		setters: make(set.Set[string]),
+		acted:   make(set.Set[string]),
+	}
 	outputs := set.New(slices.Collect(maps.Keys(p.writes()))...)
 	digests := make([]channels.Digest, len(names))
 	for i, sym := range names {
+		dt := MustBeOk(sym.Type.Unwrap().ToTelem())
+		p.types[channel.Key(sym.ID)] = dt
 		digests[i] = channels.Digest{
-			Key:      uint32(sym.ID),
-			Name:     sym.Name,
-			DataType: MustBeOk(sym.Type.Unwrap().ToTelem()),
-			Virtual:  true,
+			Key: uint32(sym.ID), Name: sym.Name, DataType: dt, Virtual: true,
 		}
 	}
 	p.state = channels.NewProgramState(
 		digests, channels.NewGroups(digests, outputs, prog.TimeGroups),
 	)
 	auth := &control.ProgramState{}
-	factory := node.CompoundFactory{
-		MustSucceed(channels.NewHost(ctx, nil, p.state, stlstrings.NewProgramState())),
-		constant.NewHost(),
-		variable.NewHost(),
-		op.NewHost(),
-		control.NewHost(auth),
-	}
+	factory := p.open(ctx, auth)
 	var (
 		state  = MustSucceed(node.New(prog.IR))
 		scopes = make(map[string]string)
@@ -166,6 +184,7 @@ func openLevelProgram(
 		Expect(err).ToNot(HaveOccurred(), "node %s of\n%s", n.Key, text)
 		if strings.HasSuffix(n.Type, "set_authority") {
 			trigger := scopes[n.Key] + ": " + p.source(n.Key)
+			p.setters.Add(n.Key)
 			created = levelNode{
 				Node: created, auth: auth, act: func(c control.AuthorityChange) {
 					call := levelCall{level: int(c.Authority), trigger: trigger}
@@ -173,6 +192,7 @@ func openLevelProgram(
 						call.key = channel.Key(*c.Channel)
 					}
 					p.calls = append(p.calls, call)
+					p.acted.Add(n.Key)
 				},
 			}
 		}
@@ -180,6 +200,58 @@ func openLevelProgram(
 	}
 	p.sched = MustSucceed(scheduler.New(prog.IR, nodes))
 	return p
+}
+
+// open returns the factory of the nodes of p. Only a program with functions opens a
+// WASM runtime.
+func (p *levelProgram) open(
+	ctx context.Context,
+	auth *control.ProgramState,
+) node.Factory {
+	GinkgoHelper()
+	var rt wazero.Runtime
+	if len(p.prog.Functions) > 0 {
+		rt = wazero.NewRuntime(ctx)
+		DeferCleanup(rt.Close)
+	}
+	var (
+		text      = stlstrings.NewProgramState()
+		samples   = series.NewProgramState()
+		channelsH = MustSucceed(channels.NewHost(ctx, rt, p.state, text))
+		statefulH = MustSucceed(stateful.NewHost(ctx, rt, samples, text))
+		stringsH  = MustSucceed(stlstrings.NewHost(ctx, rt, text, nil))
+		errorsH   = MustSucceed(stlerrors.NewHost(ctx, rt, nil))
+	)
+	MustSucceed(series.NewHost(ctx, rt, samples))
+	p.time = MustSucceed(time.NewHost(
+		ctx, rt, text, p.state, func(context.Context, string, string) {},
+	))
+	factory := node.CompoundFactory{
+		channelsH,
+		statefulH,
+		p.time,
+		selector.NewHost(),
+		constant.NewHost(),
+		variable.NewHost(),
+		op.NewHost(),
+		stable.NewHost(),
+		control.NewHost(auth),
+		MustSucceed(stlmath.NewHost(ctx, rt)),
+	}
+	if rt == nil {
+		return factory
+	}
+	guest := MustSucceed(rt.Instantiate(ctx, p.prog.WASM))
+	stringsH.SetMemory(guest.Memory())
+	errorsH.SetMemory(guest.Memory())
+	return append(factory, &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       text,
+		Channels:      p.state,
+		NodeKeySetter: statefulH,
+		BatchCapacity: wasm.DefaultBatchCapacity,
+	})
 }
 
 // scopesOf adds the path of the scope of each node at and under s to paths.
@@ -250,22 +322,24 @@ func (p *levelProgram) opens(key channel.Key) int {
 // calls that acted in it.
 func (p *levelProgram) step(
 	ctx context.Context,
-	inputs map[channel.Key]uint8,
+	inputs map[channel.Key]float64,
 ) []levelCall {
 	var fr telem.Frame[uint32]
 	for _, key := range slices.Sorted(maps.Keys(inputs)) {
-		s := telem.NewSeriesV(inputs[key])
+		s := telem.NewSeriesFromAny(inputs[key], p.types[key])
 		s.Alignment = p.next
 		p.next++
 		fr = fr.Append(uint32(key), s)
 	}
 	p.calls = nil
 	p.state.Ingest(fr)
-	p.at += telem.SecondTS
+	// A minute ends each wait of the programs.
+	p.at = p.at.Add(telem.Minute)
+	p.time.SetNow(p.at)
 	p.sched.Next(ctx, node.Cycle{
 		Now:     p.at,
 		Elapsed: telem.TimeSpan(p.at),
-		Reason:  node.ReasonChannelInput,
+		Reason:  node.ReasonTimerTick,
 	})
 	p.state.ClearReads()
 	return p.calls
@@ -450,28 +524,28 @@ func (m levelMaker) program() string {
 }
 
 // inputs returns the samples of the trigger channels of one cycle.
-func (m levelMaker) inputs() map[channel.Key]uint8 {
-	in := make(map[channel.Key]uint8)
+func (m levelMaker) inputs() map[channel.Key]float64 {
+	in := make(map[channel.Key]float64)
 	for range 1 + m.IntN(6)/5 {
-		in[c0+channel.Key(m.IntN(3))] = uint8(m.IntN(3))
+		in[c0+channel.Key(m.IntN(3))] = float64(m.IntN(3))
 	}
 	return in
 }
 
-// convertLevels converts text, which uses clocks.
+// convertLevels converts text for the cluster c.
 func convertLevels(
 	ctx context.Context,
 	text string,
-	clocks []levelClock,
+	c levelCluster,
 ) retired.Result {
 	GinkgoHelper()
 	f := facts()
-	f.Names = levelNamesBefore
-	f.Channels = make(map[channel.Key]retired.Channel, len(clocks))
-	for _, c := range clocks {
-		name := MustSucceed(levelNamesBefore.ResolveKey(ctx, uint32(c.key))).Name
-		f.Channels[c.key] = retired.Channel{
-			Key: c.key, Path: name, Users: c.users, Extra: name + "_extra",
+	f.Names = c.before
+	f.Channels = make(map[channel.Key]retired.Channel, len(c.clocks))
+	for _, clock := range c.clocks {
+		name := MustSucceed(c.before.ResolveKey(ctx, uint32(clock.key))).Name
+		f.Channels[clock.key] = retired.Channel{
+			Key: clock.key, Path: name, Users: clock.users, Extra: name + "_extra",
 		}
 	}
 	res := MustSucceed(retired.Convert(ctx, program(text), f))
@@ -507,19 +581,19 @@ type levelPair struct {
 
 func openLevelPair(
 	ctx context.Context,
-	clocks []levelClock,
+	c levelCluster,
 	before, after string,
 ) *levelPair {
 	GinkgoHelper()
 	p := &levelPair{
-		old:       openLevelProgram(ctx, before, levelNamesBefore),
-		converted: openLevelProgram(ctx, after, levelNames),
+		old:       openLevelProgram(ctx, before, c.before),
+		converted: openLevelProgram(ctx, after, c.after),
 		is:        make(levelsAfter),
 	}
 	writes := p.converted.writes()
-	for _, c := range clocks {
-		p.was = append(p.was, openLevels(p.old, c))
-		for _, u := range c.users {
+	for _, clock := range c.clocks {
+		p.was = append(p.was, openLevels(p.old, clock))
+		for _, u := range clock.users {
 			if writes.Contains(uint32(u.Key)) {
 				p.is[u.Key] = p.converted.opens(u.Key)
 			}
@@ -530,7 +604,7 @@ func openLevelPair(
 
 // step executes one cycle of both programs. It reports false when calls that may
 // change the levels meet in it.
-func (p *levelPair) step(ctx context.Context, inputs map[channel.Key]uint8) bool {
+func (p *levelPair) step(ctx context.Context, inputs map[channel.Key]float64) bool {
 	calls, later := p.old.step(ctx, inputs), p.converted.step(ctx, inputs)
 	for _, levels := range p.was {
 		if meet(calls, levels.clock) {
@@ -554,24 +628,21 @@ func (p *levelPair) difference() string {
 	return ""
 }
 
-// compare executes a program before and after the upgrade with random samples. It tells
-// the first difference, or "", and whether it ended because calls met.
-func (m levelMaker) compare(
+// compare executes both programs with the samples that inputs gives. It tells the first
+// difference, or "", and whether it ended because calls met.
+func (p *levelPair) compare(
 	ctx context.Context,
-	clocks []levelClock,
-	before, after string,
+	inputs func() map[channel.Key]float64,
 	cycles int,
 ) (difference string, met bool) {
-	GinkgoHelper()
-	p := openLevelPair(ctx, clocks, before, after)
 	if d := p.difference(); d != "" {
 		return "at the open: " + d, false
 	}
 	var said []string
 	for i := range cycles {
-		var in map[channel.Key]uint8
+		var in map[channel.Key]float64
 		if i > 0 {
-			in = m.inputs()
+			in = inputs()
 		}
 		if !p.step(ctx, in) {
 			return "", true
@@ -628,7 +699,7 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 			}
 			levels.apply(p.step(ctx, nil))
 			Expect(stores()).To(Equal(before))
-			levels.apply(p.step(ctx, map[channel.Key]uint8{c0: 1}))
+			levels.apply(p.step(ctx, map[channel.Key]float64{c0: 1}))
 			Expect(stores()).To(Equal(after))
 		},
 		Entry(
@@ -724,8 +795,12 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 				m := levelMaker{Rand: rand.New(rand.NewPCG(sequence, i))}
 				m.users = levelUsers[:1+m.IntN(len(levelUsers))]
 				before := m.program()
-				clocks := []levelClock{{key: daqTime, users: m.users}, ventClock}
-				res := convertLevels(ctx, before, clocks)
+				c := levelCluster{
+					before: levelNamesBefore,
+					after:  levelNames,
+					clocks: []levelClock{{key: daqTime, users: m.users}, ventClock},
+				}
+				res := convertLevels(ctx, before, c)
 				after := res.Program.Sources[0].Text
 				if len(res.Stops) > 0 {
 					stop := levelFault{
@@ -741,7 +816,9 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 				}
 				kept++
 				for range orders {
-					note, ended := m.compare(ctx, clocks, before, after, cycles)
+					note, ended := openLevelPair(ctx, c, before, after).compare(
+						ctx, m.inputs, cycles,
+					)
 					if ended {
 						met++
 					}
