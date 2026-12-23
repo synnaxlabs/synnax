@@ -325,15 +325,16 @@ func (db *DB) signalRemoved() {
 
 // WaitRemoved returns nil once the removal by Run ended for each key of keys. It
 // returns at once for a key with no pending removal, and a key whose directory a
-// removal left after its Drop counts as done. A read that still uses the files of a key
-// keeps its directory until the read ends, and a failure of that later removal goes
-// only to the error handler. It returns the failed removal of a key of keys, marked
-// with ErrRemoveFailed, until a later delete of the key asks for its removal again.
-// While a key of keys waits for other keys to go, such as an index for its deleted data
-// channels, it also returns the failed removal of another key, as Run tries that key
-// again only at its next delete or at the next Open. Otherwise a failed removal of
-// another key does not end the wait. It returns an error when Run returns before the
-// removals end, and ctx.Err() when ctx ends.
+// removal left after its Drop counts as done. The directory of a key can outlast the
+// wait, until each read that uses its files and each removal of one of its files in
+// progress ends. A failure of that later removal goes only to the error handler. It
+// returns the failed removal of a key of keys, marked with ErrRemoveFailed, until a
+// later delete of the key asks for its removal again. While a key of keys waits for
+// other keys to go, such as an index for its deleted data channels, it also returns the
+// failed removal of another key, as Run tries that key again only at its next delete or
+// at the next Open. Otherwise a failed removal of another key does not end the wait. It
+// returns an error when Run returns before the removals end, and ctx.Err() when ctx
+// ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	for {
 		db.mu.RLock()
