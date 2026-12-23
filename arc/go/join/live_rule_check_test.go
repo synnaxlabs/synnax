@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -190,7 +191,7 @@ func (m *ruleModel) decide(now telem.TimeStamp) {
 				continue
 			}
 			last := samples[next[i]-1]
-			held[i] = fmt.Sprint(last.index)
+			held[i] = strconv.Itoa(last.index)
 			own[i] = last.stamp == stamp
 			stamps := make([]telem.TimeStamp, next[i])
 			for k := range stamps {
@@ -311,7 +312,7 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 			for k, stamp := range times(run.Time) {
 				held := make([]string, len(run.Values))
 				for i, v := range run.Values {
-					held[i] = fmt.Sprint(int(floats(v)[k]))
+					held[i] = strconv.Itoa(int(floats(v)[k]))
 				}
 				outputs = append(
 					outputs,
@@ -361,7 +362,7 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 // earlier.
 func randomFrames(r *rand.Rand, inputs, frames int) []ruleFrame {
 	var (
-		all     []ruleFrame
+		all     = make([]ruleFrame, 0, inputs*frames)
 		periods = []int64{10, 13, 20, 27, 50, 100, 400, 700, 740, 800, 1000, 1600, 3000}
 		delays  = []int64{0, 0, 0, 1, 3, 8, 25, 300, 1400, 1600, 2500}
 	)
@@ -406,9 +407,9 @@ var _ = Describe("Check: the outputs of a live join with no primary", func() {
 	DescribeTable("Should give what the rule gives for any order of the frames",
 		func(inputs, frames, tries int, oneClock bool) {
 			outputs := 0
-			for seed := range uint64(tries) {
+			for try := range uint64(tries) {
 				var (
-					r    = rand.New(rand.NewPCG(8204, seed))
+					r    = rand.New(rand.NewPCG(8204, try))
 					sent = randomFrames(r, inputs, frames)
 					want = modelOutputs(inputs, oneClock, sent)
 					got  = joinOutputs(inputs, oneClock, sent)
@@ -423,7 +424,7 @@ var _ = Describe("Check: the outputs of a live join with no primary", func() {
 				}
 				Fail(fmt.Sprintf(
 					"try %d, output %d of %d, and %d wanted\nframes %v\ngot  %v\nwant %v",
-					seed,
+					try,
 					k,
 					len(got),
 					len(want),
