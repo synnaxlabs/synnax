@@ -250,9 +250,12 @@ field.
 ## Send parameters
 
 A parameter of the request sends a header, a query parameter, or a part of the path. In
-the Console, add it under **Headers** or **Query parameters**. In code, add it to the
-`parameters` of the request, and give its value with a value binding of a string in the
-`request` of the endpoint. This request reads `/units/7?scale=2` with the header
+the Console, add a header or a query parameter under **Headers** or **Query
+parameters**. Add a path parameter to the request in the
+[ICD editor](/reference/hardware/icds), and name it between braces in the path, such as
+`{unit}`. The endpoint then shows a field for its value. In code, add each parameter to
+the `parameters` of the request, and give its value with a value binding of a string in
+the `request` of the endpoint. This request reads `/units/7?scale=2` with the header
 `Accept: application/json`:
 
 ```python

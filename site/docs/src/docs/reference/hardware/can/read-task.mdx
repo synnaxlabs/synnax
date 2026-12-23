@@ -188,7 +188,7 @@ await task.start();
 
 <Divider.Divider x />
 
-## Poll a device
+## Send requests
 
 Some devices send a value only after they receive a request. A request is a message of
 the ICD that the task sends on the bus, in one frame with the CAN ID of the message.
@@ -206,7 +206,7 @@ task waits 100 ms. Each entry waits only for its own device, so a device that do
 answer does not slow the others. A frame with the CAN ID of the request is not a reply,
 because the task also reads the frames that it sends.
 
-This example polls a vehicle with OBD-II. The request and its reply are one frame each:
+This example reads a vehicle with OBD-II. The request and its reply are one frame each:
 
 | Frame   | CAN ID  | Data                      | Meaning                                   |
 | ------- | ------- | ------------------------- | ----------------------------------------- |
@@ -241,10 +241,9 @@ change the message for every task that sends it. You can also select a message o
 ICD that has a CAN identifier. When it has a field with no default, give the field a
 value under the request.
 
-The Console puts the fields of a message on one index channel, and a reply holds only
-one of the values. So in the Console, make one task for each value of a device that
-answers this way. The tasks do not take turns, so a device can miss a request that comes
-while it answers another. In Python and TypeScript, one task can read them all.
+A reply holds only one of the values, and one task can read them all. Give the entry one
+request for each value: the requests take turns, so the device answers one before the
+next goes out.
 
   </Fragment>
   <Fragment slot="python">
@@ -450,8 +449,9 @@ The replies and the reply time belong to the message in the ICD, so a change app
 each task that sends the message. Set the **Reply time** of a message in the
 [ICD editor](/reference/hardware/icds), next to its **Cycle time**.
 
-- **Two tasks that poll one device** -> the tasks do not take turns. A device can miss a
-  request that comes while it answers another, so you can lose a sample.
+- **Two tasks that send requests to one device** -> the tasks do not take turns. A
+  device can miss a request that comes while it answers another, so you can lose a
+  sample.
 
 <Divider.Divider x />
 
@@ -469,7 +469,7 @@ Entry settings:
 | --------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `icd`           |         | The ICD that holds the messages.                                                                |
 | `messages`      |         | The messages to read, and the channel of each field.                                            |
-| `start_request` |         | The [message](#poll-a-device) that the task sends each time it starts. Absent when none.        |
+| `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
 | `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
 | `disabled`      | `false` | The task skips a disabled entry.                                                                |
 
@@ -554,7 +554,7 @@ Turn off **Listen-only** on the bus, or remove the requests of the entry.
 >
 <Problem.Cause>
 
-A request does not [fit in one frame](#poll-a-device).
+A request does not [fit in one frame](#send-requests).
 
 </Problem.Cause>
 <Problem.Fix>

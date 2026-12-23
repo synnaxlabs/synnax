@@ -727,7 +727,8 @@ one message.
 - **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.
 
 A read task finds the frames in the bytes that arrive. A write task puts each message in
-the framing before it sends it. A read task also sends each poll query in the framing.
+the framing before it sends it. A read task also sends each request and start request in
+the framing.
 
 Set the framing in the **Framing** section at the top of the ICD editor. In code, set
 `framing` on the ICD.
