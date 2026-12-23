@@ -392,9 +392,9 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(timed(w, channel.Keys{a}, 10))).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
-					`channel <%d>: is time, and the writer takes its time on `+
-						`arrival, so a write cannot hold "time"`,
-					w.Clocks[a],
+					`channel <%d>: takes its time on arrival, so a write cannot `+
+						`hold "time"`,
+					a,
 				))),
 			))
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
@@ -526,9 +526,9 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(fr)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
-					`channel <%d>: is time, and the writer takes its time from its `+
-						`time_of channel, so a write cannot hold "time"`,
-					w.Clocks[a],
+					`channel <%d>: takes its time from its time_of channel, so a `+
+						`write cannot hold "time"`,
+					a,
 				))),
 			))
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))

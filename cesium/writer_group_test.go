@@ -268,6 +268,19 @@ var _ = Describe("Writer groups", func() {
 			}
 		}
 
+		It("Should name a channel of the group whose time goes back", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			MustSucceed2(w.Write(ctx, frame(w, 10, 30), nil))
+			Expect(w.Write(ctx, frame(w, 11, 29), nil)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel <%d>: time out of order", data2)),
+				Not(MatchError(ContainSubstring("channel <%d>", data))),
+			))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should write each group on its own clock", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
 			clock, clock2 := w.Clocks()[0], w.Clocks()[1]

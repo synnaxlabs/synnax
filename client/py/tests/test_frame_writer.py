@@ -48,7 +48,10 @@ from synnax.framer.writer import (
     Writer,
     WriterCommand,
 )
-from tests.channel import RetrieveCounter, create_indexed
+from tests.channel import (
+    RetrieveCounter,
+    create_stored,
+)
 from tests.framer import ChannelUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import ExceptionPayload, Registry
@@ -59,33 +62,30 @@ from x.telem import CrudeSeries, seconds_linspace
 def _write_variable(
     client: sy.Synnax, data_type: sy.DataType, samples: list[Any]
 ) -> sy.MultiSeries:
-    """Writes samples to a new indexed channel of data_type and reads them back."""
-    idx, data = create_indexed(client, data_type)
-    with client.open_writer(
-        start=1 * sy.TimeSpan.SECOND, channels=[idx.key, data.key]
-    ) as w:
-        w.write({idx.key: seconds_linspace(1, count=len(samples)), data.key: samples})
+    """Writes samples to a new channel of data_type and reads them back."""
+    data = create_stored(client, data_type)
+    with client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=data.key) as w:
+        w.write({"time": seconds_linspace(1, count=len(samples)), data.key: samples})
         w.commit()
     return client.read(sy.TimeRange.MAX, data.key)
 
 
 def _assert_authority_change(
     client: sy.Synnax,
-    indexed_pair: tuple[sy.Channel, sy.Channel],
-    change: Callable[[sy.Writer, sy.Channel, sy.Channel], None],
+    ch: sy.Channel,
+    change: Callable[[sy.Writer], None],
 ) -> None:
     """Asserts a lower-authority writer is blocked until `change` raises w1."""
     start = sy.TimeSpan.SECOND * 1
-    idx_ch, data_ch = indexed_pair
-    w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-    w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
+    w1 = client.open_writer(start=start, channels=ch, authorities=100)
+    w2 = client.open_writer(start=start, channels=ch, authorities=200)
 
     def write() -> None:
         w1.write(
             pd.DataFrame(
                 {
-                    idx_ch.key: seconds_linspace(1, count=10),
-                    data_ch.key: np.random.rand(10).astype(np.float64),
+                    "time": seconds_linspace(1, count=10),
+                    ch.key: np.random.rand(10).astype(np.float64),
                 }
             )
         )
@@ -93,10 +93,10 @@ def _assert_authority_change(
 
     try:
         write()
-        assert len(data_ch.read(sy.TimeRange.MAX)) == 0
-        change(w1, idx_ch, data_ch)
+        assert len(ch.read(sy.TimeRange.MAX)) == 0
+        change(w1)
         write()
-        assert len(data_ch.read(sy.TimeRange.MAX)) == 10
+        assert len(ch.read(sy.TimeRange.MAX)) == 10
     finally:
         w1.close()
         w2.close()
@@ -107,59 +107,31 @@ def _assert_authority_change(
 class TestWriteTime:
     """The time of a write, against a live Core. No index channel is named time."""
 
-    def test_writer_with_index(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should store the time of a write in the index channel of the writer."""
-        idx, data = indexed_pair
-        stamps = seconds_linspace(1, count=3)
-        with client.open_writer(1 * sy.TimeSpan.SECOND, [idx.key, data.key]) as w:
-            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
-            w.commit()
-        assert list(idx.read(sy.TimeRange.MAX)) == stamps
-        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
-
-    def test_writer_without_index(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should store the time of a write in the index channel of a data channel when
-        the writer opens on the data channel alone."""
-        idx, data = indexed_pair
-        stamps = seconds_linspace(1, count=3)
-        with client.open_writer(1 * sy.TimeSpan.SECOND, data.key) as w:
-            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
-            w.commit()
-        assert list(idx.read(sy.TimeRange.MAX)) == stamps
-        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
-
-    def test_two_indexes(self, client: sy.Synnax) -> None:
-        """Should store one time in the index channel of each channel of a write."""
-        idx_a, a = create_indexed(client, sy.DataType.FLOAT64)
-        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+    def test_two_channels(self, client: sy.Synnax) -> None:
+        """Should store the time of a write for each channel of the write."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         stamps = seconds_linspace(1, count=2)
         with client.open_writer(1 * sy.TimeSpan.SECOND, [a.key, b.key]) as w:
             w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
             w.commit()
-        assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
-        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
+        for ch in (a, b):
+            assert _times(client, ch) == [int(t) for t in stamps]
 
-    def test_one_call(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should store the time of a one-call write that names no index channel."""
-        idx, data = indexed_pair
+    def test_one_call(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should store the time of a one-call write."""
+        data = stored_channel
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
-        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert _times(client, data) == [int(t) for t in stamps]
 
     def test_one_call_dataframe(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should store the time column of a DataFrame in a one-call write."""
-        idx, data = indexed_pair
+        data = stored_channel
         stamps = seconds_linspace(1, count=2)
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
-        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert _times(client, data) == [int(t) for t in stamps]
 
     def test_channel_with_no_index(self, client: sy.Synnax) -> None:
         """Should store and read back the time of a data channel that has no index
@@ -192,8 +164,8 @@ class TestTimeGroups:
     def test_two_groups(self, client: sy.Synnax, named_by: str) -> None:
         """Should store each channel with its own times when one writer writes two
         groups in turn."""
-        _, a = create_indexed(client, sy.DataType.FLOAT64)
-        _, b = create_indexed(client, sy.DataType.FLOAT64)
+        a = create_stored(client, sy.DataType.FLOAT64)
+        b = create_stored(client, sy.DataType.FLOAT64)
         ref_a: int | str = a.name if named_by != "key" else a.key
         ref_b: int | str = b.name if named_by == "name" else b.key
         start = 1 * sy.TimeSpan.SECOND
@@ -209,70 +181,23 @@ class TestTimeGroups:
         assert list(a.read(sy.TimeRange.MAX)) == [1.0, 2.0, 4.0]
         assert list(b.read(sy.TimeRange.MAX)) == [3.0]
 
-    def test_groups_on_one_index(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should send one time for two groups that share an index channel."""
-        idx, a = indexed_pair
-        b = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
-        )
-        stamps = seconds_linspace(1, count=2)
-        with client.open_writer(
-            stamps[0], [a.key, b.key], time_groups=[[a.key], [b.key]]
-        ) as w:
-            w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
-            w.commit()
-        assert list(idx.read(sy.TimeRange.MAX)) == stamps
-        assert list(b.read(sy.TimeRange.MAX)) == [3.0, 4.0]
-
-    def test_group_on_two_indexes(self, client: sy.Synnax) -> None:
-        """Should store the time of a group in each index channel of the group."""
-        idx_a, a = create_indexed(client, sy.DataType.FLOAT64)
-        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+    def test_group_of_two_channels(self, client: sy.Synnax) -> None:
+        """Should store the time of a group for each channel of the group."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         stamps = seconds_linspace(1, count=2)
         with client.open_writer(
             stamps[0], [a.key, b.key], time_groups=[[a.key, b.key]]
         ) as w:
             w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
             w.commit()
-        assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
-        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
-
-    def test_channel_in_no_group(self, client: sy.Synnax) -> None:
-        """Should store a channel in no group at the times of its index channel, also
-        when that index channel times a group."""
-        _, a = create_indexed(client, sy.DataType.FLOAT64)
-        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
-        idx_c, c = create_indexed(client, sy.DataType.FLOAT64)
-        d = client.channels.create(
-            name=random_name(), index=idx_b.key, data_type=sy.DataType.FLOAT64
-        )
-        stamps = seconds_linspace(1, count=2)
-        with client.open_writer(
-            stamps[0], [a.key, b.key, c.key, d.key], time_groups=[[a.key, b.key]]
-        ) as w:
-            w.write(
-                {
-                    "time": stamps[:1],
-                    a.key: [1.0],
-                    b.key: [2.0],
-                    c.key: [3.0],
-                    d.key: [4.0],
-                }
-            )
-            w.write({"time": stamps[1:], c.key: [5.0]})
-            w.commit()
-        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps[:1]
-        assert list(d.read(sy.TimeRange.MAX)) == [4.0]
-        assert list(idx_c.read(sy.TimeRange.MAX)) == stamps
-        assert list(c.read(sy.TimeRange.MAX)) == [3.0, 5.0]
+        for ch in (a, b):
+            assert _times(client, ch) == [int(t) for t in stamps]
 
     @pytest.mark.asyncio
     async def test_two_groups_async(self, client: sy.Synnax) -> None:
         """Should write two groups through an async writer."""
-        _, a = create_indexed(client, sy.DataType.FLOAT64)
-        _, b = create_indexed(client, sy.DataType.FLOAT64)
+        a = create_stored(client, sy.DataType.FLOAT64)
+        b = create_stored(client, sy.DataType.FLOAT64)
         async with await client.open_async_writer(
             1 * sy.TimeSpan.SECOND, [a.key, b.key], time_groups=[[a.key], [b.key]]
         ) as w:
@@ -284,12 +209,10 @@ class TestTimeGroups:
 
     def test_time_of(self, client: sy.Synnax) -> None:
         """Should store the samples at the stamps of the source channel."""
-        idx, source = create_indexed(client, sy.DataType.FLOAT64)
+        source = create_stored(client, sy.DataType.FLOAT64)
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0, 3.0]})
-        derived = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
-        )
+        derived = create_stored(client, sy.DataType.FLOAT64)
         with client.open_writer(stamps[0], derived.key, time_of=source.name) as w:
             w.write(derived.key, [2.0, 4.0, 6.0])
             w.commit()
@@ -298,11 +221,11 @@ class TestTimeGroups:
 
     @pytest.mark.asyncio
     async def test_arrival_timed_async(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should stamp the writes of an async arrival_timed writer on arrival, and
         refuse a time that a script gives."""
-        _, data = indexed_pair
+        data = stored_channel
         before = sy.Timestamp.now()
         async with await client.open_async_writer(
             before, data.key, arrival_timed=True
@@ -323,21 +246,17 @@ class TestTimeGroups:
     async def test_time_of_async(self, client: sy.Synnax) -> None:
         """Should store the samples of an async time_of writer at the stamps of the
         source channel, and refuse a time that a script gives."""
-        idx, source = create_indexed(client, sy.DataType.FLOAT64)
+        source = create_stored(client, sy.DataType.FLOAT64)
         stamps = seconds_linspace(1, count=2)
         client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0]})
-        derived = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
-        )
+        derived = create_stored(client, sy.DataType.FLOAT64)
         async with await client.open_async_writer(
             stamps[0], derived.key, time_of=source.key
         ) as w:
             await w.write(derived.key, [3.0, 4.0])
             await w.commit()
         assert _times(client, derived) == [int(t) for t in stamps]
-        refused = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.FLOAT64
-        )
+        refused = create_stored(client, sy.DataType.FLOAT64)
         with pytest.raises(sy.ValidationError, match="takes its time from"):
             async with await client.open_async_writer(
                 stamps[0], refused.key, time_of=source.key
@@ -346,42 +265,42 @@ class TestTimeGroups:
                 await w.commit()
 
     def test_one_channel_with_time(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should store the time of a one-call write of one channel."""
-        _, data = indexed_pair
+        data = stored_channel
         stamps = seconds_linspace(1, count=2)
         data.write(stamps[0], [1.0, 2.0], time=stamps)
         assert _times(client, data) == [int(t) for t in stamps]
 
     def test_one_channel_arrival_timed(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should stamp a one-call write between its start and its end."""
-        _, data = indexed_pair
+        data = stored_channel
         before = sy.Timestamp.now()
         data.write(before, [1.0, 2.0], arrival_timed=True)
         first, last = _times(client, data)
         assert int(before) <= first < last
 
     def test_one_channel_with_time_and_arrival_timed(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, stored_channel: sy.Channel
     ) -> None:
         """Should refuse a time that a script gives to an arrival_timed write."""
-        _, data = indexed_pair
+        data = stored_channel
         now = sy.Timestamp.now()
         with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
             data.write(now, [1.0], time=[now], arrival_timed=True)
 
     def test_dataframe_round_trip(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should write the DataFrame of a read back at the times of the read."""
-        _, data = indexed_pair
+        data = stored_channel
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
         df = client.read(sy.TimeRange.MAX, [data.name]).to_df()
-        _, copy = create_indexed(client, sy.DataType.FLOAT64)
+        copy = create_stored(client, sy.DataType.FLOAT64)
         client.write(stamps[0], df.rename(columns={data.name: copy.name}))
         assert _times(client, copy) == [int(t) for t in stamps]
         assert list(copy.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
@@ -390,47 +309,45 @@ class TestTimeGroups:
 @pytest.mark.framer
 @pytest.mark.writer
 class TestWriter:
-    def test_basic_write(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_basic_write(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should write a small amount of data to Synnax"""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with client.open_writer(
             start=1 * sy.TimeSpan.SECOND,
-            channels=indexed_pair,
+            channels=stored_channel,
         ) as w:
             w.write(
                 {
-                    idx_ch.key: 1 * sy.TimeSpan.SECOND,
+                    "time": 1 * sy.TimeSpan.SECOND,
                     data_ch.key: 123.4,
                 }
             )
             w.write(
                 {
-                    idx_ch.key: 2 * sy.TimeSpan.SECOND,
+                    "time": 2 * sy.TimeSpan.SECOND,
                     data_ch.key: 123.5,
                 }
             )
             w.commit()
-        frame = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
-        assert list(frame[idx_ch.key]) == [
+        frame = client.read(sy.TimeRange.MAX, [data_ch.key])
+        assert list(frame.time(data_ch.key)) == [
             1 * sy.TimeSpan.SECOND,
             2 * sy.TimeSpan.SECOND,
         ]
         assert list(frame[data_ch.key]) == [123.4, 123.5]
 
     def test_write_without_start(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should start the index at its first timestamp when the writer has no start"""
-        idx_ch, data_ch = indexed_pair
-        with client.open_writer(channels=indexed_pair) as w:
+        """Should start the data at its first time when the writer has no start"""
+        data_ch = stored_channel
+        with client.open_writer(channels=stored_channel) as w:
             w.write(
-                {idx_ch.key: seconds_linspace(1, count=3), data_ch.key: [1.0, 2.0, 3.0]}
+                {"time": seconds_linspace(1, count=3), data_ch.key: [1.0, 2.0, 3.0]}
             )
             w.commit()
-        frame = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
-        assert frame[idx_ch.key].to_numpy()[0] == 1 * sy.TimeSpan.SECOND
+        frame = client.read(sy.TimeRange.MAX, [data_ch.key])
+        assert frame.time(data_ch.key).to_numpy()[0] == 1 * sy.TimeSpan.SECOND
         assert list(frame[data_ch.key]) == [1.0, 2.0, 3.0]
 
     def test_open_writer_without_channels(self, client: sy.Synnax) -> None:
@@ -438,18 +355,16 @@ class TestWriter:
         with pytest.raises(sy.ValidationError, match="open_writer requires channels"):
             client.open_writer()
 
-    def test_write_by_name(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_write_by_name(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should write data by name to the Synnax cluster"""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=indexed_pair
+            start=1 * sy.TimeSpan.SECOND, channels=stored_channel
         ) as w:
             w.write(
                 pd.DataFrame(
                     {
-                        idx_ch.name: [1 * sy.TimeSpan.SECOND],
+                        "time": [1 * sy.TimeSpan.SECOND],
                         data_ch.name: 253.2,
                     }
                 )
@@ -457,7 +372,7 @@ class TestWriter:
             w.write(
                 pd.DataFrame(
                     {
-                        idx_ch.name: [2 * sy.TimeSpan.SECOND],
+                        "time": [2 * sy.TimeSpan.SECOND],
                         data_ch.name: 253.3,
                     }
                 )
@@ -471,66 +386,43 @@ class TestWriter:
         """Should resolve channel names once when the writer opens"""
         client, counter = counted_client
         v = random_name()
-        idx = client.channels.create(
-            name=f"test_{v}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
         data = client.channels.create(
-            name=f"test_{v}_data", index=idx.key, data_type=sy.DataType.FLOAT64
+            name=f"test_{v}_data", data_type=sy.DataType.FLOAT64
         )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=[idx.name, data.name]
-        ) as w:
+        with client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=data.name) as w:
             counter.count = 0
             for i in range(1, 101):
-                w.write({idx.name: i * sy.TimeSpan.SECOND, data.name: float(i)})
+                w.write({"time": i * sy.TimeSpan.SECOND, data.name: float(i)})
                 w.set_authority({data.name: 200})
             assert counter.count == 0
 
     def test_write_frame_unknown_channel_name(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should throw a validation error when writing to an unknown channel"""
-        with client.open_writer(start=sy.Timestamp.now(), channels=indexed_pair) as w:
+        with client.open_writer(start=sy.Timestamp.now(), channels=stored_channel) as w:
             data = np.random.rand(10).astype(np.float64)
             with pytest.raises(sy.ValidationError):
                 w.write(pd.DataFrame({"missing": data}))
 
     def test_write_frame_unknown_channel_key(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should throw a validation error when writing an unknown frame by key"""
-        with client.open_writer(start=sy.Timestamp.now(), channels=indexed_pair) as w:
+        with client.open_writer(start=sy.Timestamp.now(), channels=stored_channel) as w:
             data = np.random.rand(10).astype(np.float64)
             with pytest.raises(sy.ValidationError):
                 w.write(pd.DataFrame({123: data}))
 
-    def test_write_frame_idx_no_timestamps(
-        self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
-        client: sy.Synnax,
-    ) -> None:
-        """Should throw a validation error on close when writing an indexed frame
-        w/o the correct timing
-        """
-        [idx, data_ch] = indexed_pair
-        with (
-            pytest.raises(
-                sy.ValidationError, match="received no data for index channel"
-            ),
-            client.open_writer(0, [idx.key, data_ch.key]) as w,
-        ):
-            data = np.random.rand(10).astype(np.float64)
-            w.write(pd.DataFrame({data_ch.key: data}))
-
     def test_arrival_timed_stamps_data_only_writer(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should stamp the writes of a writer that is open on a data channel alone."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         before = sy.Timestamp.now()
         with client.open_writer(
             start=before, channels=[data_ch.key], arrival_timed=True
@@ -539,49 +431,29 @@ class TestWriter:
             w.write({data_ch.key: data})
             w.commit()
         f = client.read(
-            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), data_ch.key
         )
         assert len(f) == 4
 
-    def test_arrival_timed_stamps_listed_index(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should stamp the writes of a writer that is open on an index channel and its
-        data channel."""
-        idx_ch, data_ch = indexed_pair
-        before = sy.Timestamp.now()
-        with client.open_writer(
-            start=before, channels=[idx_ch.key, data_ch.key], arrival_timed=True
-        ) as w:
-            data = np.random.rand(3).astype(np.float64)
-            w.write({data_ch.key: data})
-            w.commit()
-        f = client.read(
-            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
-        )
-        assert len(f) == 3
-
     def test_arrival_timed_refuses_given_times(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should refuse a write that holds the index channel and store nothing."""
-        idx_ch, data_ch = indexed_pair
+        """Should refuse a write that holds time, and store nothing."""
+        data_ch = stored_channel
         with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
-            with client.open_writer(
-                channels=[idx_ch.key, data_ch.key], arrival_timed=True
-            ) as w:
+            with client.open_writer(channels=data_ch.key, arrival_timed=True) as w:
                 w.write(
-                    {idx_ch.key: seconds_linspace(200, count=3), data_ch.key: [1, 2, 3]}
+                    {"time": seconds_linspace(200, count=3), data_ch.key: [1, 2, 3]}
                 )
                 w.commit()
-        assert len(client.read(sy.TimeRange.MAX, idx_ch.key)) == 0
+        assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
 
     def test_arrival_timed_ignores_datetime_index(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should stamp a DataFrame with a DatetimeIndex on arrival, and not send the
         index as the time."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         before = sy.Timestamp.now()
         df = pd.DataFrame(
             {data_ch.key: np.random.rand(3).astype(np.float64)},
@@ -593,20 +465,20 @@ class TestWriter:
             w.write(df)
             w.commit()
         f = client.read(
-            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), idx_ch.key
+            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), data_ch.key
         )
         assert len(f) == 3
 
     def test_client_write_non_dict_mapping(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should write a non-dict mapping of channel names to series."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         client.write(
             1 * sy.TimeSpan.SECOND,
             MappingProxyType(
                 {
-                    idx_ch.name: seconds_linspace(1, count=3),
+                    "time": seconds_linspace(1, count=3),
                     data_ch.name: np.array([1.0, 2.0, 3.0]),
                 }
             ),
@@ -615,51 +487,44 @@ class TestWriter:
         assert list(f) == [1.0, 2.0, 3.0]
 
     def test_client_write_channel_tuple(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should write a tuple of channels and a list of series."""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         series: list[CrudeSeries] = [seconds_linspace(1, count=3), [1.0, 2.0, 3.0]]
-        client.write(1 * sy.TimeSpan.SECOND, (idx_ch.key, data_ch.key), series)
+        client.write(1 * sy.TimeSpan.SECOND, ("time", data_ch.key), series)
         f = client.read(sy.TimeRange.MAX, data_ch.key)
         assert list(f) == [1.0, 2.0, 3.0]
 
-    def test_client_write_frame_payload(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    def test_write_frame_payload(
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should write a frame payload."""
-        idx_ch, data_ch = indexed_pair
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            FramePayload(
-                keys=[idx_ch.key, data_ch.key],
-                series=[
-                    sy.Series(seconds_linspace(1, count=3)),
-                    sy.Series(np.array([1.0, 2.0, 3.0])),
-                ],
-            ),
-        )
+        data_ch = stored_channel
+        with client.open_writer(channels=data_ch.key, arrival_timed=True) as w:
+            w.write(
+                FramePayload(
+                    keys=[data_ch.key], series=[sy.Series(np.array([1.0, 2.0, 3.0]))]
+                )
+            )
+            w.commit()
         f = client.read(sy.TimeRange.MAX, data_ch.key)
         assert list(f) == [1.0, 2.0, 3.0]
 
     def test_write_auto_commit(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should open an auto-committing writer to write data that persists after 1s"""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with client.open_writer(
-            start=sy.TimeSpan.SECOND * 1, channels=indexed_pair
+            start=sy.TimeSpan.SECOND * 1, channels=stored_channel
         ) as w:
             data = np.random.rand(3).astype(np.float64)
             w.write(
-                pd.DataFrame(
-                    {idx_ch.name: seconds_linspace(1, count=3), data_ch.key: data}
-                )
+                pd.DataFrame({"time": seconds_linspace(1, count=3), data_ch.key: data})
             )
             w.write(
-                pd.DataFrame(
-                    {idx_ch.key: seconds_linspace(4, count=3), data_ch.name: data}
-                )
+                pd.DataFrame({"time": seconds_linspace(4, count=3), data_ch.name: data})
             )
 
         f = client.read(sy.TimeRange.MAX, data_ch.key)
@@ -668,15 +533,13 @@ class TestWriter:
     def test_write_bool_channel(self, client: sy.Synnax) -> None:
         """Should round-trip bool samples through a BOOLEAN channel, verifying
         bit-packed wire format and byte-packed persistence."""
-        idx, bool_ch = create_indexed(client, sy.DataType.BOOLEAN)
+        bool_ch = create_stored(client, sy.DataType.BOOLEAN)
         samples = [True, False, True, True, False, False, False, True, True]
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=[idx, bool_ch]
-        ) as w:
+        with client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=bool_ch) as w:
             w.write(
                 pd.DataFrame(
                     {
-                        idx.name: seconds_linspace(1, count=len(samples)),
+                        "time": seconds_linspace(1, count=len(samples)),
                         bool_ch.name: samples,
                     }
                 )
@@ -688,16 +551,16 @@ class TestWriter:
         assert [bool(v) for v in list(f)] == samples
 
     def test_write_err_on_unauthorized(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should throw an error when a writer is opened to error on unauthorized"""
         start = sy.Timestamp.now()
-        w1 = client.open_writer(start=start, channels=indexed_pair, name="writer1")
+        w1 = client.open_writer(start=start, channels=stored_channel, name="writer1")
         with (
             pytest.raises(sy.UnauthorizedError),
             client.open_writer(
                 start=start,
-                channels=indexed_pair,
+                channels=stored_channel,
                 err_on_unauthorized=True,
                 name="writer2",
             ),
@@ -707,37 +570,37 @@ class TestWriter:
         w1.close()
 
     def test_write_out_of_order_timestamps(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
         """Should raise a validation error when writing timestamps that are out of
         order"""
-        time_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with pytest.raises(sy.ValidationError, match="must be after"):
             with client.open_writer(
                 start=sy.TimeSpan.SECOND,
-                channels=[time_ch.key, data_ch.key],
+                channels=data_ch.key,
             ) as w:
                 for i in range(100):
                     time = sy.TimeSpan.SECOND * (101 - i)
-                    w.write({time_ch.key: time, data_ch.key: [i]})
+                    w.write({"time": time, data_ch.key: [i]})
 
     def test_write_invalid_data_type(
         self,
         client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
     ) -> None:
         """Should raise a validation error when writing a series with an invalid
         data type"""
-        time_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with pytest.raises(sy.ValidationError, match="type"):
             with client.open_writer(
                 start=sy.TimeSpan.SECOND,
-                channels=[time_ch.key, data_ch.key],
+                channels=data_ch.key,
                 strict=True,
             ) as w:
                 w.write(
                     {
-                        time_ch.key: [sy.Timestamp.now()],
+                        "time": [sy.Timestamp.now()],
                         data_ch.key: sy.Series([1], data_type=sy.DataType.INT64),
                     }
                 )
@@ -745,43 +608,43 @@ class TestWriter:
     @pytest.mark.asyncio
     async def test_write_persist_only_mode(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should not stream written data"""
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         with client.open_writer(
             start=sy.TimeSpan.SECOND * 1,
-            channels=indexed_pair,
+            channels=stored_channel,
             mode=sy.WriterMode.PERSIST,
         ) as w:
-            async with await client.open_async_streamer(indexed_pair) as s:
+            async with await client.open_async_streamer(stored_channel) as s:
                 data = np.random.rand(5).astype(np.float64)
                 times = seconds_linspace(1, count=5)
-                w.write(pd.DataFrame({idx_ch.key: times, data_ch.key: data}))
+                w.write(pd.DataFrame({"time": times, data_ch.key: data}))
                 with pytest.raises(TimeoutError):
                     async with asyncio.timeout(0.2):
                         await s.read()
 
     def test_write_persist_behind_live_writer(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should fill a gap before the session of a live writer"""
-        idx_ch, data_ch = indexed_pair
-        channels = [idx_ch.key, data_ch.key]
+        data_ch = stored_channel
+        channels = data_ch.key
         start = 10 * sy.TimeSpan.SECOND
         with client.open_writer(start=start, channels=channels) as live:
             live.write(
-                {idx_ch.key: seconds_linspace(10, count=2), data_ch.key: [10.0, 11.0]}
+                {"time": seconds_linspace(10, count=2), data_ch.key: [10.0, 11.0]}
             )
             live.commit()
             client.write(
                 1 * sy.TimeSpan.SECOND,
-                {idx_ch.key: seconds_linspace(1, count=2), data_ch.key: [1.0, 2.0]},
+                {"time": seconds_linspace(1, count=2), data_ch.key: [1.0, 2.0]},
             )
-            live.write({idx_ch.key: seconds_linspace(12, count=1), data_ch.key: [12.0]})
+            live.write({"time": seconds_linspace(12, count=1), data_ch.key: [12.0]})
             live.commit()
         assert list(client.read(sy.TimeRange.MAX, data_ch.key)) == [
             1.0,
@@ -793,12 +656,12 @@ class TestWriter:
 
     def test_write_persist_inside_live_writer(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
     ) -> None:
         """Should fail to open a persist writer in the session of a live writer"""
-        idx_ch, data_ch = indexed_pair
-        channels = [idx_ch.key, data_ch.key]
+        data_ch = stored_channel
+        channels = data_ch.key
         with client.open_writer(start=10 * sy.TimeSpan.SECOND, channels=channels):
             with pytest.raises(sy.UnauthorizedError, match="cannot access time range"):
                 client.open_writer(
@@ -809,11 +672,11 @@ class TestWriter:
 
     def test_write_persist_stream_regression(self, client: sy.Synnax) -> None:
         """Should work"""
-        idx, data = create_indexed(client, "float64")
+        data = create_stored(client, "float64")
         # Write some data
         start = sy.Timestamp.now()
-        with client.open_writer(start, [idx.key, data.key]) as w:
-            w.write({idx.key: [start], data.key: [1]})
+        with client.open_writer(start, data.key) as w:
+            w.write({"time": [start], data.key: [1]})
 
         # Read the data
         next_start = start + 5 * sy.TimeSpan.MILLISECOND
@@ -822,21 +685,11 @@ class TestWriter:
         )
         assert len(f) == 1
 
-        data_2 = client.channels.create(
-            name=random_name(),
-            data_type="float64",
-            index=idx.key,
-        )
-        data_3 = client.channels.create(
-            name=random_name(),
-            data_type="float64",
-            index=idx.key,
-        )
-        with client.open_writer(
-            next_start, [idx.key, data.key, data_2.key, data_3.key]
-        ) as w:
+        data_2 = create_stored(client, "float64")
+        data_3 = create_stored(client, "float64")
+        with client.open_writer(next_start, [data.key, data_2.key, data_3.key]) as w:
             w.write(
-                {idx.key: [next_start], data.key: [1], data_2.key: [2], data_3.key: [3]}
+                {"time": [next_start], data.key: [1], data_2.key: [2], data_3.key: [3]}
             )
 
         tr = sy.TimeRange(
@@ -851,22 +704,22 @@ class TestWriter:
         assert len(f2[data_3.key]) == 1
 
     def test_commit_result_reports_commit_without_control(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
         start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
 
         def frame(second: int) -> pd.DataFrame:
             return pd.DataFrame(
                 {
-                    idx_ch.key: [sy.Timestamp(sy.TimeSpan.SECOND * second)],
+                    "time": [sy.Timestamp(sy.TimeSpan.SECOND * second)],
                     data_ch.key: np.random.rand(1).astype(np.float64),
                 }
             )
 
         with client.open_writer(
             start=start,
-            channels=indexed_pair,
+            channels=stored_channel,
             authorities=100,
             enable_auto_commit=False,
         ) as low:
@@ -874,7 +727,7 @@ class TestWriter:
             # The acknowledged command orders the write before the next writer opens.
             low.set_authority(100)
             with client.open_writer(
-                start=start, channels=indexed_pair, authorities=200
+                start=start, channels=stored_channel, authorities=200
             ):
                 assert not low.commit_result().authorized
             low.write(frame(2))
@@ -895,82 +748,35 @@ class TestWriter:
         with pytest.raises(sy.WriterClosed):
             writer.commit_result()
 
-    def test_set_authority(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        _assert_authority_change(
-            client,
-            indexed_pair,
-            lambda w, idx_ch, data_ch: w.set_authority(
-                {data_ch.key: 255, idx_ch.key: 255}
-            ),
-        )
-
-    def test_set_authority_data_channel_only(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """A per-channel authority change naming only a data channel must also
-        cover its index, since a data sample cannot be written without its
-        timestamp."""
-        _assert_authority_change(
-            client,
-            indexed_pair,
-            lambda w, idx_ch, data_ch: w.set_authority({data_ch.key: 255}),
-        )
+    def test_set_authority(self, client: sy.Synnax, stored_channel: sy.Channel) -> None:
+        ch = stored_channel
+        _assert_authority_change(client, ch, lambda w: w.set_authority({ch.key: 255}))
 
     def test_set_authority_by_name(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
-        _assert_authority_change(
-            client,
-            indexed_pair,
-            lambda w, idx_ch, data_ch: w.set_authority(
-                {data_ch.name: 255, idx_ch.name: 255}
-            ),
-        )
-
-    def test_set_authority_by_name_data_channel_only(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """The by-name form of a per-channel authority change naming only a
-        data channel must also cover its index."""
-        _assert_authority_change(
-            client,
-            indexed_pair,
-            lambda w, idx_ch, data_ch: w.set_authority({data_ch.name: 255}),
-        )
-
-    def test_set_authority_by_name_value_data_channel_only(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
-        """The (name, value) form of a per-channel authority change naming only
-        a data channel must also cover its index."""
-        _assert_authority_change(
-            client,
-            indexed_pair,
-            lambda w, idx_ch, data_ch: w.set_authority(data_ch.name, authority=255),
-        )
+        ch = stored_channel
+        _assert_authority_change(client, ch, lambda w: w.set_authority({ch.name: 255}))
 
     def test_set_authority_by_name_value(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
-        def change(w: sy.Writer, idx_ch: sy.Channel, data_ch: sy.Channel) -> None:
-            w.set_authority(data_ch.name, authority=255)
-            w.set_authority(idx_ch.name, authority=255)
-
-        _assert_authority_change(client, indexed_pair, change)
+        ch = stored_channel
+        _assert_authority_change(
+            client, ch, lambda w: w.set_authority(ch.name, authority=255)
+        )
 
     def test_writer_overlap_err(
         self,
         client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
     ) -> None:
-        idx_ch, data_ch = indexed_pair
+        data_ch = stored_channel
         start = sy.TimeSpan.SECOND * 30
-        with client.open_writer(start=start, channels=indexed_pair) as w:
+        with client.open_writer(start=start, channels=stored_channel) as w:
             w.write(
                 {
-                    idx_ch.key: seconds_linspace(30, count=10),
+                    "time": seconds_linspace(30, count=10),
                     data_ch.key: np.random.rand(10).astype(np.float64),
                 }
             )
@@ -978,88 +784,43 @@ class TestWriter:
         with (
             pytest.raises(sy.ValidationError),
             client.open_writer(
-                start=start + sy.TimeSpan.SECOND * 3, channels=indexed_pair
+                start=start + sy.TimeSpan.SECOND * 3, channels=stored_channel
             ),
         ):
             ...
 
-    def test_close_raises_dropped_samples(
-        self,
-        client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
-    ) -> None:
-        """Should raise a SamplesDroppedError on close when nothing stamps the index of
-        the written samples."""
-        _, data_ch = indexed_pair
+    def test_close_raises_dropped_samples(self, client: sy.Synnax) -> None:
+        """Should raise a SamplesDroppedError on close that names the source channel,
+        when a time_of writer wrote more samples than its source has."""
+        source, derived = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
+        start = sy.TimeSpan.SECOND
+        client.write(start, {"time": seconds_linspace(1, count=1), source.key: [1.0]})
         with (
             pytest.raises(
                 sy.SamplesDroppedError,
-                match=f'channel "{data_ch.name}": count 40: dropped samples',
+                match=f'channel "{derived.name}": count 39: dropped samples with no '
+                f'timestamps from channel "{source.name}"',
             ),
-            client.open_writer(start=sy.TimeSpan.SECOND, channels=[data_ch.key]) as w,
+            client.open_writer(start, derived.key, time_of=source.key) as w,
         ):
-            w.write(data_ch.key, np.random.rand(40).astype(np.float64))
+            w.write(derived.key, np.random.rand(40).astype(np.float64))
             w.commit()
-        assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
-
-    def test_store_samples_written_before_their_stamps(
-        self,
-        client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
-    ) -> None:
-        """Should store each sample of each channel that a writer sends before another
-        writer sends its stamp at that stamp."""
-        idx_ch, data_ch = indexed_pair
-        text_ch = client.channels.create(
-            name=f"{data_ch.name}_text", index=idx_ch.key, data_type=sy.DataType.STRING
-        )
-        values = list(range(10))
-        with client.open_writer(
-            start=sy.TimeSpan.SECOND, channels=[data_ch.key, text_ch.key]
-        ) as data_w:
-            data_w.write(
-                {
-                    data_ch.key: np.array(values, dtype=np.float64),
-                    text_ch.key: [f"s{v}" for v in values],
-                }
-            )
-            with client.open_writer(
-                start=sy.TimeSpan.SECOND, channels=[idx_ch.key]
-            ) as idx_w:
-                idx_w.write(
-                    idx_ch.key,
-                    sy.Series(
-                        [int((1 + v) * sy.TimeSpan.SECOND) for v in values],
-                        data_type=sy.DataType.TIMESTAMP,
-                    ),
-                )
-                idx_w.commit()
-            data_w.commit()
-        for v in values:
-            start = sy.TimeStamp((1 + v) * sy.TimeSpan.SECOND)
-            fr = client.read(
-                sy.TimeRange(start, start + sy.TimeSpan.SECOND),
-                [data_ch.key, text_ch.key],
-            )
-            assert list(fr[data_ch.key]) == [v]
-            assert list(fr[text_ch.key]) == [f"s{v}"]
+        assert len(client.read(sy.TimeRange.MAX, derived.key)) == 1
 
     def test_set_authority_on_all_channels(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
-        _assert_authority_change(
-            client, indexed_pair, lambda w, idx_ch, data_ch: w.set_authority(255)
-        )
+        _assert_authority_change(client, stored_channel, lambda w: w.set_authority(255))
 
     def test_writer_close_idempotency(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should allow the caller to call close() as many times as they want"""
-        idx_ch, data_ch = indexed_pair
-        w = client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=indexed_pair)
+        data_ch = stored_channel
+        w = client.open_writer(start=1 * sy.TimeSpan.SECOND, channels=stored_channel)
         w.write(
             {
-                idx_ch.key: 2 * sy.TimeSpan.SECOND,
+                "time": 2 * sy.TimeSpan.SECOND,
                 data_ch.key: 123.5,
             }
         )
@@ -1078,13 +839,11 @@ class TestWriter:
     ) -> None:
         """Should write a DataFrame whose columns pandas holds as text and as nullable
         integers to channels of those types"""
-        idx, text = create_indexed(client, sy.DataType.STRING)
-        ints = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.INT64
-        )
+        text = create_stored(client, sy.DataType.STRING)
+        ints = create_stored(client, sy.DataType.INT64)
         df = pd.DataFrame(
             {
-                idx.name: seconds_linspace(1, count=2),
+                "time": seconds_linspace(1, count=2),
                 text.name: pd.Series(["hello", "world"], dtype="string"),
                 ints.name: pd.Series([1, 2], dtype="Int64"),
             }
@@ -1100,18 +859,15 @@ class TestWriter:
     ) -> None:
         """Should write a Frame built from a DataFrame with text, nullable integer,
         and JSON-bound text columns through a writer and client.write"""
-        idx = client.channels.create(
-            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
         text, ints, js = (
-            client.channels.create(name=random_name(), index=idx.key, data_type=dt)
+            create_stored(client, dt)
             for dt in (sy.DataType.STRING, sy.DataType.INT64, sy.DataType.JSON)
         )
 
         def frame(start: int) -> sy.Frame:
             df = pd.DataFrame(
                 {
-                    idx.name: seconds_linspace(start, count=2),
+                    "time": seconds_linspace(start, count=2),
                     text.name: pd.Series(["hello", "world"], dtype=dtype),
                     ints.name: pd.Series([1, 2], dtype="Int64"),
                     js.name: pd.Series(["a", "b"], dtype=dtype),
@@ -1121,7 +877,7 @@ class TestWriter:
 
         with client.open_writer(
             start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, text.key, ints.key, js.key],
+            channels=[text.key, ints.key, js.key],
             suppress_warnings=True,
         ) as w:
             w.write(frame(1))
@@ -1149,36 +905,22 @@ class TestWriter:
         if how == "data_frame":
             samples += [[1, None, 2.5], ["a", None, "b"]]
 
-        def create() -> tuple[sy.Channel, list[sy.Channel]]:
-            idx = client.channels.create(
-                name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-            )
-            return idx, [
-                client.channels.create(
-                    name=random_name(), index=idx.key, data_type=sy.DataType.JSON
-                )
-                for _ in samples
-            ]
-
-        src_idx, src = create()
-        dst_idx, dst = create()
-        data: dict[sy.channel.Key, CrudeSeries] = {
-            src_idx.key: seconds_linspace(1, count=3)
+        src = [create_stored(client, sy.DataType.JSON) for _ in samples]
+        dst = [create_stored(client, sy.DataType.JSON) for _ in samples]
+        data: dict[sy.channel.Key | str, CrudeSeries] = {
+            "time": seconds_linspace(1, count=3)
         }
         data.update({ch.key: s for ch, s in zip(src, samples, strict=True)})
         client.write(1 * sy.TimeSpan.SECOND, data)
-        read = client.read(sy.TimeRange.MAX, [src_idx.key, *(c.key for c in src)])
-        pairs = zip([src_idx, *src], [dst_idx, *dst], strict=True)
-        names = {a.name: b.name for a, b in pairs}
+        read = client.read(sy.TimeRange.MAX, [c.key for c in src])
+        names = {a.name: b.name for a, b in zip(src, dst, strict=True)}
         df = read.to_df().reset_index().rename(columns=names)
         written: pd.DataFrame | sy.Frame = df
         if how == "frame_of_df":
             written = sy.Frame(df)
         elif how == "frame_of_dict":
-            cols: dict[sy.channel.Key, pd.Series | np.ndarray] = {
-                dst_idx.key: df[dst_idx.name]
-            }
-            cols.update({ch.key: df[ch.name].to_numpy() for ch in dst})
+            cols: dict[str, pd.Series | np.ndarray] = {"time": df["time"]}
+            cols.update({ch.name: df[ch.name].to_numpy() for ch in dst})
             written = sy.Frame(cols)
         client.write(1 * sy.TimeSpan.SECOND, written)
         f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
@@ -1193,7 +935,7 @@ class TestWriter:
     ) -> None:
         """Should write a list of lists or of JSON nulls for one JSON channel as its
         samples"""
-        _, js = create_indexed(client, sy.DataType.JSON)
+        js = create_stored(client, sy.DataType.JSON)
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[js.key], arrival_timed=True
         ) as w:
@@ -1210,20 +952,16 @@ class TestWriter:
         assert f[1] == {"num": 42}
 
     def test_write_mixed_fixed_and_variable(self, client: sy.Synnax) -> None:
-        """Should write fixed and variable channels sharing an index"""
-        idx, float_ch = create_indexed(client, sy.DataType.FLOAT64)
-        str_ch = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.STRING,
-        )
+        """Should write fixed and variable channels that share their time"""
+        float_ch = create_stored(client, sy.DataType.FLOAT64)
+        str_ch = create_stored(client, sy.DataType.STRING)
         with client.open_writer(
             start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, float_ch.key, str_ch.key],
+            channels=[float_ch.key, str_ch.key],
         ) as w:
             w.write(
                 {
-                    idx.key: seconds_linspace(1, count=3),
+                    "time": seconds_linspace(1, count=3),
                     float_ch.key: np.array([1.1, 2.2, 3.3], dtype=np.float64),
                     str_ch.key: ["a", "b", "c"],
                 }
@@ -1240,8 +978,8 @@ class TestWriter:
         assert list(f) == ["line1\nline2", "no newline"]
 
 
-async def _write_one(w: AsyncWriter, idx: sy.Channel, data: sy.Channel) -> None:
-    await w.write({idx.key: 1 * sy.TimeSpan.SECOND, data.key: 1.5})
+async def _write_one(w: AsyncWriter, data: sy.Channel) -> None:
+    await w.write({"time": 1 * sy.TimeSpan.SECOND, data.key: 1.5})
 
 
 @pytest.mark.framer
@@ -1249,20 +987,20 @@ async def _write_one(w: AsyncWriter, idx: sy.Channel, data: sy.Channel) -> None:
 @pytest.mark.asyncio
 class TestAsyncWriter:
     async def test_write_formats(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should store the samples of each form of write."""
-        idx, data = indexed_pair
+        data = stored_channel
         stamps = [i * sy.TimeSpan.SECOND for i in range(1, 5)]
         async with await client.open_async_writer(
-            stamps[0], [idx.key, data.key], enable_auto_commit=False
+            stamps[0], data.key, enable_auto_commit=False
         ) as w:
-            await w.write({idx.name: stamps[0], data.name: 1.0})
-            await w.write([idx.key, data.key], [stamps[1], 2.0])
-            await w.write(pd.DataFrame({idx.key: [stamps[2]], data.key: [3.0]}))
+            await w.write({"time": stamps[0], data.name: 1.0})
+            await w.write(["time", data.key], [stamps[1], 2.0])
+            await w.write(pd.DataFrame({"time": [stamps[2]], data.key: [3.0]}))
             await w.write(
                 sy.Frame(
-                    [idx.name, data.name],
+                    ["time", data.name],
                     [sy.Series(seconds_linspace(4, count=1)), sy.Series([4.0])],
                 )
             )
@@ -1272,50 +1010,50 @@ class TestAsyncWriter:
         assert list(client.read(sy.TimeRange.MAX, data.key)) == [1, 2, 3, 4]
 
     async def test_set_authority(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should take and give back control with each form of set_authority."""
-        idx, data = indexed_pair
+        data = stored_channel
         async with (
             await client.open_async_writer(
                 sy.TimeSpan.SECOND,
-                indexed_pair,
+                stored_channel,
                 authorities=100,
                 enable_auto_commit=False,
             ) as w,
             await client.open_async_writer(
-                sy.TimeSpan.SECOND, indexed_pair, authorities=200
+                sy.TimeSpan.SECOND, stored_channel, authorities=200
             ),
         ):
-            await _write_one(w, idx, data)
+            await _write_one(w, data)
             assert not (await w.commit_result()).authorized
             await w.set_authority(255)
-            await _write_one(w, idx, data)
+            await _write_one(w, data)
             assert (await w.commit_result()).authorized
             await w.set_authority(data.name, authority=100)
-            await w.set_authority({idx.key: 100})
+            await w.set_authority({data.name: 100})
 
     async def test_rejected_write(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should raise the error of the Core on a later call and on close."""
-        idx, data = indexed_pair
-        w = await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair)
-        await w.write({idx.key: 5 * sy.TimeSpan.SECOND, data.key: 1.0})
-        await _write_one(w, idx, data)
+        data = stored_channel
+        w = await client.open_async_writer(sy.TimeSpan.SECOND, stored_channel)
+        await w.write({"time": 5 * sy.TimeSpan.SECOND, data.key: 1.0})
+        await _write_one(w, data)
         with pytest.raises(sy.ValidationError, match="must be after"):
             await w.commit()
         with pytest.raises(sy.ValidationError, match="must be after"):
             await w.close()
 
     async def test_err_on_unauthorized(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should fail to open when another writer controls a channel."""
-        async with await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair):
+        async with await client.open_async_writer(sy.TimeSpan.SECOND, stored_channel):
             with pytest.raises(sy.UnauthorizedError):
                 await client.open_async_writer(
-                    sy.TimeSpan.SECOND, indexed_pair, err_on_unauthorized=True
+                    sy.TimeSpan.SECOND, stored_channel, err_on_unauthorized=True
                 )
 
 

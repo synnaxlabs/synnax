@@ -151,6 +151,26 @@ var _ = Describe("Background sync", func() {
 		hold.free()
 	})
 
+	It("Should return the error of a background sync at the next call of the session "+
+		"and at its close", func(ctx SpecContext) {
+		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, fsys, now)
+		key := channel.Key(db.createStored(ctx, telem.Int64T))
+		w := db.openSyncing(ctx, "auto", 100, true, channel.Keys{key})
+		fsys.failing.Store(true)
+		// The persist interval has not passed, so no sync covers this write yet.
+		Expect(w.Write(endGateFrame(w, key, 10))).To(BeTrue())
+		now.Advance(2 * time.Second)
+		next := 13
+		Eventually(ctx, func() error {
+			_, err := w.Write(endGateFrame(w, key, next))
+			next += 3
+			return err
+		}).Should(MatchError(errSegmentSyncFault))
+		Expect(w.Close()).To(MatchError(errSegmentSyncFault))
+	})
+
 	It("Should keep the samples of a session whose key moved to a writer whose sync "+
 		"failed", func(ctx SpecContext) {
 		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}

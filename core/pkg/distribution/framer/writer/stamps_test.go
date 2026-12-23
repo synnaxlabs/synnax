@@ -60,16 +60,22 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			Sync:                     new(true),
 		}))
 	}
-	// open opens a session of name that persists and streams.
+	// open opens a session that persists and streams.
 	open := func(
 		ctx context.Context,
-		name string,
 		keys []cesium.ChannelKey,
 		start telem.TimeStamp,
 		autoCommit bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		return openTimeOf(ctx, name, writer.ModePersistStream, keys, start, autoCommit)
+		return openTimeOf(
+			ctx,
+			"data",
+			writer.ModePersistStream,
+			keys,
+			start,
+			autoCommit,
+		)
 	}
 	// openSource opens a session in mode that writes source and auto commits.
 	openSource := func(
@@ -130,7 +136,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 	It("Should sync a writer of data and return while the session that holds the "+
 		"clock is idle with stamps that no sync made durable", func(ctx SpecContext) {
 		clock := idleClock(ctx)
-		d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, false)
+		d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, false)
 		Expect(d.Write(frame.NewUnary(
 			channel.Key(data),
 			telem.NewSeriesV[int64](1, 2),
@@ -278,7 +284,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			source = db.createStored(ctx, telem.Int64T)
 			data = db.createStored(ctx, telem.Int64T)
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
-			d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
+			d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
 			Expect(d.Write(frame.NewUnary(
 				channel.Key(data),
 				telem.NewSeriesV[int64](1, 2),
@@ -294,7 +300,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 	It("Should keep the data of an auto commit session that closes before the "+
 		"session that writes the source syncs its stamps", func(ctx SpecContext) {
 		clock := idleClock(ctx)
-		d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
+		d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
 		Expect(d.Write(frame.NewUnary(
 			channel.Key(data),
 			telem.NewSeriesV[int64](1),
@@ -327,7 +333,6 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			Expect(clock.Write(sourceAt(clock, stamps...))).To(BeTrue())
 			d := open(
 				ctx,
-				"data",
 				[]cesium.ChannelKey{data},
 				10*telem.SecondTS,
 				autoCommit,

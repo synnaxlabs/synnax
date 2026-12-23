@@ -12,7 +12,6 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -59,21 +58,6 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 		}
 		return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 	}
-	// at returns the samples of the data channel that a read of the second that starts
-	// at second s returns.
-	at := func(ctx SpecContext, s int) []int64 {
-		GinkgoHelper()
-		series := MustSucceed(host.Storage.TS.Read(
-			ctx,
-			telem.NewRangeSeconds(s, s+1),
-			cesium.ChannelKey(data),
-		)).Get(cesium.ChannelKey(data))
-		out := make([]int64, 0, series.Len())
-		for _, s := range series.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
-	}
 	write := func(w *writer.Writer, values ...int64) bool {
 		GinkgoHelper()
 		return MustSucceed(w.Write(frame.NewUnary(data, telem.NewSeriesV(values...))))
@@ -95,7 +79,7 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 			By("Holding the commit, as the source has not committed its stamps")
 			_, authorized := MustSucceed2(a.Commit())
 			Expect(authorized).To(BeTrue())
-			Expect(at(ctx, 10)).To(BeEmpty())
+			Expect(readSecond(ctx, host, data, 10)).To(BeEmpty())
 			if beforeLoss {
 				Expect(write(a, 4)).To(BeTrue())
 			}
@@ -113,7 +97,9 @@ var _ = Describe("Check: Close of a writer on a source after a held commit and a
 			Expect(authorized).To(BeTrue())
 			Expect(a.Close()).To(Succeed())
 			for i, w := range want {
-				Expect(at(ctx, 10+i)).To(Equal(w), "second %d", 10+i)
+				Expect(
+					readSecond(ctx, host, data, 10+i),
+				).To(Equal(w), "second %d", 10+i)
 			}
 		},
 		Entry(

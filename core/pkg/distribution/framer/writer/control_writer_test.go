@@ -1366,7 +1366,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 			next := DeferClose(open("next", control.AuthorityAbsolute-1))
 			outOfOrder := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("index out of order")),
+				MatchError(ContainSubstring("time out of order")),
 			)
 			Expect(holder.Write(ctx, holder.frame(keys, 11, 10))).Error().To(outOfOrder)
 			Expect(holder.Close()).To(outOfOrder)

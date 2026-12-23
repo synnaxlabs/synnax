@@ -190,8 +190,8 @@ func checkGroupRecords(
 	return nil
 }
 
-// checkTimeOf checks the time_of source of cfg.
-// Storage checks at the open that the start is a sample of the source.
+// checkTimeOf checks the time_of source of cfg. Storage checks at the open that the
+// start is a sample of the source.
 func (s *Service) checkTimeOf(
 	ctx context.Context,
 	cfg Config,

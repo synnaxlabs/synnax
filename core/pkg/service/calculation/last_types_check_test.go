@@ -264,7 +264,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 		var (
 			random = rand.New(rand.NewPCG(8205, 1))
 			// clocks holds the clock of each sample.
-			clocks []channel.Key
+			clocks = make([]channel.Key, 0, 12*700)
 			next   int
 		)
 		for part := range 12 {
@@ -307,8 +307,8 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				int64(n),
 			))
 			var (
-				stamps []telem.TimeStamp
-				values []float64
+				stamps = make([]telem.TimeStamp, 0, next)
+				values = make([]float64, 0, next)
 			)
 			for _, p := range parts {
 				Expect(p.Data.DataType).To(Equal(telem.Float64T))

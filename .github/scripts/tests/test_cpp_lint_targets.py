@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts_common import git as run, init_repo
+from scripts_common import git as run, init_repo, write_stubs
 
 import cpp_lint_targets
 from cpp_lint_targets import Target, parse, select
@@ -228,15 +228,12 @@ class TestMain:
         base = run(repo, "rev-parse", "HEAD")
         source.write_text("int b;\n")
         run(repo, "commit", "-qam", "head")
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         out = tmp_path / "out.json"
         out.write_text(rule("//driver/can:can", srcs=["//driver/can:can.cpp"]) + "\n")
-        bazel = bin_dir / "bazel"
-        bazel.write_text(
+        bazel = (
             f'#!/bin/sh\necho "$@" > "$0.args"\n[ -f "{out}" ] || exit 7\ncat "{out}"\n'
         )
-        bazel.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "bin", {"bazel": bazel})
         monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
         monkeypatch.chdir(repo)
         return base

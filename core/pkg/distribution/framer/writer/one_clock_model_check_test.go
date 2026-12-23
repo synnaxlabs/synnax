@@ -193,7 +193,7 @@ var _ = Describe("One clock model check", func() {
 		)
 		Expect(s.Write(ctx, both(s.w,
 			[]int64{10, 11}, []int64{12, 11}, []int64{1, 2}, []int64{5, 6},
-		))).Error().To(MatchError(ContainSubstring("index out of order")))
+		))).Error().To(MatchError(ContainSubstring("time out of order")))
 		Expect(read(ctx, d1).Len()).To(BeZero())
 		Expect(read(ctx, d2).Len()).To(BeZero())
 	})

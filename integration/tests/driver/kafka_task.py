@@ -118,11 +118,13 @@ def watermarks(consumer: Consumer, topic: str) -> tuple[int, int]:
         return 0, 0
 
 
-def tail(consumer: Consumer, topic: str, start: int) -> list[Record]:
+def tail(
+    consumer: Consumer, topic: str, start: int, *, count: int = TAIL
+) -> list[Record]:
     """Return the key and JSON value of each record of topic from offset start, oldest
-    first, and at most the last 64. Empty when the topic does not exist yet."""
+    first, and at most the last count. Empty when the topic does not exist yet."""
     low, high = watermarks(consumer, topic)
-    start = max(low, start, high - TAIL)
+    start = max(low, start, high - count)
     if start >= high:
         return []
     consumer.assign([TopicPartition(topic, 0, start)])

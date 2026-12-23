@@ -1608,15 +1608,10 @@ TEST(ForwarderTest, ReportsDroppedFramesAtMostOncePerInterval) {
         if (warnings->empty()) return std::pair<std::string, std::string>{};
         return warnings->at(warnings->size() - 1);
     };
-    ASSERT_TRUE(awaited(
-        [&] {
-            return same(
-                last().second,
-                "Dropped 1 frame because the Driver's queue for the Core was full."
-            );
-        },
-        "last().second == \"Dropped 1 frame because the Driver's queue for the Core was full.\""
-    ));
+    ASSERT_AWAITED_SAME(
+        last().second,
+        "Dropped 1 frame because the Driver's queue for the Core was full."
+    );
     const auto reports = warnings->size();
     for (int i = 0; i < 2; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -1801,15 +1796,10 @@ TEST(ForwarderTest, ReportsDropsDuringALongBackoff) {
         if (warnings->empty()) return std::pair<std::string, std::string>{};
         return warnings->at(warnings->size() - 1);
     };
-    ASSERT_TRUE(awaited(
-        [&] {
-            return same(
-                last().second,
-                "Dropped 3 frames because the Driver's queue for the Core was full."
-            );
-        },
-        "last().second == \"Dropped 3 frames because the Driver's queue for the Core was full.\""
-    ));
+    ASSERT_AWAITED_SAME(
+        last().second,
+        "Dropped 3 frames because the Driver's queue for the Core was full."
+    );
     ASSERT_EQ(server->writer_opens.load(), 1);
     ASSERT_NIL(forwarder.close());
     EXPECT_EQ(
@@ -3197,20 +3187,14 @@ TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
         "waits_for_writer(warnings)"
     ));
     clock->advance(std::chrono::minutes(2));
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(forwarder.dropped().uncontrolled, 1); },
-        "forwarder.dropped().uncontrolled >= 1"
-    ));
+    ASSERT_AWAITED_AT_LEAST(forwarder.dropped().uncontrolled, 1);
     // The first live write waits for a credit, so the next ones spill.
     constexpr int live = 50;
     for (int i = 0; i < live; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(1000 + i))));
     const auto commits = server->live_commits.load();
     server->allow(100000);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), static_cast<size_t>(live)); },
-        "server->written.load() == static_cast<size_t>(live)"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), static_cast<size_t>(live));
     ASSERT_LE(server->live_commits.load() - commits, 5);
     ASSERT_LT(forwarder.dropped().uncontrolled, static_cast<size_t>(outage));
     ASSERT_NIL(forwarder.close());
@@ -3238,10 +3222,7 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_TRUE(awaited(
-        [&] { return same(this->budget->used(), 0); },
-        "this->budget->used() == 0"
-    ));
+    ASSERT_AWAITED_SAME(this->budget->used(), 0);
     server->held_range = true;
     server->allow(1000);
     server->restore();
@@ -3250,37 +3231,22 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
         "waits_for_writer(warnings)"
     ));
     clock->advance(std::chrono::minutes(2));
-    ASSERT_TRUE(awaited(
-        [&] { return same(forwarder.dropped().uncontrolled, 3); },
-        "forwarder.dropped().uncontrolled == 3"
-    ));
+    ASSERT_AWAITED_SAME(forwarder.dropped().uncontrolled, 3);
     server->lose();
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(server->failed_opens.load(), 1); },
-        "server->failed_opens.load() >= 1"
-    ));
+    ASSERT_AWAITED_AT_LEAST(server->failed_opens.load(), 1);
     for (int i = 3; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // Each backoff spools the queue, so after a whole backoff past the writes, the
     // frames are outage frames and not live frames.
     const auto opens = server->failed_opens.load();
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(server->failed_opens.load(), opens + 2); },
-        "server->failed_opens.load() >= opens + 2"
-    ));
+    ASSERT_AWAITED_AT_LEAST(server->failed_opens.load(), opens + 2);
     const auto commits = server->held_commits.load();
     server->restore();
     static_cast<void>(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(server->held_commits.load(), commits + 2); },
-        "server->held_commits.load() >= commits + 2"
-    ));
+    ASSERT_AWAITED_AT_LEAST(server->held_commits.load(), commits + 2);
     ASSERT_EQ(forwarder.dropped().uncontrolled, 3);
     server->held_range = false;
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted_values().size(), 2); },
-        "server->persisted_values().size() == 2"
-    ));
+    ASSERT_AWAITED_SAME(server->persisted_values().size(), 2);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{3, 4}));
 }
@@ -3305,22 +3271,13 @@ TEST_F(ForwarderSpoolTest, DropsAnOutageThatAnotherWriterHoldsPastTheWait) {
     // Each backoff spools the queue, so after a whole backoff past the writes, the
     // frames are outage frames and not live frames.
     const auto opens = server->failed_opens.load();
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(server->failed_opens.load(), opens + 2); },
-        "server->failed_opens.load() >= opens + 2"
-    ));
+    ASSERT_AWAITED_AT_LEAST(server->failed_opens.load(), opens + 2);
     server->held_range = true;
     server->allow(1000);
     server->restore();
-    ASSERT_TRUE(awaited(
-        [&] { return same(forwarder.dropped().uncontrolled, 3); },
-        "forwarder.dropped().uncontrolled == 3"
-    ));
+    ASSERT_AWAITED_SAME(forwarder.dropped().uncontrolled, 3);
     ASSERT_NIL(forwarder.write(stamped(3)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 1); },
-        "server->written.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(server->persisted_values().empty());
     ASSERT_EQ(server->written_values(), std::vector<float>{3});
@@ -3343,16 +3300,10 @@ TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_TRUE(awaited(
-        [&] { return same(this->budget->used(), 0); },
-        "this->budget->used() == 0"
-    ));
+    ASSERT_AWAITED_SAME(this->budget->used(), 0);
     server->restore();
     server->allow(1000);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 3); },
-        "server->written.load() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(server->persisted_starts().front(), stamp(0));
@@ -3378,37 +3329,22 @@ TEST_F(ForwarderSpoolTest, KeepsTheRestOfAStoppedOutageReplayFirst) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 4; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 1); }, "closes->load() >= 1")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 1);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 2); }, "closes->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 2);
     server->restore();
     server->allow(2);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 2); },
-        "server->written.load() == 2"
-    ));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 3); },
-        "server->started.load() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 2);
+    ASSERT_AWAITED_SAME(server->started.load(), 3);
     server->lose();
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 3); }, "closes->load() >= 3")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 3);
     for (int i = 4; i < 6; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 6); },
-        "server->written.load() == 6"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 6);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4, 5}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
@@ -3432,13 +3368,9 @@ TEST_F(ForwarderSpoolTest, GivesAnOutageToTheDrainerInOrderOnAStop) {
     );
     for (int i = 0; i < 2; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 1); }, "closes->load() >= 1")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 1);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 2); }, "closes->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 2);
     for (int i = 2; i < 4; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_NIL(forwarder.close());
@@ -3466,20 +3398,13 @@ TEST_F(ForwarderSpoolTest, OpensAtTheNewestAuthorityOfAnOutage) {
     ASSERT_NIL(forwarder.write(frame(1)));
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
     ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 1); }, "closes->load() >= 1")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 1);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 2); }, "closes->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 2);
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 3); },
-        "server->written.load() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
@@ -3507,13 +3432,9 @@ TEST_F(ForwarderSpoolTest, GivesAnOutageWithAuthorityChangesToTheDrainerInOrder)
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
     ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 1); }, "closes->load() >= 1")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 1);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(
-        awaited([&] { return at_least(closes->load(), 2); }, "closes->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(closes->load(), 2);
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
     ASSERT_NIL(forwarder.write(frame(2)));
     ASSERT_NIL(forwarder.close());
@@ -3598,21 +3519,12 @@ struct Reconnect {
                 this->forwarder->set_authority({.keys = {1}, .authorities = {100}})
             );
         ASSERT_NIL(this->forwarder->write(frame(1)));
-        ASSERT_TRUE(awaited(
-            [&] { return at_least(this->closes->load(), 1); },
-            "this->closes->load() >= 1"
-        ));
+        ASSERT_AWAITED_AT_LEAST(this->closes->load(), 1);
         ASSERT_TRUE(this->forwarder->retry());
-        ASSERT_TRUE(awaited(
-            [&] { return at_least(this->closes->load(), 2); },
-            "this->closes->load() >= 2"
-        ));
+        ASSERT_AWAITED_AT_LEAST(this->closes->load(), 2);
         this->server->restore();
         ASSERT_TRUE(this->forwarder->retry());
-        ASSERT_TRUE(awaited(
-            [&] { return same(this->server->started.load(), 1); },
-            "this->server->started.load() == 1"
-        ));
+        ASSERT_AWAITED_SAME(this->server->started.load(), 1);
     }
 };
 
@@ -3622,15 +3534,10 @@ TEST_F(ForwarderSpoolTest, OpensAtOnceAfterAnOutageWithNoChange) {
     Reconnect r(this->spool, segment_header());
     x::defer::defer release([&r] { r.server->allow(1000); });
     r.reconnect(false);
-    ASSERT_TRUE(
-        awaited([&] { return same(r.opens->load(), 1); }, "r.opens->load() == 1")
-    );
+    ASSERT_AWAITED_SAME(r.opens->load(), 1);
     ASSERT_EQ(r.server->written.load(), 0);
     r.server->allow(1000);
-    ASSERT_TRUE(awaited(
-        [&] { return same(r.server->written.load(), 2); },
-        "r.server->written.load() == 2"
-    ));
+    ASSERT_AWAITED_SAME(r.server->written.load(), 2);
     ASSERT_NIL(r.forwarder->close());
 }
 
@@ -3640,19 +3547,14 @@ TEST_F(ForwarderSpoolTest, OpensAtOnceAfterAnOutageWithAChange) {
     Reconnect r(this->spool, segment_header());
     x::defer::defer release([&r] { r.server->allow(1000); });
     r.reconnect(true);
-    ASSERT_TRUE(
-        awaited([&] { return same(r.opens->load(), 1); }, "r.opens->load() == 1")
-    );
+    ASSERT_AWAITED_SAME(r.opens->load(), 1);
     ASSERT_EQ(r.server->written.load(), 0);
     ASSERT_EQ(
         r.server->authorities().back(),
         (std::vector<x::control::Authority>{100})
     );
     r.server->allow(1000);
-    ASSERT_TRUE(awaited(
-        [&] { return same(r.server->written.load(), 2); },
-        "r.server->written.load() == 2"
-    ));
+    ASSERT_AWAITED_SAME(r.server->written.load(), 2);
     ASSERT_NIL(r.forwarder->close());
 }
 
@@ -3680,10 +3582,7 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolIsFull) {
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writes->size(), 3); },
-        "server->writes->size() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->writes->size(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
     ASSERT_EQ(forwarder.dropped().total(), 0);
@@ -3715,10 +3614,7 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolDiskFails) {
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writes->size(), 3); },
-        "server->writes->size() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->writes->size(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
     ASSERT_EQ(forwarder.dropped().total(), 0);
@@ -3924,19 +3820,13 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptChannelsOfAnOutageThroughTheBacklogWriter
          .segment_header = trio_header(),
          .filter = drop_second_while(dropping)}
     );
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writer_opens.load(), 1); },
-        "server->writer_opens.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->writer_opens.load(), 1);
     ASSERT_NIL(forwarder.write(trio_frame(0)));
     *dropping = true;
     for (int i = 1; i < 3; i++)
         ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 3); },
-        "server->persisted->size() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->persisted->size(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persist_only_configs.size(), 2);
     ASSERT_EQ(
@@ -3970,10 +3860,7 @@ TEST_F(ForwarderSpoolTest, KeepsANewGroupOfAnOutageThroughAWaitForAnotherForward
          .segment_header = trio_header(),
          .filter = drop_second_while(dropping)}
     );
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writer_opens.load(), 1); },
-        "server->writer_opens.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->writer_opens.load(), 1);
     ASSERT_NIL(forwarder.write(trio_frame(0)));
     *dropping = true;
     ASSERT_NIL(forwarder.write(trio_frame(2)));
@@ -3984,22 +3871,13 @@ TEST_F(ForwarderSpoolTest, KeepsANewGroupOfAnOutageThroughAWaitForAnotherForward
     order.mark_segment(1000, other, 1, stamp(1));
     order.set_waiting(other, stamp(1));
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 1); },
-        "server->persisted->size() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->persisted->size(), 1);
     const auto checks = order.checks();
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(order.checks(), checks + 3); },
-        "order.checks() >= checks + 3"
-    ));
+    ASSERT_AWAITED_AT_LEAST(order.checks(), checks + 3);
     ASSERT_EQ(server->persisted->size(), 1);
     order.set_done(other);
     order.remove_segment(1000);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 3); },
-        "server->persisted->size() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->persisted->size(), 3);
     ASSERT_NIL(forwarder.close());
     const auto &configs = server->persist_only_configs;
     ASSERT_GE(configs.size(), 2);
@@ -4073,10 +3951,7 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
     // filters the frame when it stores it.
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     server->lose();
     entered->get_future().wait();
     ASSERT_NIL(forwarder.set_authority(
@@ -4130,10 +4005,7 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     gate.set_value();
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writes->size(), 3); },
-        "server->writes->size() == 3"
-    ));
+    ASSERT_AWAITED_SAME(server->writes->size(), 3);
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
@@ -4157,13 +4029,10 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityOfASpooledBackoff) {
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
     gate.set_value();
-    ASSERT_TRUE(awaited([&] { return same(opens.load(), 1); }, "opens.load() == 1"));
+    ASSERT_AWAITED_SAME(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
     ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 1); },
-        "server->persisted->size() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->persisted->size(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->authority_changes->size(), 0);
     ASSERT_EQ(server->writes->size(), 0);
@@ -4196,15 +4065,10 @@ TEST_F(ForwarderSpoolTest, SyncsItsSegmentBeforeEachReopen) {
          .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(
-        awaited([&] { return at_least(syncs->load(), 1); }, "syncs->load() >= 1")
-    );
+    ASSERT_AWAITED_AT_LEAST(syncs->load(), 1);
     const auto before = syncs->load();
     ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(syncs->load(), before + 1); },
-        "syncs->load() >= before + 1"
-    ));
+    ASSERT_AWAITED_AT_LEAST(syncs->load(), before + 1);
     ASSERT_NIL(forwarder.close());
 }
 
@@ -4249,10 +4113,7 @@ TEST_F(ForwarderSpoolTest, SpillsAFullQueueAndDeliversInOrder) {
     spill(forwarder, *server, frames);
     ASSERT_EQ(forwarder.dropped().total(), 0);
     server->allow(frames);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     std::vector<float> expected(frames);
     for (int i = 0; i < frames; i++)
         expected[i] = static_cast<float>(i);
@@ -4310,10 +4171,7 @@ TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_TRUE(awaited([&] { return opened->load(); }, "opened->load()"));
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr int frames = 20;
     std::atomic<int> returned = 1;
     std::thread writer([&] {
@@ -4322,17 +4180,12 @@ TEST_F(ForwarderSpoolTest, WaitsForTheDiskWhenTheSpillIsFull) {
             returned++;
         }
     });
-    ASSERT_TRUE(
-        awaited([&] { return same(returned.load(), 6); }, "returned.load() == 6")
-    );
+    ASSERT_AWAITED_SAME(returned.load(), 6);
     ASSERT_EQ(returned.load(), 6);
     disk.set_value();
     server->allow(frames);
     writer.join();
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     std::vector<float> expected(frames);
     for (int i = 0; i < frames; i++)
         expected[i] = static_cast<float>(i);
@@ -4366,10 +4219,7 @@ TEST_F(ForwarderSpoolTest, EndsASpillWaitOnInterrupt) {
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_TRUE(awaited([&] { return opened->load(); }, "opened->load()"));
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr int frames = 20;
     std::atomic<int> returned = 1;
     std::thread writer([&] {
@@ -4378,21 +4228,13 @@ TEST_F(ForwarderSpoolTest, EndsASpillWaitOnInterrupt) {
             returned++;
         }
     });
-    ASSERT_TRUE(
-        awaited([&] { return same(returned.load(), 6); }, "returned.load() == 6")
-    );
+    ASSERT_AWAITED_SAME(returned.load(), 6);
     forwarder.interrupt();
-    ASSERT_TRUE(awaited(
-        [&] { return same(returned.load(), frames); },
-        "returned.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(returned.load(), frames);
     writer.join();
     disk.set_value();
     server->allow(frames);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
@@ -4415,10 +4257,7 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
     );
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr size_t frames = 20;
     // Once the spool refuses, the writes wait for the Core.
     std::thread writes([&forwarder] {
@@ -4426,15 +4265,10 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     });
     // The first call is the claim at the open, before the spill.
-    ASSERT_TRUE(
-        awaited([&] { return at_least(refusals->load(), 2); }, "refusals->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(refusals->load(), 2);
     server->allow(frames);
     writes.join();
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
@@ -4456,10 +4290,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
          .segment_header = refused_first_spill(calls)}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     // The writes fill the queue and start a spill that the spool refuses. A write
     // after the refusal waits for the Core.
     std::atomic<int> written = 1;
@@ -4470,16 +4301,11 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
             ++written;
         }
     });
-    ASSERT_TRUE(
-        awaited([&] { return same(budget->waiting(), 1); }, "budget->waiting() == 1")
-    );
+    ASSERT_AWAITED_SAME(budget->waiting(), 1);
     stop = true;
     server->lose(x::errors::SUBJECT_TAKEN);
     writes.join();
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(server->failed_opens.load(), 1); },
-        "server->failed_opens.load() >= 1"
-    ));
+    ASSERT_AWAITED_AT_LEAST(server->failed_opens.load(), 1);
     const int first = written.load();
     for (int i = first; i < first + 10; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
@@ -4509,10 +4335,7 @@ TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOut
     // Frames 0 to 3 fill the queue, and frame 4 starts a spill that the spool refuses.
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_TRUE(awaited(
-        [&] { return same(forwarder.dropped().unspooled, 1); },
-        "forwarder.dropped().unspooled == 1"
-    ));
+    ASSERT_AWAITED_SAME(forwarder.dropped().unspooled, 1);
     for (int i = 5; i < 50; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     ASSERT_EQ(forwarder.dropped().full, 45);
@@ -4538,10 +4361,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
          .segment_header = refused_first_spill(calls)}
     );
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     // The spool refuses the spill, and a write after the refusal waits for the Core.
     std::atomic<int> written = 1;
     std::atomic<bool> stop = false;
@@ -4551,9 +4371,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
             ++written;
         }
     });
-    ASSERT_TRUE(
-        awaited([&] { return same(budget->waiting(), 1); }, "budget->waiting() == 1")
-    );
+    ASSERT_AWAITED_SAME(budget->waiting(), 1);
     stop = true;
     server->lose();
     writes.join();
@@ -4596,10 +4414,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
     // A failed check must not leave the forwarder thread waiting for the Core.
     x::defer::defer release([&server] { server->allow(1'000'000); });
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     // The writes fill the queue and start a spill that the spool refuses. A write
     // after the refusal waits for the Core until interrupt() ends the wait.
     std::atomic<int> written = 1;
@@ -4610,9 +4425,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
             ++written;
         }
     });
-    ASSERT_TRUE(
-        awaited([&] { return same(budget->waiting(), 1); }, "budget->waiting() == 1")
-    );
+    ASSERT_AWAITED_SAME(budget->waiting(), 1);
     stop = true;
     forwarder.interrupt();
     writes.join();
@@ -4622,22 +4435,14 @@ TEST_F(ForwarderSpoolTest, KeepsTheRefusedFramesOfASpillWhileTheSpoolIsFull) {
     const auto before = refusals->load();
     *takes = 1;
     server->lose();
-    ASSERT_TRUE(awaited([&] { return same(takes->load(), 0); }, "takes->load() == 0"));
-    ASSERT_TRUE(awaited(
-        [&] { return at_least(refusals->load(), before + 1); },
-        "refusals->load() >= before + 1"
-    ));
+    ASSERT_AWAITED_SAME(takes->load(), 0);
+    ASSERT_AWAITED_AT_LEAST(refusals->load(), before + 1);
     ASSERT_EQ(forwarder.dropped().total(), 0);
     server->restore();
     server->allow(written.load());
     *takes = 1;
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] {
-            return same(server->written.load(), static_cast<size_t>(written.load()));
-        },
-        "server->written.load() == static_cast<size_t>(written.load())"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), static_cast<size_t>(written.load()));
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
@@ -4657,39 +4462,25 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceItSendsTheRefusedFrames) {
     );
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     constexpr size_t frames = 20;
     std::thread writes([&forwarder] {
         for (size_t i = 1; i < frames; i++)
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     });
-    ASSERT_TRUE(
-        awaited([&] { return at_least(calls->load(), 2); }, "calls->load() >= 2")
-    );
+    ASSERT_AWAITED_AT_LEAST(calls->load(), 2);
     server->allow(frames);
     writes.join();
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), frames + 1); },
-        "server->started.load() == frames + 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), frames + 1);
     std::thread more([&forwarder] {
         for (size_t i = frames + 1; i < 2 * frames; i++)
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     });
     server->allow(frames);
     more.join();
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), 2 * frames); },
-        "server->written.load() == 2 * frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), 2 * frames);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
@@ -4712,19 +4503,13 @@ TEST_F(ForwarderSpoolTest, ShowsASpillSyncThatFailsAtClose) {
     );
     x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->started.load(), 1); },
-        "server->started.load() == 1"
-    ));
+    ASSERT_AWAITED_SAME(server->started.load(), 1);
     *syncs = 0;
     constexpr size_t frames = 20;
     for (size_t i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(frames);
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->written.load(), frames); },
-        "server->written.load() == frames"
-    ));
+    ASSERT_AWAITED_SAME(server->written.load(), frames);
     ASSERT_TRUE(awaited(
         [&] {
             return std::ranges::any_of(warnings->snapshot(), [](const auto &w) {

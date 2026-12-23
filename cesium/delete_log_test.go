@@ -581,8 +581,8 @@ var _ = Describe("Delete on the pointer log", func() {
 				db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, span(11, 12)),
 			).
 				To(MatchError(fmt.Sprintf(
-					"channel <%d>: cannot delete the index on the time range %v: "+
-						"channel <%d>: depends on the index",
+					"channel <%d>: cannot delete the timestamps in the time range %v: "+
+						"channel <%d>: needs these timestamps",
 					idx,
 					span(11, 12),
 					data,
@@ -628,7 +628,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				nil,
 				span(10, 13),
 			)).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"channel <%d>: depends on the index",
+				"channel <%d>: needs these timestamps",
 				data2,
 			))))
 			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))

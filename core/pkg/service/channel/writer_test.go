@@ -82,8 +82,7 @@ var _ = Describe("Writer", func() {
 					})).To(Succeed())
 					builtin := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -98,8 +97,7 @@ var _ = Describe("Writer", func() {
 				for range 2 {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -108,8 +106,7 @@ var _ = Describe("Writer", func() {
 				}
 				third := channel.Channel{
 					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
+					DataType:    telem.Float64T,
 					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -120,13 +117,12 @@ var _ = Describe("Writer", func() {
 		)
 		Describe("Rolled back transaction", func() {
 			var (
-				oneSvc   *channel.Service
-				oneDB    *gorp.DB
-				newIndex = func() channel.Channel {
+				oneSvc    *channel.Service
+				oneDB     *gorp.DB
+				newStored = func() channel.Channel {
 					return channel.Channel{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float64T,
 					}
 				}
 				create = func(ctx SpecContext, ch *channel.Channel) error {
@@ -164,7 +160,6 @@ var _ = Describe("Writer", func() {
 					builtin := channel.Channel{
 						Name:     ch.Name,
 						DataType: ch.DataType,
-						IsIndex:  true,
 					}
 					if err := w.Declare(ctx, &builtin); err != nil {
 						return err
@@ -185,11 +180,11 @@ var _ = Describe("Writer", func() {
 			DescribeTable(
 				"Should not count a create that rolls back",
 				func(ctx SpecContext, end func(gorp.Tx) error) {
-					ch := newIndex()
+					ch := newStored()
 					rollBack(ctx, end, func(w channel.Writer) error {
 						return w.Create(ctx, &ch)
 					})
-					next := newIndex()
+					next := newStored()
 					Expect(create(ctx, &next)).To(Succeed())
 				},
 				Entry("when the transaction returns an error", bodyFails),
@@ -203,12 +198,12 @@ var _ = Describe("Writer", func() {
 					remove func(SpecContext, channel.Writer, channel.Channel) error,
 					end func(gorp.Tx) error,
 				) {
-					ch := newIndex()
+					ch := newStored()
 					Expect(create(ctx, &ch)).To(Succeed())
 					rollBack(ctx, end, func(w channel.Writer) error {
 						return remove(ctx, w, ch)
 					})
-					next := newIndex()
+					next := newStored()
 					Expect(create(ctx, &next)).
 						To(MatchError(ContainSubstring("channel limit exceeded")))
 				},
@@ -244,10 +239,10 @@ var _ = Describe("Writer", func() {
 						gorp.AfterEnd(tx, func(bool) {
 							after := oneDB.OpenTx()
 							defer func() { Expect(after.Close()).To(Succeed()) }()
-							ch := newIndex()
+							ch := newStored()
 							next = oneSvc.NewWriter(after).Create(ctx, &ch)
 						})
-						ch := newIndex()
+						ch := newStored()
 						return oneSvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
 					Expect(next).
@@ -316,9 +311,8 @@ var _ = Describe("Writer", func() {
 		Context("Single channel", func() {
 			var ch channel.Channel
 			JustBeforeEach(func(ctx SpecContext) {
-				ch.IsIndex = true
 				ch.Name = UniqueChannelName()
-				ch.DataType = telem.TimestampT
+				ch.DataType = telem.Float64T
 				ch.Leaseholder = 1
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
@@ -358,15 +352,13 @@ var _ = Describe("Writer", func() {
 				chs := []channel.Channel{
 					{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
-						IsIndex:     true,
 					},
 					{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
-						IsIndex:     true,
 					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -439,9 +431,8 @@ var _ = Describe("Writer", func() {
 		Context("Creating if name doesn't exist", func() {
 			var ch channel.Channel
 			BeforeEach(func() {
-				ch.IsIndex = true
 				ch.Name = UniqueChannelName()
-				ch.DataType = telem.TimestampT
+				ch.DataType = telem.Float64T
 				ch.Leaseholder = 1
 			})
 			It("Should create the channel without error", func(ctx SpecContext) {
@@ -629,9 +620,8 @@ var _ = Describe("Writer", func() {
 					Leaseholder: node.KeyFree,
 				}
 				ch2 = channel.Channel{
-					IsIndex:     true,
 					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -686,9 +676,8 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					// Create initial non-virtual channel
 					nonVirtualCh := channel.Channel{
-						IsIndex:     true,
 						Name:        "NonVirtual",
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 						Virtual:     false,
 					}
@@ -733,33 +722,44 @@ var _ = Describe("Writer", func() {
 			svc = openService(ctx, dist)
 		})
 		Context("Single Channel", func() {
-			var idxCh, ch channel.Channel
+			var ch, other channel.Channel
 			JustBeforeEach(func(ctx SpecContext) {
-				prefix := UniqueChannelName()
-				idxCh.Name = prefix + "_time"
-				idxCh.DataType = telem.TimestampT
-				idxCh.IsIndex = true
-				idxCh.Leaseholder = 1
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &idxCh)
-				})).To(Succeed())
-				ch.Name = prefix + "_data"
-				ch.DataType = telem.Float64T
-				ch.LocalIndex = idxCh.LocalKey
-				ch.Leaseholder = 1
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				for _, c := range []*channel.Channel{&ch, &other} {
+					*c = channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    telem.Float64T,
+						Leaseholder: 1,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, c)
+					})).To(Succeed())
+				}
 			})
 			It(
 				"Should not allow deletion of index channel with dependent channels",
 				func(ctx SpecContext) {
+					idxCh := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &idxCh)
+					})).To(Succeed())
+					data := channel.Channel{
+						Name:       UniqueChannelName(),
+						DataType:   telem.Float64T,
+						LocalIndex: idxCh.LocalKey,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &data)
+					})).To(Succeed())
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, idxCh.Key(), true)
 					})).To(
 						MatchError(gorp.RestrictError{
 							Target:    gorp.NewTarget("channel", idxCh.Key()),
-							Holder:    gorp.NewTarget("channel", ch.Key()),
+							Holder:    gorp.NewTarget("channel", data.Key()),
 							Reference: "index",
 						}),
 					)
@@ -769,10 +769,13 @@ var _ = Describe("Writer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).DeleteManyByNames(
 						ctx,
-						[]string{idxCh.Name, ch.Name},
+						[]string{ch.Name, other.Name},
 						true,
 					)
 				})).To(Succeed())
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchNames(ch.Name, other.Name)).
+					Exists(ctx, db)).To(BeFalse())
 			})
 			It(
 				"Should not be able to retrieve the channel after deletion",
@@ -791,27 +794,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should not be able to retrieve the channel from the time-series DB",
 				func(ctx SpecContext) {
-					idx, data := uint32(idxCh.Key()), uint32(ch.Key())
-					tw := MustSucceed(
-						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{idx, data},
-							Types: map[cesium.ChannelKey]telem.DataType{
-								idx:  telem.TimestampT,
-								data: telem.Float64T,
-							},
-							Clock: idx,
-							Start: telem.SecondTS,
-						}),
-					)
-					MustSucceed2(tw.Write(ctx, telem.MultiFrame(
-						[]cesium.ChannelKey{idx, data},
-						[]telem.Series{
-							telem.NewSeriesSecondsTSV(1, 2),
-							telem.NewSeriesV(1.0, 2.0),
-						},
-					), nil))
-					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close(ctx)).To(Succeed())
+					writeSamples(ctx, dist.Storage.TS, ch.Key())
 					Expect(dist.Storage.TS.Keys()).To(ContainElement(liveKey(ch.Key())))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, ch.Key(), true)
@@ -828,7 +811,12 @@ var _ = Describe("Writer", func() {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
 					tsDB := DeferCloseContext(
-						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
+						MustSucceed(cesium.Open(
+							ctx,
+							"",
+							cesium.WithFS(fsys),
+							cesium.WithClockKeys(clockKeys(specClock)),
+						)),
 					)
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -841,14 +829,13 @@ var _ = Describe("Writer", func() {
 					slowSvc := openService(ctx, slow)
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(slow.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return slowSvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					writeIndex(ctx, tsDB, ch.Key())
+					writeSamples(ctx, tsDB, ch.Key())
 					removing := make(chan struct{})
 					release := make(chan struct{})
 					DeferCleanup(sync.OnceFunc(func() { close(release) }))
@@ -884,7 +871,12 @@ var _ = Describe("Writer", func() {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
 					tsDB := DeferCloseContext(
-						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
+						MustSucceed(cesium.Open(
+							ctx,
+							"",
+							cesium.WithFS(fsys),
+							cesium.WithClockKeys(clockKeys(specClock)),
+						)),
 					)
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -899,14 +891,13 @@ var _ = Describe("Writer", func() {
 					StartRun(faultySvc.Run)
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					writeIndex(ctx, tsDB, ch.Key())
+					writeSamples(ctx, tsDB, ch.Key())
 					// The delete fails when its log append fails.
 					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					// A Core always has a reader of the commits.
@@ -941,8 +932,7 @@ var _ = Describe("Writer", func() {
 					fsys.SetOptions()
 					later := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -958,14 +948,12 @@ var _ = Describe("Writer", func() {
 					chs := []channel.Channel{
 						{
 							Name:        UniqueChannelName(),
-							DataType:    telem.TimestampT,
-							IsIndex:     true,
+							DataType:    telem.Float64T,
 							Leaseholder: 1,
 						},
 						{
 							Name:        UniqueChannelName(),
-							DataType:    telem.TimestampT,
-							IsIndex:     true,
+							DataType:    telem.Float64T,
 							Leaseholder: 1,
 						},
 					}
@@ -973,22 +961,7 @@ var _ = Describe("Writer", func() {
 						return svc.NewWriter(tx).CreateMany(ctx, &chs)
 					})).To(Succeed())
 					kept, open := chs[0].Key(), chs[1].Key()
-					tw := MustSucceed(
-						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{uint32(kept)},
-							Types: map[cesium.ChannelKey]telem.DataType{
-								uint32(kept): telem.TimestampT,
-							},
-							Clock: uint32(kept),
-							Start: 10 * telem.SecondTS,
-						}),
-					)
-					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
-						uint32(kept),
-						telem.NewSeriesSecondsTSV(10, 11, 12),
-					), nil))
-					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close(ctx)).To(Succeed())
+					writeSamples(ctx, dist.Storage.TS, kept)
 					w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{open},
 						Start:          20 * telem.SecondTS,
@@ -1014,11 +987,7 @@ var _ = Describe("Writer", func() {
 					)
 					Expect(
 						fr.Get(uint32(kept)).Series[0],
-					).To(MatchSeriesDataV(
-						10*telem.SecondTS,
-						11*telem.SecondTS,
-						12*telem.SecondTS,
-					))
+					).To(MatchSeriesDataV(1.0, 2.0, 3.0))
 				},
 			)
 			It(
@@ -1027,30 +996,14 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
 					key := uint32(ch.Key())
-					tw := MustSucceed(
-						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{key},
-							Types: map[cesium.ChannelKey]telem.DataType{
-								key: telem.TimestampT,
-							},
-							Clock: key,
-							Start: 10 * telem.SecondTS,
-						}),
-					)
-					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
-						key,
-						telem.NewSeriesSecondsTSV(10, 11, 12),
-					), nil))
-					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close(ctx)).To(Succeed())
+					writeSamples(ctx, dist.Storage.TS, ch.Key())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: []cesium.ChannelKey{key},
@@ -1079,11 +1032,7 @@ var _ = Describe("Writer", func() {
 						MatchError(cesium.ErrChannelNotFound),
 						MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
 					))
-					Expect(read.Series[0]).To(MatchSeriesDataV(
-						10*telem.SecondTS,
-						11*telem.SecondTS,
-						12*telem.SecondTS,
-					))
+					Expect(read.Series[0]).To(MatchSeriesDataV(1.0, 2.0, 3.0))
 				},
 			)
 		})
@@ -1176,8 +1125,7 @@ var _ = Describe("Writer", func() {
 			JustBeforeEach(func(ctx SpecContext) {
 				builtinCh = channel.Channel{
 					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
+					DataType:    telem.Float64T,
 					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1217,8 +1165,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					externalCh := channel.Channel{
 						Name:        UniqueChannelName(),
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
+						DataType:    telem.Float64T,
 						Leaseholder: 1,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1425,8 +1372,7 @@ var _ = Describe("Writer", func() {
 			// Create channels up to the limit
 			for i := range limit {
 				ch := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        fmt.Sprintf("LimitTest%d", i),
 					Leaseholder: 1,
 				}
@@ -1437,8 +1383,7 @@ var _ = Describe("Writer", func() {
 
 			// Try to create one more channel over the limit
 			overLimitCh := channel.Channel{
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
+				DataType:    telem.Float64T,
 				Name:        "OverLimit",
 				Leaseholder: 1,
 			}
@@ -1455,8 +1400,7 @@ var _ = Describe("Writer", func() {
 				channels := make([]channel.Channel, limit)
 				for i := range limit {
 					ch := channel.Channel{
-						IsIndex:     true,
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
 						Leaseholder: 1,
 					}
@@ -1468,8 +1412,7 @@ var _ = Describe("Writer", func() {
 
 				// Try to create one more channel over the limit
 				overLimitCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "OverLimit",
 					Leaseholder: 1,
 				}
@@ -1485,8 +1428,7 @@ var _ = Describe("Writer", func() {
 
 				// Now we should be able to create a new channel
 				newCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "NewAfterDelete",
 					Leaseholder: 1,
 				}
@@ -1496,8 +1438,7 @@ var _ = Describe("Writer", func() {
 
 				// Try to create one more channel (should fail again)
 				anotherCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "AnotherOverLimit",
 					Leaseholder: 1,
 				}
@@ -1513,8 +1454,7 @@ var _ = Describe("Writer", func() {
 			createdChannels := make([]channel.Channel, limit)
 			for i := range limit {
 				ch := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        fmt.Sprintf("LimitTest%d", i),
 					Leaseholder: 1,
 				}
@@ -1526,8 +1466,7 @@ var _ = Describe("Writer", func() {
 
 			// Try to create one more channel over the limit
 			overLimitCh := channel.Channel{
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
+				DataType:    telem.Float64T,
 				Name:        "OverLimit",
 				Leaseholder: 1,
 			}
@@ -1561,8 +1500,7 @@ var _ = Describe("Writer", func() {
 				channels := make([]channel.Channel, limit)
 				for i := range limit {
 					ch := channel.Channel{
-						IsIndex:     true,
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
 						Leaseholder: 1,
 					}
@@ -1572,8 +1510,7 @@ var _ = Describe("Writer", func() {
 					channels[i] = ch
 				}
 				overLimitCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "OverLimit",
 					Leaseholder: 1,
 				}
@@ -1588,8 +1525,7 @@ var _ = Describe("Writer", func() {
 					return limitSvc.NewWriter(tx).Delete(ctx, channels[0].Key(), false)
 				})).To(Succeed())
 				newCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "NewAfterReject",
 					Leaseholder: 1,
 				}
@@ -1605,8 +1541,7 @@ var _ = Describe("Writer", func() {
 				createdChannels := make([]channel.Channel, limit)
 				for i := range limit {
 					ch := channel.Channel{
-						IsIndex:     true,
-						DataType:    telem.TimestampT,
+						DataType:    telem.Float64T,
 						Name:        fmt.Sprintf("LimitTest%d", i),
 						Leaseholder: 1,
 					}
@@ -1625,8 +1560,7 @@ var _ = Describe("Writer", func() {
 				})).
 					To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
 				newCh := channel.Channel{
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					DataType:    telem.Float64T,
 					Name:        "NewAfterDelete",
 					Leaseholder: 1,
 				}
@@ -1648,8 +1582,7 @@ var _ = Describe("Writer", func() {
 				GinkgoHelper()
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
+					DataType: telem.Float64T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
@@ -1683,7 +1616,7 @@ var _ = Describe("Writer", func() {
 			"Should delete the storage channel when the transaction commits",
 			func(ctx SpecContext) {
 				ch := create(ctx)
-				writeIndex(ctx, dist.Storage.TS, ch.Key())
+				writeSamples(ctx, dist.Storage.TS, ch.Key())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := svc.NewWriter(tx).
 						Delete(ctx, ch.Key(), false); err != nil {
@@ -1699,7 +1632,7 @@ var _ = Describe("Writer", func() {
 			"Should keep the storage channel when a delete rolls back",
 			func(ctx SpecContext) {
 				ch := create(ctx)
-				writeIndex(ctx, dist.Storage.TS, ch.Key())
+				writeSamples(ctx, dist.Storage.TS, ch.Key())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := svc.NewWriter(tx).
 						Delete(ctx, ch.Key(), false); err != nil {
@@ -1752,11 +1685,10 @@ var _ = Describe("Writer", func() {
 			"Should keep the storage of a refused delete in a transaction that commits",
 			func(ctx SpecContext) {
 				ch := create(ctx)
-				writeIndex(ctx, dist.Storage.TS, ch.Key())
+				writeSamples(ctx, dist.Storage.TS, ch.Key())
 				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
+					DataType:    telem.Float64T,
 					Leaseholder: 1,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1764,8 +1696,7 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				other := channel.Channel{
 					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
+					DataType: telem.Float64T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := svc.NewWriter(tx)
@@ -2137,19 +2068,7 @@ var _ = Describe("Writer", func() {
 		It("Should change the data type of a channel that stores its samples", func(
 			ctx SpecContext,
 		) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			ch := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
-			}
+			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())

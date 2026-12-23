@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -38,10 +40,8 @@ func writeEndpoint(
 	bindings ...map[string]any,
 ) map[string]any {
 	return map[string]any{
-		"key":    uuid.New().String(),
-		"method": "PUT",
-		"path":   "/setpoint",
-		"icd":    ic.Key,
+		"key": uuid.New().String(),
+		"icd": ic.Key,
 		"message": map[string]any{
 			"message": m.Key,
 			"bindings": append([]any{map[string]any{
@@ -60,8 +60,8 @@ var _ = Describe("Write config", func() {
 	var (
 		svc   *http.Service
 		tasks *tasktestutil.Tasks
-		// ic holds a Setpoint message of one float and an Other message that no
-		// endpoint sends.
+		// ic holds a Setpoint message of one float that a PUT /setpoint request
+		// sends, and an Other message that no endpoint sends.
 		ic          icd.ICD
 		m, other    icd.Message
 		cmd, valves channel.Channel
@@ -82,7 +82,9 @@ var _ = Describe("Write config", func() {
 			Stores: svc.Stores(),
 		}))
 		m = jsonMessage("Setpoint", jsonField("value", "/value", icd.FloatJSONField{}))
+		m.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/setpoint"}
 		other = jsonMessage("Other", jsonField("v", "/v", icd.FloatJSONField{}))
+		other.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPost, Path: "/other"}
 		ic = icd.ICD{Name: "Plant", Messages: []icd.Message{m, other}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
@@ -109,14 +111,13 @@ var _ = Describe("Write config", func() {
 	It("Should save an endpoint of a message with no fields and report it on the "+
 		"task status", func(ctx SpecContext) {
 		ping := jsonMessage("Ping")
+		ping.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/ping"}
 		pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &pings)
 		})).To(Succeed())
 		key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(map[string]any{
 			"key":     uuid.New().String(),
-			"method":  "PUT",
-			"path":    "/ping",
 			"icd":     pings.Key,
 			"message": map[string]any{"message": ping.Key, "bindings": []any{}},
 		})))
@@ -154,18 +155,16 @@ var _ = Describe("Write config", func() {
 		})
 
 		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
-			stored["method"] = "POST"
 			MustSucceed2(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored)))
 		})
 
 		It("Should refuse a new endpoint with the same break", func(ctx SpecContext) {
 			added := writeEndpoint(ic, m, valves)
-			added["path"] = "/valves"
 			Expect(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored, added))).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("endpoints.1.message.message: endpoint "+
-					"PUT /valves: the ICD Plant does not have the message")),
+				MatchError(ContainSubstring("endpoints.1.message.message: the ICD "+
+					"Plant does not have the message")),
 			))
 		})
 	})
@@ -194,26 +193,106 @@ var _ = Describe("Write config", func() {
 		),
 	)
 
-	DescribeTable("Should reject an endpoint that sends a message its ICD lacks",
-		func(ctx SpecContext, path, expected string) {
-			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-			ep := writeEndpoint(ic, lacked, cmd)
-			ep["path"] = path
-			Expect(svc.Write.Prepare(
+	DescribeTable("Should save an endpoint with no message, and refuse it at start "+
+		"when enabled",
+		func(ctx SpecContext, disabled bool, expected types.GomegaMatcher) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(
+				map[string]any{"key": "sp", "disabled": disabled},
+			)))
+			Expect(svc.Write.Check(ctx, db, key)).To(expected)
+		},
+		Entry("enabled", false, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError("endpoints.0.message: required for an enabled endpoint"),
+		)),
+		Entry("disabled", true, Succeed()),
+	)
+
+	It("Should reject an endpoint that sends a message its ICD lacks", func(
+		ctx SpecContext,
+	) {
+		lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+		Expect(svc.Write.Prepare(
+			ctx,
+			db,
+			uuid.New(),
+			"Valves",
+			writeConfigOf(writeEndpoint(ic, lacked, cmd)),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError("endpoints.0.message.message: the ICD Plant does not have the "+
+				"message"),
+		))
+	})
+
+	It("Should reject an endpoint whose message sends no HTTP request", func(
+		ctx SpecContext,
+	) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+				icd.SetPayload{
+					Path:  []string{"messages", m.Key.String(), "http"},
+					Value: nil,
+				},
+			))
+		})).To(Succeed())
+		Expect(svc.Write.Prepare(
+			ctx, db, uuid.New(), "Valves", writeConfigOf(writeEndpoint(ic, m, cmd)),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError("endpoints.0.message.message: message Setpoint has no HTTP "+
+				"request"),
+		))
+	})
+
+	DescribeTable("Should send the value of each parameter of the request",
+		func(ctx SpecContext, value any, expected string) {
+			unit := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+					icd.SetPayload{
+						Path: []string{"messages", m.Key.String(), "http"},
+						Value: icd.HTTPRequest{
+							Method:     xhttp.MethodPut,
+							Path:       "/units/{unit}",
+							Parameters: []icd.HTTPParameter{unit},
+						},
+					},
+				))
+			})).To(Succeed())
+			ep := writeEndpoint(ic, m, cmd)
+			if value != nil {
+				ep = writeEndpoint(ic, m, cmd, map[string]any{
+					"type": "value", "field": unit.Key, "value": value,
+				})
+			}
+			_, err := svc.Write.Prepare(
 				ctx,
 				db,
 				uuid.New(),
 				"Valves",
 				writeConfigOf(ep),
-			)).Error().To(SatisfyAll(
+			)
+			if expected == "" {
+				Expect(err).ToNot(HaveOccurred())
+				return
+			}
+			Expect(err).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("endpoints.0.message.message: "+expected),
+				MatchError(ContainSubstring(expected)),
 			))
 		},
-		Entry("named by its method and path", "/setpoint",
-			"endpoint PUT /setpoint: the ICD Plant does not have the message"),
-		Entry("with an empty path, as a new endpoint", "",
-			"new PUT endpoint: the ICD Plant does not have the message"),
+		Entry("a string value", map[string]any{"type": "string", "value": "a"}, ""),
+		Entry("no value", nil, "path parameter unit needs a value or a default"),
+		Entry("an empty value", map[string]any{"type": "string", "value": ""},
+			"path parameter unit needs a value that is not empty"),
+		Entry("a value that is not a string",
+			map[string]any{"type": "float", "value": 1.5},
+			"path parameter unit needs a string value"),
 	)
 
 	It("Should save a disabled endpoint without checking its message", func(
@@ -241,6 +320,7 @@ var _ = Describe("Write config", func() {
 				jsonField("value", "/value", icd.FloatJSONField{}),
 				jsonField("unit", "/unit", icd.StringJSONField{}),
 			)
+			pair.HTTP = &icd.HTTPRequest{Method: xhttp.MethodPut, Path: "/pair"}
 			pairs := icd.ICD{Name: "Pairs", Messages: []icd.Message{pair}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &pairs)
@@ -319,7 +399,6 @@ var _ = Describe("Write config", func() {
 		Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
 			To(Succeed())
 		Expect(cfg.Endpoints).To(HaveExactElements(SatisfyAll(
-			HaveField("Path", "/setpoint"),
 			HaveField("ICD", BeNil()),
 			HaveField("Message", BeNil()),
 		)))
@@ -354,6 +433,17 @@ var _ = Describe("Write config", func() {
 				Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
 			},
 		)
+
+		It("Should change when the path of the request changes", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(
+				ctx, svc.Write, writeConfigOf(writeEndpoint(ic, m, cmd)),
+			))
+			before := MustSucceed(svc.Write.Hash(ctx, db, key))
+			set(ctx, []string{"messages", m.Key.String(), "http", "path"}, "/sp")
+			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
+		})
 
 		It(
 			"Should report an ICD edit that adds a field with no default to the message of "+
@@ -441,9 +531,9 @@ var _ = Describe("Write config", func() {
 				).To(HaveLen(1))
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(ContainSubstring(
-					"Endpoint PUT /setpoint: the ICD Plant does not have the " +
-						"message. Change the config, then deploy the task.",
+				Expect(st.Description).To(Equal(
+					"The ICD Plant does not have the message. Change the config, " +
+						"then deploy the task.",
 				))
 			},
 		)

@@ -393,14 +393,14 @@ var _ = Describe("Takeover", func() {
 					telem.NewSeriesV[int64](11, 10),
 					telem.NewSeriesV[int64](11, 10),
 				},
-			), nil)).Error().To(MatchError(ContainSubstring("index out of order")))
+			), nil)).Error().To(MatchError(ContainSubstring("time out of order")))
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(from.Close(ctx)).
-					To(MatchError(ContainSubstring("index out of order")))
+					To(MatchError(ContainSubstring("time out of order")))
 			})
 			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
 			return from, to
-		}, MatchError(ContainSubstring("index out of order"))),
+		}, MatchError(ContainSubstring("time out of order"))),
 	)
 
 	It("Should fail once the database closed", func(ctx SpecContext) {

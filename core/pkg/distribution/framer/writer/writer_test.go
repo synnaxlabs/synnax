@@ -1842,11 +1842,11 @@ var _ = Describe("Writer", func() {
 					defer GinkgoRecover()
 					defer close(committed)
 					Expect(w.Commit()).Error().To(
-						MatchError(ContainSubstring("index out of order")),
+						MatchError(ContainSubstring("time out of order")),
 					)
 				}()
 				Eventually(ctx, committed).Should(BeClosed())
-				Expect(w.Close()).To(MatchError(ContainSubstring("index out of order")))
+				Expect(w.Close()).To(MatchError(ContainSubstring("time out of order")))
 			},
 		)
 		DescribeTable(
@@ -2038,6 +2038,63 @@ var _ = Describe("Writer", func() {
 				}
 			},
 		)
+
+		It("Should align each series of a free channel in one frame after the series "+
+			"before it", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			keys := channel.KeysFromChannels(
+				MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+					{
+						Name:        "split_a",
+						DataType:    telem.Float32T,
+						Leaseholder: node.KeyFree,
+						Virtual:     true,
+					},
+					{
+						Name:        "split_b",
+						DataType:    telem.Float32T,
+						Leaseholder: node.KeyFree,
+						Virtual:     true,
+					},
+				})),
+			)
+			streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+				Keys:        keys,
+				SendOpenAck: new(true),
+			}))
+			_, out := confluencetestutil.Attach(streamer, 10)
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			streamer.Flow(sCtx)
+			var res framer.StreamerResponse
+			Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			}))
+			for range 2 {
+				Expect(writer.Write(frame.NewMulti(
+					[]channel.Key{keys[0], keys[1], keys[0], keys[1]},
+					[]telem.Series{
+						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesV[float32](3, 4),
+						telem.NewSeriesV[float32](5, 6, 7),
+						telem.NewSeriesV[float32](8, 9, 10),
+					},
+				))).To(BeTrue())
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			}
+			for _, key := range keys {
+				series := res.Frame.Get(key).Series
+				Expect(series).To(HaveLen(2))
+				Expect(series[0].Alignment.SampleIndex()).To(BeEquivalentTo(5))
+				Expect(series[1].Alignment).
+					To(Equal(series[0].Alignment.AddSamples(2)))
+				Expect(series[1].TimeRange.Start).To(Equal(series[0].TimeRange.End))
+			}
+		})
 
 		It("Should relay the time of an aligned write only beside a series that names "+
 			"its clock", func(ctx SpecContext) {
