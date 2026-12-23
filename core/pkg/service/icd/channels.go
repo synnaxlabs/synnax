@@ -58,9 +58,8 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 // ImportChannels returns the v0.Channels to convert the inline reads of a v0.62 config
 // with. Unlike ReadChannels, it knows which index channel timed each channel until the
 // upgrade, also when the upgrade removed that index channel. It leaves out a removed
-// one
-// that timed none of the channels asked for. It is not for a check of a config, since a
-// removed channel can take no samples.
+// one that timed none of the channels asked for. It is not for a check of a config,
+// since a removed channel can take no samples.
 func ImportChannels(svc *channel.Service) v0.Channels {
 	read := ReadChannels(svc)
 	return func(
