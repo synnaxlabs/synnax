@@ -13,7 +13,6 @@ from typing import Literal
 from urllib.parse import unquote
 
 from freighter import UnaryClient
-from synnax import channel
 from synnax.opcua import server
 from synnax.opcua.types_gen import ReadChannel, WriteChannel
 
@@ -105,7 +104,7 @@ def write(
     """Binds the channels of a task to their nodes on the server. A binding replaces
     the binding of the same channel and the binding of the same node.
 
-    :raises NotFoundError: If the server or a read channel does not exist.
+    :raises NotFoundError: If the server does not exist.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key=key)
@@ -113,18 +112,12 @@ def write(
     stored_writes: list[server.Read | server.Write] = [*srv.writes]
     for u in srv.unresolved:
         (stored_reads if u.kind == "read" else stored_writes).append(u)
-    reads = [r for r in reads if r.node_id and r.channel != 0]
-    retriever = channel.Retriever(client=client)
-    payloads = retriever.look_up([r.channel for r in reads])
-    indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
     actions: list[server.Action] = []
     for r in reads:
+        if not r.node_id or r.channel == 0:
+            continue
         read = server.Read(
-            key=str(r.channel),
-            node=r.node_id,
-            field=r.field,
-            index=indexes[r.channel],
-            channel=r.channel,
+            key=str(r.channel), node=r.node_id, field=r.field, channel=r.channel
         )
         actions += _bind(stored_reads, read, "read")
     for w in writes:

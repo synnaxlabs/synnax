@@ -17,6 +17,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "@googletest//:gtest",
-        "@mbedtls",
+        "@openssl//:crypto",
     ],
 )

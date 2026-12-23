@@ -60,8 +60,6 @@ func (r *Read) Patch(c patch.Cursor) error {
 		return patch.Value(&r.Node, c.Next())
 	case "field":
 		return patch.Value(&r.Field, c.Next())
-	case "index":
-		return patch.Value(&r.Index, c.Next())
 	case "channel":
 		return patch.Value(&r.Channel, c.Next())
 	default:
@@ -413,8 +411,6 @@ func (ru *ReadUnresolved) Patch(c patch.Cursor) error {
 		return patch.Value(&ru.Read.Node, c.Next())
 	case "field":
 		return patch.Value(&ru.Read.Field, c.Next())
-	case "index":
-		return patch.Value(&ru.Read.Index, c.Next())
 	case "channel":
 		return patch.Value(&ru.Read.Channel, c.Next())
 	default:

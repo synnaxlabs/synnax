@@ -11,17 +11,24 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/http/server/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
 #include "driver/http/types/types.h"
 #include "driver/secret/secret.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::http::device {
 /// @brief the settings that every request to an HTTP server shares, with the
@@ -48,10 +55,12 @@ struct ConnectionConfig {
 
 /// @brief returns the connection settings of server, and reads its secrets and
 /// certificates.
+/// @param grant a spent grant that gives the secrets of a server that a command sends.
 /// @returns the error of a read.
 [[nodiscard]] std::pair<ConnectionConfig, x::errors::Error> read_connection(
     const ::synnax::http::server::Server &server,
-    const secret::Reader &reader
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
 /// @brief retrieves the HTTP server with the given key and reads its connection as
@@ -71,4 +80,15 @@ struct ConnectionConfig {
 /// @returns the resolved request.
 [[nodiscard]] Request
 build_request(const ConnectionConfig &conn, const RequestConfig &req);
+
+/// @returns the request of each of reqs on conn, as build_request builds it, in order.
+[[nodiscard]] std::vector<Request>
+build_requests(const ConnectionConfig &conn, const std::vector<RequestConfig> &reqs);
+
+/// @brief reads the credentials of the server of a task, and builds the request of each
+/// endpoint with them. A task calls it on each start, so a start sends credentials that
+/// changed while the task was stopped.
+/// @returns one request per endpoint, in order, or the error of a read.
+using RequestBuilder = std::function<
+    std::pair<std::vector<Request>, x::errors::Error>()>;
 }

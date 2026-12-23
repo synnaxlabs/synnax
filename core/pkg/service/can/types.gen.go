@@ -20,3 +20,6 @@ type ReadConfig = versions.ReadConfig
 // WriteConfig configures a CAN write task, which sends ICD messages on a CAN bus from
 // the commands of channels.
 type WriteConfig = versions.WriteConfig
+
+// ScanConfig configures the CAN scan task, which carries no settings.
+type ScanConfig = versions.ScanConfig

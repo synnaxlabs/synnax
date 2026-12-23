@@ -9,6 +9,7 @@
 
 import { group, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Group } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
@@ -76,6 +77,7 @@ const beforeUpdate = async ({ data }: Flux.BeforeUpdateParams<CreateParams>) => 
  * the selection shows, and creates the group once the user names it.
  */
 export const useCreateFromSelection = () => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = base.useUpdate({ beforeUpdate });
   const move = Impact.useMove();
   return (props: Tree.ContextMenuProps) => {
@@ -94,7 +96,7 @@ export const useCreateFromSelection = () => {
     const ancestors = getAncestors(children[0]);
     const done = addDraft({ resource: { key, id, name: "" }, parent, children });
     setSelection([key]);
-    void (async () => {
+    handleError(async () => {
       await updateAsync({
         ...props,
         group: { key: groupKey, name: "" },
@@ -102,6 +104,6 @@ export const useCreateFromSelection = () => {
         ancestors,
       });
       done();
-    })();
+    }, "Failed to create group");
   };
 };

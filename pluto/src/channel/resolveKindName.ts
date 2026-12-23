@@ -10,11 +10,10 @@
 import type { channel } from "@synnaxlabs/client";
 
 /**
- * @returns the name of the channel's kind, or null for a channel that stores its data
- * against an index.
+ * @returns the name of the channel's kind, or null for a channel that stores its
+ * data.
  */
 export const resolveKindName = (ch: channel.Payload): string | null => {
-  if (ch.isIndex) return "Index";
   if (ch.calculated) return "Calculated";
   if (ch.virtual) return "Virtual";
   return null;

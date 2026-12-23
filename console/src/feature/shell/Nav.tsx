@@ -11,6 +11,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { OS } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
+import { CSS } from "@/platform/css";
 import { Shell } from "@/platform/shell";
 import { Theme } from "@/platform/theme";
 import { Version } from "@/platform/version";
@@ -18,11 +19,11 @@ import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
 export interface NavProps {
-  /** Target Core shown in the connection island; omit to hide it. */
+  /** Target Core whose name and connection show; omit to hide it. */
   connection?: Shell.ConnectionCore | null;
-  /** A menu that the connection island opens on click. */
-  connectionMenu?: ReactNode;
-  /** Buttons that share the island of the theme toggle. */
+  /** The logged-in user and the Core, shown in place of the connection text. */
+  badge?: ReactNode;
+  /** Buttons beside the theme toggle. */
   actions?: ReactNode;
 }
 
@@ -31,11 +32,7 @@ export interface NavProps {
  * window controls, version, connection state, and theme. Only the main desktop window
  * shows the version badge.
  */
-export const Nav = ({
-  connection,
-  connectionMenu,
-  actions,
-}: NavProps): ReactElement => {
+export const Nav = ({ connection, badge, actions }: NavProps): ReactElement => {
   const os = OS.use();
   const chrome = Session.Runtime.ENGINE === "tauri" && Session.Runtime.isMainWindow();
   return (
@@ -49,10 +46,14 @@ export const Nav = ({
         )}
       </Flex.Box>
       <Flex.Box x align="center" gap="medium">
-        <Shell.Connection core={connection} menu={connectionMenu} />
-        <Shell.Island square={actions == null}>
+        <Shell.Island
+          square={actions == null && badge == null && connection == null}
+          gap="small"
+          className={CSS.BE("shell", "actions")}
+        >
           <Theme.Toggle size="medium" textColor={9} />
           {actions}
+          {badge ?? <Shell.Connection core={connection} />}
         </Shell.Island>
         {chrome && os === "Windows" && (
           <Shell.Island data-tauri-drag-region>

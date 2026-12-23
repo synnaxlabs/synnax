@@ -893,12 +893,11 @@ export const layout = ({
   for (const b of bodies.values())
     if (b.wall != null) walled.push({ key: b.key, ...b.wall });
   if (walled.length > 0) {
-    const wireOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe.wire === true]));
     const through = walls.cross(
       lines.map((ln) => ({
         key: ln.key,
         points: ln.points,
-        wire: wireOf.get(ln.key) === true,
+        wire: pipeOf.get(ln.key)?.wire === true,
       })),
       walled,
     );

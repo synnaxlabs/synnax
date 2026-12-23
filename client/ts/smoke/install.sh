@@ -24,9 +24,15 @@ trap 'rm -rf "$work"' EXIT
 "$repo/scripts/pack_ts.sh" client "$work/pack"
 
 # Each project depends on the packed client and Freighter, which install.mjs imports,
-# and points the other Synnax packages at their tarballs.
+# points the other Synnax packages at their tarballs, and pins the other dependencies to
+# the versions in the workspace lockfile.
+lockfile_pins=$(node -p '
+    Object.entries(require(process.argv[1]))
+        .map(([name, version]) => `"${name}": "${version}",`)
+        .join("")
+' "$work/pack/pins.json")
 project() {
-    local dir="$work/$1" field=$2 deps="" pins="" tgz name
+    local dir="$work/$1" field=$2 deps="" pins=$lockfile_pins tgz name
     mkdir "$dir"
     cp "$smoke/install.mjs" "$smoke/unreachable.mjs" "$dir"
     for tgz in "$work"/pack/*.tgz; do

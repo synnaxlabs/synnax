@@ -9,4 +9,5 @@
 
 export * from "@/color/color";
 export * from "@/color/gradient";
+export * from "@/color/scale";
 export * from "@/color/types.gen";

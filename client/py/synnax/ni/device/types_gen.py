@@ -218,12 +218,10 @@ class AnalogInputPorts(BaseModel):
     """Holds the channels that a device reads analog input into.
 
     Attributes:
-        index: Is the index channel of the analog input channels.
         temperature: Is the channel that holds the built-in temperature of the device.
         channels: Maps a port number to the channel that holds its samples.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     temperature: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     channels: dict[
         Annotated[int, Field(ge=0, le=65535)],
@@ -235,12 +233,10 @@ class AnalogOutputChannels(BaseModel):
     """Holds the channels of one analog output port.
 
     Attributes:
-        state_index: Is the index channel of the state channel.
         command: Is the channel that commands the port.
         state: Is the channel that holds the state of the port.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
@@ -249,11 +245,9 @@ class CounterInputChannels(BaseModel):
     """Holds the channels of one counter input.
 
     Attributes:
-        index: Is the index channel of the counter.
         channel: Is the channel that holds the samples of the counter.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
 
@@ -261,11 +255,9 @@ class DigitalInputChannels(BaseModel):
     """Holds the channels of one digital input port.
 
     Attributes:
-        index: Is the index channel of the port.
         lines: Maps a line number to the channel that holds its samples.
     """
 
-    index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     lines: dict[
         Annotated[int, Field(ge=0, le=255)],
         Annotated[channel_.Key, Field(ge=0, le=4294967295)],
@@ -276,11 +268,9 @@ class DigitalOutputChannels(BaseModel):
     """Holds the channels of one digital output port.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
         lines: Maps a line number to the channels that write to it.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
         default_factory=dict
     )

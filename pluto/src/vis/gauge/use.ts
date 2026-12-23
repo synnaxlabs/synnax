@@ -19,12 +19,14 @@ export const colorFallback = gauge.colorFallback;
 type State = z.input<typeof gauge.Gauge.z>;
 
 export interface UseProps
-  extends Omit<State, "color" | "stale">, Partial<Pick<State, "color">> {
+  extends Omit<State, "color" | "stale" | "received">, Partial<Pick<State, "color">> {
   aetherKey: string;
 }
 
 export interface UseReturn {
   stale: boolean;
+  /** Whether a sample has arrived. */
+  received: boolean;
 }
 
 export const use = ({
@@ -41,6 +43,7 @@ export const use = ({
   bounds,
   barWidth,
   stalenessTimeout,
+  faded,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
@@ -55,6 +58,7 @@ export const use = ({
     bounds,
     barWidth,
     stalenessTimeout,
+    faded,
   });
   const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
     aetherKey,
@@ -63,7 +67,8 @@ export const use = ({
     initialState: memoProps,
   });
   useEffect(() => setState((prev) => ({ ...prev, ...memoProps })), [memoProps]);
-  // Selects only the staleness, so a state push re-renders only on a transition.
+  // Selects only the two booleans, so a state push re-renders only on a transition.
   const stale = useSyncExternalStore(subscribe, () => getSnapshot().stale);
-  return { stale };
+  const received = useSyncExternalStore(subscribe, () => getSnapshot().received);
+  return { stale, received };
 };
