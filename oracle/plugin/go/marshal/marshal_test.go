@@ -777,6 +777,397 @@ type Test struct {
 			})
 		})
 
+		Context("fixed-size array of unions", func() {
+			It("Should give every element of a test value a variant", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Test struct {
+						pair Shape[2]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(ContainSubstring("[2]test.Shape{}"))
+				Expect(content).To(MatchRegexp(
+					`Pair: \[2\]test\.Shape\{test\.Shape\{Variant: [^\n]*\}, ` +
+						`test\.Shape\{Variant: `,
+				))
+			})
+
+			It(
+				"Should write out a fixed-size array of structs that hold a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { s Shape }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`Holders: \[2\]test\.Holder\{\s*test\.Holder\{\s*S: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Holder\{\s*S: `,
+					))
+				},
+			)
+
+			It(
+				"Should write out a fixed-size array of generic structs of a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Box struct<T> { value T }
+
+					Test struct {
+						boxes Box<Shape>[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Box[test.Shape]{}"))
+					Expect(content).To(MatchRegexp(
+						`Boxes: \[2\]test\.Box\[test\.Shape\]\{\s*` +
+							`test\.Box\[test\.Shape\]\{\s*Value: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Box\[test\.Shape\]\{\s*Value: `,
+					))
+				},
+			)
+
+			It(
+				"Should write out an array of structs that hold an array of unions",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { pair Shape[2] }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`Holders: \[2\]test\.Holder\{\s*` +
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{[^\n]*\},\s*(\},\s*)?` +
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{`,
+					))
+				},
+			)
+
+			DescribeTable(
+				"Should keep one element of a fixed-size array whose zero value encodes",
+				func(item string) {
+					resp := MustGenerate(`
+						@go output "core/pkg/test"
+						@go marshal
+
+						Circle struct { r float64 }
+
+						Shape union on type {
+							circle Circle
+						}
+
+						Box struct<T?> { value T }
+
+						`+item+`
+
+						Test struct {
+							items Item[2]
+						}
+					`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).To(ContainSubstring("Items: [2]test.Item{}"))
+					Expect(content).To(MatchRegexp(
+						`Items: \[2\]test\.Item\{\s*test\.Item\{`,
+					))
+					Expect(content).ToNot(MatchRegexp(`\},\s*test\.Item\{`))
+				},
+				Entry("an optional union", "Item struct { s Shape? }"),
+				Entry("an empty array of unions", "Item struct { none Shape[0] }"),
+				Entry("a struct twice", "Item struct { a Circle b Circle }"),
+				Entry("an omitted type argument", "Item struct { a int32 b Box }"),
+			)
+
+			It("Should keep one element of a fixed-size array of numbers", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						big float64[64]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(MatchRegexp(`Big: \[64\]float64\{[^,}]+\}`))
+				Expect(content).To(ContainSubstring("Big: [64]float64{}"))
+			})
+		})
+
+		Context("test values cut at the nesting limit", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Circle struct { r float64 }
+
+				Shape union on type {
+					circle Circle
+				}
+
+				Node struct {
+					s        Shape
+					next     Node?
+					children Node[]
+					byName   map<string, Node>
+				}
+
+				A struct { b B }
+				B struct { c C }
+				C struct { d D }
+				D struct { s Shape }
+
+				Test struct {
+					n Node
+					a A
+				}
+			`
+
+			It("Should hold no element that repeats a type holding a union", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+				Expect(content).To(ContainSubstring("Children: []test.Node{}"))
+				Expect(content).To(ContainSubstring("map[string]test.Node{}"))
+			})
+
+			It(
+				"Should leave out an optional value that repeats a union holder below it",
+				func() {
+					resp := MustGenerate(`
+						@go output "core/pkg/test"
+						@go marshal
+
+						Circle struct { r float64 }
+
+						Shape union on type {
+							circle Circle
+						}
+
+						Node struct {
+							s    Shape
+							wrap Wrap?
+						}
+
+						Wrap struct { node Node }
+
+						Test struct { n Node }
+					`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+				},
+			)
+
+			It(
+				"Should cut a recursive union to a variant whose payload encodes",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Expr union on type {
+						add {
+							l Expr
+							r Expr
+						}
+						lit { v float64 }
+					}
+
+					Test struct { e Expr }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("Variant: test.AddExpr{}"))
+					Expect(content).To(ContainSubstring("Variant: test.LitExpr{}"))
+				},
+			)
+
+			It(
+				"Should populate a deep union whose every variant holds a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Solid struct { c float64 }
+
+					Fill union on type {
+						solid Solid
+					}
+
+					Circle struct { fill Fill }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					A struct { b B }
+					B struct { c C }
+					C struct { d D }
+					D struct { s Shape }
+
+					Test struct { a A }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(
+						content,
+					).ToNot(ContainSubstring("Variant: test.CircleShape{}"))
+					Expect(content).ToNot(ContainSubstring("test.Circle{}"))
+					Expect(content).To(
+						MatchRegexp(`Fill: test\.Fill\{Variant: test\.SolidFill\{`),
+					)
+				},
+			)
+
+			It(
+				"Should build a variant that cuts no union holder when a struct recurses through a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Leaf struct { v float64 }
+
+					Child union on type {
+						node { n Node }
+						leaf Leaf
+					}
+
+					Node struct {
+						s        Shape
+						children Child[]
+						opt      Child?
+					}
+
+					Test struct { n Node }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+					Expect(content).To(ContainSubstring("test.LeafChild{"))
+				},
+			)
+
+			It(
+				"Should build a variant that does not repeat a union with no encoding cut",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Expr union on type {
+						add {
+							l Expr
+							r Expr
+						}
+						lit { s Shape }
+					}
+
+					Test struct { e Expr }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("test.AddExpr{}"))
+					Expect(content).To(ContainSubstring("test.LitExpr{"))
+				},
+			)
+
+			It("Should give a deep struct that holds a union a variant", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(ContainSubstring("test.D{}"))
+				Expect(content).To(MatchRegexp(`test\.D\{S: test\.Shape\{Variant: `))
+			})
+		})
+
+		Context("uint12 and uint20 fields", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Test struct {
+					small  uint12
+					large  uint20?
+					smalls uint12[]
+				}
+			`
+
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+import "github.com/synnaxlabs/x/types"
+
+type Test struct {
+	Small  types.Uint12
+	Large  *types.Uint20
+	Smalls []types.Uint12
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should build test values of the declared types", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain("new(types.Uint20(", "[]types.Uint12{").
+					ToNotContain("uint32(", "[]uint16")
+			})
+		})
+
 		Context("zero-size array fields", func() {
 			It("Should build only empty test values for a zero-size array", func() {
 				resp := MustGenerate(`
@@ -962,6 +1353,54 @@ type Test struct {
 					"if m, ok := any(s.In[j]).(orc.SelfEncoder); ok {",
 					"if m, ok := any(&s.In[j]).(orc.SelfDecoder); ok {",
 				)
+			})
+		})
+
+		Context("optional type param field", func() {
+			It("Should encode and decode the pointer as JSON", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Set struct<T> {
+						eq T?
+						one T
+					}
+				`, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain(
+						"json.Marshal(s.Eq)",
+						"json.Unmarshal(b, &s.Eq)",
+						"if m, ok := any(s.One).(orc.SelfEncoder); ok {",
+					).
+					ToNotContain(
+						"any(s.Eq).(orc.SelfEncoder)",
+						"any(&s.Eq).(orc.SelfDecoder)",
+					)
+			})
+		})
+
+		Context("map of a type param", func() {
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Index struct<K extends comparable, V> {
+						byName map<string, V>
+						byKey  map<K, string>
+					}
+				`, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Index[K comparable, V any] struct {
+	ByName map[string]V
+	ByKey  map[K]string
+}
+`,
+				)).To(Succeed())
 			})
 		})
 
@@ -2130,6 +2569,23 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 		))
 		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
 		Expect(gen).ToNot(ContainSubstring("types.Name[*v3.Value]"))
+	})
+
+	It("Should import x/types once for a @go entry with a uint12 field", func() {
+		resp := MustGenerate(`
+			@go output "out/versions/v3"
+
+			Entry struct {
+				key uuid @key
+				small uint12?
+				@go entry
+				@go marshal
+			}
+		`, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(strings.Count(gen, `"github.com/synnaxlabs/x/types"`)).To(Equal(1))
+		Expect(gen).To(ContainSubstring("new(types.Uint12("))
+		Expect(gen).To(ContainSubstring(`Expect(types.Name[v3.Entry]())`))
 	})
 
 	It("Should pin the stored name of a generic @go entry type", func() {

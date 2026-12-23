@@ -7,36 +7,52 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type group, type Synnax } from "@synnaxlabs/client";
+import {
+  access,
+  channel,
+  framer,
+  type group,
+  lineplot,
+  log,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
 import {
   createChannelGroup,
+  createPanelProject,
   createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
-import { DataType, id } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
+import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
-import { renderPane, renderRows } from "@/platform/search/testutil";
+import { focusResource } from "@/platform/panel/testutil";
+import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
-import { createTestClientWithGrants, MONACO_TIMEOUT } from "@/testutil";
+import { createTestClientWithGrants, getBySelector, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
-// The pane of a calculated channel colors its expression, which needs Monaco.
-const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
-  const ch = await createTestCalculatedChannel(client);
+const renderChannelPane = async (ch: channel.Channel, as: Synnax = client) =>
   await renderPane({
     client: as,
     listItem: Channel.SEARCH_LIST_ITEMS.channel,
     item: createResource(channel.resourceID(ch.key), ch.name),
   });
-};
+
+// The pane of a calculated channel colors its expression, which needs Monaco.
+const renderCalculatedPane = async (as: Synnax = client) =>
+  await renderChannelPane(await createTestCalculatedChannel(client), as);
 
 /** @returns the code that the pane's preview shows, with Monaco's spaces made plain. */
 const previewText = (): string | undefined =>
@@ -87,6 +103,174 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
+
+  it("should plot a channel that stores data against an index", async () => {
+    const ch = await newStoredChannel(client);
+    await renderChannelPane(ch);
+    // The kind shows once the channel loads, and the labels depend on the channel.
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("New plot")).toBeTruthy();
+  });
+
+  it("should add the channel to the focused line plot", async () => {
+    const ch = await newStoredChannel(client);
+    const plot = await client.lineplots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key));
+    });
+    fireEvent.click(await screen.findByText("Add to plot"));
+    await waitFor(async () =>
+      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
+    );
+  });
+
+  it("should show the description of the channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      description: "Pressure at the inlet",
+    });
+    await renderChannelPane(ch);
+    await screen.findByText("Pressure at the inlet");
+  });
+
+  it("should add a plottable channel to the focused log", async () => {
+    const ch = await newStoredChannel(client);
+    const doc = await client.logs.create({
+      project: await createPanelProject(client),
+      name: uniqueName("log"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(doc.key));
+    });
+    fireEvent.click(await screen.findByText("Add to log"));
+    await waitFor(async () => {
+      const { channels } = await client.logs.retrieve(doc.key);
+      expect(channels.map((entry) => entry.channel)).toContain(ch.key);
+    });
+  });
+
+  it("should not rename a built-in channel", async () => {
+    const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
+    await renderChannelPane(builtin);
+    const kind = PChannel.resolveKindName(builtin.payload) ?? "Data";
+    expect(await screen.findByText(kind)).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not rename a channel without update access", async () => {
+    const ch = await newStoredChannel(client);
+    const restricted = await createTestClientWithGrants(client, {
+      retrieve: [channel.TYPE_RESOURCE_ID],
+    });
+    await renderChannelPane(ch, restricted);
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+});
+
+describe("channel/search preview", () => {
+  const getPreview = (): HTMLElement =>
+    getBySelector(document.body, ".console-channel-preview");
+
+  const renderChannelPanes = async (channels: channel.Channel[], as: Synnax = client) =>
+    await renderPanes({
+      client: as,
+      listItem: Channel.SEARCH_LIST_ITEMS.channel,
+      items: channels.map((ch) => createResource(channel.resourceID(ch.key), ch.name)),
+    });
+
+  it("should show the last 2 min of data of a channel", async () => {
+    const ch = await newStoredChannel(client);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(3));
+    await client.write(start, {
+      time: [0, 1, 2].map((s) => start.add(TimeSpan.seconds(s))),
+      [ch.key]: [1, 2, 3],
+    });
+    await renderChannelPanes([ch]);
+    await screen.findByText("Last 2 min of data");
+  });
+
+  it("should say so when a channel has no data", async () => {
+    await renderChannelPanes([await newStoredChannel(client)]);
+    await screen.findByText("No data yet");
+  });
+
+  it("should hold its room before it draws, and open no WebGL context", async () => {
+    await renderChannelPanes([await newStoredChannel(client)]);
+    await screen.findByText("Data");
+    const { height } = getPreview().getBoundingClientRect();
+    expect(height).toBeGreaterThan(0);
+    expect(getPreview().querySelector("canvas")).toBeNull();
+    await screen.findByText("No data yet");
+    expect(getPreview().getBoundingClientRect().height).toBe(height);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+    expect(getPreview().querySelector(".pluto-canvas--gl")).toBeNull();
+  });
+
+  it("should draw nothing for a channel that the user passes", async () => {
+    const channels = await Promise.all(
+      Array.from({ length: 5 }, async () => await newStoredChannel(client)),
+    );
+    const { highlight } = await renderChannelPanes(channels);
+    await screen.findByText("No data yet");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const wait = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    channels.slice(1).forEach((_, i) => {
+      highlight(i + 1);
+      wait(149);
+      expect(getPreview().querySelector("canvas")).toBeNull();
+    });
+    wait(1);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+  });
+
+  it("should show no preview to a user who cannot read the data", async () => {
+    const [readable, hidden] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    const limited = await createTestClientWithPolicy(client, {
+      name: id.create(),
+      objects: [
+        user.TYPE_RESOURCE_ID,
+        access.role.TYPE_RESOURCE_ID,
+        access.policy.TYPE_RESOURCE_ID,
+        channel.TYPE_RESOURCE_ID,
+        framer.resourceID(readable.key.toString()),
+      ],
+      actions: ["retrieve"],
+    });
+    const { highlight } = await renderChannelPanes([readable, hidden], limited);
+    await screen.findByText("No data yet");
+    highlight(1);
+    await screen.findByText("Data");
+    expect(document.querySelector(".console-channel-preview")).toBeNull();
+  });
+
+  it("should show no preview for a channel that opens in a log", async () => {
+    await renderChannelPanes([
+      await client.channels.create({
+        name: `ch_${id.create()}`,
+        dataType: DataType.STRING,
+        virtual: true,
+      }),
+    ]);
+    await screen.findByText("New log");
+    expect(document.querySelector(".console-channel-preview")).toBeNull();
   });
 });
 

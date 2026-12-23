@@ -25,6 +25,7 @@ func (s Subject) Override(other Subject) Subject {
 	s.Name = override.String(s.Name, other.Name)
 	s.Key = override.String(s.Key, other.Key)
 	s.Group = override.Numeric(s.Group, other.Group)
+	s.Person = s.Person || other.Person
 	return s
 }
 

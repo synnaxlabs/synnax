@@ -37,6 +37,7 @@
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::outbox {

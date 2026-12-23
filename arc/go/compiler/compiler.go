@@ -43,16 +43,10 @@ type compiledFunction struct {
 // Compile translates an Arc program from intermediate representation (IR) to
 // WebAssembly bytecode. It returns the WASM module and the memory base address of each
 // multi-output function.
-func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error) {
-	o := &options{}
-	for _, opt := range opts {
-		opt(o)
-	}
-
+func Compile(ctx context.Context, program ir.IR) (Output, error) {
 	resolver := resolve.NewResolver()
 
 	compCtx := ccontext.NewRoot(ctx, program.Symbols, program.TypeMap, resolver)
-	compCtx.Config = o.config
 	compCtx.FmtStrings = program.FmtStrings
 
 	for i, f := range program.Functions {
@@ -273,12 +267,18 @@ func compileBody(
 ) error {
 	switch body := body.(type) {
 	case parser.IBlockContext:
-		if _, err := statement.CompileBlock(ctx.Child(body)); err != nil {
+		diverged, err := statement.CompileBlock(ctx.Child(body))
+		if err != nil {
 			return errors.Wrapf(
 				err,
 				"failed to compile function '%s' body",
 				ctx.Scope.Name,
 			)
+		}
+		// Analysis types a body that returns on only some paths. WASM rejects a
+		// function with a result that can reach its end, so such a path traps.
+		if results.IsValid() && !diverged {
+			ctx.Writer.WriteUnreachable()
 		}
 	case parser.IExpressionContext:
 		t, err := expression.Compile(ctx.Child(body))

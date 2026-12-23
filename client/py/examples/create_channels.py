@@ -8,8 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """
-A simple example that creates a large number of channels that are indexed by a single
-timestamp channel.
+A simple example that creates a large number of channels.
 """
 
 import synnax as sy
@@ -20,22 +19,13 @@ client = sy.Synnax()
 
 CHANNEL_COUNT = 100
 
-# Create an index channel that will be used to store our timestamps.
-time_channel = client.channels.create(
-    name="create_channels_time",
-    data_type=sy.DataType.TIMESTAMP,
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
-# Create data channels to store our data. Since we did not call client.channels.create
+# Define the channels to store our data. Since we did not call client.channels.create
 # here, the channels are not actually created in the Synnax cluster yet. We will do that
 # in the next step.
 data_channels = [
     sy.Channel(
         name=f"create_channels_data_{i}",
         data_type=sy.DataType.FLOAT64,
-        index=time_channel.key,
     )
     for i in range(CHANNEL_COUNT)
 ]

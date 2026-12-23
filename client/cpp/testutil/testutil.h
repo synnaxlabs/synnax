@@ -61,8 +61,12 @@ synnax::channel::Channel create_virtual_channel(
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
 
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(synnax::Synnax &client);
+/// @brief creates a channel that the Core stores, with no index channel. A writer gives
+/// its time by group.
+synnax::channel::Channel create_stored_channel(
+    const synnax::Synnax &client,
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T
+);
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that
 /// the C++ client does not have.
@@ -87,8 +91,15 @@ synnax::framer::WriterConfig absolute_writer_config(
     const std::string &subject = "test_writer"
 );
 
-/// @brief asserts that actual holds the same channels and series as expected, in any
-/// channel order.
+/// @brief returns the config of absolute_writer_config with keys in one time group.
+synnax::framer::WriterConfig timed_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::Timestamp start,
+    const std::string &subject = "test_writer"
+);
+
+/// @brief asserts that actual holds the same channels, series, and times as expected,
+/// in any channel or time group order.
 /// @param expected the frame to compare against.
 /// @param actual the frame being checked.
 void assert_frames_equal(

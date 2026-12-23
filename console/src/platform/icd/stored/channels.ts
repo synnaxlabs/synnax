@@ -13,22 +13,30 @@ import { converts } from "@/platform/icd/dataType";
 import { type Field, storedKey } from "@/platform/icd/read";
 import type { Task } from "@/platform/task";
 
+/** The facts of a stored channel that the binding of a field checks. */
+export interface Channel {
+  dataType: string;
+  /** Whether the channel holds the time of the channels of an older release. */
+  isIndex: boolean;
+}
+
 /**
  * @returns the bindings of fields, each to the channel stored for it. A field gets no
  * channel when its stored channel is in written, as the Core refuses a channel that two
- * bindings write, or when it does not convert to the data type of the channel in
- * dataTypes. Adds the channels it binds to written.
+ * bindings write, when it is an index channel, which would time the channels on it, or
+ * when it does not convert to the data type of the channel in channels. Adds the
+ * channels it binds to written.
  */
 export const bindingsOf = (
   stored: Record<string, channel.Key>,
   fields: Field[],
   written: Set<channel.Key>,
-  dataTypes: ReadonlyMap<channel.Key, string>,
+  channels: ReadonlyMap<channel.Key, Channel>,
 ): icd.ReadBinding[] =>
   fields.map((f) => {
     const ch = stored[storedKey(f)] ?? 0;
-    const dataType = dataTypes.get(ch);
-    if (written.has(ch) || dataType == null || !converts(f, dataType))
+    const held = channels.get(ch);
+    if (written.has(ch) || held == null || held.isIndex || !converts(f, held.dataType))
       return icd.readBindingZ.parse({ field: f.key });
     written.add(ch);
     return icd.readBindingZ.parse({ field: f.key, channel: ch });
@@ -89,7 +97,7 @@ export const channels = (
   message: icd.MessageKey,
 ): Record<string, channel.Key> => {
   const claimed = new Set(
-    source.messages.slice(1).map((_, i) => of(stored, source, i + 1)),
+    source.messages.slice(1).map(({ message }) => stored[key(source.key, message)]),
   );
   const merged: Record<string, channel.Key> = {};
   for (const [at, props] of Object.entries(stored))

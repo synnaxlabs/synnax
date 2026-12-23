@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/impact"
 import "schemas/synnax/resource"
+import "schemas/x/telem"
 
 @go output "core/pkg/api/impact"
 @py output "client/py/synnax/impact"
@@ -57,14 +58,29 @@ Change union on type {
         """
     }
     rename_channel {
-        channel channel.Key {
+        channel     channel.Key     {
             @doc value "is the channel to rename."
         }
-        name    string      {
+        name        string          {
             @doc value "is the new name of the channel."
         }
+        description string?         {
+            @doc value """
+                is the new description of the channel. An empty one removes it. Absent
+                leaves it as it is.
+            """
+        }
+        data_type   telem.DataType? {
+            @doc value """
+                is the new data type of the channel. Absent leaves it as it is.
+            """
+        }
 
-        @doc value "renames a channel, and heals the tombstone at its new path."
+        @doc value """
+            renames a channel, and heals the tombstone at its new path. In the same
+            write, it can set the description and the data type of the channel. When the
+            Core refuses one of the three, none changes.
+        """
     }
     rename_group {
         group group.Key {

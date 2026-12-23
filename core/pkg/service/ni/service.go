@@ -160,7 +160,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
-			UpgradeEntry:    fitAnalogRead,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *AnalogReadConfig) []AIChannel { return c.Channels },
+				func(ch AIChannel) (*device.Key, bool) {
+					return aiDevice(ch), aiDisabled(ch)
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitAnalogRead,
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -189,7 +197,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogWriteConfig).SetKey,
 			PatchEntry:      (*AnalogWriteConfig).Patch,
 			HashEntry:       (*AnalogWriteConfig).HashContent,
-			ValidateEntry:   (*AnalogWriteConfig).Validate,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
+				func(ch AOChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			HashedTables:  device.HashedTables(),
+			ValidateEntry: (*AnalogWriteConfig).Validate,
 		},
 	); !ok(err, s.AnalogWrite) {
 		return nil, err
@@ -213,7 +230,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
-			UpgradeEntry:    fitCounterRead,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *CounterReadConfig) []CIChannel { return c.Channels },
+				func(ch CIChannel) (*device.Key, bool) {
+					base := ch.Base()
+					return base.Device, base.Disabled
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitCounterRead,
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -243,7 +269,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalReadConfig).SetKey,
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
-			UpgradeEntry:    fitDigitalRead,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *DigitalReadConfig) []DIChannel { return c.Channels },
+				func(ch DIChannel) (*device.Key, bool) {
+					return ch.Device, ch.Disabled
+				},
+			),
+			HashedTables: device.HashedTables(),
+			UpgradeEntry: fitDigitalRead,
 			ValidateEntry: func(c *DigitalReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
@@ -272,7 +306,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*DigitalWriteConfig).SetKey,
 			PatchEntry:      (*DigitalWriteConfig).Patch,
 			HashEntry:       (*DigitalWriteConfig).HashContent,
-			ValidateEntry:   (*DigitalWriteConfig).Validate,
+			HashReferences: hashDevices(
+				s.Devices,
+				func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
+				func(ch DOChannel) (*device.Key, bool) {
+					return ch.Device, ch.Disabled
+				},
+			),
+			HashedTables:  device.HashedTables(),
+			ValidateEntry: (*DigitalWriteConfig).Validate,
 		},
 	); !ok(err, s.DigitalWrite) {
 		return nil, err

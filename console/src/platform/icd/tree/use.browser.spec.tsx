@@ -117,7 +117,12 @@ const Renderer = Task.wrapForm<typeof schemas>({
 
 /** Renders a source that reads one message of payload. @returns its ICD. */
 const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.ICD> => {
-  const message: icd.Message = { key: uuid.create(), name: "Status", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Status",
+    payload,
+    replies: [],
+  };
   const ic = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -281,6 +286,7 @@ describe("ICD.Tree.use", () => {
           icd.jsonFieldZ.parse({ name: f, pointer: `/${f}`, type: "float" }),
         ),
       },
+      replies: [],
     });
 
     const createICD = async (...messages: icd.Message[]): Promise<icd.ICD> =>

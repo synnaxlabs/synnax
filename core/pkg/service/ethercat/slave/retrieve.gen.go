@@ -44,8 +44,6 @@ type indexes struct {
 	serial               *gorp.LookupIndex[Key, *Slave, uint64]
 	rack                 *gorp.KeyReference[Key, *Slave, rack.Key]
 	master               *gorp.KeyReference[Key, *Slave, master.Key]
-	readIndex            *gorp.KeyReference[Key, *Slave, channel.Key]
-	writeStateIndex      *gorp.KeyReference[Key, *Slave, channel.Key]
 	readBindingsChannel  *gorp.KeyReference[Key, *Slave, channel.Key]
 	writeBindingsCommand *gorp.KeyReference[Key, *Slave, channel.Key]
 	writeBindingsState   *gorp.KeyReference[Key, *Slave, channel.Key]
@@ -101,58 +99,6 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Master]; ok {
 					e.Master = t
-				}
-				return nil
-			},
-		}),
-		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
-			Name:     "read_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Slave) []channel.Key {
-				if e.ReadIndex == nil {
-					return nil
-				}
-				return []channel.Key{*e.ReadIndex}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Slave,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.ReadIndex != nil {
-					if t, ok := to[*e.ReadIndex]; ok {
-						*e.ReadIndex = t
-					}
-				}
-				return nil
-			},
-		}),
-		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, channel.Key]{
-			Name:     "write_state_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Slave) []channel.Key {
-				if e.WriteStateIndex == nil {
-					return nil
-				}
-				return []channel.Key{*e.WriteStateIndex}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Slave,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.WriteStateIndex != nil {
-					if t, ok := to[*e.WriteStateIndex]; ok {
-						*e.WriteStateIndex = t
-					}
 				}
 				return nil
 			},
@@ -347,8 +293,6 @@ func (i indexes) references() []gorp.Reference[Key, *Slave] {
 	return []gorp.Reference[Key, *Slave]{
 		i.rack,
 		i.master,
-		i.readIndex,
-		i.writeStateIndex,
 		i.readBindingsChannel,
 		i.writeBindingsCommand,
 		i.writeBindingsState,
@@ -513,40 +457,6 @@ func MatchProductCodes(vals ...uint32) Filter {
 func MatchMasters(vals ...master.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.master.Filter(vals...)
-	}
-}
-
-// MatchReadIndexes returns a filter for slaves
-// whose ReadIndex matches any of the provided
-// values.
-func MatchReadIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Slave] {
-		return r.indexes.readIndex.Filter(vals...)
-	}
-}
-
-// MatchHasReadIndex returns a filter for slaves whose
-// ReadIndex holds a target when has is true, and holds none when has is false.
-func MatchHasReadIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Slave] {
-		return r.indexes.readIndex.FilterHolding(has)
-	}
-}
-
-// MatchWriteStateIndexes returns a filter for slaves
-// whose WriteStateIndex matches any of the provided
-// values.
-func MatchWriteStateIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Slave] {
-		return r.indexes.writeStateIndex.Filter(vals...)
-	}
-}
-
-// MatchHasWriteStateIndex returns a filter for slaves whose
-// WriteStateIndex holds a target when has is true, and holds none when has is false.
-func MatchHasWriteStateIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Slave] {
-		return r.indexes.writeStateIndex.FilterHolding(has)
 	}
 }
 

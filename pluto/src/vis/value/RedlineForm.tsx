@@ -23,6 +23,7 @@ import type { CSSProperties, ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { bandStrip } from "@/vis/bandStrip/aether";
 
 const root = deep.path<{ units?: string }>();
 
@@ -50,6 +51,8 @@ interface BandItemProps {
   path: deep.Path<color.Band[]>;
   bar: BarProps;
   duplicate: boolean;
+  /** Whether a person can mark the band as normal. */
+  markable: boolean;
   onRemove: (key: string) => void;
 }
 
@@ -59,6 +62,7 @@ const BandItem = ({
   path,
   bar,
   duplicate,
+  markable,
   onRemove,
 }: BandItemProps): ReactElement => {
   const bandPath = path[itemKey];
@@ -86,6 +90,21 @@ const BandItem = ({
         }}
       />
       <Flex.Box x gap="small" className={CSS.BE("redline-form", "actions")}>
+        {markable && (
+          <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
+            {({ value, onChange }) => (
+              <Button.Toggle
+                value={value}
+                onChange={onChange}
+                size="small"
+                tooltip="Values in this band are normal"
+                aria-label="Normal"
+              >
+                <Icon.Check />
+              </Button.Toggle>
+            )}
+          </Form.Field>
+        )}
         <Form.Field path={bandPath.flashing} showLabel={false} showHelpText={false}>
           {({ value, onChange }) => (
             <Button.Toggle
@@ -183,6 +202,11 @@ export interface RedlineSectionsProps {
   path: deep.Path<color.Scale>;
   /** The fill behind the value where no band paints. Absent paints no fill. */
   background?: color.Color;
+  /**
+   * Set when a strip shows the bands. A strip paints no fill below them, and its bands
+   * can be normal.
+   */
+  strip?: boolean;
   /** Whether the fill differs across the values that the form edits. */
   backgroundMixed?: boolean;
   /** Whether the transition differs across the values that the form edits. */
@@ -203,6 +227,7 @@ const DEFAULT_TITLES = { bands: "Bands", options: "Options" };
 export const RedlineSections = ({
   path,
   background,
+  strip = false,
   backgroundMixed = false,
   smoothMixed = false,
   titles = DEFAULT_TITLES,
@@ -216,7 +241,7 @@ export const RedlineSections = ({
   const { bands, smooth } = redline;
   const sorted = bands.toSorted(ascending);
   const keys = sorted.map(({ key }) => key);
-  const backgroundCSS = color.cssString(background ?? color.TRANSPARENT);
+  const fill = color.cssString(background ?? color.TRANSPARENT);
   const items = new Map(
     sorted.map(({ key, threshold, color: c, flashing }, i) => {
       const css = color.cssString(c);
@@ -225,7 +250,12 @@ export const RedlineSections = ({
         smooth && next != null
           ? `linear-gradient(to bottom, ${css}, ${color.cssString(next.color)})`
           : css;
-      const bar: BarProps = { on, off: flashing ? backgroundCSS : undefined };
+      const off = strip
+        ? color.cssString(
+            color.setOpacity(c, color.opacity(c) * bandStrip.FLASH_OPACITY),
+          )
+        : fill;
+      const bar: BarProps = { on, off: flashing ? off : undefined };
       const duplicate = sorted.some((b, j) => j !== i && b.threshold === threshold);
       return [key, { bar, duplicate }];
     }),
@@ -246,6 +276,7 @@ export const RedlineSections = ({
         threshold,
         color: color.construct(palette[bands.length % palette.length]),
         flashing: false,
+        normal: false,
       },
       ascending,
     );
@@ -259,12 +290,14 @@ export const RedlineSections = ({
         className={CSS.B("redline-form")}
       >
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
-          <FloorItem
-            background={background}
-            backgroundMixed={backgroundMixed}
-            threshold={lowest?.threshold}
-            units={units}
-          />
+          {!strip && (
+            <FloorItem
+              background={background}
+              backgroundMixed={backgroundMixed}
+              threshold={lowest?.threshold}
+              units={units}
+            />
+          )}
           <List.Frame data={keys}>
             <List.Scroll>
               <List.Items<string>>
@@ -277,6 +310,7 @@ export const RedlineSections = ({
                       itemKey={itemKey}
                       index={index}
                       path={path.bands}
+                      markable={strip}
                       onRemove={remove}
                       {...item}
                     />
@@ -306,7 +340,7 @@ export const RedlineSections = ({
 
 export interface RedlineFormProps extends Pick<
   RedlineSectionsProps,
-  "path" | "background"
+  "path" | "background" | "strip"
 > {}
 
 /** Edits a redline in its own `Form.Sections`. See {@link RedlineSections}. */

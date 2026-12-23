@@ -16,17 +16,18 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -164,7 +165,7 @@ var _ = Describe("Factory", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				CertsDir: dir,
 				KeySize:  testutil.SmallKeySize,
-				Hosts:    []address.Address{"localhost"},
+				Hosts:    []string{"localhost"},
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
 			Expect(f.CreateNodePair()).To(Succeed())
@@ -216,12 +217,30 @@ var _ = Describe("Factory", func() {
 			after, _ := MustSucceed2(f.Loader.LoadCAPair())
 			Expect(after.Equal(before)).To(BeTrue())
 		})
+		It("Should create one pair when called from many goroutines at once", func() {
+			for range 10 {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      MustSucceed(xfs.Default.Sub(GinkgoT().TempDir())),
+					KeySize: testutil.SmallKeySize,
+				}))
+				var wg sync.WaitGroup
+				for range 8 {
+					wg.Go(func() {
+						defer GinkgoRecover()
+						Expect(f.CreateCAPairIfMissing()).To(Succeed())
+					})
+				}
+				wg.Wait()
+				Expect(f.Loader.LoadCAPair()).Error().ToNot(HaveOccurred())
+				Expect(f.Loader.LoadCAs()).To(HaveLen(1))
+			}
+		})
 	})
 	Describe("Node Generation", func() {
 		It("Should generate a node certificate and a key", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:      fs,
-				Hosts:   []address.Address{"synnaxlabs.com"},
+				Hosts:   []string{"synnaxlabs.com"},
 				KeySize: testutil.SmallKeySize,
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
@@ -231,6 +250,21 @@ var _ = Describe("Factory", func() {
 			Expect(k).ToNot(BeNil())
 			tlsC := MustSucceed(f.Loader.LoadNodeTLS())
 			Expect(tlsC).ToNot(BeNil())
+		})
+		It("Should write an IP SAN for each IPv4 and IPv6 host", func() {
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				Hosts:   []string{"::1", "10.0.0.5", "synnaxlabs.com"},
+				KeySize: testutil.SmallKeySize,
+			}))
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(f.CreateNodePair()).To(Succeed())
+			c, _ := MustSucceed2(f.Loader.LoadNodePair())
+			Expect(c.DNSNames).To(ConsistOf("synnaxlabs.com"))
+			Expect(c.IPAddresses).To(HaveLen(2))
+			Expect(c.IPAddresses[0].Equal(net.ParseIP("::1"))).To(BeTrue())
+			Expect(c.IPAddresses[1].Equal(net.ParseIP("10.0.0.5"))).To(BeTrue())
+			Expect(c.VerifyHostname("::1")).To(Succeed())
 		})
 		It("Should fail to generate a node cert and key if no CA is present", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
@@ -251,7 +285,7 @@ var _ = Describe("Factory", func() {
 		})
 	})
 	Describe("CreateNodePairIfStale", func() {
-		newFactory := func(hosts ...address.Address) *cert.Factory {
+		newFactory := func(hosts ...string) *cert.Factory {
 			GinkgoHelper()
 			return MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:      fs,
@@ -464,7 +498,7 @@ var _ = Describe("Factory", func() {
 		It("Should chain a node certificate on disk to the CA", func() {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:      fs,
-				Hosts:   []address.Address{"synnaxlabs.com"},
+				Hosts:   []string{"synnaxlabs.com"},
 				KeySize: testutil.SmallKeySize,
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
@@ -478,7 +512,7 @@ var _ = Describe("Factory", func() {
 				KeySize: testutil.SmallKeySize,
 			}))
 			Expect(f.CreateCAPair()).To(Succeed())
-			tlsC := MustSucceed(f.SignNodeCert([]address.Address{"synnaxlabs.com"}))
+			tlsC := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"}))
 			expectChainsToCA(f, MustSucceed(x509.ParseCertificate(tlsC.Certificate[0])))
 		})
 	})
@@ -500,7 +534,7 @@ var _ = Describe("DefaultFactoryConfig", func() {
 	It("Should make RSA-3072 keys for a new CA and node certificate", func() {
 		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 			FS:    xfs.NewMem(),
-			Hosts: []address.Address{"synnaxlabs.com"},
+			Hosts: []string{"synnaxlabs.com"},
 		}))
 		Expect(f.Config().KeyAlgorithm).To(Equal(cert.KeyAlgorithmRSA))
 		Expect(f.Config().KeySize).To(Equal(3072))
@@ -513,12 +547,12 @@ var _ = Describe("DefaultFactoryConfig", func() {
 	It("Should make an RSA-3072 key for an in-memory node certificate", func() {
 		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
 		Expect(f.CreateCAPair()).To(Succeed())
-		tlsC := MustSucceed(f.SignNodeCert([]address.Address{"synnaxlabs.com"}))
+		tlsC := MustSucceed(f.SignNodeCert([]string{"synnaxlabs.com"}))
 		Expect(rsaBits(tlsC.PrivateKey)).To(Equal(3072))
 	})
 	It("Should keep and serve existing RSA-2048 certificate files", func() {
 		fs := xfs.NewMem()
-		hosts := []address.Address{"synnaxlabs.com"}
+		hosts := []string{"synnaxlabs.com"}
 		old := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 			FS:      fs,
 			Hosts:   hosts,

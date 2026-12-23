@@ -137,3 +137,9 @@ func (f Fingerprint) ActivationURL(name string) string {
 	}
 	return activateURL + "?" + q.Encode()
 }
+
+// FIPSApproved reports whether FIPS mode accepts l: a license bound with Argon2id
+// fingerprints is refused, and an unbound one is accepted.
+func (l License) FIPSApproved() bool {
+	return len(l.Fingerprints) == 0 || l.FingerprintScheme != schemeArgon2id
+}
