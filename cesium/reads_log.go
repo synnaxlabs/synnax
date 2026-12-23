@@ -32,10 +32,11 @@ type clockedReads struct {
 	clock ChannelKey
 }
 
-// stateSegment returns the segment of the last visible sample of ch, which can be nil.
-// It returns parted true when only parts hold samples of ch. An open segment with no
-// sample does not count: a first write makes the segment of each key on its own, but a
-// commit shows the samples of all its keys at once. stateSegment reads no part.
+// stateSegment returns the newest segment of ch, which can be nil, on the clock of its
+// last visible sample. Without a visible sample it returns false, with parted true when
+// parts hold ch. An open segment with no sample does not count alone: a first write
+// makes the segment of each key on its own, but a commit shows the samples of all its
+// keys at once. stateSegment reads no part.
 func stateSegment(ch *state.Channel) (seg state.Segment, ok, parted bool) {
 	if ch == nil {
 		return state.Segment{}, false, false
@@ -78,13 +79,13 @@ func (e *engine) partSegment(
 	return r.Segment, ok, err
 }
 
-// readsAt returns the Reads of key and its home clock, the clock of its newest segment
-// in ch, which a load of the state gave key. A read of several keys takes each ch from
-// one load, so keys with samples from one commit join together. readsAt returns nil
-// Reads when a delete of key runs or ch holds no sample, with parted true when only
-// parts hold key and the engine holds no Reads of it yet. The caller then finds the
-// newest record with partSegment and gives it to readsOfSegment. readsAt reads no part.
-// The caller holds db.mu since before the load.
+// readsAt returns the Reads of key and its home clock, the clock of its last sample in
+// ch, which a load of the state gave key. A read of several keys takes each ch from one
+// load, so keys that got their first samples from one commit join together. readsAt
+// returns nil Reads when a delete of key runs or ch holds no sample, with parted true
+// when only parts hold key and the engine holds no Reads of it yet. The caller then
+// finds the newest record with partSegment and gives it to readsOfSegment. readsAt
+// reads no part. The caller holds db.mu since before the load.
 func (db *DB) readsAt(
 	key ChannelKey,
 	ch *state.Channel,

@@ -96,9 +96,9 @@ type Iterator struct {
 	// the open or at the last take. late is the configuration that take opens them
 	// with, bounds the bounds of the read, and timed the timed channels of the read.
 	pending []ChannelKey
-	// untaken is true from an open that left a key whose newest segment only a part
-	// holds to the first take, so the first Next or Prev takes it too. taken holds the
-	// errors of the parts of the last take.
+	// untaken is true from an open that left a key whose samples only parts hold to the
+	// first take, so the first Next or Prev takes it too. taken holds the errors of the
+	// parts of the last take.
 	untaken bool
 	taken   error
 	late    unary.IteratorConfig
