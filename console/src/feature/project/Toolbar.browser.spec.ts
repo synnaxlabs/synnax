@@ -8,29 +8,55 @@
 // included in the file licenses/APL.txt.
 
 import { project } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Project } from "@/feature/project";
 import { Selector } from "@/platform/selector";
-import { findTreeRow, renderToolbar } from "@/platform/tree/testutil";
+import { Tree } from "@/platform/tree";
+import {
+  createGroupItem,
+  expandTreeRow,
+  findTreeRow,
+  getTreeRow,
+  renderToolbar,
+} from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { getIconButton, resolveFocusedTab, withSelectedProject } from "@/testutil";
+import {
+  getIconButton,
+  getIconButtons,
+  resolveFocusedTab,
+  withSelectedProject,
+} from "@/testutil";
 
 const client = createTestClient();
+const roles = new RoleClients(client);
 
 const createProject = async () =>
   await client.projects.create({ name: uniqueName("project") });
 
+// The app registers the group item; here a group lists only its logs.
+const GROUP_ITEM = createGroupItem({
+  children: ({ client: c, id }) => [
+    Tree.createSource(c.logs, { groups: [id.key] }, Tree.toResource("log")),
+  ],
+});
+
 // Production mounts the toolbar inside the project guard, so a project is selected.
-const renderFor = async (key: string) =>
+const renderFor = async (key: string, as = client) =>
   await renderToolbar(Project.TOOLBAR.content, {
-    client,
-    items: Project.TREE_ITEMS,
+    client: as,
+    items: { ...Project.TREE_ITEMS, group: GROUP_ITEM },
     preloadedState: withSelectedProject(key),
   });
+
+const getList = (): Element => {
+  const list = document.querySelector(".lyra-tree");
+  if (list == null) throw new Error("tree list not found");
+  return list;
+};
 
 describe("visualizations toolbar", () => {
   it("should list only the open project's folders and loose visualizations", async () => {
@@ -82,6 +108,49 @@ describe("visualizations toolbar", () => {
     await waitFor(() => getIconButton(document.body, "add"));
     fireEvent.click(getIconButton(document.body, "add"));
     const tab = await resolveFocusedTab(store, client);
-    expect(tab.variant === "view" && tab.type).toBe(Selector.TAB_TYPE);
+    expect(tab.variant === "view" && tab.type).toBe(Selector.VISUALIZATION_TAB_TYPE);
+  });
+
+  it("should move a visualization out of its group on a drop on empty space", async () => {
+    const p = await createProject();
+    const g = await client.groups.create({
+      parent: project.resourceID(p.key),
+      name: uniqueName("group"),
+    });
+    const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
+    await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
+    await renderFor(p.key);
+    await waitFor(() => expandTreeRow(g.name));
+    await findTreeRow(l.name);
+    fireEvent.dragStart(getTreeRow(l.name), { dataTransfer: new DataTransfer() });
+    fireEvent.dragOver(getList(), { dataTransfer: new DataTransfer() });
+    expect(getList().hasAttribute("data-drag-over")).toBe(true);
+    fireEvent.drop(getList(), { dataTransfer: new DataTransfer() });
+    await waitFor(async () => {
+      const [moved] = await client.logs.retrieve({ key: [l.key] });
+      expect(moved.project).toBe(p.key);
+      expect(moved.group).toBeUndefined();
+    });
+  });
+
+  it("should refuse a drop on empty space of a visualization already at the top", async () => {
+    const p = await createProject();
+    const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
+    await renderFor(p.key);
+    fireEvent.dragStart(await findTreeRow(l.name), {
+      dataTransfer: new DataTransfer(),
+    });
+    fireEvent.dragOver(getList(), { dataTransfer: new DataTransfer() });
+    expect(getList().hasAttribute("data-drag-over")).toBe(false);
+  });
+});
+
+describe("visualizations toolbar permissions", () => {
+  it("should withhold the create actions from a viewer", async () => {
+    const p = await createProject();
+    await renderFor(p.key, await roles.get("Viewer"));
+    expect(await screen.findByText("No visualizations")).toBeTruthy();
+    expect(getIconButtons(document.body, "add")).toHaveLength(0);
+    expect(screen.queryByText("Create visualization")).toBeNull();
   });
 });

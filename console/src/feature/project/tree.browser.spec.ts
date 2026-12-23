@@ -226,6 +226,22 @@ describe("project tree item", () => {
     expect(canDrop("group:abc")).toBe(true);
     expect(canDrop("channel:1")).toBe(false);
   });
+
+  it("should refuse a drop of items already at the top of the project", () => {
+    const destination = projectResource("p1", "project");
+    expect(
+      Item.canDrop({
+        source: { key: "tree", type: PTree.HAUL_TYPE },
+        items: [PTree.createHaulItem("log:abc")],
+        root: destination.id,
+        destination,
+        ancestors: [],
+        moved: [
+          { id: resource.parseID("log:abc"), name: "log", ancestors: [destination.id] },
+        ],
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("project tree children", () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { project, type resource, UnexpectedError } from "@synnaxlabs/client";
+import { project, resource, UnexpectedError } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Project as Base, Synnax } from "@synnaxlabs/pluto";
@@ -63,7 +63,7 @@ export const GROUP_MEMBER: Group.Member = {
 };
 
 // Panels are left out: the panel strip lists every one.
-const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
+export const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
 
 const children: Tree.Children = ({ client, id }) => [
   Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
@@ -103,7 +103,10 @@ const TreeItem = Tree.createItem({
   useRename,
   children,
   ContextMenu: TreeContextMenu,
-  canDrop: ({ moved }) => moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)),
+  // Items already at the top of the project have nowhere to move.
+  canDrop: ({ moved, destination }) =>
+    moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&
+    moved.some(({ ancestors }) => !resource.idsEqual(ancestors[0], destination.id)),
   drop,
 });
 

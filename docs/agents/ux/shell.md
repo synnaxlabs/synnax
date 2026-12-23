@@ -98,11 +98,14 @@
 ## Visualizations toolbar
 
 - The toolbar lists the open project only, never every project. It holds the project's
-  folders, then its visualizations in no folder. It never lists panels: the panel strip
+  groups, then its visualizations in no group. It never lists panels: the panel strip
   does.
+- Its "+" opens a picker of visualizations only, "Create visualization".
+- A drop on empty space moves the visualizations out of their groups, to the top of the
+  project. "Move to project" in a visualization's menu moves it to another project.
 - Projects are created, switched, renamed, and deleted in the project selector, not in
   this toolbar.
-- "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
+- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
   the list.
 
 ## Search palette

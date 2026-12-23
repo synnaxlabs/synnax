@@ -69,6 +69,8 @@ interface InternalProps
   emptyContent?: ReactNode;
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
+  /** Whether a drop on empty space moves the items to the top of the root. */
+  rootDroppable?: boolean;
   results?: Store.Results;
   className?: string;
 }
@@ -255,6 +257,7 @@ const Internal = ({
   listRoot,
   emptyContent,
   rootContextMenu,
+  rootDroppable = false,
   results,
   className,
   Selection,
@@ -346,6 +349,23 @@ const Internal = ({
     getResource,
     handleError,
   });
+  const RootItem = items[root.type] ?? DefaultItem;
+  const rootDrop = RootItem.useDrop();
+  const [rootDraggingOver, setRootDraggingOver] = useState(false);
+  // A row that takes the drop claims it first, so the list takes only the rest.
+  const rootDropProps = Haul.useDrop({
+    type: Base.HAUL_TYPE,
+    key: rootKey,
+    canDrop: (dragging) => {
+      setRootDraggingOver(false);
+      return rootDroppable && dragAndDrop.canDrop(rootKey, dragging);
+    },
+    onDrop: (props) => {
+      setRootDraggingOver(false);
+      return dragAndDrop.onDrop(rootKey, props, rootDrop);
+    },
+    onDragOver: () => setRootDraggingOver(true),
+  });
   const renderMenu = useMenu({
     client,
     store,
@@ -419,6 +439,10 @@ const Internal = ({
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
         {...copyProps}
+        {...(rootDroppable && rootDropProps)}
+        onDragLeave={() => setRootDraggingOver(false)}
+        data-droppable={rootDraggingOver || undefined}
+        data-drag-over={rootDraggingOver || undefined}
         ref={combinedRef}
         onKeyDown={onKeyDown}
       >
@@ -525,6 +549,11 @@ export interface TreeProps {
   emptyContent?: ReactNode;
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
+  /**
+   * Whether a drop on empty space moves the items to the top of the root, through the
+   * drop of the root's item. For a root that no row shows, such as a project.
+   */
+  rootDroppable?: boolean;
   /** Shows the search answer in place of the tree while the search has one. */
   search?: Search;
   /** Shows when the search finds nothing. Defaults to a line that names the term. */
@@ -538,6 +567,7 @@ export const Tree = ({
   listRoot,
   emptyContent,
   rootContextMenu,
+  rootDroppable,
   search,
   emptyMatches,
   Selection,
@@ -571,6 +601,7 @@ export const Tree = ({
         Selection={search?.answer == null ? Selection : undefined}
         emptyContent={emptyContent}
         rootContextMenu={rootContextMenu}
+        rootDroppable={rootDroppable}
         className={search?.answer != null ? CSS.BM("tree", "hidden") : undefined}
       />
     </>
