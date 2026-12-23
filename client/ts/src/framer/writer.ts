@@ -133,7 +133,9 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   timeGroups: channel.paramsZ.array().optional(),
   /**
    * timeOf names a stored channel whose stamps the samples take, in order, from start.
-   * Use it to add data to times that are already stored.
+   * Use it to add data to times that are already stored. When the disk of the Core
+   * fills, the next write fails with a DiskFullError, also if the disk has room again
+   * by then. Open a new writer to go on.
    */
   timeOf: channel.lookupZ.optional(),
 });

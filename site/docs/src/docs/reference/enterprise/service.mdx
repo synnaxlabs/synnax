@@ -171,9 +171,10 @@ Core with the app.
   check storage.
 
 - **Disk space** -> the Core warns about a week before the data disk fills. With 1 GB
-  left, it stops saving telemetry, and live values and control go on. Saving starts
-  again on its own once the disk has room. `--disk-reserve` changes the 1 GB. Other
-  software can still fill the disk and stop the Core, so set an alert of your own too.
+  left, or 5 % of a disk under 20 GB, it stops saving telemetry, and live values and
+  control go on. Saving starts again on its own once the disk has room. To change the
+  limit, set `--disk-reserve`. Other software can still fill the disk and stop the Core,
+  so set an alert of your own too.
 - **Logs** -> the Core writes logs to its output. On Linux, journald keeps them. It also
   writes them to the file set by `--log-file-path`, which is
   `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service and empty for a Linux

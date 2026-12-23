@@ -182,7 +182,9 @@ class Client:
         its arrival, and each later sample is 1 nanosecond after the one before it. The
         stamps of a writer always increase.
         :param time_of: A stored channel whose stamps the samples take, in order, from
-        start. Use it to add data to times that are already stored.
+        start. Use it to add data to times that are already stored. When the disk of the
+        Core fills, the next write fails with a DiskFullError, also if the disk has room
+        again by then. Open a new writer to go on.
         :raises ValidationError: If channels or time_groups names "time", which holds
         the time of a write. Open the writer on the key of a channel named "time".
         """

@@ -237,6 +237,10 @@ where a group with no committed offset starts:
 | Earliest       | `earliest` | The oldest record that the topic keeps.                         |
 | Committed only | `none`     | Nowhere. The task does not start until the group has an offset. |
 
+While the disk of the Core is full, the task goes on with live values and commits its
+offsets, but the Core does not save the samples. The task does not read those records
+again.
+
 Delivery is at least once, so a restart or a rebalance of the group can read a record
 again. After the task starts, and after the group assigns it partitions, it skips
 records with a timestamp at or before the last one in the index channel. On a topic with

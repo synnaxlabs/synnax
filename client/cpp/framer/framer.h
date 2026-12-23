@@ -598,7 +598,8 @@ struct WriterConfig {
     std::vector<std::vector<channel::Key>> time_groups;
 
     /// @brief the channel whose stored stamps the channels of the writer take. Zero
-    /// names no channel.
+    /// names no channel. When the disk of the Core fills, the next write fails with
+    /// synnax::errors::DISK_FULL, also if the disk has room again by then.
     channel::Key time_of = 0;
 
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
