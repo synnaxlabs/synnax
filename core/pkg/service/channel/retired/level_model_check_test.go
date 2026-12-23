@@ -416,6 +416,15 @@ func (m levelMaker) level() int {
 	return []int{0, 20, 50, 100, 150, 200, 255}[m.IntN(7)]
 }
 
+// cluster returns the channels that the programs of m use.
+func (m levelMaker) cluster() levelCluster {
+	return levelCluster{
+		before: levelNamesBefore,
+		after:  levelNames,
+		clocks: []levelClock{{key: daqTime, users: m.users}, ventClock},
+	}
+}
+
 func quoted(path string) string {
 	if strings.Contains(path, " ") {
 		return "'" + path + "'"
@@ -533,7 +542,8 @@ func (m levelMaker) inputs() map[channel.Key]float64 {
 	return in
 }
 
-// convertLevels converts text for the cluster c.
+// convertLevels converts text for the cluster c as the upgrade does: only with the time
+// channels that text names or that time a channel of retired.Held.
 func convertLevels(
 	ctx context.Context,
 	text string,
@@ -543,8 +553,15 @@ func convertLevels(
 	f := facts()
 	f.Names = c.before
 	f.Channels = make(map[channel.Key]retired.Channel, len(c.clocks))
+	held := MustSucceed(retired.Held(ctx, program(text), f))
 	for _, clock := range c.clocks {
 		name := MustSucceed(c.before.ResolveKey(ctx, uint32(clock.key))).Name
+		if !strings.Contains(text, name) &&
+			!slices.ContainsFunc(clock.users, func(u retired.User) bool {
+				return held.Contains(u.Key)
+			}) {
+			continue
+		}
 		f.Channels[clock.key] = retired.Channel{
 			Key: clock.key, Path: name, Users: clock.users, Extra: name + "_extra",
 		}
@@ -692,6 +709,10 @@ type levelCount struct {
 	warnedAfter int
 	// silent programs have another level, or do not compile, with no status.
 	silent []levelFault
+	// needed counts the stopped programs that no text can keep, and idle are those
+	// with a text that keeps each level. The other ones are not clear.
+	needed int
+	idle   []levelFault
 	// met counts the orders of samples that ended because calls met.
 	met int
 }
@@ -729,6 +750,123 @@ func wrongLimit(
 	return ""
 }
 
+// wrongResult tells what is wrong with the stops and the limits of res, the conversion
+// of before, or "".
+func wrongResult(
+	ctx context.Context,
+	c levelCluster,
+	before string,
+	res retired.Result,
+) string {
+	GinkgoHelper()
+	stopped := len(res.Stops) > 0
+	// Each level that the upgrade cannot keep comes from a call.
+	if (stopped || len(res.Limits) > 0) && !strings.Contains(before, "set_authority") {
+		return "a stop or a limit with no call"
+	}
+	_, err := arc.CompileText(
+		ctx,
+		arc.Text{Raw: res.Program.Sources[0].Text},
+		symtestutil.NewRoot(c.after),
+	)
+	switch {
+	case err != nil && !stopped:
+		return "does not compile and has no stop: " + err.Error()
+	case err == nil && stopped:
+		return "has a stop and compiles"
+	}
+	return wrongLimit(ctx, c, before, res.Limits)
+}
+
+// needOfStop tells whether a program that stops had to.
+type needOfStop int
+
+const (
+	// unclear is for a program with a sequence, whose calls depend on the stage, and
+	// for one with calls of two triggers that can meet.
+	unclear needOfStop = iota
+	needed
+	needless
+)
+
+// stopNeed tells whether no text gives each data channel its level of v0.62 in each
+// order of samples. In a text that does, a trigger always gives a data channel one
+// level, or never changes it.
+func stopNeed(ctx context.Context, c levelCluster, before string) needOfStop {
+	GinkgoHelper()
+	if strings.Contains(before, "sequence") {
+		return unclear
+	}
+	p := openLevelProgram(ctx, before, c.before)
+	p.step(ctx, nil)
+	var triggers [][]levelCall
+	for key := c0; key <= c2; key++ {
+		acted := false
+		// A call acts once, at the first sample that passes its trigger.
+		for value := range 3 {
+			calls := p.step(ctx, map[channel.Key]float64{key: float64(value)})
+			if len(calls) == 0 {
+				continue
+			}
+			if acted || slices.ContainsFunc(calls, func(a levelCall) bool {
+				return a.trigger != calls[0].trigger
+			}) {
+				return unclear
+			}
+			acted = true
+			triggers = append(triggers, calls)
+		}
+	}
+	for _, clock := range c.clocks {
+		if !openLevels(p, clock).exact(triggers) {
+			return needed
+		}
+	}
+	return needless
+}
+
+// exact reports whether each of triggers gives each data channel one level, or never
+// changes it, in every order of triggers from l, with each trigger once.
+func (l *levelsBefore) exact(triggers [][]levelCall) bool {
+	// The level that a trigger gives a data channel, and whether it always gives that
+	// one and whether it never changes the level.
+	type effect struct {
+		level     int
+		set, keep bool
+	}
+	effects := make(map[string]effect)
+	var play func(state *levelsBefore, acted int)
+	play = func(state *levelsBefore, acted int) {
+		for i, calls := range triggers {
+			if acted&(1<<i) != 0 {
+				continue
+			}
+			next := &levelsBefore{
+				clock: l.clock, time: state.time, data: maps.Clone(state.data),
+			}
+			next.apply(calls)
+			for key := range l.data {
+				id, level := fmt.Sprint(i, " ", key), next.of(key)
+				e, ok := effects[id]
+				if !ok {
+					e = effect{level: level, set: true, keep: true}
+				}
+				e.set = e.set && e.level == level
+				e.keep = e.keep && state.of(key) == level
+				effects[id] = e
+			}
+			play(next, acted|1<<i)
+		}
+	}
+	play(l, 0)
+	for _, e := range effects {
+		if !e.set && !e.keep {
+			return false
+		}
+	}
+	return true
+}
+
 // add converts before and compares its levels in orders of samples.
 func (n *levelCount) add(
 	ctx context.Context,
@@ -738,44 +876,33 @@ func (n *levelCount) add(
 ) {
 	GinkgoHelper()
 	var (
-		c = levelCluster{
-			before: levelNamesBefore,
-			after:  levelNames,
-			clocks: []levelClock{{key: daqTime, users: m.users}, ventClock},
-		}
+		c     = m.cluster()
 		res   = convertLevels(ctx, before, c)
 		fault = levelFault{
 			before: before,
 			after:  res.Program.Sources[0].Text,
 			note:   fmt.Sprintf("%d users", len(m.users)),
 		}
-		stopped = len(res.Stops) > 0
 		limited = len(res.Limits) > 0
 	)
 	silent := func(note string) {
 		fault.note += ", " + note
 		n.silent = append(n.silent, fault)
 	}
-	// Each level that the upgrade cannot keep comes from a call.
-	if (stopped || limited) && !strings.Contains(before, "set_authority") {
-		silent("a stop or a limit with no call")
-		return
-	}
-	root := symtestutil.NewRoot(c.after)
-	_, err := arc.CompileText(ctx, arc.Text{Raw: fault.after}, root)
-	switch {
-	case err != nil && !stopped:
-		silent("does not compile and has no stop: " + err.Error())
-		return
-	case err == nil && stopped:
-		silent("has a stop and compiles")
-		return
-	case stopped:
-		n.stopped = append(n.stopped, fault)
-		return
-	}
-	if note := wrongLimit(ctx, c, before, res.Limits); note != "" {
+	if note := wrongResult(ctx, c, before, res); note != "" {
 		silent(note)
+		return
+	}
+	if len(res.Stops) > 0 {
+		n.stopped = append(n.stopped, fault)
+		switch stopNeed(ctx, c, before) {
+		case needed:
+			n.needed++
+		case needless:
+			fault.note += ", a text with each level exists"
+			n.idle = append(n.idle, fault)
+		case unclear:
+		}
 		return
 	}
 	var all levelDifference
@@ -800,6 +927,65 @@ func (n *levelCount) add(
 		if all.after != "" {
 			n.warnedAfter++
 		}
+	}
+}
+
+func (n *levelCount) String() string {
+	return fmt.Sprintf(
+		"exact %d stopped %d needed %d idle %d warned-before %d "+
+			"warned-after %d needless %d silent %d met %d",
+		n.exact,
+		len(n.stopped),
+		n.needed,
+		len(n.idle),
+		len(n.warned)-n.warnedAfter,
+		n.warnedAfter,
+		len(n.needless),
+		len(n.silent),
+		n.met,
+	)
+}
+
+// importCount is what the upgrade said about programs that import the module of a user.
+// A call in the module could raise a level that the time channel held down.
+type importCount struct {
+	// told counts the levels held down that a status names, and free the programs with
+	// none.
+	told, free int
+	silent     []levelFault
+}
+
+// add converts before with an import of a user's module.
+func (n *importCount) add(ctx context.Context, c levelCluster, before string) {
+	GinkgoHelper()
+	p := openLevelProgram(ctx, before, c.before)
+	text := strings.Replace(
+		before, "import control\n", "import control\nimport rig.valves\n", 1,
+	)
+	res := convertLevels(ctx, text, c)
+	free := true
+	for _, clock := range c.clocks {
+		levels := openLevels(p, clock)
+		for key, own := range levels.data {
+			if own <= levels.time {
+				continue
+			}
+			free = false
+			if len(res.Stops) > 0 || slices.ContainsFunc(
+				res.Limits, func(l retired.Limit) bool { return l.User.Key == key },
+			) {
+				n.told++
+				continue
+			}
+			n.silent = append(n.silent, levelFault{
+				before: text,
+				after:  res.Program.Sources[0].Text,
+				note:   fmt.Sprintf("no word of the level %d of channel %d", own, key),
+			})
+		}
+	}
+	if free {
+		n.free++
 	}
 }
 
@@ -930,31 +1116,42 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 		entries = append(entries, Entry(fmt.Sprintf("sequence %d", sequence), sequence))
 	}
 	// A level may differ with no status only when calls for the time and for its data
-	// meet
-	// in one cycle by different triggers.
+	// meet in one cycle by different triggers.
 	DescribeTable("Should keep the level of each data channel",
 		func(ctx SpecContext, sequence uint64) {
 			const programs, orders, cycles = 250, 6, 8
-			var n levelCount
+			// The unnamed programs name no time channel.
+			var named, unnamed levelCount
+			var imports importCount
 			for i := range uint64(programs) {
 				m := levelMaker{Rand: rand.New(rand.NewPCG(sequence, i))}
 				m.users = levelUsers[:1+m.IntN(len(levelUsers))]
-				n.add(ctx, m, m.program(), orders, cycles)
+				text, n := m.program(), &unnamed
+				if strings.Contains(text, "daq_time") ||
+					strings.Contains(text, "vent_time") {
+					n = &named
+				}
+				n.add(ctx, m, text, orders, cycles)
+				imports.add(ctx, m.cluster(), text)
 			}
 			AddReportEntry("the programs", fmt.Sprintf(
-				"COUNT exact %d stopped %d warned-before %d warned-after %d "+
-					"needless %d silent %d met %d\n"+
+				"COUNT named %s\nCOUNT unnamed %s\n"+
+					"COUNT imports told %d free %d silent %d\n"+
 					"STOPPED\n%sWARNED\n%sNEEDLESS\n%sEND",
-				n.exact, len(n.stopped), len(n.warned)-n.warnedAfter, n.warnedAfter,
-				len(n.needless), len(n.silent), n.met,
-				shortest(n.stopped, 4), shortest(n.warned, 4), shortest(n.needless, 4),
+				&named, &unnamed, imports.told, imports.free, len(imports.silent),
+				shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
+				shortest(slices.Concat(named.warned, unnamed.warned), 4),
+				shortest(slices.Concat(named.needless, unnamed.needless), 4),
 			))
-			Expect(n.exact).To(BeNumerically(">", programs/4))
-			if len(n.silent) > 0 {
+			Expect(named.exact + unnamed.exact).To(BeNumerically(">", programs/4))
+			silent := slices.Concat(
+				named.silent, unnamed.silent, imports.silent, named.idle, unnamed.idle,
+			)
+			if len(silent) > 0 {
 				Fail(fmt.Sprintf(
-					"%d programs have other levels with no status, the shortest are\n%s",
-					len(n.silent),
-					shortest(n.silent, 8),
+					"%d programs are wrong in silence or stop with no need, the shortest are\n%s",
+					len(silent),
+					shortest(silent, 8),
 				))
 			}
 		},
