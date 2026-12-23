@@ -416,7 +416,7 @@ import {
 locals {
   runner_parameters = [
     for name in ["api-key", "commit"] :
-    "arn:aws:ssm:${var.region}:${local.account}:parameter/runner-agents/${name}"
+    "arn:aws:ssm:us-east-1:${local.account}:parameter/runner-agents/${name}"
   ]
 }
 
