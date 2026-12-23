@@ -96,7 +96,7 @@ TEST(DataTypeTests, testIsVariable) {
 }
 
 /// @brief it should identify the integer and floating point number types.
-TEST(DataTypeTests, IsNumber) {
+TEST(DataTypeTests, testIsNumber) {
     for (const auto &dt:
          {FLOAT64_T,
           FLOAT32_T,
