@@ -94,14 +94,19 @@ reach it. To limit it to this computer, replace the `listen: localhost:9090` lin
 the service. A `loopback` key outside the `listen` list has no effect. To add the flags
 below to the service, edit the same file, then restart the service.
 
-To install with no questions, run the installer with `/S` as an administrator. It
-installs the service, starts it now and when Windows starts, and keeps its data in
+To install with no questions, run the installer with `/S` as an administrator:
+
+```powershell
+(Start-Process .\synnax-setup-v<version>.exe /S -Wait -PassThru).ExitCode
+```
+
+It installs the service, starts it now and when Windows starts, and keeps its data in
 `C:\ProgramData\Synnax\data`. When the computer has a Core service, the installer
 updates that Core and keeps its settings. The exit code is not 0 when the install or the
 update fails.
 
-To choose the flags before the first start, download the Core without the installer and
-install the service yourself:
+To choose the flags before the first start, clear **Install Synnax as a Windows
+Service** in the installer, then install the service yourself:
 
 1. In PowerShell as an administrator, install the service with the flags for the Core:
 

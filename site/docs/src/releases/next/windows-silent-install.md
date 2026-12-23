@@ -7,5 +7,6 @@ topic: Windows installer
   page: it installs and starts the `SynnaxCore` service, with its data in
   `C:\ProgramData\Synnax\data`. Before, it installed no service. When the service
   exists, `/S` updates it as the installer window does. Before, it removed the service.
-  Remove `synnax service install` from a script that runs it after `/S`. See
-  [Run the Core as a service](/reference/enterprise/service).
+  A script that runs `synnax service install` after `/S` now fails, because the service
+  exists. Remove that command, set its flags in `C:\ProgramData\Synnax\config.yaml`, and
+  restart the service. See [Run the Core as a service](/reference/enterprise/service).
