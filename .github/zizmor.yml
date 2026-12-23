@@ -16,3 +16,8 @@ rules:
   excessive-permissions:
     ignore:
       - build.core.cross.yaml
+  # The workflow_run job runs only for scheduled runs, which start from main. It checks
+  # out main, reads the run as JSON data, and has a read-only token.
+  dangerous-triggers:
+    ignore:
+      - report.failures.yaml
