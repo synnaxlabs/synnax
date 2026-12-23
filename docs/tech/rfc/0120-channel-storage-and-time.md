@@ -764,20 +764,20 @@ alignment and inputs of two clocks by sample time:
 - **Time as a value**: `time.of(channel)` (NEW, in `arc/go/stl/time`) gives a channel's
   stamps as `i64 ns`, on that channel's clock: a source in a flow, and an expression in
   a function body or a calculation. The migration rewrites a read of a retired index
-  channel to `time.of` of a data channel that it times, from `DB.Keys` by the rule of
-  §4.10. The text pass rewrites a token only where its position and the compiler's
-  finished scope agree, and it takes path and quoted tokens too (decision 45). Its
-  candidates are the channel tokens of the release's grammar: bare, path, and quoted. It
-  resolves each from the program's parse, so a local, input, parameter, stage, or module
-  member of that name keeps its token, and it binds each channel token by the live
-  resolver, by key, before the retire. It rewrites only a token that binds to a retired
-  key, so a live channel never loses its reads, and it writes the new token in the form
-  of RFC 0119 §4.5 "Form". When RFC 0119's flip runs at the same start, this pass runs
-  after it. It leaves unchanged, and reports, a reference where the new text would be
-  captured, such as by a local named `time`, and text that does not parse. The step's
-  own spec holds bare, path, and quoted text; the golden corpus in
-  `core/pkg/service/arc/versions/v4` records RFC 0119's rename pass, not this step. No
-  builtin gives a sample's stamp today (`arc/go/stl/time/time.go:36-40`).
+  channel to `time.of` of a data channel that the index timed, by the rule of §4.10. The
+  text pass rewrites a token only where its position and the compiler's finished scope
+  agree, and it takes path and quoted tokens too (decision 45). Its candidates are the
+  channel tokens of the release's grammar: bare, path, and quoted. It resolves each from
+  the program's parse, so a local, input, parameter, stage, or module member of that
+  name keeps its token, and it binds each channel token by the live resolver, by key,
+  before the retire. It rewrites only a token that binds to a retired key, so a live
+  channel never loses its reads, and it writes the new token in the form of RFC 0119
+  §4.5 "Form". When RFC 0119's flip runs at the same start, this pass runs after it. It
+  leaves unchanged, and reports, a reference where the new text would be captured, such
+  as by a local named `time`, and text that does not parse. The step's own spec holds
+  bare, path, and quoted text; the golden corpus in `core/pkg/service/arc/versions/v4`
+  records RFC 0119's rename pass, not this step. No builtin gives a sample's stamp today
+  (`arc/go/stl/time/time.go:36-40`).
 - **Stored `<name>_time` records**: From Phase 21 to Phase 44 a calculation keeps its
   `<name>_time` index as its clock, and the calculator writes the stamps of its output
   under that key, so every reader that keys on a calculation's index works as today.
@@ -1273,90 +1273,85 @@ new fields and no break):
 ### 4.10 Migration
 
 Stored data and imports always migrate, and only what `core/v0.62.0` shipped is owed.
-The migration changes metadata only and runs at the first start, before any writer
-opens.
+The migration runs at the first start, before any writer opens. It changes metadata
+only, except for the copy of extra times in step 3.
 
 1. **Cesium**: The conversion of RFC 0121 §9 makes each old domain a sealed version 0
    segment with the old index key as its clock key. No byte format changes, since a
    clock is a `uint32` key in every record of RFC 0121.
-2. **Channel table**: A new last step of the chain
-   (`core/pkg/service/channel/versions/migrations.go:24-39`), with Cesium's `Keys`
-   injected, retires an index record when `Keys` marks its key as a clock, a key that a
-   kept segment of another key names, or lists no data for it. It reads `Keys` after the
-   start deletes of the pending-drop notes (RFC 0121 §4.1). For each retired record it
-   writes an entry to the retired index table (NEW, in `core/pkg/service/channel`): the
-   key and the path, the one fact that no other record or Cesium keeps once the record
-   goes. The data channels that a key times are not copied: each reader takes them from
-   `DB.Keys`. The holder steps read the entries in the same upgrade, and imports read
-   them later. The start deletes an entry once its key times no data (RFC 0121 §4.1 step
-   5), after a delete, a `synnax purge`, or a range delete; a stale entry binds a name
-   to a key with no data, which fails as no entry does. No API shows the table. It keeps
-   every other index record as a timestamp channel, which times itself. So this step and
-   the start check read one fact, and data of a kept key with no record also counts. It
-   mints channel v3, which drops `is_index`, `local_index`, and `concurrency`, keeps
-   `data_type` as the declared type, and stores `key` whole (RFC 0119 §4.0). The retired
-   records go after the holder steps, in one transaction, through a retire path of the
-   channel writer (NEW): the table delete
-   (`core/pkg/service/channel/writer.go:1189-1204`), so their links, groups, labels, and
-   policies go as on `main`, with no pending-drop note and no storage delete
-   (`:1208-1238`). Unlike `main`'s delete of retired channels
-   (`core/pkg/service/migrate.go:579-590`), Cesium keeps their stamps, and each retired
-   key stays a clock that its data names until its last user ends it (RFC 0121 §4.1).
-3. **Start check**: After the migrations and that delete, a clock that has a Core record
-   must never take a write. The Core starts with an error status that names the channel,
-   the framer refuses writes to that channel, and continuation never picks its key: the
-   Core names these keys to Cesium after this check and before any writer opens (RFC
-   0121 §5.8). It is the one check that Gorp and Cesium agree.
-4. **Holders**: Every holder of an index key migrates in its own chain or composition
+2. **Channel records**: The chain mints channel v3, which drops `is_index`,
+   `local_index`, and `concurrency`, keeps `data_type` as the declared type, and stores
+   `key` whole (RFC 0119 §4.0). The index of each channel stays as a fact for the holder
+   steps until the upgrade ends. The retire is no step of that chain. It is the last
+   composition migration, `v63_retire_indexes`, and it commits in one transaction with
+   the holder steps, so a crash leaves the store of v0.62 whole.
+
+   An index with samples goes when a channel that it times has samples, else it stays.
+   An index with no samples goes when it times a channel and is not virtual. An index
+   that times no channel and holds no sample is deleted when no record holds it. An
+   index that a record refuses to give up, such as the only channel of an enabled task,
+   stays as a timestamp channel and takes the next free name (`daq_time_2`), so a
+   program that reads the old name never binds it in silence. The channels that an index
+   timed come from the v0.62 records, never from the keys in storage, which also name a
+   channel that moved to another index later.
+
+   For each index that goes, the step writes an entry to the retired index table (NEW,
+   `RetiredClock` in `core/pkg/service/channel`): its key, its path, the channels that
+   it timed, and the channel that its extra times still go to. Imports read the entries
+   later. A start deletes an entry once storage does not name its key, no copy is owed,
+   and none of its channels has a record. No API shows the table. The records go through
+   `channel.Writer.RetireIndexes` with no storage delete: Cesium keeps the stamps, and
+   the key stays a clock until its last user ends it (RFC 0121 §4.1).
+
+3. **Extra times**: An index can hold stamps that time no sample: event marks, or the
+   times of a deleted channel. When it holds any, the upgrade makes a channel
+   `<name>_extra`, and a warning says why. The stamps copy there after the commit and
+   before a writer opens. The entry holds that the copy is owed, so a start after a
+   crash ends it, with no stamp twice.
+4. **Start check**: After the migrations, a clock that has a Core record must never take
+   a write. The Core starts with an error status that names the channel, the framer
+   refuses writes to that channel, and continuation never picks its key: the Core names
+   these keys to Cesium after this check and before any writer opens (RFC 0121 §5.8). It
+   is the one check that Gorp and Cesium agree.
+5. **Holders**: Every holder of an index key migrates in its own chain or composition
    step, at its own phase or at the upgrade that retires the records:
 
-| Holder                                                                                                                                                                         | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| NI, LabJack, OPC UA server, Modbus server, EtherCAT slave, HTTP server, Kafka cluster, MQTT broker, TCP server, WebSocket server, serial port, UDP socket, and CAN bus devices | A new schema version drops the index fields, each in its integration's phase (§4.9, Port maps)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| HTTP, Kafka, MQTT, and ICD messages                                                                                                                                            | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, WebSocket, CAN, and serial), and that step registers at once, since its readers move with it. Phase 50 makes no further version, since no stable release shipped the one of Phase 37. The step to that version drops the binding of the field that was the index, and keeps it where no other field has a binding, so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| OPC UA read                                                                                                                                                                    | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Sift                                                                                                                                                                           | One flow for each clock group holds the channels whose samples share their times, and has the name of its first channel (RFC 0104 §4.1). Each channel has a stored position under its own key. `core/v0.62.0` kept a position for each index, and in `behind` an earlier one for a channel whose values lagged its index. At Phase 50 a composition step gives each channel its own position, from `behind`, else from its index, and drops the index keys from the channels of each upload. An upload that then has no channel ends with a status that says so. The step reads the index of each channel, so it goes before the step that drops retired keys from the `channels` of a stream, since that list is `restrict`, and before the records go                                                                                                                                                                                                                                                                                                             |
-| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step, by the retired index table, clears a line plot axis that names a retired key, so the plot shows time (`schemas/synnax/lineplot.oracle:230`), and drops a y line or a log channel that names one. Not `DropDangling`, which keeps a dead key that the Core issued (RFC 0119)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Arc and calculation text and graph nodes                                                                                                                                       | A read of a retired key, by the retired index table, becomes `time.of` of a data channel that it times, from `DB.Keys` (RFC 0121 §4.1): the lowest key of those that the same program reads, else, among the keys with a record, the one with the latest last stamp that `DB.Keys` returns, which the upgrade status names. A graph `on` node that names one takes the same source. A graph `write` node that names one drops, with its edges, and the upgrade status names it, since the group carries its time. A calculation's `primary` or `reset` that names one moves to the data channel of its `time.of` rewrite, and the step compiles the record in the same action, as RFC 0119's retarget does, with a spec for a calculation that reads only an index. A retired key that times no data channel stays, and the compile fails with an error that names `time.of`. The step drops `authority` entries for index channels. A text write to one stays, and the compile fails with an error that says the group carries its time; the release notes name it |
-| Schematic symbol, table cell                                                                                                                                                   | Keeps a weak link, and the Console shows a missing channel. The release notes name the loss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Holder                                                                                                                                                                         | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NI, LabJack, OPC UA server, Modbus server, EtherCAT slave, HTTP server, Kafka cluster, MQTT broker, TCP server, WebSocket server, serial port, UDP socket, and CAN bus devices | A new schema version drops the index fields, each in its integration's phase (§4.9, Port maps)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| HTTP, Kafka, MQTT, and ICD messages                                                                                                                                            | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, WebSocket, CAN, and serial), and that step registers at once, since its readers move with it. Phase 50 makes no further version, since no stable release shipped the one of Phase 37. The step to that version drops the binding of the field that was the index, and keeps it where no other field has a binding, so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| OPC UA read                                                                                                                                                                    | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Sift                                                                                                                                                                           | One flow for each clock group holds the channels whose samples share their times, and has the name of its first channel (RFC 0104 §4.1). Each channel has a stored position under its own key. `core/v0.62.0` kept a position for each index, and in `behind` an earlier one for a channel whose values lagged its index. At Phase 50 a composition step gives each channel its own position, from `behind`, else from its index, and drops the index keys from the channels of each upload. An upload that then has no channel ends with a status that says so. The step reads the index of each channel, so it goes before the step that drops retired keys from the `channels` of a stream, since that list is `restrict`, and before the records go                                                                                                                                                                                                                          |
+| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step clears a line plot axis that names a retired key, so the plot shows time (`schemas/synnax/lineplot.oracle:230`). A y line or a log channel that names one moves to a new calculated channel `time.of(<data channel>)` at the path of the index, and a warning names it when the index timed several channels                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Arc and calculation text and graph nodes                                                                                                                                       | A read of a retired key becomes `time.of` of one data channel that the index timed: the lowest key of those that the same program reads, else the one with the latest sample. An Arc that so follows one of several channels has a status that says it. A function input that got the index gets that data channel, and the function reads `time.of` of its input. A write to an index with no data beside it goes to `<name>_extra`. A text that sets its own times beside data stops, and its status names the line and what to do. An `authority` or a `control.set_authority` of an index moves to its data channels: after a moment with a call for the index the level is the lower of the two, and after any other moment with a call it is that of the data. The forms with no exact text stop with an error that names the line. A calculation's `primary` or `reset` moves to the data channel of its rewrite. An index that stays keeps its reads, under its new name |
+| Schematic symbol, table cell                                                                                                                                                   | A value or a cell that reads a retired key moves to the calculated channel at the path of the index, as a line of a plot does. A symbol that writes one keeps a weak link, the Console shows a deleted channel, and a warning names the symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Task that sends an index                                                                                                                                                       | The binding moves to the calculated channel at the path of the index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Access policy                                                                                                                                                                  | A policy that names an index names the channels that it timed: who may read a channel may read its times                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
-- **Order**: The channel step writes the entries. The OPC UA read step and the ICD
-  rename register in their own phases (36 and 37), since their readers move with them.
-  The other holder steps merge dark in the phase of their integration (32 to 40), and at
-  Phase 43, each with an injected predicate that tells a retired key, which Phase 50
-  wires to the retired index table, so no step needs the table's type before Phase 50.
-  The Sift, line plot, and log steps merge at Phase 50 itself, since nothing calls them
-  before. All register at Phase 50 as composition migrations after the channel step and
-  before `Task.SyncConfigs` (`core/pkg/service/layer.go:1516-1558`), so task configs see
-  their edits. Each runs once, as a Gorp migration does. The retire runs last, so no
-  `restrict` link blocks it. A crash before the retire leaves the entries for the next
-  start, and the steps that already ran do not run again. No writer opens during the
-  upgrade: the metrics service opens after the composition migrations
-  (`core/pkg/service/layer.go:1711`).
-- **Imports**: Imports always migrate. A line plot, log, graph node, or Sift list key
-  that has no record and that `DB.Keys` marks as a clock takes its step's rule, so an
-  old plot draws against time. Arc or calculation text of a `core/v0.62.0` file binds
-  each bare token once, before RFC 0119's import pass writes paths: over the union of
-  live channels and retired entries whose last path segment is that name, as v0.62 bound
-  a name in any group, with v0.62's pick, the highest key. A live pick takes RFC 0119's
-  path. A retired pick takes `time.of` of a data channel that `DB.Keys` gives for that
-  key, by the rule for Arc text in the holders table above, in RFC 0119 §4.5's form, so
-  no import reads a stale copy. When both kinds match, the import report names both. A
-  path token binds the channel or entry of that path. A bare token that binds nothing
-  and reads `<name>_time` for a calculation `<name>` that it binds becomes
-  `time.of(<name>)`, since v0.62 named each calculation's index so
-  (`core/pkg/service/channel/writer.go:741`). A name whose clock has ended has no entry,
-  and the compile error names `time.of`. A v0.62 name that the upgrade renamed (RFC 0119
-  §4.0) matches no last segment; the import report names its token, and so do the
-  release notes. A match in a folder that also holds a `<name>_<n>` of RFC 0119's
-  renames goes to the import report, since v0.62's pick may be the renamed one. A spec
-  imports `ai_0 - time` where a retired `daq.time` and a live `lab.time` share the name,
-  and binds the retired one.
+- **Order**: The OPC UA read step and the ICD rename register in their own phases (36
+  and 37), since their readers move with them. Every other holder step registers at
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last, so no
+  `restrict` link blocks it. They commit together. After the commit come the copy of
+  extra times, then `Task.SyncConfigs`, so task configs see the edits. The step that
+  converts graph Arcs to text goes before the retire. No writer opens during the
+  upgrade.
+- **Imports**: A file of v0.62 imports as the upgrade would have changed the same
+  record. The version in the file tells it: each type holds its last v0.62 version as a
+  fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
+  record, before the drop of links with no target. A read task takes the time of each
+  channel from the entry that lists the channel, keeps the fields of one time, and a
+  warning names the others. A bare name in text binds over live channels and entries:
+  with one match it converts, with several it stays, and a warning names it.
+  `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
+  channel and no entry has stays, and a warning gives its line and
+  `time.of(<data channel>)`. A conversion that fails refuses neither the file nor the
+  bundle. When an index timed several channels, an import takes the one with the newest
+  sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.
-- **Cost**: An index channel's stamps that no data sample uses stay stored and no longer
-  show, since the index is now a clock.
+- **Cost**: The first start takes longer than one of v0.62, in step with the count of
+  channels, and logs what it does.
 
 ### 4.11 Hard rules
 
@@ -1511,18 +1506,19 @@ it opens, each part green alone.
   names the channel and its index channel, and never drops it. A calculated channel's
   series carries its stamps under its `<name>_time` key from Phase 21, and under its
   clock (§4.7) from Phase 44, which deletes the `<name>_time` records that nothing uses.
-- **Releases**: Each phase is safe to release alone. Until Phase 50 the channels of each
-  index channel form one whole group on that index's clock (§4.8), and the storage
-  branch's shared clock writer keeps index channels under write control. So tasks, Arc
-  programs, and scripts that use index channels keep working at every phase. The release
-  notes name the six script breaks: a read of a stored `<name>_time` record that nothing
-  else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases 46 to 49
-  remove from each client; the CSV header, which has one `time` column from Phase 19 in
-  place of one column per index; the TDMS layout, which from Phase 19 has one `time`
-  group that holds the float channels, while each channel of another type keeps a group
-  of its own with a `time` channel, and in both formats a data channel named `time`
-  becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD read
-  message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
+- **Releases**: Each phase is safe to release alone, except the first PR of Phase 50:
+  that phase is two PRs, and `main` is not releasable between them. Until Phase 50 the
+  channels of each index channel form one whole group on that index's clock (§4.8), and
+  the storage branch's shared clock writer keeps index channels under write control. So
+  tasks, Arc programs, and scripts that use index channels keep working at every phase.
+  The release notes name the six script breaks: a read of a stored `<name>_time` record
+  that nothing else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases
+  46 to 49 remove from each client; the CSV header, which has one `time` column from
+  Phase 19 in place of one column per index; the TDMS layout, which from Phase 19 has
+  one `time` group that holds the float channels, while each channel of another type
+  keeps a group of its own with a `time` channel, and in both formats a data channel
+  named `time` becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD
+  read message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
   which the regenerated client models then drop with no error; and from Phase 50 a read
   that names a retired index by name or key, such as
   `client.read(tr, ["time", "temperature"])`, which fails with an error that names
@@ -1768,11 +1764,10 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     which keeps a record that acts as an index channel and shows it to users.
 28. **An index channel that times no stored data stays a timestamp channel**:
     `core/v0.62.0` lets users write and read an index channel alone, so its samples are
-    user data. One with no samples at all retires, since it holds nothing to keep: a
-    task that was configured and never run leaves one. The test is Cesium's, not the
-    records': a test of records (a data record names the index) deletes an index whose
-    data channels are empty, and keeps one that times data of a kept key, which then
-    meets the start check.
+    user data. One with no samples goes, since it holds nothing to keep: a task that was
+    configured and never started leaves one. The test takes the channels of an index
+    from the records and their samples from Cesium. A test of storage alone gives an
+    index a channel that moved to another index before the upgrade.
 29. **`time.of(channel)` and a text rewrite**: Arc and calculations read a channel's
     stamps with one builtin. Rejected: a hidden alias, and a compile error with no
     rewrite, which breaks stored programs. The upgrade rewrites no text that names the
