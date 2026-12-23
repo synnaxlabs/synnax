@@ -300,7 +300,7 @@ func (w Writer) ChangeDataType(
 // Delete deletes the channel with the given key, along with its storage. Unless
 // allowBuiltin is true, deleting a built-in channel returns an error. When a writer
 // holds the channel, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// cesium.ErrOpen. Delete fails as Service.CheckOwedTimes does.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltin bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltin)
 }
@@ -742,7 +742,7 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
 // and writes them to the table. When the transaction commits, it records them in the
-// external non-virtual set, and gives storage the keys of new index channels.
+// external non-virtual set, and gives storage the keys of new channels of timestamps.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,

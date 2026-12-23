@@ -342,6 +342,13 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
 			})
 		}),
+		Entry("a delete of a time range", func(
+			ctx context.Context,
+			l *service.Layer,
+			key channel.Key,
+		) error {
+			return l.Framer.DeleteTimeRange(ctx, channel.Keys{key}, telem.TimeRangeMax)
+		}),
 		Entry("a write", func(
 			ctx context.Context,
 			l *service.Layer,
