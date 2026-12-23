@@ -407,7 +407,7 @@ func oldVersion(ctx context.Context, binary string) (string, error) {
 }
 
 // errWriter keeps the first write error of w and drops each later write. A failed print
-// then does not stop an update of the Core service half way.
+// then does not stop an update of the Core service or an undo half way.
 type errWriter struct {
 	w   io.Writer
 	err error
