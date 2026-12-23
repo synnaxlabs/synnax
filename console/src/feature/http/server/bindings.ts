@@ -8,26 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, http, type icd, type Synnax } from "@synnaxlabs/client";
-import type { http as xhttp } from "@synnaxlabs/x";
 
+import type { Request } from "@/feature/http/server/request";
 import { ICD } from "@/platform/icd";
 import type { Task } from "@/platform/task";
-
-/** A request that a task sends to a server. */
-export interface Request {
-  method: xhttp.Method;
-  path: string;
-  query: xhttp.QueryParam[];
-}
-
-type Endpoint = Pick<http.ReadEndpoint, "method" | "path" | "queryParams">;
-
-/** @returns the request that an endpoint sends. */
-export const requestOf = ({ method, path, queryParams }: Endpoint): Request => ({
-  method,
-  path,
-  query: queryParams,
-});
 
 // Matches how the Core stores a path: with one leading slash.
 const normalizePath = (path: string): string =>
@@ -41,6 +25,11 @@ export const requestKey = ({ method, path, query }: Request): string =>
     query.map(({ parameter, value }) => JSON.stringify([parameter, value])).sort(),
   ]);
 
+/** A read endpoint, with the request that it sends. */
+export interface StoredEndpoint extends Pick<http.ReadEndpoint, "messages"> {
+  request: Request;
+}
+
 /**
  * @returns the channels that the server binds to the requests of endpoints, in the
  * form of the read properties of a device: by the key of a request and a message, then
@@ -49,11 +38,11 @@ export const requestKey = ({ method, path, query }: Request): string =>
  */
 export const storedOf = (
   { reads }: Pick<http.server.Server, "reads">,
-  endpoints: (Endpoint & Pick<http.ReadEndpoint, "messages">)[],
+  endpoints: StoredEndpoint[],
 ): Record<string, Task.ReadChannelProps> => {
   const stored: Record<string, Task.ReadChannelProps> = {};
   for (const ep of endpoints) {
-    const key = requestKey(requestOf(ep));
+    const key = requestKey(ep.request);
     const held = reads.filter(({ request }) => requestKey(request) === key);
     if (held.length === 0) continue;
     for (const { message, bindings } of ep.messages) {
