@@ -65,6 +65,35 @@ func SetOwner(ctx context.Context, path, sid string) {
 	).To(gomega.Succeed())
 }
 
+// DropBackupPrivilege makes the process read only what its account may read, until the
+// spec ends. An administrator session can hold the backup privilege, which reads every
+// file, whatever its access.
+func DropBackupPrivilege() {
+	ginkgo.GinkgoHelper()
+	var token windows.Token
+	gomega.Expect(windows.OpenProcessToken(
+		windows.CurrentProcess(),
+		windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY,
+		&token,
+	)).To(gomega.Succeed())
+	ginkgo.DeferCleanup(token.Close)
+	name := testutil.MustSucceed(windows.UTF16PtrFromString("SeBackupPrivilege"))
+	off := windows.Tokenprivileges{PrivilegeCount: 1}
+	gomega.Expect(windows.LookupPrivilegeValue(nil, name, &off.Privileges[0].Luid)).
+		To(gomega.Succeed())
+	var (
+		before windows.Tokenprivileges
+		size   uint32
+	)
+	gomega.Expect(windows.AdjustTokenPrivileges(
+		token, false, &off, uint32(unsafe.Sizeof(before)), &before, &size,
+	)).To(gomega.Succeed())
+	ginkgo.DeferCleanup(func() {
+		gomega.Expect(windows.AdjustTokenPrivileges(token, false, &before, 0, nil, nil)).
+			To(gomega.Succeed())
+	})
+}
+
 // LinkDir makes a link at path that leads to the folder target, and removes it when the
 // spec ends. It needs no rights that a normal user lacks.
 func LinkDir(ctx context.Context, path, target string) {

@@ -302,20 +302,7 @@ var _ = Describe("RestrictDir", func() {
 		Expect(os.WriteFile(denied, nil, xfs.UserRW)).To(Succeed())
 		// Without an entry for OWNER RIGHTS, an owner can always read the owner.
 		SetDACL(denied, "D:(D;;RC;;;OW)(D;;RC;;;WD)")
-		h, err := windows.CreateFile(
-			MustSucceed(windows.UTF16PtrFromString(denied)),
-			windows.READ_CONTROL,
-			windows.FILE_SHARE_READ,
-			nil,
-			windows.OPEN_EXISTING,
-			windows.FILE_FLAG_BACKUP_SEMANTICS,
-			0,
-		)
-		if err == nil {
-			Expect(windows.CloseHandle(h)).To(Succeed())
-			Skip("the backup privilege lets this session read every owner")
-		}
-		Expect(err).To(MatchError(windows.ERROR_ACCESS_DENIED))
+		DropBackupPrivilege()
 		restriction := MustSucceed(xfs.RestrictDir(dir))
 		Expect(restriction.Changed).To(BeTrue())
 		Expect(restriction.Foreign).To(HaveSuffix(`\data\a`))
