@@ -500,8 +500,9 @@ func (m levelMaker) call() string {
 }
 
 // levelExpressions are expressions of a trigger channel. The last two give no value for
-// a sample of 0, so what they trigger does not act.
-var levelExpressions = []string{"u8(%s > 0)", "u8(10 / %s)", "u8(10 %% %s)"}
+// a sample of 0, so what they trigger does not act. Each is true for a sample of 2, so
+// a call by => can act too.
+var levelExpressions = []string{"u8(%s > 0)", "u8(10 / %s)", "u8(7 %% %s)"}
 
 // calls returns calls that one trigger makes, or the start of their stage when stage is
 // true.

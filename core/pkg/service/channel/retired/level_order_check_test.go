@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -185,10 +186,9 @@ sequence {
     }
 }
 `, levelNamesBefore)
-		var levels []int
-		for _, c := range p.step(ctx, nil) {
-			levels = append(levels, c.level)
-		}
+		levels := lo.Map(p.step(ctx, nil), func(c levelCall, _ int) int {
+			return c.level
+		})
 		Expect(levels).To(Equal([]int{1, 2, 3}))
 	})
 
