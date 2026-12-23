@@ -11,7 +11,8 @@
 # installs start-runner.ps1 and the GitHubActionsRunner task for the runner name prefix
 # $Prefix and the $Labels of the runner's pool, in the first of the $Runners folders
 # that holds a GitHub runner, registered or not. On a build bot it also installs
-# nvme-scratch.ps1 and registers the image's NVMeScratch task to run it at boot.
+# nvme-scratch.ps1, registers the image's NVMeScratch task to run it at boot, and
+# excludes the Bazel test outputs from Defender.
 
 param($Commit, $CoreHost, $Ca, $Prefix, $Labels, [string[]]$Runners)
 
@@ -55,6 +56,10 @@ if ($scratchTask) {
 # A running runner already read its script, so the copy does not disturb it.
 Move-Item (Join-Path $staging 'start-runner.ps1') $Runner -Force
 if ($scratchTask) {
+    # Defender takes test programs Bazel just linked for malware. Release builds use the
+    # opt folder, which it still scans.
+    Add-MpPreference -ExclusionPath `
+        'D:\_bazel\execroot\_main\bazel-out\x64_windows-fastbuild'
     $provision = 'C:\provision'
     New-Item -ItemType Directory -Force -Path $provision | Out-Null
     $scratch = Join-Path $provision 'nvme-scratch.ps1'
