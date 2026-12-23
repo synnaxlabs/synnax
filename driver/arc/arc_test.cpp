@@ -5379,8 +5379,8 @@ TEST_F(OutageTest, RestartClearsCalculations) {
 /// now computes the calculation through a join.
 TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAStoredInput) {
     const auto a = this->create_stored("a");
-    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
-    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT64_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT64_T);
     const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
     // The task config exactly as v0.62.1 stores it (arc task config v4), but for its
     // arc_key, which create_task sets.
@@ -5399,9 +5399,9 @@ TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAStoredInput) {
     );
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    this->publish(b.key, 5.0f);
+    this->publish(b.key, 5.0);
     this->publish_timed(a, {40}, {x::telem::Timestamp::now()});
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0));
     EXPECT_EQ(this->warning(), "");
 }
 
