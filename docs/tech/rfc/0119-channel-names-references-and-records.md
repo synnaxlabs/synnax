@@ -973,10 +973,12 @@ to every lookup.
 - **Phase 27: Used by nothing.** The explorer's "used by nothing" filter reads Phase
   20's Core filter. It lands with the explorer, after Phase 26 fills the Arc's lists,
   since before that a channel that only an Arc reads looks unused.
-- **Outside names**: An output that sends a channel's name, such as the Kafka key mode
-  `channel_name`, sends the local name, as today. Sift channels take the local name, and
-  a Sift flow takes the name stored in its config (RFC 0120 §5). Status details that
-  hold channel keys stay untracked links.
+- **Outside names**: A Kafka write target sends the record key that a person typed. The
+  upgrade fills it with the v0.62 name of the channel where the task sent that name, and
+  a later rename does not change it. A Sift channel takes the local name, and a Sift
+  flow the name of its first channel, so one Sift task cannot send two channels of one
+  local name (RFC 0104 §4.1). Status details that hold channel keys stay untracked
+  links.
 - **Phase 3: The calculation shape.** Each compile of a calculation fills its `reads`
   from Phase 3: a save and the graph's start compile, never the migration, which parses
   no Arc. Phase 26 adds the Arc's lists. `primary` lands with its first reader, RFC 0120
@@ -995,11 +997,11 @@ the issues of these phases take their blockers from this table too.
 | 44    | Phase 29's first PR (SY-6541), the rename plan with its heals, whose hidden entries it takes out                                  |
 
 Other RFCs wait on this one: RFC 0120 Phases 21 and 24 on Phase 3, the calculation
-record, which also stops the Core from reading node bits; RFC 0120 Phase 43 on Phase 29,
-which builds the token form of §4.5; RFC 0120 Phase 44 on Phase 14, which builds the
-retargets; and RFC 0120 Phase 50 on Phases 1 and 31. RFC 0120 Phase 24 gives clocks
-their own key range, and its Phase 50 lifts the channel key cap and builds channel v3.
-RFC 0121 moves the storage half of create, rename, and delete out of the commit hook.
+record, which also stops the Core from reading node bits; RFC 0120 Phase 44 on Phase 14,
+which builds the retargets; and RFC 0120 Phase 50 on Phases 1 and 31. RFC 0120 Phase 24
+gives clocks their own key range, and its Phase 50 lifts the channel key cap and builds
+channel v3. RFC 0121 moves the storage half of create, rename, and delete out of the
+commit hook.
 
 | Phase | Scope                                                       | Touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Depends on    |
 | ----- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |

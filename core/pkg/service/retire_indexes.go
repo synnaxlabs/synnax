@@ -303,6 +303,10 @@ func (p *retirePass) stay(
 	if len(staying) == 0 {
 		return nil
 	}
+	w := p.channels.NewWriter(p.tx)
+	if err := w.RecordUsers(ctx, staying.Slice()); err != nil {
+		return err
+	}
 	timed := lo.FilterKeys(p.facts, func(_ channel.Key, f channel.IndexFact) bool {
 		return staying.Contains(f.Index)
 	})
@@ -334,7 +338,6 @@ func (p *retirePass) stay(
 		}
 		empty.Remove(key)
 	}
-	w := p.channels.NewWriter(p.tx)
 	for _, key := range keys {
 		if !empty.Contains(key) {
 			continue

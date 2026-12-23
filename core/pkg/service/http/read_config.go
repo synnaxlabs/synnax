@@ -39,11 +39,13 @@ type readResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
-	servers      *server.Service
-	reads        read.Resolver
-	statuses     *status.Service
-	writes       write.Resolver
-	ins          alamos.Instrumentation
+	// imported is what converts the inline records of a v0.62 config.
+	imported icdv0.Channels
+	servers  *server.Service
+	reads    read.Resolver
+	statuses *status.Service
+	writes   write.Resolver
+	ins      alamos.Instrumentation
 }
 
 // resolve moves the inline requests and fields of cfg into a new ICD named name, then
@@ -71,7 +73,7 @@ func (r readResolver) resolve(
 	}
 	in := enumeration.NewPendingInterner()
 	resolved, ok, err := v5.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.imported, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err

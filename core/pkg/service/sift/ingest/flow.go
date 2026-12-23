@@ -206,8 +206,7 @@ func validateName(name string) error {
 	)
 }
 
-// validateNames returns a validation error that holds the paths of two channels with
-// one
+// validateNames returns a validation error that holds the paths of two channels with one
 // name. Sift knows a channel by its name alone, and folders can hold equal names.
 func validateNames(
 	ctx context.Context,

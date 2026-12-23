@@ -126,8 +126,11 @@ start position for each channel, and an optional end.
 
 Channel names pass unchanged. The Core accepts only names that match
 `^[a-zA-Z_][a-zA-Z0-9_]*$` (`x/go/validate/identifier.go:14`), which Sift accepts,
-unless channel name validation is off (`core/pkg/service/channel/service.go:73`). A
-channel name longer than Sift's 255 characters fails configuration.
+unless channel name validation is off (`core/pkg/service/channel/service.go:73`). Two
+folders can each hold a channel of one name (RFC 0119 §4.1), and Sift would store both
+as one channel, so a task or an upload with two channels of one name fails when it
+opens, with an error that names both paths. A channel name longer than Sift's 255
+characters fails configuration.
 
 ### 4.2 Connection device
 

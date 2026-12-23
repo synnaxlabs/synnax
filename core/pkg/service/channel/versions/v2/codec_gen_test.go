@@ -107,11 +107,19 @@ var _ = Describe("Codec", func() {
 				Key:   v2.Key(2),
 				Path:  "test_2",
 				Extra: new(v2.Key(4)),
+				Users: []v2.Key{v2.Key(5)},
 			}),
 			Entry("zero values", v2.RetiredClock{
 				Key:   v2.Key(0),
 				Path:  "",
 				Extra: nil,
+				Users: []v2.Key{},
+			}),
+			Entry("empty collections", v2.RetiredClock{
+				Key:   v2.Key(2),
+				Path:  "test_2",
+				Extra: new(v2.Key(4)),
+				Users: []v2.Key{},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -400,6 +408,7 @@ func BenchmarkEncodeDecodeRetiredClock(b *testing.B) {
 		Key:   v2.Key(2),
 		Path:  "test_2",
 		Extra: new(v2.Key(4)),
+		Users: []v2.Key{v2.Key(5)},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -686,6 +695,7 @@ func FuzzDecodeRetiredClock(f *testing.F) {
 			Key:   v2.Key(2),
 			Path:  "test_2",
 			Extra: new(v2.Key(4)),
+			Users: []v2.Key{v2.Key(5)},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -698,6 +708,20 @@ func FuzzDecodeRetiredClock(f *testing.F) {
 			Key:   v2.Key(0),
 			Path:  "",
 			Extra: nil,
+			Users: []v2.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.RetiredClock{
+			Key:   v2.Key(2),
+			Path:  "test_2",
+			Extra: new(v2.Key(4)),
+			Users: []v2.Key{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

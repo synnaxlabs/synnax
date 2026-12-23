@@ -274,8 +274,16 @@ var _ = Describe("RetireIndexes", func() {
 			To(ConsistOf(data.Key(), bare.Key()))
 		Expect(left).To(HaveEach(HaveField("LocalIndex", BeZero())))
 		Expect(retired(ctx)).To(Equal(map[channel.Key]channel.RetiredClock{
-			index.Key(): {Key: index.Key(), Path: "daq.clock"},
-			empty.Key(): {Key: empty.Key(), Path: "empty_time"},
+			index.Key(): {
+				Key:   index.Key(),
+				Path:  "daq.clock",
+				Users: channel.Keys{data.Key()},
+			},
+			empty.Key(): {
+				Key:   empty.Key(),
+				Path:  "empty_time",
+				Users: channel.Keys{bare.Key()},
+			},
 		}))
 		samples, times := read(ctx)
 		Expect(samples).To(Equal([]float64{1, 2, 3}))
@@ -815,6 +823,9 @@ var _ = Describe("RetireIndexes", func() {
 	It("Should forget a retired clock with no samples at the next start, and no other",
 		func(ctx SpecContext) {
 			Expect(retire(ctx, index.Key(), empty.Key())).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.Delete(ctx, bare.Key(), false)
+			})).To(Succeed())
 			Expect(svc.Close()).To(Succeed())
 			svc = open(ctx)
 			Expect(retired(ctx)).To(HaveLen(1))
