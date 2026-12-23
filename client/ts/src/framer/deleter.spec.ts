@@ -14,6 +14,7 @@ import { NotFoundError, UnauthorizedError } from "@/index";
 import {
   createTestClient,
   newIndexedPair,
+  newStoredChannel,
   randomSeries,
   secondsLinspace,
 } from "@/testutil";
@@ -22,10 +23,10 @@ const client = createTestClient();
 
 describe("Deleter", () => {
   test("Client - basic delete", async () => {
-    const [indexCh, dataCh] = await newIndexedPair(client);
+    const dataCh = await newStoredChannel(client);
     const data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     await client.write(TimeStamp.seconds(5), {
-      [indexCh.key]: secondsLinspace(5, 10),
+      time: secondsLinspace(5, 10),
       [dataCh.key]: data,
     });
     const res = await client.read(TimeRange.MAX, dataCh.key);
@@ -37,10 +38,10 @@ describe("Deleter", () => {
     expect(Array.from(deletedRes)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
   });
   test("Client - basic delete by name", async () => {
-    const [indexCh, dataCh] = await newIndexedPair(client);
+    const dataCh = await newStoredChannel(client);
     const data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     await client.write(TimeStamp.seconds(5), {
-      [indexCh.key]: secondsLinspace(5, 10),
+      time: secondsLinspace(5, 10),
       [dataCh.key]: data,
     });
     const res = await client.read(TimeRange.MAX, dataCh.key);
@@ -52,14 +53,14 @@ describe("Deleter", () => {
     expect(Array.from(deletedRes)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
   });
   test("Client - delete key not found", async () => {
-    const [indexCh, dataCh] = await newIndexedPair(client);
+    const dataCh = await newStoredChannel(client);
     const data = randomSeries(10, dataCh.dataType);
     await client.write(TimeStamp.seconds(0), {
-      [indexCh.key]: secondsLinspace(0, 10),
+      time: secondsLinspace(0, 10),
       [dataCh.key]: data,
     });
 
-    await expect(client.delete([indexCh.key, 1232], TimeRange.MAX)).rejects.toThrow(
+    await expect(client.delete([dataCh.key, 1232], TimeRange.MAX)).rejects.toThrow(
       NotFoundError,
     );
 
@@ -68,15 +69,15 @@ describe("Deleter", () => {
   });
 
   test("Client - delete with writer", async () => {
-    const [indexCh] = await newIndexedPair(client);
+    const dataCh = await newStoredChannel(client);
 
     const writer = await client.openWriter({
       start: TimeStamp.seconds(10),
-      channels: [indexCh.key],
+      channels: [dataCh.key],
     });
 
     await expect(
-      client.delete([indexCh.key], TimeStamp.seconds(12).range(TimeStamp.seconds(30))),
+      client.delete([dataCh.key], TimeStamp.seconds(12).range(TimeStamp.seconds(30))),
     ).rejects.toThrow(UnauthorizedError);
 
     await writer.close();
