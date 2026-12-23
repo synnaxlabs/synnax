@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"encoding/json"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -27,7 +29,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -36,9 +41,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -264,12 +271,10 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		))
 	})
 
-	It("Should give a log and the function of an Arc the same channel", func(
-		ctx SpecContext,
-	) {
-		const raw = "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
-			"trig -> log(c=daq_time)"
-		logKey := storeLog(ctx)
+	// storeArc stores an Arc named text with the text raw, and the channels trig and
+	// stamp_in.
+	storeArc := func(ctx SpecContext, raw string) arc.Key {
+		GinkgoHelper()
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "text",
 			Source: arc.Source{Variant: arc.TextSource{
@@ -279,7 +284,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		store(ctx, func(tx gorp.Tx) error {
 			w := old.Channel.NewWriter(tx)
 			for _, ch := range []channel.Channel{
-				{Name: "trig", DataType: telem.Uint8T},
+				{Name: "trig", DataType: telem.Float32T},
 				{Name: "stamp_in", DataType: telem.TimestampT},
 			} {
 				ch.Virtual, ch.Leaseholder = true, node.KeyFree
@@ -289,10 +294,30 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			}
 			return old.Arc.NewWriter(tx).Create(ctx, &a)
 		})
+		return a.Base().Key
+	}
+	// told returns the statuses about the Arc named text.
+	told := func(ctx SpecContext, l *service.Layer) []status.Status[any] {
+		GinkgoHelper()
+		var statuses []status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
+			To(Succeed())
+		return lo.Filter(statuses, func(s status.Status[any], _ int) bool {
+			return s.Name == "text"
+		})
+	}
+
+	It("Should give a log and the function of an Arc the same channel", func(
+		ctx SpecContext,
+	) {
+		const raw = "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
+			"trig -> log(c=daq_time)"
+		logKey := storeLog(ctx)
+		key := storeArc(ctx, raw)
 		l := upgrade(ctx)
 		calc := outputOf(ctx, l, "daq_time")
 		Expect(calc.Expression).To(Equal("return time.of(ai_1)"))
-		Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(raw))
+		Expect(sourceOf(ctx, n, key)).To(Equal(raw))
 		var gotLog log.Log
 		Expect(l.Log.NewRetrieve().
 			Where(log.MatchKeys(logKey)).
@@ -305,6 +330,45 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			To(Succeed())
 		Expect(calcs).To(HaveLen(1))
 	})
+
+	It("Should show a log the times under a new name when an Arc must stop", func(
+		ctx SpecContext,
+	) {
+		logKey := storeLog(ctx)
+		key := storeArc(ctx, "func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\n"+
+			"trig -> log()")
+		l := upgrade(ctx)
+		Expect(at(ctx, l, "daq_time")).To(BeEmpty())
+		calc := outputOf(ctx, l, "daq_time_2")
+		expectTimes(ctx, l, calc.Output, 1, 2, 3, 4)
+		var gotLog log.Log
+		Expect(l.Log.NewRetrieve().
+			Where(log.MatchKeys(logKey)).
+			Entry(&gotLog).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(gotLog.Channels).
+			To(ContainElement(HaveField("Channel", calc.Output)))
+		Expect(l.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring("undefined symbol: daq_time")))
+		Expect(told(ctx, l)).To(HaveExactElements(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Description", ContainSubstring("`daq_time`")),
+		)))
+	})
+
+	It("Should warn of a level that a time channel limited with no name in the text",
+		func(ctx SpecContext) {
+			// v0.62.1 held ai_0 at 50, the default of daq_time.
+			const raw = "authority (50 ai_0 200)\ntrig -> ai_0"
+			key := storeArc(ctx, raw)
+			l := upgrade(ctx)
+			Expect(sourceOf(ctx, n, key)).To(Equal(raw))
+			Expect(told(ctx, l)).To(HaveExactElements(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Description", ContainSubstring("it was 50 until")),
+			)))
+		},
+	)
 
 	It("Should plot against time in place of the index", func(ctx SpecContext) {
 		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
@@ -433,4 +497,115 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(got.Channels).To(ContainElement(HaveField("Channel", daqTime.Key())))
 	})
+})
+
+var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", func() {
+	// v0.62.1 let a record write an index with no data beside it, also when the index
+	// timed data channels, such as those of the disabled fields of the record.
+	DescribeTable("Should convert or stop an Arc, or say that it changed", func(
+		ctx SpecContext,
+		beside bool,
+		raw string,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+			cs[1].DataType = telem.TimestampT
+		})
+		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			{Name: "daq_time"}, {Name: "ai_0"},
+		}))
+		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+			return channelv1.Channel{
+				Name:        k.Name,
+				Leaseholder: k.Leaseholder,
+				LocalKey:    k.LocalKey,
+				LocalIndex:  keys[0].LocalKey,
+				DataType:    telem.Float32T,
+			}
+		})
+		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+		clock, data := uint32(stored[0].Key()), uint32(stored[1].Key())
+		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock, data},
+			Types: map[cesium.ChannelKey]telem.DataType{
+				clock: telem.TimestampT, data: telem.Float32T,
+			},
+			Clock: clock,
+			Start: telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data},
+			[]telem.Series{stamps, telem.MakeSeries(telem.Float32T, 3)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+
+		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
+		fields := []kafkav0.ReadField{{
+			Key:        "sent",
+			Name:       "daq_time",
+			Channel:    stored[0].Key(),
+			Pointer:    "/sent",
+			DataType:   telem.TimestampT,
+			TimeFormat: new(payload.TimeFormatUnixSec),
+		}}
+		if beside {
+			fields = append(fields, kafkav0.ReadField{
+				Key:      "value",
+				Name:     "ai_0",
+				Channel:  stored[1].Key(),
+				Pointer:  "/value",
+				DataType: telem.Float32T,
+				Disabled: true,
+			})
+		}
+		taskKey := uuid.New()
+		Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](n.DB).Set(
+			ctx,
+			&kafkav0.ReadConfig{
+				Key:   taskKey,
+				Topic: "plant.alive",
+				Records: []kafkav0.ReadRecord{
+					{Key: "alive", Index: "sent", Fields: fields},
+				},
+			},
+		)).To(Succeed())
+		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](n.DB).Set(ctx, &taskv4.Task{
+			Key:  taskKey,
+			Name: "Plant alive",
+			Type: kafka.ReadTaskType,
+		})).To(Succeed())
+		key := storeArcV062(ctx, n, raw)
+
+		l := MustOpenContext(layer.Open(ctx, n))
+		if sourceOf(ctx, n, key) != raw {
+			return
+		}
+		if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
+			return
+		}
+		var statuses []status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
+			To(Succeed())
+		Expect(statuses).To(
+			ContainElement(HaveField("Name", "text")),
+			"the text is as it was and compiles, with no status",
+		)
+	},
+		Entry("that sets a level, with the index alone",
+			false, "authority (200 daq_time 50)\ntrig -> ai_0"),
+		Entry("that sets a level, with the index beside a disabled field",
+			true, "authority (200 daq_time 50)\ntrig -> ai_0"),
+		Entry("that writes the time of its data, with the index alone",
+			false, "func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\n"+
+				"trig -> log()"),
+		Entry("that writes the time of its data, beside a disabled field",
+			true, "func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\n"+
+				"trig -> log()"),
+		Entry("that reads the times of the data, with the index alone",
+			false, "daq_time -> stamp_in"),
+	)
 })
