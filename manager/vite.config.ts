@@ -11,6 +11,7 @@
 
 import { layers, lyraLayers, reactCompiler } from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
+import { playwright } from "@vitest/browser-playwright";
 import * as path from "path";
 import { defineConfig } from "vite";
 
@@ -31,5 +32,41 @@ export default defineConfig({
   build: {
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome125" : "safari17.4",
   },
-  test: { globals: true, environment: "jsdom" },
+  test: {
+    testTimeout: 15_000,
+    coverage: {
+      include: ["src/**/*.ts", "src/**/*.tsx"],
+      exclude: ["src/**/*.spec.ts", "src/**/*.spec.tsx", "src/**/testutil/**"],
+    },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "jsdom",
+          environment: "jsdom",
+          setupFiles: ["src/testutil/setup.ts"],
+          include: ["src/**/*.spec.{ts,tsx}"],
+          exclude: ["**/node_modules/**", "src/**/*.browser.spec.tsx"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "browser",
+          setupFiles: ["src/testutil/browser.ts"],
+          include: ["src/**/*.browser.spec.tsx"],
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright(),
+            // Windows shows the pages in Chromium, and macOS in WebKit.
+            instances: [
+              { browser: "chromium", name: "chromium" },
+              { browser: "webkit", name: "webkit" },
+            ],
+          },
+        },
+      },
+    ],
+  },
 });
