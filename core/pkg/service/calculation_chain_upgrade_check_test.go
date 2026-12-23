@@ -114,7 +114,7 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			}
 		}
 		// A virtual channel stores no sample, so a sample from before a calculation
-		// reads its inputs is lost. The sample of c comes in a frame of its own, and the
+		// reads its inputs is lost. The sample of c comes in its own frame, and the
 		// inputs still pair, since they pair by arrival.
 		Eventually(func(g Gomega) {
 			g.Expect(w.Write(frame.NewMulti(pair, []telem.Series{
