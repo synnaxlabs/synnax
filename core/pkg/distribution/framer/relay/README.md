@@ -58,6 +58,10 @@ that requested them. It is dynamic because streamers can be added or removed at 
 time. The delta skips a response for a streamer when the response holds none of the
 streamer's channels, so traffic on other channels never fills that streamer's buffer.
 
+A new streamer can replace others (`StreamerConfig.Replaces`). The delta removes them
+and adds the new one in one step, between two responses. So each response goes to them
+or to the new streamer, never to both.
+
 ### 1.4 - Writes
 
 The relay does not tap into storage. The writers of this node send every frame they

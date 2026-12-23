@@ -32,30 +32,19 @@ v_dev = client.ni.devices.retrieve(name="Mod1_Voltage", one=True)
 c_dev = client.ni.devices.retrieve(name="Mod2_Current", one=True)
 tc_dev = client.ni.devices.retrieve(name="Mod1_TC", one=True)
 
-# Create an index channel for timestamps.
-ai_time = client.channels.create(
-    name="ai_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create data channels — one per physical input.
 voltage_chan = client.channels.create(
     name="voltage_chan",
-    index=ai_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 current_chan = client.channels.create(
     name="current_chan",
-    index=ai_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 temp_chan = client.channels.create(
     name="temp_chan",
-    index=ai_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )

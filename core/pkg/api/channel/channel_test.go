@@ -231,6 +231,28 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
+		DescribeTable(
+			"Should refuse a channel with an index",
+			func(ctx SpecContext, field string, ch apichannel.Channel) {
+				ch.Name, ch.DataType = UniqueChannelName(), telem.TimestampT
+				Expect(create(
+					ctx,
+					apichannel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+					},
+					ch,
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"1.%s: a new channel has no index", field,
+					)),
+					MatchError(ContainSubstring("frame.time(channel)")),
+				))
+			},
+			Entry("That is an index", "is_index", apichannel.Channel{IsIndex: true}),
+			Entry("On an index", "index", apichannel.Channel{Index: 1048577}),
+		)
 	})
 
 	Describe("Group", func() {
@@ -257,8 +279,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Channels
@@ -288,8 +309,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Error().To(MatchError(access.ErrDenied))
@@ -400,8 +420,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should return the key of each channel that it deletes, the unused index of "+
-				"a calculated channel included",
+			"Should return the key of each channel that it deletes, by key and by name",
 			func(ctx SpecContext) {
 				creator := calctestutil.Creator{
 					DB:          db,
@@ -420,7 +439,6 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 				))
@@ -438,7 +456,7 @@ var _ = Describe("Service", func() {
 						Names: []string{named.Name},
 					},
 				))
-				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
+				Expect(res.Keys).To(ConsistOf(calc.Key(), named.Key()))
 			},
 		)
 
@@ -529,8 +547,11 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			w := MustSucceed(dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{uint32(ch.Key())},
-				Clock:    uint32(ch.Key()),
-				Start:    start,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(ch.Key()): telem.TimestampT,
+				},
+				Clock: uint32(ch.Key()),
+				Start: start,
 			}))
 			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 				uint32(ch.Key()),
@@ -574,10 +595,10 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
 					Exists(ctx, db)).To(BeFalse())
-				Eventually(func() error {
-					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
-					return err
-				}).Should(MatchError(cesium.ErrChannelNotFound))
+				Eventually(dist.Storage.TS.Keys).ShouldNot(ContainElement(SatisfyAll(
+					HaveField("Key", uint32(ch.Key())),
+					HaveField("Deleted", BeFalse()),
+				)))
 			},
 		)
 		Describe("Dispatch", func() {
@@ -901,17 +922,13 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch group move", func() {
-		// denied matches an error that denies the subject the action on object.
-		denied := func(
-			subject resource.ID,
-			action access.Action,
-			object resource.ID,
-		) types.GomegaMatcher {
+		// denied matches an error that denies the subject the update of object.
+		denied := func(subject, object resource.ID) types.GomegaMatcher {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
-				MatchError(
-					ContainSubstring("%s cannot %s %s", subject, action, object),
-				),
+				MatchError(ContainSubstring(
+					"%s cannot %s %s", subject, access.ActionUpdate, object,
+				)),
 			)
 		}
 		move := func(
@@ -940,7 +957,7 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).
 					Error().
-					To(denied(author.ResourceID(), access.ActionUpdate, g.ResourceID()))
+					To(denied(author.ResourceID(), g.ResourceID()))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
 			},
 		)
@@ -963,7 +980,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, to, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					from.ResourceID(),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&from.Key))
@@ -982,7 +998,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					channel.ResourceID(ch.Key()),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
@@ -1024,7 +1039,7 @@ var _ = Describe("Service", func() {
 				g = createChannelGroup(ctx, UniqueChannelName())
 				dead = createChannel(ctx, telem.Float32T)
 				proj := project.Project{Name: "heal"}
-				var value schematic.ValueNodeConfig
+				var value schematic.ReadoutNodeConfig
 				value.SetDefaults()
 				value.Channel = dead.Key()
 				sc := schematic.Schematic{
@@ -1072,7 +1087,7 @@ var _ = Describe("Service", func() {
 					Where(schematic.MatchKeys(k)).
 					Entry(&sc).
 					Exec(ctx, db)).To(Succeed())
-				value, ok := sc.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+				value, ok := sc.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 				Expect(ok).To(BeTrue())
 				return value.Channel
 			}
@@ -1105,7 +1120,6 @@ var _ = Describe("Service", func() {
 					)
 					Expect(move(ctx, g, live)).Error().To(denied(
 						author.ResourceID(),
-						access.ActionUpdate,
 						schematic.ResourceID(s),
 					))
 					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
@@ -1328,6 +1342,27 @@ var _ = Describe("Service", func() {
 				))
 				Expect(res.Channels).To(ConsistOf(HaveField("Key", allowed.Key())))
 			})
+
+			It(
+				"Should leave out a channel that the subject cannot retrieve when an and "+
+					"names it",
+				func(ctx SpecContext) {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{
+							Where: &channel.Where{And: []channel.Where{
+								{
+									Name: &filter.String{
+										In: []string{allowed.Name, blocked.Name},
+									},
+								},
+								{Grouped: new(false)},
+							}},
+						},
+					))
+					Expect(res.Channels).To(ConsistOf(HaveField("Key", allowed.Key())))
+				},
+			)
 
 			It("Should deny a named channel the subject cannot retrieve", func(
 				ctx SpecContext,

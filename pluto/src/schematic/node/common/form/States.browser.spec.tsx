@@ -17,9 +17,10 @@ import type { z } from "zod";
 
 import { Enumeration } from "@/enumeration";
 import { Form } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 
-const path = deep.path<schematic.StateIndicatorNodeConfig>();
+const path = deep.path<schematic.ReadoutNodeConfig>();
 
 const client = createTestClient();
 
@@ -49,19 +50,18 @@ describe("Form.EnumerationField", () => {
   });
 
   const renderStates = (
-    config: Partial<z.input<typeof schematic.stateIndicatorNodeConfigZ>> = {},
+    config: Partial<z.input<typeof schematic.readoutNodeConfigZ>> = {},
+    name = "",
   ) =>
     renderForm(
-      <Form.EnumerationField
-        path={path.enumeration}
-        label={path.label.label}
-        symbolName="State indicator"
-      />,
-      schematic.stateIndicatorNodeConfigZ.parse({
-        variant: "state_indicator",
+      <Label.NameProvider value={{ name, onNameChange: vi.fn() }}>
+        <Form.EnumerationField path={path.enumeration} symbolName="Readout" />
+      </Label.NameProvider>,
+      schematic.readoutNodeConfigZ.parse({
+        variant: "readout",
         ...config,
       }),
-      schematic.stateIndicatorNodeConfigZ,
+      schematic.readoutNodeConfigZ,
       wrapper,
     );
 
@@ -101,20 +101,18 @@ describe("Form.EnumerationField", () => {
       fireEvent.click(await c.findByRole("option", { name: createName(term) }));
     };
 
-    it("should start the name of a new enumeration with the node's label", async () => {
-      const c = renderStates({ label: { label: "Pump" } });
+    it("should start the name of a new enumeration with the name of the node", async () => {
+      const c = renderStates({}, "Pump");
       await openCreate(c);
       await created(c.value);
       expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ name: "Pump" }));
     });
 
-    it("should start the name with the symbol for a node with no label", async () => {
+    it("should start the name with the symbol for a node with no name", async () => {
       const c = renderStates();
       await openCreate(c);
       await created(c.value);
-      expect(prompt).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "State indicator" }),
-      );
+      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ name: "Readout" }));
     });
 
     it("should name a new enumeration for a node that names one", async () => {
@@ -122,7 +120,7 @@ describe("Form.EnumerationField", () => {
         name: id.create(),
         entries: [{ key: id.create(), name: "Primed", value: 0, abnormal: false }],
       });
-      const c = renderStates({ enumeration: linked.key, label: { label: "Pump" } });
+      const c = renderStates({ enumeration: linked.key }, "Pump");
       await openCreate(c);
       const e = await created(c.value, linked.key);
       expect(prompt).toHaveBeenCalledWith({ name: "Pump", entries: BLANK });

@@ -1,0 +1,55 @@
+2026-12-20T11:20:30.9390777Z ##[group]Run python3 .github/scripts/recheck_rules.py "$PR"
+2026-12-20T11:20:30.9392215Z [36;1mpython3 .github/scripts/recheck_rules.py "$PR"[0m
+2026-12-20T11:20:30.9405513Z env:
+2026-12-20T11:20:30.9413584Z   PR: 12751
+2026-12-20T11:20:30.9414275Z ##[endgroup]
+2026-12-20T11:20:31.1155138Z gh api: transient failure, retry 1 in 2s
+2026-12-20T11:20:33.2543156Z gh api: transient failure, retry 2 in 4s
+2026-12-20T11:20:37.4003748Z gh api: transient failure, retry 3 in 8s
+2026-12-20T11:20:45.6912539Z gh api: transient failure, retry 4 in 16s
+2026-12-20T11:21:01.8543807Z gh-rest: job=5 remaining=13742 used=1258
+2026-12-20T11:21:01.8560938Z invalid character 'S' looking for beginning of value
+2026-12-20T11:21:01.8574342Z gh: (HTTP 503)
+2026-12-20T11:21:01.9384888Z Traceback (most recent call last):
+2026-12-20T11:21:01.9385549Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 108, in <module>
+2026-12-20T11:21:01.9386119Z     main()
+2026-12-20T11:21:01.9386473Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 102, in main
+2026-12-20T11:21:01.9387021Z     _, failed = recheck(gh.api, _write, repo, int(sys.argv[1]))
+2026-12-20T11:21:01.9387345Z                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9387813Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 69, in recheck
+2026-12-20T11:21:01.9388374Z     ref = api(f"repos/{repo}/pulls/{parent}", "--jq", ".head.ref").strip()
+2026-12-20T11:21:01.9388706Z           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9389145Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/gh.py", line 21, in api
+2026-12-20T11:21:01.9389529Z     return subprocess.run(
+2026-12-20T11:21:01.9389725Z            ^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9389966Z   File "/usr/lib/python3.12/subprocess.py", line 571, in run
+2026-12-20T11:21:01.9413527Z     raise CalledProcessError(retcode, process.args,
+2026-12-20T11:21:01.9443882Z subprocess.CalledProcessError: Command '['/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/gh_api.sh', 'repos/synnaxlabs/synnax/pulls/12751', '--jq', '.head.ref']' returned non-zero exit status 75.
+2026-12-20T11:21:01.9473513Z Error in sys.excepthook:
+2026-12-20T11:21:01.9503462Z Traceback (most recent call last):
+2026-12-20T11:21:01.9537360Z   File "/usr/lib/python3/dist-packages/apport_python_hook.py", line 228, in partial_apport_excepthook
+2026-12-20T11:21:01.9537810Z     return apport_excepthook(binary, exc_type, exc_obj, exc_tb)
+2026-12-20T11:21:01.9538117Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9538494Z   File "/usr/lib/python3/dist-packages/apport_python_hook.py", line 144, in apport_excepthook
+2026-12-20T11:21:01.9538948Z     os.open(pr_filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640), "wb"
+2026-12-20T11:21:01.9539279Z     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9539888Z OSError: [Errno 30] Read-only file system: '/var/crash/_opt_control-runners_control-56__work_synnax_synnax_.github_scripts_recheck_rules.py.1056.crash'
+2026-12-20T11:21:01.9540811Z 
+2026-12-20T11:21:01.9540891Z Original exception was:
+2026-12-20T11:21:01.9541099Z Traceback (most recent call last):
+2026-12-20T11:21:01.9541514Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 108, in <module>
+2026-12-20T11:21:01.9541919Z     main()
+2026-12-20T11:21:01.9542448Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 102, in main
+2026-12-20T11:21:01.9542897Z     _, failed = recheck(gh.api, _write, repo, int(sys.argv[1]))
+2026-12-20T11:21:01.9543285Z                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9543944Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/recheck_rules.py", line 69, in recheck
+2026-12-20T11:21:01.9544421Z     ref = api(f"repos/{repo}/pulls/{parent}", "--jq", ".head.ref").strip()
+2026-12-20T11:21:01.9544726Z           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9545099Z   File "/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/gh.py", line 21, in api
+2026-12-20T11:21:01.9545470Z     return subprocess.run(
+2026-12-20T11:21:01.9545663Z            ^^^^^^^^^^^^^^^
+2026-12-20T11:21:01.9545893Z   File "/usr/lib/python3.12/subprocess.py", line 571, in run
+2026-12-20T11:21:01.9546178Z     raise CalledProcessError(retcode, process.args,
+2026-12-20T11:21:01.9546875Z subprocess.CalledProcessError: Command '['/opt/control-runners/control-56/_work/synnax/synnax/.github/scripts/gh_api.sh', 'repos/synnaxlabs/synnax/pulls/12751', '--jq', '.head.ref']' returned non-zero exit status 75.
+2026-12-20T11:21:01.9556782Z ##[error]Process completed with exit code 1.
+2026-12-20T11:21:01.9744996Z Post job cleanup.

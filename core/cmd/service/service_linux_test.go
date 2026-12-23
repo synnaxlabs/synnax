@@ -1052,9 +1052,8 @@ log-file-max-size: 50
 				base := GinkgoT().TempDir()
 				Expect(os.Chmod(base, 0o755)).To(Succeed())
 				open := filepath.Join(base, "open")
-				mkdirOf(open, 0)
+				mkdirMode(open, 0, 0o770|os.ModeSticky)
 				Expect(os.Chown(open, 0, nobody)).To(Succeed())
-				Expect(os.Chmod(open, 0o770|os.ModeSticky)).To(Succeed())
 				disk := filepath.Join(base, "disk")
 				mkdirOf(disk, 0)
 				data := filepath.Join(open, "data")
@@ -1221,7 +1220,38 @@ log-file-max-size: 50
 				State:      "failed (failed)",
 				ExitStatus: 1,
 				ConfigPath: "/etc/synnax/config.yaml",
+				LogFile:    filepath.Join(GinkgoT().TempDir(), "synnax.log"),
 			})).To(ContainSubstring("Exit:    Status 1"))
+		})
+
+		Describe("Without a log file", func() {
+			journalctl := func(script string) {
+				GinkgoHelper()
+				dir := GinkgoT().TempDir()
+				Expect(os.WriteFile(
+					filepath.Join(dir, "journalctl"),
+					[]byte("#!/bin/sh\n"+script),
+					0o755,
+				)).To(Succeed())
+				GinkgoT().Setenv("PATH", dir)
+			}
+			stopped := service.StatusInfo{
+				Installed:  true,
+				State:      "failed (failed)",
+				ConfigPath: "/etc/synnax/config.yaml",
+			}
+
+			It("Should show the recent warnings and errors from journald", func() {
+				journalctl(`[ "$2" = synnax ] && printf 'WARN slow\nERROR failed\n'`)
+				Expect(format(stopped)).To(ContainSubstring(
+					"Recent warnings/errors:\n  WARN slow\n  ERROR failed\n",
+				))
+			})
+
+			It("Should show no recent logs when journald fails", func() {
+				journalctl("exit 1")
+				Expect(format(stopped)).ToNot(ContainSubstring("Recent"))
+			})
 		})
 
 		It("Should show a service that is not installed", func() {

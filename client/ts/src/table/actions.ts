@@ -82,7 +82,7 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
   return { ...result, targets: [path[3]] };
 };
 
-const keysOf = (cells: Cell[]): string[] => cells.map((c) => c.key);
+const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
 
 // setConfig replaces the config of the cell with the key, and returns the replaced
 // config. Returns undefined when no row holds the cell.
@@ -128,9 +128,13 @@ const handlers: Handlers = {
             : state.columns.length,
         )
       : payload.cells;
+    const inverse: Action[] = [removeRow({ key: payload.key })];
     if (state.columns.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.columns.push(baseCol(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const col = baseCol(deriveKey(payload.key, i));
+        state.columns.push(col);
+        inverse.push(removeCol({ key: col.key }));
+      }
     const index = Math.min(payload.index, state.rows.length);
     state.rows.splice(index, 0, {
       key: payload.key,
@@ -138,8 +142,12 @@ const handlers: Handlers = {
       cells: [...cells],
     });
     return {
-      inverse: [removeRow({ key: payload.key })],
-      targets: [payload.key, ...keysOf(cells)],
+      inverse,
+      targets: [
+        payload.key,
+        ...keysOf(cells),
+        ...keysOf(state.columns.slice(0, cells.length)),
+      ],
     };
   },
 
@@ -161,9 +169,13 @@ const handlers: Handlers = {
           state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
         )
       : payload.cells;
+    const inverse: Action[] = [removeCol({ key: payload.key })];
     if (state.rows.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.rows.push(baseRow(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const row = baseRow(deriveKey(payload.key, i));
+        state.rows.push(row);
+        inverse.push(removeRow({ key: row.key }));
+      }
     const idx = Math.min(payload.index, state.columns.length);
     state.columns.splice(idx, 0, {
       key: payload.key,
@@ -175,8 +187,12 @@ const handlers: Handlers = {
       row.cells.splice(Math.min(idx, row.cells.length), 0, cell);
     });
     return {
-      inverse: [removeCol({ key: payload.key })],
-      targets: [payload.key, ...keysOf(added)],
+      inverse,
+      targets: [
+        payload.key,
+        ...keysOf(added),
+        ...keysOf(state.rows.slice(0, added.length)),
+      ],
     };
   },
 

@@ -9,7 +9,6 @@
 
 """OPC UA-specific task test cases."""
 
-import ssl
 from abc import abstractmethod
 from typing import override
 
@@ -27,6 +26,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
     sim_classes = [OPCUASim]
     SAMPLE_RATE = 50 * sy.Rate.HZ
     sampling: sy.opcua.Sampling = sy.opcua.UnarySampling()
+    time_node: sy.opcua.TimeNode | None = None
 
     @staticmethod
     @abstractmethod
@@ -48,6 +48,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
             stream_rate=self.STREAM_RATE,
             sampling=self.sampling,
             channels=self.create_channels(self.client),
+            time=self.time_node,
         )
 
 
@@ -95,8 +96,8 @@ class OPCUASecuredWriteTaskCase(OPCUAWriteTaskCase):
 
 def pinned_certificate(
     client: sy.Synnax, server: sy.opcua.server.Server
-) -> bytes | None:
-    """Return the DER bytes of the server certificate that the server trusts, if any."""
+) -> certificate.StoredCertificate | None:
+    """Return the server certificate that the server trusts, if any."""
     security = server.connection.security
     if isinstance(security, sy.opcua.server.NoneSecurity) or not isinstance(
         security.server_trust, sy.opcua.server.PinnedTrust
@@ -104,5 +105,4 @@ def pinned_certificate(
         return None
     trusted = client.certificates.retrieve(key=security.server_trust.certificate)
     assert isinstance(trusted, certificate.StoredCertificate)
-    assert trusted.name == f"{server.name} server certificate"
-    return ssl.PEM_cert_to_DER_cert(trusted.pem)
+    return trusted

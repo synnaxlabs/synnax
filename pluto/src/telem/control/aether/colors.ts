@@ -24,7 +24,7 @@ interface InternalState {
   client: Synnax | null;
 }
 
-const CONTEXT_KEY = "control-colors";
+const CONTEXT_KEY = aether.createContextKey<Colors>("control-colors");
 
 /**
  * A control state with the color assigned to the subject holding it, which is how

@@ -48,7 +48,14 @@ export class MockSource implements LogSource {
 
   exhausted = false;
 
-  streamedLines = 0;
+  /** Whether samples streamed in since the log last asked. */
+  streamedIn = false;
+
+  arrived(): boolean {
+    const { streamedIn } = this;
+    this.streamedIn = false;
+    return streamedIn;
+  }
 
   /** The number of times the log asked to return to the newest samples. */
   resumeCalls = 0;

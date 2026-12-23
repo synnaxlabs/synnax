@@ -149,6 +149,7 @@ const createStreamedClient = async ({
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
   });
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");

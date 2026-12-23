@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <memory>
+#include <thread>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -69,6 +72,55 @@ TEST(StreamerTests, testStreamBasic) {
     ASSERT_EQ(res_frame.size(), 1);
     ASSERT_EQ(res_frame.series->at(0).at<float>(0), v);
 
+    ASSERT_NIL(writer.close());
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should give the samples of a calculation the time of its input.
+TEST(StreamerTests, CalculationHasTheTimeOfItsInput) {
+    auto client = new_test_client();
+    const auto data = create_stored_channel(client);
+    const auto calc = ASSERT_NIL_P(create_calculated_channel(
+        client,
+        make_unique_channel_name("calc"),
+        "return " + data.name + " * 2"
+    ));
+    auto streamer = ASSERT_NIL_P(
+        client.telem.open_streamer(synnax::framer::StreamerConfig{{data.key, calc.key}})
+    );
+    const auto now = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(timed_writer_config({data.key}, now))
+    );
+    // The calculation subscribes to its input in the background. Each write brings a
+    // frame of the stored data, so no read waits forever.
+    int calculated = 0;
+    for (int i = 0; i < 500 && calculated < 3; i++) {
+        auto frame = x::telem::Frame(1);
+        frame.emplace_time(0, x::telem::Series(now + x::telem::SECOND * i));
+        frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        ASSERT_NIL(writer.write(frame));
+        const auto got = ASSERT_NIL_P(streamer.read());
+        ASSERT_NE(got.times, nullptr);
+        for (const auto &[key, series]: got) {
+            const auto time = std::ranges::find_if(*got.times, [&](const auto &t) {
+                return t.series.clock == series.clock;
+            });
+            ASSERT_NE(time, got.times->end());
+            ASSERT_EQ(time->series.size(), series.size());
+            const auto scale = key == calc.key ? 2 : 1;
+            for (int j = 0; std::cmp_less(j, series.size()); j++) {
+                const auto input = static_cast<int>(series.at<float>(j)) / scale;
+                EXPECT_EQ(
+                    time->series.at<std::int64_t>(j),
+                    (now + x::telem::SECOND * input).nanoseconds()
+                );
+            }
+            if (key == calc.key) calculated++;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_GE(calculated, 3);
     ASSERT_NIL(writer.close());
     ASSERT_NIL(streamer.close());
 }
