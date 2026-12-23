@@ -680,18 +680,9 @@ func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string 
 	begin := body.BodyItem(0).GetStart().GetStart()
 	first := begin
 	if kind(item) == inSequence {
-		first = own.GetStart().GetStart()
-		for _, other := range slices.Backward(body.AllBodyItem()) {
-			if start := other.GetStart().GetStart(); start < first {
-				if !acts(other, fn) {
-					if ends(other, fn) {
-						// The value that the step waits for starts them.
-						return []string{s.moment(start)}
-					}
-					break
-				}
-				first = start
-			}
+		var waits bool
+		if first, waits = firstStep(body, own, fn); waits {
+			return []string{s.moment(first)}
 		}
 	}
 	alone, outer := []string{s.moment(first)}, body.GetParent()
@@ -704,6 +695,31 @@ func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string 
 		out = append(out, alone...)
 	}
 	return out
+}
+
+// firstStep returns the start of the first step of body that acts in one cycle with the
+// step own, which makes the call fn. waits is true when that is the step before the
+// calls, whose value starts them.
+func firstStep(
+	body parser.IBodyContext,
+	own parser.IBodyItemContext,
+	fn parser.IFunctionContext,
+) (first int, waits bool) {
+	first = own.GetStart().GetStart()
+	for _, step := range slices.Backward(body.AllBodyItem()) {
+		start := step.GetStart().GetStart()
+		if start >= first {
+			continue
+		}
+		if !acts(step, fn) {
+			if ends(step, fn) {
+				return start, true
+			}
+			return first, false
+		}
+		first = start
+	}
+	return first, false
 }
 
 // ends reports whether item is a flow that ends in a call of what fn calls.
