@@ -412,6 +412,9 @@ class Transport:
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)
+        # One response of an iterator holds up to chunk_size samples of each channel, so
+        # a read of many channels passes the default of Freighter.
+        receive_limit = int(Size.GB)
         ws_options: dict[str, Any] = {
             "open_timeout": open_timeout.seconds,
             "close_timeout": read_timeout.seconds,
@@ -423,6 +426,7 @@ class Transport:
             registry=registry,
             base_url=self.url,
             max_message_size=max_message_size,
+            receive_limit=receive_limit,
             ssl_context=ssl_context,
             keep_alive=stream_keep_alive,
             **ws_options,
@@ -432,6 +436,7 @@ class Transport:
             registry=registry,
             base_url=self.url,
             max_message_size=max_message_size,
+            receive_limit=receive_limit,
             ssl_context=ssl_context,
             keep_alive=stream_keep_alive,
             **ws_options,
