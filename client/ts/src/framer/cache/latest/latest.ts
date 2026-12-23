@@ -603,7 +603,7 @@ export class Latest {
         let seed: Series | null = null;
         let frame: Frame | null = null;
         if (!payload.virtual) this.dedupe = "alignment";
-        else this.dedupe = store.calculated(payload) ? "time" : null;
+        else this.dedupe = payload.calculated ? "time" : null;
         this.seedable = this.dedupe == null;
         if (this.seedable && this.pending != null)
           this.props.store.recordStreamed(this.key, this.pending);
