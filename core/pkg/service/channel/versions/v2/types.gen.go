@@ -76,8 +76,6 @@ func (c Channel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
-	v.NotEmptyString("data_type", c.DataType)
-	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
 }
 

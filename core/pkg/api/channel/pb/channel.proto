@@ -28,7 +28,7 @@ enum OrderField {
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
-  reserved 11;
+  reserved 9;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -39,35 +39,28 @@ message Channel {
   // data_type is the data type of samples stored in this channel (e.g., float64, int32,
   // timestamp).
   string data_type = 4;
-  // is_index is true if this is an index channel. Index channels must have int64 values
-  // (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-  // nanosecond timestamps.
-  bool is_index = 5;
-  // index is the channel used to index this channel's values, associating each value
-  // with a timestamp.
-  uint32 index = 6;
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
-  bool virtual = 7;
+  bool virtual = 5;
   // builtin is true for a channel that a Core service makes for its own work.
-  bool builtin = 8;
+  bool builtin = 6;
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
-  .x.control.pb.Concurrency concurrency = 9;
+  .x.control.pb.Concurrency concurrency = 7;
   // group is the group the channel sits in, if any.
-  optional string group = 10;
+  optional string group = 8;
   // path is the names of the channel's folders from the top, then its name, joined by
   // '.'. It is filled only when a retrieve request asks for it, and only when the
   // caller can retrieve every folder on it.
-  optional string path = 12;
+  optional string path = 10;
   // description is free text that says what the channel holds.
-  string description = 13;
+  string description = 11;
   // calculated is true if a calculation writes the channel, whether or not the caller
   // can retrieve the calculation.
-  bool calculated = 14;
+  bool calculated = 12;
   // calculation is the key of the calculation that writes the channel. It is set only
   // when the caller can retrieve the calculation.
-  optional string calculation = 15;
+  optional string calculation = 13;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a

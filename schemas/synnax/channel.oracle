@@ -324,39 +324,41 @@ Where filter Channel {
     key
     name
     leaseholder filter.Set<node.Key> {
-        @doc value "matches the channels that any of the given nodes holds the lease of."
+        @doc value """
+            matches the channels that any of the given nodes holds the lease of.
+        """
         @go match  "MatchLeaseholders"
     }
     data_type
-    builtin     filter.Bool        {
+    builtin     filter.Bool          {
         @doc value "matches the built-in channels, or every other channel when false."
     }
-    virtual     bool               {
+    virtual     bool                 {
         @doc value "matches virtual channels, or every other channel when false."
     }
-    path        filter.Set<string> {
+    path        filter.Set<string>   {
         @doc value """
             matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         """
         @go match  "MatchPaths"
     }
-    groups      group.Key[]        {
+    groups      group.Key[]          {
         @cpp omit
         @doc value "matches the channels in any of the given groups."
     }
-    within      group.Key[]        {
+    within      group.Key[]          {
         @cpp omit
         @doc value """
             matches the channels in any of the given groups or in any group under them.
         """
         @go match  "MatchWithin"
     }
-    grouped     bool               {
+    grouped     bool                 {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
     }
-    calculated  bool               {
+    calculated  bool                 {
         @cpp omit
         @doc value """
             matches the channels that calculations write, or every other channel when
@@ -364,7 +366,7 @@ Where filter Channel {
             retrieve.
         """
     }
-    used        filter.Bool        {
+    used        filter.Bool          {
         @cpp omit
         @doc value """
             matches channels that a record reads or writes through a stored link, or
