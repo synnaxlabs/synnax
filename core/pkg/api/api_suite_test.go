@@ -11,6 +11,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,11 +74,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
 	kv := DeferClose(memkv.New())
+	// A key from here on names no channel, as one that the Core leases.
+	nextClock := cesium.ChannelKey(1<<20 | 1<<19)
+	clockKeys := func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys := make([]cesium.ChannelKey, n)
+		for i := range keys {
+			keys[i] = nextClock
+			nextClock++
+		}
+		return keys, nil
+	}
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
 		TS: DeferCloseContext(
-			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
+			MustSucceed(cesium.Open(
+				ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+			)),
 		),
 	}
 	StartRun(store.Run)

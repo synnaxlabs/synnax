@@ -20,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -29,6 +30,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -792,7 +794,21 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 	var store storagetestutil.Layer
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
-		store = DeferClose(storagetestutil.OpenLayer(context.Background()))
+		// A key from here on names no channel, as one that the Core leases.
+		next := cesium.ChannelKey(1<<20 | 1<<19)
+		store = DeferClose(storagetestutil.OpenLayer(
+			context.Background(),
+			storage.LayerConfig{
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					keys := make([]cesium.ChannelKey, n)
+					for i := range keys {
+						keys[i] = next
+						next++
+					}
+					return keys, nil
+				},
+			},
+		))
 	})
 	// step writes one pressure sample at each second with a writer of its own, and
 	// expects an output with the offset of 1000 on top at each, live.
