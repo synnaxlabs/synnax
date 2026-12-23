@@ -1255,8 +1255,9 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 
 // arrayExpr builds a literal of an array. prefix is the array part of the type: [] for
 // a slice, [N] for a fixed-size array. The array holds one element, or none in the zero
-// and empty collection modes. A fixed-size array of size unions writes out each one,
-// since a union left zero has no variant and does not encode.
+// and empty collection modes. A fixed-size array of size unions, or of structs that
+// hold one, writes out each one, since a union left zero has no variant and does not
+// encode.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
@@ -1273,7 +1274,7 @@ func (b *testValueBuilder) arrayExpr(
 	}
 	count := int64(1)
 	switch {
-	case fixed && isUnion(elemType, elemRef, b.table):
+	case fixed && refHoldsUnion(elemRef, b.table, set.New[string]()):
 		count = size
 	case fixed && size == 0:
 		count = 0
@@ -1298,15 +1299,53 @@ func (b *testValueBuilder) arrayExpr(
 	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
 }
 
-// isUnion reports whether ref, through aliases and distinct types, is a union.
-func isUnion(
-	resolved resolution.Type,
+// holdsUnion reports whether a required field of the struct typ holds a union, itself
+// or through a struct or a fixed-size array. The zero value of such a struct does not
+// encode. seen guards against cycles.
+func holdsUnion(
+	typ resolution.Type,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if seen.Contains(typ.QualifiedName) {
+		return false
+	}
+	seen.Add(typ.QualifiedName)
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if refHoldsUnion(f.Type, table, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// refHoldsUnion reports whether the zero value of ref holds a union: ref is a union, a
+// struct for which holdsUnion is true, or a fixed-size array of either.
+func refHoldsUnion(
 	ref resolution.TypeRef,
 	table *resolution.Table,
+	seen set.Set[string],
 ) bool {
+	if size, fixed := resolution.ArraySize(ref, table); fixed {
+		elem, ok := resolution.ArrayElement(ref, table)
+		return ok && size > 0 && refHoldsUnion(elem, table, seen)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return false
+	}
 	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
-	_, ok := actual.Form.(resolution.UnionForm)
-	return ok
+	switch actual.Form.(type) {
+	case resolution.UnionForm:
+		return true
+	case resolution.StructForm:
+		return holdsUnion(actual, table, seen)
+	}
+	return false
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {
