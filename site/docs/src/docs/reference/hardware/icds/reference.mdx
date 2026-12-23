@@ -73,11 +73,142 @@ These properties are the same for each message format.
 >
   How often the device sends the message, as its protocol states. Empty means that the
   protocol states none. When you pick the message for the target of a serial, TCP, UDP,
-  or WebSocket write task, the Console sets the period of the target to the cycle time.
-  In the Console, a number with no unit is in milliseconds.
+  WebSocket, or CAN write task, the Console sets the period of the target to the cycle
+  time. In the Console, a number with no unit is in milliseconds.
+</Field.Item>
+
+<Field.Item
+  label="Reply time"
+  field={{ py: "reply_time", ts: "replyTime" }}
+  type="duration"
+>
+  The longest time that the device takes to answer the message, when a read task sends
+  it as a [request](/reference/hardware/serial/read-task#send-requests). Empty means
+  that the task waits 100 ms. In the Console, a number with no unit is in milliseconds.
+  A message with an [HTTP request](#http-requests) has no reply time, because an HTTP
+  task waits for each response.
+</Field.Item>
+
+<Field.Item label="Replies" field="replies" type="list of message keys" default="[]">
+  The messages of the same ICD that answer the message when a read task sends it as a
+  request. The task stops its wait for a reply when it reads one of them. An HTTP read
+  task reads only the replies of its request.
+</Field.Item>
+
+<Field.Item label="HTTP request" field="http" type="HTTP request">
+  The request that an HTTP task sends with the payload of the message as its body. Empty
+  means that an HTTP task cannot send the message. See [HTTP requests](#http-requests).
 </Field.Item>
 
 </Field.List>
+
+### HTTP requests
+
+The HTTP request of a message holds what stays the same for each server of the same
+kind: the method, the path, the names of the headers, query parameters, and path
+parameters, and whether the request is idempotent. The
+[read task](/reference/hardware/http/read-task#requests) or the
+[write task](/reference/hardware/http/write-task#request-body) that sends the message
+gives the value of each parameter, because a value such as a unit ID can change for each
+server.
+
+<Field.List>
+
+<Field.Item
+  id="http-method"
+  label="Method"
+  field="method"
+  type="string"
+  default='"GET"'
+>
+  `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`. A `GET`,
+  `HEAD`, or `DELETE` request sends no body, so its message must have no body: a text
+  payload with no prefix and no fields.
+</Field.Item>
+
+<Field.Item id="http-path" label="Path" field="path" type="string" default='""'>
+  The path after the base path of the server, such as `/api/data`. A name between
+  braces, such as `{unit}` in `/units/{unit}`, takes the value of the path parameter
+  with that name, encoded as one segment of the path. A name between braces that names
+  no path parameter goes out as text. The path cannot hold a query, a fragment, or
+  whitespace: use query parameters.
+</Field.Item>
+
+<Field.Item
+  id="http-parameters"
+  label="Parameters"
+  field="parameters"
+  type="list of parameters"
+  default="[]"
+>
+  The headers, query parameters, and path parameters of the request.
+</Field.Item>
+
+<Field.Item
+  id="http-idempotent"
+  label="Idempotent"
+  field="idempotent"
+  type="boolean"
+  default="false"
+>
+  Whether the server takes a request sent twice as one. A write task sends a command
+  again after a failure only when its request is idempotent. See
+  [retries](/reference/hardware/http/write-task#retries). A read or write task keeps the
+  method and body of an idempotent request on a 301 or 302 redirect. See
+  [redirects](/reference/hardware/http/write-task#redirects). A `GET`, `HEAD`, `PUT`, or
+  `DELETE` request is idempotent whatever this value is.
+</Field.Item>
+
+</Field.List>
+
+The `Content-Type` header comes from the format of the payload: `application/json`,
+`text/plain`, or `application/octet-stream`. A header parameter named `Content-Type`, in
+any letter case, replaces it. An empty body takes no type from the format, and a `POST`
+with an empty body sends `application/x-www-form-urlencoded`.
+
+A parameter has these properties:
+
+<Field.List>
+
+<Field.Item id="parameter-name" label="Name" field="name" type="string" required>
+  The header name, the query parameter name, or the name between braces in the path. A
+  header name is a token, with no spaces or separators. Two parameters of the same
+  location cannot have the same name.
+</Field.Item>
+
+<Field.Item
+  id="parameter-location"
+  label="Location"
+  field="location"
+  type="string"
+  default='"header"'
+>
+  The part of the request that carries the parameter: `header`, `query`, or `path`.
+</Field.Item>
+
+<Field.Item id="parameter-default" label="Default" field="default" type="string">
+  The value that the request sends when the task gives none. With no default, a path
+  parameter needs a value from the task, and a header or a query parameter that the task
+  gives no value is not sent. A header or a path parameter cannot send an empty value,
+  and a header value cannot hold a control character other than a space or a tab.
+</Field.Item>
+
+</Field.List>
+
+In code, each parameter also has a `key`, which no field of the message can hold. A task
+gives the value of a parameter with a value binding of a string to its key:
+
+```python
+unit = sy.icd.HTTPParameter(name="unit", location="path")
+request = sy.icd.Message(
+    name="GET /units/{unit}",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(path="/units/{unit}", parameters=[unit]),
+)
+value = sy.icd.ValueWriteBinding(
+    field=unit.key, value=sy.icd.StringWriteValue(value="7")
+)
+```
 
 ### Fields
 
@@ -217,10 +348,12 @@ In TypeScript, the `type` of a field is `"float"`, `"integer"`, `"unsigned"`,
 `"boolean"`, `"string"`, `"json"`, `"uuid"`, `"bytes"`, or `"timestamp"`.
 
 The **New channel** column gives the data type of a channel that the Console creates for
-the field. A float channel also reads signed integer, unsigned integer, and boolean
-fields. A signed integer channel also reads unsigned integer and boolean fields, and an
-unsigned integer channel also reads boolean fields. The **Data type** menu of a task
-lists only the data types that fit.
+the field. A field with a scale other than 1 or an offset other than 0 gets a `float64`
+channel, and the **Data type** menu lists only float types for it. A float channel also
+reads signed integer, unsigned integer, and boolean fields. A signed integer channel
+also reads unsigned integer and boolean fields, and an unsigned integer channel also
+reads boolean fields. The **Data type** menu of a task lists only the data types that
+fit.
 
 ### Match rules
 
@@ -401,8 +534,8 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 ## Binary messages
 
 A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
-HTTP read tasks, and serial, TCP, UDP, and WebSocket read and write tasks, use binary
-messages.
+HTTP read tasks, and serial, TCP, UDP, WebSocket, and CAN read and write tasks, use
+binary messages.
 
 ### Binary message properties
 
@@ -410,7 +543,8 @@ messages.
 
 <Field.Item label="Length" field="length" type="number">
   The length of the payload in bytes. Empty means that the length can change. A CAN
-  frame carries at most 8 bytes, and a CAN FD frame at most 64.
+  frame carries at most 8 bytes, a CAN FD frame 64, a J1939 message 1,785, and an NMEA
+  2000 fast packet 223.
 </Field.Item>
 
 <Field.Item label="Identifier" field="identifier" type="identifier">
@@ -442,6 +576,10 @@ A **CAN** identifier has these properties. In Python, the class is `CANIdentifie
 <Field.Item label="Mask" field="mask" type="number">
   A bit mask that applies to both identifiers before they are compared. Empty compares
   them exactly.
+</Field.Item>
+
+<Field.Item label="Transport" field="transport" type="transport" default="Single frame">
+  How the message crosses the bus. See [CAN transports](#can-transports).
 </Field.Item>
 
 <Field.Item label="Extended ID" field="extended" type="boolean" default="false">
@@ -481,6 +619,33 @@ A **Field value** identifier has these properties. In Python, the class is
 </Field.Item>
 
 </Field.List>
+
+### CAN transports
+
+The transport of a CAN message says how the message crosses the bus. In TypeScript, it
+is an object, such as `{ type: "j1939" }`. In Python, it is a `FrameTransport`, a
+`J1939Transport`, or a `FastPacketTransport`.
+
+- **Single frame** (`frame`) -> one CAN frame carries the message.
+- **J1939** (`j1939`) -> the message is a J1939 parameter group. One frame carries it,
+  or, when it is longer than 8 bytes, the J1939 transport protocol splits it over
+  several frames. The ID is the ID of the group, and its priority does not count when
+  the task matches frames.
+- **NMEA 2000 fast packet** (`fast_packet`) -> the message is split over several frames.
+  The NMEA 2000 standard says which groups are fast packets. Nothing on the bus says it.
+
+J1939 messages and fast packets need an extended ID, and cannot use CAN FD. A CAN write
+task sends only single frames, so it cannot use them.
+
+A message of several frames takes the time of its last frame. When one of its frames is
+lost, or the sender stops, the read task shows a warning and skips the message.
+
+A device can send a J1939 message or a fast packet that is shorter than the length in
+the ICD. For example, active faults (DM1) has 8 bytes with one fault, and 10 bytes with
+two. When a message ends before a field, the field takes its [default](#binary-default).
+With no default, the read task shows a warning and skips each channel that shares an
+index with the field. So give a default to each field that a short message does not
+hold.
 
 ### Binary field properties
 
@@ -566,7 +731,8 @@ one message.
 - **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.
 
 A read task finds the frames in the bytes that arrive. A write task puts each message in
-the framing before it sends it. A read task also sends each poll query in the framing.
+the framing before it sends it. A read task also sends each request and start request in
+the framing.
 
 Set the framing in the **Framing** section at the top of the ICD editor. In code, set
 `framing` on the ICD.
@@ -771,11 +937,119 @@ code, `client.icds.check` returns the problems of an ICD.
 
 <Problem.Item message={["duplicate message key <key>", "duplicate field key <key>"]}>
   <Problem.Cause>
-    Code gave two messages of the ICD, or two fields of a message, the same key.
+    Code gave two messages of the ICD, two fields of a message, or a field and a
+    parameter of its HTTP request, the same key.
   </Problem.Cause>
   <Problem.Fix>
     Give each its own key. A new message or field with no key gets one when Synnax saves
     it.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={["the reply is not a message of this ICD", 'duplicate reply "<name>"']}
+>
+  <Problem.Cause>
+    The [replies](#messages) of a message name a message that the ICD does not hold, or
+    name one message twice.
+  </Problem.Cause>
+  <Problem.Fix>Remove the reply, or name each message once.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"reply time must be positive"}>
+  <Problem.Cause>The reply time of a message is 0 or less.</Problem.Cause>
+  <Problem.Fix>
+    Set a reply time greater than 0, or clear it to wait 100 ms.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### HTTP requests
+
+These problems come from the [HTTP request](#http-requests) of a message. The Core also
+refuses to save an HTTP task that sends a message whose path holds a query, a fragment,
+or whitespace, whose header name is not a token, or whose parameter has a default that
+it cannot send. A task that had the same problem before the edit still saves.
+
+<Problem.List>
+
+<Problem.Item message={"path must not hold a query, a fragment, or whitespace"}>
+  <Problem.Cause>The path holds `?`, `#`, or a space.</Problem.Cause>
+  <Problem.Fix>
+    Move each part of the query into a query parameter, and remove the fragment and the
+    spaces.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'duplicate header "<name>"',
+    'duplicate query parameter "<name>"',
+    'duplicate path parameter "<name>"',
+  ]}
+>
+  <Problem.Cause>Two parameters of the same location have the same name.</Problem.Cause>
+  <Problem.Fix>Rename one of them, or remove it.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={'header name "<name>" must be a token, with no spaces or separators'}
+>
+  <Problem.Cause>
+    A header name holds a space, or a character such as `:`, `(`, or `"`.
+  </Problem.Cause>
+  <Problem.Fix>Use the header name that the server expects.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "the path does not hold {<name>}",
+    "the path holds {<name>} more than once",
+    "{<name>} names no path parameter",
+  ]}
+>
+  <Problem.Cause>
+    A path parameter and the names between braces in the path do not agree. A name
+    between braces that names no path parameter goes out as text.
+  </Problem.Cause>
+  <Problem.Fix>
+    Put each path parameter in the path once, as `{name}`, and add a path parameter for
+    each name between braces.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "default of a header must not be empty",
+    "default of a path parameter must not be empty",
+    "header value must not hold a control character other than a space or a tab",
+  ]}
+>
+  <Problem.Cause>
+    A default is a value that a header or a path parameter cannot send.
+  </Problem.Cause>
+  <Problem.Fix>Enter a value, or clear the default.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a GET request sends no body, so its message must have no body"}>
+  <Problem.Cause>
+    A `GET`, `HEAD`, or `DELETE` request has a message with fields or a prefix. The
+    request sends no body.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the method, or use a text payload with no prefix and no fields.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "an HTTP request waits for its response, so its message must have no reply time"
+  }
+>
+  <Problem.Cause>A message with an HTTP request has a reply time.</Problem.Cause>
+  <Problem.Fix>
+    Clear the reply time. An HTTP task waits for each response and reads no reply time.
   </Problem.Fix>
 </Problem.Item>
 
@@ -1020,6 +1294,8 @@ save.
   message={[
     "field extends past the <n>-byte payload",
     "field extends past the <n> bytes a CAN frame carries",
+    "field extends past the <n> bytes a J1939 message carries",
+    "field extends past the <n> bytes an NMEA 2000 fast packet carries",
   ]}
 >
   <Problem.Cause>The bits of a field go past the end of the payload.</Problem.Cause>
@@ -1085,11 +1361,20 @@ save.
   <Problem.Fix>Turn on **CAN FD**, or turn off **Bitrate switch**.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"length <n> exceeds the <max> bytes a CAN frame carries"}>
+<Problem.Item
+  message={[
+    "length <n> exceeds the <max> bytes a CAN frame carries",
+    "length <n> exceeds the <max> bytes a J1939 message carries",
+    "length <n> exceeds the <max> bytes an NMEA 2000 fast packet carries",
+  ]}
+>
   <Problem.Cause>
-    The length is more than 8 bytes, or 64 bytes for a CAN FD frame.
+    The length is more than 8 bytes, 64 bytes for a CAN FD frame, 1,785 bytes for a
+    J1939 message, or 223 bytes for an NMEA 2000 fast packet.
   </Problem.Cause>
-  <Problem.Fix>Enter a shorter length, or turn on **CAN FD**.</Problem.Fix>
+  <Problem.Fix>
+    Enter a shorter length. For a plain CAN frame, you can also turn on **CAN FD**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item

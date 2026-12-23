@@ -26,7 +26,7 @@ describe("View", () => {
       });
       expect(v.name).toEqual("Test View");
       expect(v).toMatchObject({ type: "range", where: { labels: [label] } });
-      expect(v.key).toBeDefined();
+      expect(await client.views.retrieve(v.key)).toEqual(v);
     });
 
     it("should store a where tree", async () => {
@@ -165,7 +165,7 @@ describe("View", () => {
         name: "view-rename-empty",
         type: "range",
       });
-      await expect(client.views.rename(v.key, "")).rejects.toThrow();
+      await expect(client.views.rename(v.key, "")).rejects.toThrow("name: required");
       expect((await createTestClient().views.retrieve({ key: v.key })).name).toBe(
         "view-rename-empty",
       );

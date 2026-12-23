@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 )
 
-// checkModuleRules reports a misplaced export, authority block, flow, or inline.
+// checkModuleRules reports a misplaced export, authority block, or flow.
 func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
@@ -30,13 +30,9 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 				ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
 					WithEdits("Remove flow", formatter.RemoveStatement(flow)))
 			}
-			if body := item.InlineBody(); body != nil {
-				ctx.Diagnostics.Add(codes.ModuleFlow.At(body).
-					WithEdits("Remove inline", formatter.RemoveStatement(body)))
-			}
 			// A parameter list or an export with no name has an error of its own.
-			if decl, _ := parser.DeclarationOf(item); decl != nil &&
-				item.InlineBody() == nil && item.EXPORT() == nil &&
+			if decl := parser.DeclarationOf(item); decl != nil &&
+				item.EXPORT() == nil &&
 				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
 				noun := "sequence"
 				if _, ok := decl.(parser.IStageDeclarationContext); ok {

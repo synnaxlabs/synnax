@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/slave/proto.gen.h"
 #include "client/cpp/ethercat/slave/slave.h"
+
+#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
+#include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 
 namespace synnax::ethercat::slave {
 Client::Client(
@@ -28,7 +33,7 @@ x::errors::Error Client::create(std::vector<Slave> &slaves) const {
     for (const auto &s: slaves) {
         auto [pb, err] = s.to_proto();
         if (err) return err;
-        *req.add_slaves() = pb;
+        *req.add_slaves() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;

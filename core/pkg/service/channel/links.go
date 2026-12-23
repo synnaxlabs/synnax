@@ -313,7 +313,7 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		AllowFolders(r.readable).
-		Where(matchNamedPaths(r.folders, path)).
+		Where(matchPaths(r.folders, path)).
 		Entries(&found).
 		Exec(r.ctx, r.snap); err != nil {
 		return 0, err

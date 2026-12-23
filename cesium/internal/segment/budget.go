@@ -101,7 +101,11 @@ func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 // It returns once every sync returned, with the errors of the failed syncs in the order
 // of hs. A sync that fails, from any caller, marks its handle failed for good.
 // errors.Is matches a failed sync of a directory with ErrDirSync.
-func (b *Budget) Sync(hs []*Handle) error {
+func (b *Budget) Sync(hs []*Handle) error { return errors.Join(b.SyncEach(hs)...) }
+
+// SyncEach syncs hs as Sync does, and returns the error of each handle at its index in
+// hs, nil for a handle whose sync succeeded.
+func (b *Budget) SyncEach(hs []*Handle) []error {
 	var wg sync.WaitGroup
 	errs := make([]error, len(hs))
 	wg.Add(len(hs))
@@ -112,7 +116,7 @@ func (b *Budget) Sync(hs []*Handle) error {
 		})
 	}
 	wg.Wait()
-	return errors.Join(errs...)
+	return errs
 }
 
 // do runs f in a slot of the pool, on the calling goroutine.

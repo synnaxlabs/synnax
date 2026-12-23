@@ -13,6 +13,7 @@ import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Color } from "@/color";
+import { PALETTES } from "@/color/testutil";
 import { CSS } from "@/css";
 import { Theming } from "@/theming";
 
@@ -264,21 +265,6 @@ describe("Picker", () => {
     });
   });
   describe("library", () => {
-    const PALETTES: Color.Palette[] = [
-      {
-        key: "series",
-        name: "Series",
-        colors: [
-          { key: "ocean", name: "Ocean", light: "#3e8bff", dark: "#1a4f99" },
-          { key: "moss", name: "Moss", light: "#4caf50" },
-        ],
-      },
-      {
-        key: "status",
-        name: "Status",
-        colors: [{ key: "alarm", name: "Alarm", light: "#ff0000" }],
-      },
-    ];
     const SWATCH_VAR = CSS.variable("swatch", "color");
 
     const renderLibrary = (

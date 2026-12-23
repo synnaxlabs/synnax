@@ -22,3 +22,12 @@ export const useOpenTab = (): (() => void) => {
   const openTab = Panel.useOpenTab();
   return () => openTab(createEmptyTab());
 };
+
+/** The tab type of the picker that offers only visualizations. */
+export const VISUALIZATION_TAB_TYPE = "visualizationSelector";
+
+/** Returns a function that opens the picker of visualizations in a new tab. */
+export const useOpenVisualizationTab = (): (() => void) => {
+  const openTab = Panel.useOpenTab();
+  return () => openTab({ variant: "view", type: VISUALIZATION_TAB_TYPE });
+};

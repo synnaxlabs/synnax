@@ -42,6 +42,8 @@ const renderSymbol = (
             <GroupBox.spec.Node
               nodeKey="g1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               onLockChange={vi.fn()}
               config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
@@ -101,6 +103,8 @@ describe("GroupBox.spec.Node", () => {
               <GroupBox.spec.Node
                 nodeKey="g1"
                 selected={false}
+                name=""
+                onNameChange={vi.fn()}
                 onConfigChange={vi.fn()}
                 config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
               />

@@ -44,11 +44,12 @@ var _ = Describe("State", func() {
 		Describe("Override", func() {
 			It("Should override zero-valued fields from other", func() {
 				s := control.Subject{Key: "mykey"}
-				other := control.Subject{Name: "myname", Group: 42}
+				other := control.Subject{Name: "myname", Group: 42, Person: true}
 				result := s.Override(other)
 				Expect(result.Key).To(Equal("mykey"))
 				Expect(result.Name).To(Equal("myname"))
 				Expect(result.Group).To(Equal(uint32(42)))
+				Expect(result.Person).To(BeTrue())
 			})
 			It("Should override with non-zero values from other", func() {
 				s := control.Subject{Key: "original", Name: "original", Group: 1}
@@ -59,7 +60,9 @@ var _ = Describe("State", func() {
 				Expect(result.Group).To(Equal(uint32(2)))
 			})
 			It("Should return the base subject when other is zero-valued", func() {
-				s := control.Subject{Key: "mykey", Name: "myname", Group: 5}
+				s := control.Subject{
+					Key: "mykey", Name: "myname", Group: 5, Person: true,
+				}
 				result := s.Override(control.Subject{})
 				Expect(result).To(Equal(s))
 			})

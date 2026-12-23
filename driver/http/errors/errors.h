@@ -26,10 +26,14 @@ inline const x::errors::Error UNREACHABLE_ERROR = TEMPORARY_ERROR.sub("unreachab
 inline const x::errors::Error SKIPPED_ERROR = UNREACHABLE_ERROR.sub("skipped");
 /// @brief response body larger than the max_response_size of its request.
 inline const x::errors::Error TOO_LARGE_ERROR = CRITICAL_ERROR.sub("too_large");
+/// @brief the server does not support the method or the HTTP version of the request
+/// (501 or 505), so a later request fails the same way.
+inline const x::errors::Error UNSUPPORTED_ERROR = CRITICAL_ERROR.sub("unsupported");
 
 /// @brief classifies an HTTP status code into an error.
 /// @param status_code the HTTP response status code.
-/// @returns nil for 2xx, TEMPORARY_ERROR for retryable codes (408, 429, 5xx),
-/// CRITICAL_ERROR for permanent failures (3xx, 4xx, etc.).
+/// @returns nil for 2xx, TEMPORARY_ERROR for retryable codes (408, 425, 429, and 5xx
+/// other than 501 and 505), UNSUPPORTED_ERROR for 501 and 505, and CRITICAL_ERROR for
+/// other permanent failures (3xx, other 4xx, etc.).
 [[nodiscard]] x::errors::Error from_status(int status_code);
 }
