@@ -88,8 +88,7 @@ class ReadTaskSource : public common::Source {
     Endpoints endpoints;
     /// @brief payload holds the last body that a read encoded.
     std::vector<std::uint8_t> payload;
-    /// @brief keys holds each channel that the readers write: their series, then the
-    /// index channels of their time groups.
+    /// @brief keys holds each channel that the readers write.
     std::vector<synnax::channel::Key> keys;
     /// @brief time_groups holds the time groups of each reader, in endpoint order.
     std::vector<std::vector<synnax::channel::Key>> time_groups;
@@ -155,7 +154,7 @@ public:
 /// its request message does not exist. Returns the error of read_request. Returns
 /// CONFIGURATION_ERROR that names the endpoint when it reads no messages or when
 /// driver::icd::Reader rejects its messages, and that names both endpoints when two of
-/// them write to one channel (an index channel included).
+/// them write to one channel.
 [[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     driver::icd::Resources resources,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

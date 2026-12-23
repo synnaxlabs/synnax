@@ -12,8 +12,8 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -21,93 +21,99 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: the stamps of data-only sessions that take turns on control",
-	func() {
-		var (
-			host        testutil.Node
-			index, data channel.Key
-		)
-		BeforeEach(func(ctx SpecContext) {
-			host = testutil.NewNode(ctx)
-			index, data = createClock(ctx, host, "turn")
-		})
-		subject := func(name string) control.Subject {
-			return control.Subject{Key: name, Name: name}
-		}
-		// open opens a session of key alone at 10 s.
-		open := func(
-			ctx SpecContext,
-			name string,
-			key channel.Key,
-			authority control.Authority,
-		) *writer.Writer {
-			GinkgoHelper()
-			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				ControlSubject:   subject(name),
-				Keys:             channel.Keys{key},
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{authority},
-				EnableAutoCommit: new(false),
-				Sync:             new(true),
-			}))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
-		}
-
-		DescribeTable("Should read each sample of two data-only sessions that open "+
-			"first and take turns on control, from A to B to A, at the stamp of its "+
-			"tick",
-			func(ctx SpecContext, bothWrite bool) {
-				c := open(ctx, "index", index, 100)
-				a := open(ctx, "a", data, 200)
-				b := open(ctx, "b", data, 100)
-				// holders holds the session that holds control of the data channel at
-				// each tick, and base the first value that each session writes.
-				holders := []*writer.Writer{a, a, b, b, a, a}
-				base := map[*writer.Writer]int64{a: 100, b: 200}
-				for tick, holder := range holders {
-					switch tick {
-					case 2:
-						Expect(b.SetAuthority(writer.Config{
-							Keys:           channel.Keys{data},
-							Authorities:    []control.Authority{250},
-							ControlSubject: subject("b"),
-						})).To(Succeed())
-					case 4:
-						Expect(b.SetAuthority(writer.Config{
-							Keys:           channel.Keys{data},
-							Authorities:    []control.Authority{100},
-							ControlSubject: subject("b"),
-						})).To(Succeed())
+var _ = Describe("Check: the stamps of sessions that take turns on control", func() {
+	subject := func(name string) control.Subject {
+		return control.Subject{Key: name, Name: name}
+	}
+	DescribeTable(
+		"Should store the samples of each tick at its stamp when control goes "+
+			"from A to B and back to A",
+		func(ctx SpecContext, bothWrite, commits bool) {
+			var (
+				host = testutil.NewNode(ctx)
+				keys = createData(ctx, host, "turn_one", "turn_two")
+				open = func(name string, authority control.Authority) *writer.Writer {
+					GinkgoHelper()
+					w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject:   subject(name),
+						Keys:             keys,
+						Start:            10 * telem.SecondTS,
+						Authorities:      []control.Authority{authority},
+						EnableAutoCommit: new(false),
+						Sync:             new(true),
+					}))
+					DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+					return w
+				}
+				a, b = open("a", 200), open("b", 100)
+				// holders holds the session with control at each tick, and base the
+				// first value that each session writes.
+				holders = []*writer.Writer{a, a, b, b, a, a}
+				base    = map[*writer.Writer]int64{a: 100, b: 200}
+			)
+			Expect(a.Clocks[keys[0]]).ToNot(Equal(b.Clocks[keys[0]]))
+			giveB := func(authority control.Authority) {
+				GinkgoHelper()
+				Expect(b.SetAuthority(writer.Config{
+					Keys:           keys,
+					Authorities:    []control.Authority{authority},
+					ControlSubject: subject("b"),
+				})).To(Succeed())
+			}
+			for tick, holder := range holders {
+				switch tick {
+				case 2:
+					giveB(250)
+				case 4:
+					giveB(100)
+				}
+				for _, w := range []*writer.Writer{a, b} {
+					if w != holder && !bothWrite {
+						continue
 					}
+					value := base[w] + int64(tick)
+					Expect(w.Write(timedFrame(
+						w,
+						[]telem.TimeStamp{telem.TimeStamp(10 + tick)},
+						keys,
+						telem.NewSeriesV(value),
+						telem.NewSeriesV(-value),
+					))).To(Equal(w == holder))
+					// The first write of the next holder commits what no commit did.
+					if !commits && tick < len(holders)-1 {
+						continue
+					}
+					_, authorized := MustSucceed2(w.Commit())
+					Expect(authorized).To(Equal(w == holder))
+				}
+			}
+			read := func(key channel.Key, bounds telem.TimeRange) []int64 {
+				GinkgoHelper()
+				fr := MustSucceed(host.Storage.TS.Read(
+					ctx, bounds, cesium.ChannelKey(key),
+				))
+				series := fr.Get(cesium.ChannelKey(key))
+				out := make([]int64, 0, series.Len())
+				for _, s := range series.Series {
+					out = append(out, s.Unmarshal[int64]()...)
+				}
+				return out
+			}
+			for i, sign := range []int64{1, -1} {
+				all := make([]int64, 0, len(holders))
+				for tick, holder := range holders {
+					value := sign * (base[holder] + int64(tick))
+					all = append(all, value)
 					stamp := telem.TimeStamp(10+tick) * telem.SecondTS
-					Expect(c.Write(frame.NewUnary(index, telem.NewSeriesV(stamp)))).
-						To(BeTrue())
-					_, authorized := MustSucceed2(c.Commit())
-					Expect(authorized).To(BeTrue())
-					for _, w := range []*writer.Writer{a, b} {
-						if w != holder && !bothWrite {
-							continue
-						}
-						value := base[w] + int64(tick)
-						Expect(w.Write(frame.NewUnary(data, telem.NewSeriesV(value)))).
-							To(Equal(w == holder))
-						_, authorized = MustSucceed2(w.Commit())
-						if w == holder {
-							Expect(authorized).To(BeTrue())
-						}
-					}
+					Expect(read(keys[i], stamp.SpanRange(telem.Nanosecond))).
+						To(Equal([]int64{value}), "tick %d", tick)
 				}
-				for tick, holder := range holders {
-					Expect(readSecond(ctx, host, data, 10+tick)).To(
-						Equal([]int64{base[holder] + int64(tick)}),
-						"tick %d",
-						tick,
-					)
-				}
-				Expect(readSecond(ctx, host, data, 16)).To(BeEmpty())
-			},
-			Entry("when the session that lacks control writes at each tick too", true),
-			Entry("when only the session that holds control writes", false),
-		)
-	})
+				Expect(read(keys[i], telem.TimeRangeMax)).To(Equal(all))
+			}
+		},
+		Entry("when the session with no control writes at each tick too", true, true),
+		Entry("when only the session with control writes", false, true),
+		Entry("when only the session with control writes, and commits at the end",
+			false, false),
+	)
+})

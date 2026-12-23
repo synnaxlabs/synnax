@@ -68,13 +68,12 @@ and counts the queue at once, because the Core is down and the forwarder does no
 again. A stop cancels a Core open in progress at the drain deadline.
 
 The forwarder retrieves the channels of a writer before its first Core open. The bus
-keeps the clock of each channel that a retrieve gives in the file `data/channel_clocks`,
-with the key of the cluster. When a retrieve fails, the bus gives each channel of the
-writer the clock that the file kept. A channel that the Driver never saw, or a file that
-is missing, damaged, or from another cluster, gives clock 0 until a retrieve succeeds.
-For the outage, Arc pairs those series with synthetic timestamps, and the clocks change
-when the Core returns. Only local pairing is affected: the Core sets the clocks of
-stored data.
+needs nothing from that retrieve. Each frame on the bus carries the times of its time
+groups, the time group of each series, and the writer that sent it. A reader finds the
+time of a series by its time group, so an outage changes no local pairing. The series on
+the bus have clock 0, since the Core sets the clocks of stored data. For a calculation
+that joins inputs with no primary, Arc gives each time group of a writer a clock of its
+own, with a key that no Core issues.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
 and stores its queue in held spool segments, which the drainer does not take. A task

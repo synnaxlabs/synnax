@@ -379,7 +379,7 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
-			"samples that the index has no stamps for",
+			"samples with no timestamps",
 			samplesDropped(7, 3),
 			"storage_fault/samples_dropped/7",
 			"Dropped samples that have no timestamps",

@@ -418,6 +418,37 @@ var _ = Describe("Import XTCE", func() {
 			`<ComparisonList><Comparison parameterRef="K" value="-3"/></ComparisonList>`,
 			icd.RawValue{Variant: icd.IntegerRawValue{Value: -3}},
 		),
+		Entry(
+			"a raw value of a 64-bit unsigned field above the largest signed value",
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="0xFFFFFFFFFFFFFFFF" useCalibratedValue="false"/>`,
+			unsignedRaw(math.MaxUint64),
+		),
+		Entry(
+			"a calibrated value of a 64-bit unsigned field above the largest signed value",
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="18446744073709551615"/>`,
+			unsignedRaw(math.MaxUint64),
+		),
+		Entry("an enumeration label of a 64-bit unsigned field",
+			`<EnumeratedParameterType name="T"><IntegerDataEncoding sizeInBits="64"/>
+<EnumerationList><Enumeration value="0x8000000000000000" label="HIGH"/></EnumerationList>
+</EnumeratedParameterType>`,
+			`<Comparison parameterRef="K" value="HIGH"/>`,
+			unsignedRaw(1<<63),
+		),
+		Entry(
+			"the smallest value of a 64-bit signed field",
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64" encoding="twosComplement"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="-9223372036854775808"/>`,
+			icd.RawValue{Variant: icd.IntegerRawValue{Value: math.MinInt64}},
+		),
 	)
 
 	It("Should take the restriction nearest to a container", func(ctx SpecContext) {
@@ -832,6 +863,18 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 </IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="16"/>`,
 		), "16 does not fit in 4 bits"),
+		Entry("a positive value too wide for a signed 64-bit field", xtceRestricted(
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64" encoding="twosComplement"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="9223372036854775808"/>`,
+		), "9223372036854775808 does not fit in 64 bits"),
+		Entry("a negative value too wide for a signed 64-bit field", xtceRestricted(
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64" encoding="twosComplement"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="-9223372036854775809"/>`,
+		), "-9223372036854775809 does not fit in 64 bits"),
 		Entry("a negative value of an unsigned field", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="-1"/>`,

@@ -13,7 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
 from console.plot import Plot
-from framework.utils import create_indexed_pair, hold
+from framework.utils import create_channel, hold
 from x import random_name
 from x.telem import to_float
 
@@ -61,7 +61,7 @@ class CalculatedChannels(ConsoleCase):
     def run(self) -> None:
         self.test_edit_calculated_channel()
         self.test_plot_calculated_channel()
-        self.test_live_calculation_beside_index()
+        self.test_live_calculation_beside_input()
         self.test_erroneous_calculated_channel()
 
     def test_edit_calculated_channel(self) -> None:
@@ -130,42 +130,40 @@ class CalculatedChannels(ConsoleCase):
 
         plot.close()
 
-    def test_live_calculation_beside_index(self) -> None:
-        """Test that an open log shows each new sample of a calculated channel and each
-        new stamp of its index once.
+    def test_live_calculation_beside_input(self) -> None:
+        """Test that an open log shows each new sample of a calculated channel and of
+        its input once.
         """
-        self.log("Testing live calculated channel beside its index")
+        self.log("Testing live calculated channel beside its input")
 
         count = 10
         input_name = f"calc_live_input_{self.suffix}"
-        time_name = f"{input_name}_time"
         calc_name = f"calc_live_{self.suffix}"
-        create_indexed_pair(self.client, input_name, data_type=sy.DataType.INT32)
+        create_channel(self.client, name=input_name, data_type=sy.DataType.INT32)
         self.client.calculations.create(
             name=calc_name, expression=f"return {input_name} * 2"
         )
 
         log = self.console.pages.create(Log, f"Live Calc Log {self.suffix}")
         self._cleanup_pages.append(log.page_name)
-        log.set_channel(time_name)
+        log.set_channel(input_name)
         log.set_channel(calc_name)
         assert log.wait_until_waiting_for_data(), "Log should wait for the first sample"
 
-        value = re.compile(r"\b200\d{3}\b")
-        clock = re.compile(r"\d{2}:\d{2}:\d{2}\.\d{3}")
+        value = re.compile(r"\b[12]00\d{3}\b")
 
         def shows(n: int, lines: list[str]) -> bool:
-            stamps = [clock.findall(ln)[-1] for ln in lines if time_name in ln]
+            inputs = [value.findall(ln)[-1] for ln in lines if input_name in ln]
             values = [value.findall(ln)[-1] for ln in lines if calc_name in ln]
-            return len(stamps) == len(set(stamps)) == n and values == [
+            return inputs == [str(100_000 + i) for i in range(n)] and values == [
                 str(200_000 + 2 * i) for i in range(n)
             ]
 
         with self.client.open_writer(
-            start=sy.Timestamp.now(), channels=[time_name, input_name]
+            start=sy.Timestamp.now(), channels=input_name
         ) as writer:
             for i in range(count):
-                writer.write({time_name: sy.Timestamp.now(), input_name: 100_000 + i})
+                writer.write({"time": sy.Timestamp.now(), input_name: 100_000 + i})
                 if i == 0:
                     # The log is live once it shows the first sample.
                     lines = log.wait_for_copied_entries(until=lambda ln: shows(1, ln))

@@ -19,8 +19,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/confluence"
@@ -251,7 +249,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			for i, t := range u.tasks {
 				keys[i] = c.stored(ctx, t.channels[0], telem.Float64T)
 				for _, name := range t.channels[1:] {
-					keys[i] = append(keys[i], c.beside(ctx, keys[i][0], name))
+					keys[i] = append(keys[i], c.stored(ctx, name, telem.Float64T)...)
 				}
 				sent := t.frames(i)
 				frames = append(frames, sent...)
@@ -301,17 +299,17 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				u.speed = 1
 			}
 			var (
-				clocks    = make(channel.Keys, len(keys))
+				firsts    = make(channel.Keys, len(keys))
 				reached   = make([]map[telem.TimeStamp]timedArrival, len(keys))
 				allRead   = make(chan struct{})
 				numInputs int
 			)
 			for i := range keys {
-				clocks[i], reached[i] = keys[i][0], make(
+				firsts[i], reached[i] = keys[i][0], make(
 					map[telem.TimeStamp]timedArrival,
 				)
 			}
-			sources, began := c.streamKeys(ctx, clocks), time.Now()
+			sources, began := c.streamKeys(ctx, firsts), time.Now()
 			go func() {
 				defer close(allRead)
 				for res := range sources.responses {
@@ -320,10 +318,13 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 						at:    float64(time.Since(began)) / float64(time.Millisecond),
 					}
 					numInputs++
-					for i, clock := range clocks {
-						for _, d := range res.Frame.Get(clock).Series {
-							for _, stamp := range d.Unmarshal[telem.TimeStamp]() {
-								reached[i][stamp] = arrival
+					for i, key := range firsts {
+						for _, d := range res.Frame.Get(key).Series {
+							times := res.Frame.Get(channel.Key(d.Clock))
+							for _, t := range times.Series {
+								for _, stamp := range t.Unmarshal[telem.TimeStamp]() {
+									reached[i][stamp] = arrival
+								}
 							}
 						}
 					}
@@ -340,7 +341,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 						stamps[k] = useStamp(ms / 1000)
 					}
 					series := []telem.Series{telem.NewSeries(stamps)}
-					for range keys[f.task][1:] {
+					for range keys[f.task] {
 						series = append(series, telem.NewSeries(f.values))
 					}
 					w := writers[f.task]
@@ -352,7 +353,7 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 							keys[f.task],
 						)
 					}
-					Expect(w.Write(frame.NewMulti(keys[f.task], series))).To(BeTrue())
+					Expect(w.Write(framed(w, series, keys[f.task]))).To(BeTrue())
 					if u.tasks[f.task].sessions {
 						Expect(w.Close()).To(Succeed())
 					}
@@ -724,6 +725,19 @@ func (l liveRule) overtaken(stamp float64) bool {
 	return false
 }
 
+// passed reports whether the sample at stamp arrived after the one of the next output.
+// The live calculation had passed stamp by then, so while an input leads, the late
+// sample of another gives its value to a later output and has none of its own.
+func (l liveRule) passed(stamp, next float64) bool {
+	return l.arrival(stamp).order > l.arrival(next).order
+}
+
+// late reports whether the sample at stamp came too late for an output of its own, when
+// the next output is the one at next.
+func (l liveRule) late(stamp, next float64) bool {
+	return l.passed(stamp, next) || l.behind && l.overtaken(stamp)
+}
+
 // bounds returns the least and the most value of an output at stamp: each input holds a
 // sample at or before stamp, and not one older than the newest that had arrived. An
 // input also holds its samples up to known.
@@ -790,16 +804,17 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 					known = w.stamp
 				}
 				started := !first && (i > 0 || !resumed)
-				if started && (!l.behind || !l.overtaken(w.stamp)) {
-					Fail(
-						fmt.Sprintf(
-							"no output at %v s: output %d is %v, the first are %v",
-							w.stamp,
-							i,
-							o,
-							got[:min(5, len(got))],
-						),
-					)
+				if started && !l.late(w.stamp, o.stamp) {
+					Fail(fmt.Sprintf(
+						"no output at %v s, arrived %+v: output %d is %v, arrived %+v, "+
+							"the first are %v",
+						w.stamp,
+						l.arrival(w.stamp),
+						i,
+						o,
+						l.arrival(o.stamp),
+						got[:min(5, len(got))],
+					))
 				}
 			}
 			next, stamp = n+1, o.stamp
@@ -837,22 +852,6 @@ func firstDifference(got, want []useOutput) string {
 		)
 	}
 	return ""
-}
-
-// beside creates a channel on the clock of index, and returns its key.
-func (c *useCore) beside(
-	ctx context.Context,
-	index channel.Key,
-	name string,
-) channel.Key {
-	GinkgoHelper()
-	ch := channel.Channel{
-		Name: name, DataType: telem.Float64T, LocalIndex: index.LocalKey(),
-	}
-	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return c.cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
-	return ch.Key()
 }
 
 // everyNth returns each factor-th of outputs, from the first.

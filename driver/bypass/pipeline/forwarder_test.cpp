@@ -24,7 +24,6 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -155,16 +154,6 @@ x::telem::Frame stamped(const float value) {
 x::telem::Frame timed(const float value) {
     auto fr = stamped(value);
     fr.emplace_time(0, x::telem::Series(std::vector{stamp(value)}));
-    return fr;
-}
-
-/// @returns stamped(value) with stamp(value) as a sample of channel 2, the index of
-/// channel 1.
-x::telem::Frame indexed(const float value) {
-    auto fr = stamped(value);
-    auto index = x::telem::Series(std::vector{stamp(value)});
-    index.time_range = {stamp(value), stamp(value) + x::telem::TimeSpan(1)};
-    fr.emplace(2, std::move(index));
     return fr;
 }
 
@@ -414,20 +403,21 @@ public:
     /// Core before a commit confirms it.
     std::atomic<bool> lose_after_next_write = false;
 
-    /// @returns a ReadSamples that reads stamp(v) of each value v that the Core holds.
-    ReadSamples read_samples() {
+    /// @returns a ReadTimes that reads stamp(v) of each value v that the Core holds.
+    ReadTimes read_times() {
         return [this](
                    std::uint32_t,
+                   const x::telem::DataType &,
                    const x::telem::TimeRange bounds,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
             std::lock_guard lock(this->mu);
-            std::vector<x::telem::Timestamp> samples;
+            std::vector<x::telem::Timestamp> times;
             for (const auto v: this->values)
                 if (const auto t = stamp(v); t >= bounds.start && t < bounds.end)
-                    samples.push_back(t);
-            std::ranges::sort(samples);
-            return std::pair{samples, x::errors::NIL};
+                    times.push_back(t);
+            std::ranges::sort(times);
+            return std::pair{times, x::errors::NIL};
         };
     }
 
@@ -2463,7 +2453,6 @@ protected:
                 {
                     .cluster = x::uuid::create(),
                     .channels = {1},
-                    .indexes = {0},
                     .data_types = {x::telem::FLOAT32_T},
                 },
                 x::errors::NIL,
@@ -2483,21 +2472,16 @@ protected:
         return {
             .cluster = x::uuid::create(),
             .channels = {1},
-            .indexes = {0},
             .data_types = {x::telem::FLOAT32_T},
             .task = x::uuid::create(),
         };
     }
 
-    /// @returns the header of a segment of indexed frames.
-    [[nodiscard]] static spool::Header indexed_header() {
-        return {
-            .cluster = x::uuid::create(),
-            .channels = {1, 2},
-            .indexes = {2, 2},
-            .data_types = {x::telem::FLOAT32_T, x::telem::TIMESTAMP_T},
-            .task = x::uuid::create(),
-        };
+    /// @returns the header of a segment of timed frames.
+    [[nodiscard]] static spool::Header timed_header() {
+        auto header = task_header();
+        header.time_groups = {{1}};
+        return header;
     }
 
     /// @returns a segment header that always gives header.
@@ -2571,7 +2555,6 @@ protected:
         return fixed_header({
             .cluster = x::uuid::create(),
             .channels = {1, 2},
-            .indexes = {0, 0},
             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
         });
     }
@@ -2594,13 +2577,11 @@ protected:
         return fr;
     }
 
-    /// @returns a segment header for the float channels 1, 2, and 3, where channel 2
-    /// is the index of channel 3.
+    /// @returns a segment header for the float channels 1, 2, and 3.
     [[nodiscard]] static SegmentHeader trio_header() {
         return fixed_header({
             .cluster = x::uuid::create(),
             .channels = {1, 2, 3},
-            .indexes = {0, 0, 2},
             .data_types =
                 {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
         });
@@ -3827,9 +3808,8 @@ TEST_F(ForwarderSpoolTest, SpoolsTheChannelsARoutedWriteDidNotKeep) {
 }
 
 /// @brief it should send an outage through backlog writers on the channels that the
-/// authority filter kept, open a new one when they change, and drop and count the
-/// samples of a channel whose index the filter dropped.
-TEST_F(ForwarderSpoolTest, SendsWholeGroupsOfAnOutageThroughTheBacklogWriter) {
+/// authority filter kept, and open a new one when they change.
+TEST_F(ForwarderSpoolTest, SendsTheKeptChannelsOfAnOutageThroughTheBacklogWriter) {
     const auto server = factory({freighter::UNREACHABLE});
     const auto dropping = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
@@ -3855,57 +3835,16 @@ TEST_F(ForwarderSpoolTest, SendsWholeGroupsOfAnOutageThroughTheBacklogWriter) {
     );
     ASSERT_EQ(
         server->persist_only_configs.at(1).channels,
-        std::vector<synnax::channel::Key>{1}
+        (std::vector<synnax::channel::Key>{1, 3})
     );
     ASSERT_EQ(server->persisted->at(0).size(), 3);
     for (int i = 1; i < 3; i++)
         ASSERT_EQ(
             *server->persisted->at(i).channels,
-            std::vector<synnax::channel::Key>{1}
+            (std::vector<synnax::channel::Key>{1, 3})
         );
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 2);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_EQ(this->spooled(), std::vector<float>{});
-}
-
-/// @brief it should drop and count the frames of an outage that hold only channels
-/// whose index the authority filter dropped, and open no backlog writer for them.
-TEST_F(ForwarderSpoolTest, DropsAnOutageOfOnlyChannelsWithADroppedIndex) {
-    const auto server = factory({freighter::UNREACHABLE});
-    const auto warnings = std::make_shared<Warnings>();
-    Forwarder forwarder(
-        server,
-        {.channels = {2, 3}},
-        {.warn = record(warnings),
-         .breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = fixed_header({
-             .cluster = x::uuid::create(),
-             .channels = {2, 3},
-             .indexes = {0, 2},
-             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
-         }),
-         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
-    );
-    ASSERT_AWAITED_SAME(server->writer_opens.load(), 1);
-    for (int i = 0; i < 2; i++) {
-        auto fr = trio_frame(static_cast<float>(i));
-        x::telem::Frame pair;
-        for (auto [key, series]: fr)
-            if (key != 1) pair.emplace(key, series.shallow_copy());
-        ASSERT_NIL(forwarder.write(pair));
-    }
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_AWAITED_SAME(forwarder.dropped().uncontrolled_samples, 2);
-    ASSERT_NIL(forwarder.close());
-    ASSERT_TRUE(server->persist_only_configs.empty());
-    ASSERT_TRUE(server->persisted->empty());
-    ASSERT_TRUE(this->spool->segments().empty());
-    const auto shown = warnings->snapshot();
-    ASSERT_TRUE(std::ranges::any_of(shown, [](const auto &w) {
-        return w.first == "Dropped frames" &&
-               w.second == "Dropped 2 samples of channels whose index the task did "
-                           "not control during the outage.";
-    }));
 }
 
 /// @brief it should keep the channels of a new group of an outage when the backlog
@@ -3944,14 +3883,14 @@ TEST_F(ForwarderSpoolTest, KeepsANewGroupOfAnOutageThroughAWaitForAnotherForward
     ASSERT_GE(configs.size(), 2);
     ASSERT_EQ(configs.at(0).channels, (std::vector<synnax::channel::Key>{1, 2, 3}));
     for (std::size_t i = 1; i < configs.size(); i++)
-        ASSERT_EQ(configs.at(i).channels, std::vector<synnax::channel::Key>{1});
+        ASSERT_EQ(configs.at(i).channels, (std::vector<synnax::channel::Key>{1, 3}));
     ASSERT_EQ(server->persisted->at(0).size(), 3);
     for (int i = 1; i < 3; i++)
         ASSERT_EQ(
             *server->persisted->at(i).channels,
-            std::vector<synnax::channel::Key>{1}
+            (std::vector<synnax::channel::Key>{1, 3})
         );
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 2);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_EQ(this->spooled(), std::vector<float>{});
 }
 
@@ -5596,26 +5535,26 @@ TEST_F(ForwarderSpoolTest, ResendsALiveFrameThatTheCoreLostAtATransientError) {
     server->allow(1000);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2}},
+        {.channels = {1}, .time_groups = {{1}}},
         {.commit_frames = 1,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = fixed_header(indexed_header()),
-         .read_samples = server->read_samples()}
+         .segment_header = fixed_header(timed_header()),
+         .read_times = server->read_times()}
     );
-    ASSERT_NIL(forwarder.write(indexed(0)));
+    ASSERT_NIL(forwarder.write(timed(0)));
     ASSERT_TRUE(awaited(
         [&] { return same(server->committed.load(), 1); },
         "server->committed.load() == 1"
     ));
     server->lose_next_write = true;
-    ASSERT_NIL(forwarder.write(indexed(1)));
+    ASSERT_NIL(forwarder.write(timed(1)));
     ASSERT_TRUE(awaited(
         [&] { return at_least(server->failed_opens.load(), 1); },
         "server->failed_opens.load() >= 1"
     ));
     server->restore();
-    ASSERT_NIL(forwarder.write(indexed(2)));
+    ASSERT_NIL(forwarder.write(timed(2)));
     ASSERT_TRUE(awaited(
         [&] { return same(server->written_values().size(), 3); },
         "server->written_values().size() == 3"
@@ -5634,26 +5573,26 @@ TEST_F(ForwarderSpoolTest, SkipsALiveFrameThatTheCoreStoredBeforeATransientError
     server->allow(1000);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2}},
+        {.channels = {1}, .time_groups = {{1}}},
         {.commit_frames = 1,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = fixed_header(indexed_header()),
-         .read_samples = server->read_samples()}
+         .segment_header = fixed_header(timed_header()),
+         .read_times = server->read_times()}
     );
-    ASSERT_NIL(forwarder.write(indexed(0)));
+    ASSERT_NIL(forwarder.write(timed(0)));
     ASSERT_TRUE(awaited(
         [&] { return same(server->committed.load(), 1); },
         "server->committed.load() == 1"
     ));
     server->lose_after_next_write = true;
-    ASSERT_NIL(forwarder.write(indexed(1)));
+    ASSERT_NIL(forwarder.write(timed(1)));
     ASSERT_TRUE(awaited(
         [&] { return at_least(server->failed_opens.load(), 1); },
         "server->failed_opens.load() >= 1"
     ));
     server->restore();
-    ASSERT_NIL(forwarder.write(indexed(2)));
+    ASSERT_NIL(forwarder.write(timed(2)));
     ASSERT_TRUE(awaited(
         [&] { return same(server->written_values().size(), 3); },
         "server->written_values().size() == 3"
@@ -5763,11 +5702,11 @@ TEST(ForwarderTest, CountsUnconfirmedLiveFramesAsStoppedAfterTheDrainDeadline) {
 /// those times. The Core refuses an open anywhere in a stored domain as an overlap, so
 /// the overlap alone does not show that the Core holds the frame.
 TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNotHold) {
-    const auto header = indexed_header();
+    const auto header = timed_header();
     {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
-            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+            ASSERT_NIL(writer->write(timed(static_cast<float>(i))));
         ASSERT_NIL(writer->close());
     }
     const auto server = std::make_shared<GatedFactory>();
@@ -5776,13 +5715,13 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNot
     server->allow(1000);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2}},
+        {.channels = {1}, .time_groups = {{1}}},
         {.breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = fixed_header(header),
-         .read_samples = server->read_samples()}
+         .read_times = server->read_times()}
     );
-    ASSERT_NIL(forwarder.write(indexed(4)));
+    ASSERT_NIL(forwarder.write(timed(4)));
     // The Core holds no sample of frames 1 and 2, so they are lost, not held.
     ASSERT_TRUE(awaited(
         [&] { return same(forwarder.dropped().refused, 2); },
@@ -5803,38 +5742,39 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNot
 /// when the read of the stored samples fails once. A search by writer opens takes any
 /// time inside a stored domain as held, so it cannot tell a held frame from a lost one.
 TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) {
-    const auto header = indexed_header();
+    const auto header = timed_header();
     {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
-            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+            ASSERT_NIL(writer->write(timed(static_cast<float>(i))));
         ASSERT_NIL(writer->close());
     }
     const auto server = std::make_shared<GatedFactory>();
     // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
     server->hold({0, 3}, stamp(3));
     server->allow(1000);
-    const auto stored = server->read_samples();
+    const auto stored = server->read_times();
     auto reads = std::make_shared<std::atomic<size_t>>(0);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2}},
+        {.channels = {1}, .time_groups = {{1}}},
         {.breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = fixed_header(header),
-         .read_samples =
+         .read_times =
              [stored, reads](
-                 const std::uint32_t index,
+                 const std::uint32_t channel,
+                 const x::telem::DataType &type,
                  const x::telem::TimeRange bounds,
                  const std::shared_ptr<freighter::Canceler> &canceler
              ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
              // The first read fails, as when the Core is lost again right after
              // the open that it refused.
              if (reads->fetch_add(1) == 0) return {{}, freighter::UNREACHABLE};
-             return stored(index, bounds, canceler);
+             return stored(channel, type, bounds, canceler);
          }}
     );
-    ASSERT_NIL(forwarder.write(indexed(4)));
+    ASSERT_NIL(forwarder.write(timed(4)));
     // The Core holds no sample of frames 1 and 2, so they are lost, not held.
     ASSERT_TRUE(awaited(
         [&] { return same(forwarder.dropped().refused, 2); },
@@ -5855,11 +5795,11 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) 
 /// none, and count none as dropped while each read of the stored samples fails, and
 /// leave them in the spool at a close.
 TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
-    const auto header = indexed_header();
+    const auto header = timed_header();
     {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
-            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+            ASSERT_NIL(writer->write(timed(static_cast<float>(i))));
         ASSERT_NIL(writer->close());
     }
     const auto server = std::make_shared<GatedFactory>();
@@ -5870,14 +5810,15 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
     {
         Forwarder forwarder(
             server,
-            {.channels = {1, 2}},
+            {.channels = {1}, .time_groups = {{1}}},
             {.drain_timeout = SHORT_DRAIN,
              .breaker = {.base_interval = x::telem::MILLISECOND},
              .spool = this->spool,
              .segment_header = fixed_header(header),
-             .read_samples =
+             .read_times =
                  [reads](
                      const std::uint32_t,
+                     const x::telem::DataType &,
                      const x::telem::TimeRange,
                      const std::shared_ptr<freighter::Canceler> &
                  ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
@@ -5885,7 +5826,7 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
                  return {{}, freighter::UNREACHABLE};
              }}
         );
-        ASSERT_NIL(forwarder.write(indexed(4)));
+        ASSERT_NIL(forwarder.write(timed(4)));
         ASSERT_TRUE(
             awaited([&] { return at_least(reads->load(), 3); }, "reads->load() >= 3")
         );
@@ -5900,148 +5841,35 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
     ASSERT_FALSE(this->spool->segments().empty());
 }
 
-/// @brief it should count as dropped the backlog frames of a time group that it skips
-/// because their times fall inside data that the Core stores, when the index of the
-/// group holds no sample at those times.
-TEST_F(ForwarderSpoolTest, CountsGroupFramesInsideStoredDataThatTheCoreDoesNotHold) {
-    auto header = task_header();
-    header.time_groups = {{1}};
-    {
-        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
-        for (int i = 0; i < 4; i++)
-            ASSERT_NIL(writer->write(timed(static_cast<float>(i))));
-        ASSERT_NIL(writer->close());
-    }
-    const auto server = std::make_shared<GatedFactory>();
-    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
-    server->hold({0, 3}, stamp(3));
-    server->allow(1000);
-    Forwarder forwarder(
-        server,
-        {.channels = {1}, .time_groups = {{1}}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
-         .spool = this->spool,
-         .segment_header = fixed_header(header),
-         .read_samples = server->read_samples(),
-         .channel_indexes = [] {
-             return std::unordered_map<std::uint32_t, std::uint32_t>{{1, 11}};
-         }}
-    );
-    ASSERT_NIL(forwarder.write(timed(4)));
-    // The index of the group holds no sample of frames 1 and 2, so they are lost, not
-    // held.
-    ASSERT_TRUE(this->awaited(
-        [&] { return forwarder.dropped().refused == 2; },
-        "2 refused frames"
-    ));
-    ASSERT_TRUE(
-        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
-    );
-    ASSERT_NIL(forwarder.close());
-    auto values = server->written_values();
-    std::ranges::sort(values);
-    ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
-    ASSERT_EQ(forwarder.dropped().total(), 2);
-}
-
-/// @brief it should count as dropped the backlog frames of a time group that it skips
-/// because their times fall inside data that the Core stores, when the group has no
-/// index and the channel that the authority filter kept holds no sample at those times.
-TEST_F(
-    ForwarderSpoolTest,
-    CountsFramesWithNoIndexInsideStoredDataThatTheCoreDoesNotHold
-) {
-    auto header = task_header();
-    header.channels = {2, 1};
-    header.indexes = {0, 0};
-    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
-    header.time_groups = {{2, 1}};
-    {
-        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
-        for (int i = 0; i < 4; i++)
-            ASSERT_NIL(writer->write(timed(static_cast<float>(i)), {2}));
-        ASSERT_NIL(writer->close());
-    }
-    const auto server = std::make_shared<GatedFactory>();
-    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
-    server->hold({0, 3}, stamp(3));
-    server->allow(1000);
-    const auto stored = server->read_samples();
-    std::atomic<std::uint32_t> read = 0;
-    Forwarder forwarder(
-        server,
-        {.channels = {2, 1}, .time_groups = {{2, 1}}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
-         .spool = this->spool,
-         .segment_header = fixed_header(header),
-         .read_samples =
-             [&](const std::uint32_t channel,
-                 const x::telem::TimeRange bounds,
-                 const std::shared_ptr<freighter::Canceler> &canceler) {
-                 read = channel;
-                 return stored(channel, bounds, canceler);
-             },
-         .channel_indexes =
-             [] {
-                 return std::unordered_map<std::uint32_t, std::uint32_t>{
-                     {1, 0},
-                     {2, 0}
-                 };
-             }}
-    );
-    ASSERT_NIL(forwarder.write(timed(4)));
-    // The channel holds no sample of frames 1 and 2, so they are lost, not held.
-    ASSERT_TRUE(this->awaited(
-        [&] { return forwarder.dropped().refused == 2; },
-        "2 refused frames"
-    ));
-    ASSERT_TRUE(
-        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
-    );
-    ASSERT_NIL(forwarder.close());
-    auto values = server->written_values();
-    std::ranges::sort(values);
-    ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
-    ASSERT_EQ(forwarder.dropped().total(), 2);
-    ASSERT_EQ(read.load(), 1);
-}
-
 /// @brief the channels of a backlog, and a channel on which the Core can miss the times
 /// of some frames.
 struct HeldShape {
     std::string name;
-    /// @brief the time groups of the segment. With none, its frames take their times
-    /// from index channels.
+    /// @brief the time groups of the segment.
     std::vector<std::vector<std::uint32_t>> groups;
-    /// @brief the index of each data channel, or 0 for none.
-    std::map<std::uint32_t, std::uint32_t> indexes;
-    /// @brief the index or the channel with no index that misses the times.
+    /// @brief the channel that misses the times.
     std::uint32_t partial;
     /// @brief the channels that the authority filter dropped.
     std::vector<std::uint32_t> dropped;
     /// @brief the channels with no samples in the frames.
     std::vector<std::uint32_t> absent;
-    /// @brief true when the indexes are channels of the segment.
-    bool index_channels = false;
-    /// @brief the samples that the replay leaves out as their index was dropped.
-    size_t orphaned = 0;
 };
 
 /// @brief how the Core reports the overlap of a frame that it holds.
 enum class Refusal { OPEN, WRITE, COMMIT };
 
-/// @brief a Core that keeps the times of each clock: an index, or a channel with no
-/// index. As on the Core, it refuses a writer or a frame that reaches a stored domain
-/// of one of its clocks, and a frame that holds a time group in part.
-class ClockedFactory final : public ::driver::pipeline::WriterFactory {
+/// @brief a Core that keeps the times of each channel. As on the Core, it refuses a
+/// writer or a frame that reaches a stored domain of one of its channels, and a frame
+/// that holds a time group in part.
+class TimedFactory final : public ::driver::pipeline::WriterFactory {
     using Times = std::map<std::uint32_t, std::vector<x::telem::Timestamp>>;
     using Domains = std::map<std::uint32_t, std::vector<x::telem::TimeRange>>;
 
-    const std::unordered_map<std::uint32_t, std::uint32_t> indexes;
     const Refusal refusal;
-    /// @brief times of a clock at which the Core refuses the writers that only persist.
+    /// @brief times of a channel at which the Core refuses the writers that only
+    /// persist.
     struct Block {
-        std::uint32_t clock;
+        std::uint32_t channel;
         x::telem::TimeRange range;
         x::errors::Error err;
         bool commits_only;
@@ -6049,7 +5877,8 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::condition_variable cv;
     Times times;
-    /// @brief the times that writers stored on each clock, in the order of the commits.
+    /// @brief the times that writers stored on each channel, in the order of the
+    /// commits.
     Times log;
     Domains domains;
     std::vector<Block> blocks;
@@ -6059,7 +5888,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     /// at the times at.
     [[nodiscard]] x::errors::Error blocked(const Times &at, const bool commits) {
         for (const auto &b: this->blocks) {
-            const auto it = at.find(b.clock);
+            const auto it = at.find(b.channel);
             if (it == at.end() || (b.commits_only && !commits)) continue;
             if (std::ranges::none_of(it->second, [&b](const x::telem::Timestamp t) {
                     return t >= b.range.start && t < b.range.end;
@@ -6071,14 +5900,9 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
         return x::errors::NIL;
     }
 
-    [[nodiscard]] std::uint32_t clock_of(const std::uint32_t channel) const {
-        const auto it = this->indexes.find(channel);
-        return it == this->indexes.end() || it->second == 0 ? channel : it->second;
-    }
-
     [[nodiscard]] bool
-    holds(const std::uint32_t clock, const x::telem::Timestamp t) const {
-        const auto it = this->domains.find(clock);
+    holds(const std::uint32_t channel, const x::telem::Timestamp t) const {
+        const auto it = this->domains.find(channel);
         return it != this->domains.end() &&
                std::ranges::any_of(it->second, [t](const x::telem::TimeRange &d) {
                    return t >= d.start && t < d.end;
@@ -6086,7 +5910,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     }
 
     class Writer final : public ::driver::pipeline::Writer {
-        ClockedFactory &factory;
+        TimedFactory &factory;
         const synnax::framer::WriterConfig config;
         Times pending;
         bool overlap = false;
@@ -6094,28 +5918,16 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
         /// @returns the times of channel in fr.
         [[nodiscard]] const x::telem::Series *
         times_of(const x::telem::Frame &fr, const std::uint32_t channel) const {
-            const auto series = [&](const std::uint32_t key) {
-                const auto it = std::ranges::find(
-                    *fr.channels,
-                    this->factory.clock_of(key)
-                );
-                return it == fr.channels->end() || *it == key
-                         ? nullptr
-                         : &fr.series->at(it - fr.channels->begin());
-            };
-            if (const auto *t = series(channel); t != nullptr) return t;
             for (std::uint32_t g = 0; g < this->config.time_groups.size(); g++) {
                 const auto &group = this->config.time_groups[g];
                 if (std::ranges::find(group, channel) == group.end()) continue;
-                if (const auto *t = fr.time(g); t != nullptr) return t;
-                for (const auto key: group)
-                    if (const auto *t = series(key); t != nullptr) return t;
+                return fr.time(g);
             }
             return nullptr;
         }
 
     public:
-        Writer(ClockedFactory &factory, synnax::framer::WriterConfig config):
+        Writer(TimedFactory &factory, synnax::framer::WriterConfig config):
             factory(factory), config(std::move(config)) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
@@ -6142,15 +5954,15 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
                     );
                 const auto *t = this->times_of(fr, key);
                 if (t == nullptr) continue;
-                auto &at = added[this->factory.clock_of(key)];
+                auto &at = added[key];
                 at.clear();
                 for (std::size_t i = 0; i < t->size(); i++)
                     at.emplace_back(t->at<std::int64_t>(static_cast<int>(i)));
             }
-            for (const auto &[clock, at]: added)
+            for (const auto &[channel, at]: added)
                 for (const auto t: at) {
-                    this->overlap = this->overlap || this->factory.holds(clock, t);
-                    this->pending[clock].push_back(t);
+                    this->overlap = this->overlap || this->factory.holds(channel, t);
+                    this->pending[channel].push_back(t);
                 }
             if (this->overlap && this->factory.refusal == Refusal::WRITE)
                 return x::errors::Error(x::errors::OVERLAP, "");
@@ -6178,9 +5990,9 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
             const auto added = std::exchange(this->pending, {});
             if (this->config.mode == synnax::framer::PersistOnly)
                 if (const auto err = this->factory.blocked(added, true)) return err;
-            for (const auto &[clock, at]: added) {
-                this->factory.store_locked(clock, at);
-                auto &log = this->factory.log[clock];
+            for (const auto &[channel, at]: added) {
+                this->factory.store_locked(channel, at);
+                auto &log = this->factory.log[channel];
                 log.insert(log.end(), at.begin(), at.end());
             }
             return x::errors::NIL;
@@ -6188,12 +6000,12 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     };
 
     void store_locked(
-        const std::uint32_t clock,
+        const std::uint32_t channel,
         const std::vector<x::telem::Timestamp> &at
     ) {
         const auto [first, last] = std::ranges::minmax(at);
-        this->domains[clock].emplace_back(first, last + x::telem::TimeSpan(1));
-        auto &all = this->times[clock];
+        this->domains[channel].emplace_back(first, last + x::telem::TimeSpan(1));
+        auto &all = this->times[channel];
         all.insert(all.end(), at.begin(), at.end());
         std::ranges::sort(all);
     }
@@ -6205,29 +6017,26 @@ public:
     /// @brief runs before each open of a writer that only persists.
     std::function<void()> on_open = [] {};
 
-    ClockedFactory(
-        std::unordered_map<std::uint32_t, std::uint32_t> indexes,
-        const Refusal refusal
-    ):
-        indexes(std::move(indexes)), refusal(refusal) {}
+    explicit TimedFactory(const Refusal refusal): refusal(refusal) {}
 
     /// @brief stores one domain with a sample at each of at.
-    void store(const std::uint32_t clock, const std::vector<x::telem::Timestamp> &at) {
+    void
+    store(const std::uint32_t channel, const std::vector<x::telem::Timestamp> &at) {
         std::lock_guard lock(this->mu);
-        this->store_locked(clock, at);
+        this->store_locked(channel, at);
     }
 
     /// @brief refuses with err each writer that only persists and reaches range on
-    /// clock, until unblock. The first block that applies gives the error.
+    /// channel, until unblock. The first block that applies gives the error.
     /// @param commits_only true to let such a writer open.
     void block(
-        const std::uint32_t clock,
+        const std::uint32_t channel,
         const x::telem::TimeRange range,
         const x::errors::Error &err,
         const bool commits_only = false
     ) {
         std::lock_guard lock(this->mu);
-        this->blocks.push_back({clock, range, err, commits_only});
+        this->blocks.push_back({channel, range, err, commits_only});
     }
 
     void unblock() {
@@ -6244,25 +6053,26 @@ public:
         this->cv.notify_all();
     }
 
-    /// @returns the times that writers stored on clock, in the order of the commits.
-    std::vector<x::telem::Timestamp> taken(const std::uint32_t clock) {
+    /// @returns the times that writers stored on channel, in the order of the commits.
+    std::vector<x::telem::Timestamp> taken(const std::uint32_t channel) {
         std::lock_guard lock(this->mu);
-        return this->log[clock];
+        return this->log[channel];
     }
 
-    /// @returns each stored time of clock in order, twice when it is stored twice.
-    std::vector<x::telem::Timestamp> stored(const std::uint32_t clock) {
+    /// @returns each stored time of channel in order, twice when it is stored twice.
+    std::vector<x::telem::Timestamp> stored(const std::uint32_t channel) {
         std::lock_guard lock(this->mu);
-        return this->times[clock];
+        return this->times[channel];
     }
 
-    ReadSamples read_samples() {
+    ReadTimes read_times() {
         return [this](
-                   const std::uint32_t clock,
+                   const std::uint32_t channel,
+                   const x::telem::DataType &,
                    const x::telem::TimeRange bounds,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
-            auto at = this->stored(clock);
+            auto at = this->stored(channel);
             std::erase_if(at, [&bounds](const x::telem::Timestamp t) {
                 return t < bounds.start || t >= bounds.end;
             });
@@ -6285,13 +6095,13 @@ public:
                 };
         if (this->refusal == Refusal::OPEN &&
             std::ranges::any_of(config.channels, [&](const auto key) {
-                return this->holds(this->clock_of(key), config.start);
+                return this->holds(key, config.start);
             }))
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         if (config.mode == synnax::framer::PersistOnly) {
             Times at;
             for (const auto key: config.channels)
-                at[this->clock_of(key)] = {config.start};
+                at[key] = {config.start};
             if (const auto err = this->blocked(at, false)) return {nullptr, err};
         }
         return {std::make_unique<Writer>(*this, config), x::errors::NIL};
@@ -6299,14 +6109,13 @@ public:
 };
 
 /// @brief a backlog of frames at the times 10, 20, 30, and 40 on three time groups of
-/// one channel with no index. The Core holds all of them on channel 1, and none on
+/// one channel. The Core holds all of them on channel 1, and none on
 /// channels 2 and 3.
 class ForwarderMissingTest : public ForwarderSpoolTest {
 protected:
     using Times = std::vector<x::telem::Timestamp>;
 
-    const std::shared_ptr<ClockedFactory> server = std::make_shared<ClockedFactory>(
-        std::unordered_map<std::uint32_t, std::uint32_t>{{1, 0}, {2, 0}, {3, 0}},
+    const std::shared_ptr<TimedFactory> server = std::make_shared<TimedFactory>(
         Refusal::OPEN
     );
     const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
@@ -6338,7 +6147,6 @@ protected:
     static spool::Header three_groups() {
         auto header = task_header();
         header.channels = {1, 2, 3};
-        header.indexes = {0, 0, 0};
         header.data_types.assign(3, x::telem::FLOAT32_T);
         header.time_groups = {{1}, {2}, {3}};
         return header;
@@ -6364,22 +6172,15 @@ protected:
             .breaker = {.base_interval = x::telem::MILLISECOND},
             .spool = this->spool,
             .segment_header = fixed_header(header),
-            .read_samples =
-                [this, read = this->server->read_samples()](
+            .read_times =
+                [this, read = this->server->read_times()](
                     const std::uint32_t channel,
+                    const x::telem::DataType &type,
                     const x::telem::TimeRange bounds,
                     const std::shared_ptr<freighter::Canceler> &canceler
                 ) {
                     this->on_read();
-                    return read(channel, bounds, canceler);
-                },
-            .channel_indexes =
-                [] {
-                    return std::unordered_map<std::uint32_t, std::uint32_t>{
-                        {1, 0},
-                        {2, 0},
-                        {3, 0}
-                    };
+                    return read(channel, type, bounds, canceler);
                 },
             .clock = [clock = this->clock] { return clock->now(); },
         };
@@ -6689,7 +6490,7 @@ class ForwarderHeldTest
     : public ForwarderSpoolTest,
       public ::testing::WithParamInterface<std::tuple<HeldShape, Refusal>> {
 protected:
-    /// @brief the times that the Core must hold on each clock after the replay, and
+    /// @brief the times that the Core must hold on each channel after the replay, and
     /// those that it holds.
     std::map<std::uint32_t, std::vector<x::telem::Timestamp>> expected;
     std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
@@ -6707,74 +6508,58 @@ protected:
         };
         auto header = task_header();
         header.channels.clear();
-        header.indexes.clear();
         header.data_types.clear();
         header.time_groups = shape.groups;
-        std::unordered_map<std::uint32_t, std::uint32_t> known;
-        for (const auto &[key, index]: shape.indexes) {
-            known[key] = index;
-            header.channels.push_back(key);
-            header.indexes.push_back(shape.index_channels ? index : 0);
-            header.data_types.push_back(x::telem::FLOAT32_T);
-        }
-        if (shape.index_channels)
-            for (const auto &[key, index]: shape.indexes) {
-                known[index] = index;
-                header.channels.push_back(index);
-                header.indexes.push_back(index);
-                header.data_types.push_back(x::telem::TIMESTAMP_T);
+        for (const auto &group: shape.groups)
+            for (const auto key: group) {
+                header.channels.push_back(key);
+                header.data_types.push_back(x::telem::FLOAT32_T);
             }
-        // Each group, or each index with no groups, has its own times.
-        const auto time = [&](const int value, const std::uint32_t key) {
-            std::int64_t offset = key;
-            for (std::size_t g = 0; g < shape.groups.size(); g++)
-                if (in(shape.groups[g], key)) offset = static_cast<std::int64_t>(g);
-            return stamp(static_cast<float>(value)) + x::telem::TimeSpan(offset * 100);
-        };
-        const auto frame_at = [&](const int value,
-                                  const std::vector<std::uint32_t> &gone) {
-            x::telem::Frame fr;
-            for (const auto &[key, index]: shape.indexes) {
-                if (!in(gone, key))
-                    fr.emplace(key, x::telem::Series(static_cast<float>(value)));
-                if (shape.groups.empty() && !in(gone, index))
-                    fr.emplace(index, x::telem::Series(time(value, key)));
-            }
-            for (std::size_t g = 0; g < shape.groups.size(); g++)
-                if (!std::ranges::all_of(shape.groups[g], [&](const auto key) {
-                        return in(gone, key);
-                    }))
-                    fr.emplace_time(
-                        static_cast<std::uint32_t>(g),
-                        x::telem::Series(
-                            std::vector{time(value, shape.groups[g].front())}
-                        )
-                    );
-            return fr;
-        };
         auto gone = shape.dropped;
         gone.insert(gone.end(), shape.absent.begin(), shape.absent.end());
-        const auto server = std::make_shared<ClockedFactory>(known, refusal);
-        for (const auto &[key, index]: shape.indexes) {
-            // The Core never gets a channel whose index the filter dropped.
-            if (in(gone, key) || in(gone, index)) continue;
-            const auto clock = index == 0 ? key : index;
-            auto &all = this->expected[clock];
-            for (int i = 0; i < 5; i++)
-                if (clock != missing || !covered || (i != 1 && i != 2))
-                    all.push_back(time(i, key));
-            if (clock != missing)
-                server->store(
-                    clock,
-                    {time(0, key), time(1, key), time(2, key), time(3, key)}
-                );
-            else if (covered)
-                server->store(clock, {time(0, key), time(3, key)});
-            else {
-                server->store(clock, {time(0, key)});
-                server->store(clock, {time(3, key)});
+        // Each group has its own times.
+        const auto time = [](const int value, const std::size_t group) {
+            return stamp(static_cast<float>(value)) +
+                   x::telem::TimeSpan(static_cast<std::int64_t>(group) * 100);
+        };
+        const auto frame_at = [&](const int value,
+                                  const std::vector<std::uint32_t> &without) {
+            x::telem::Frame fr;
+            for (std::size_t g = 0; g < shape.groups.size(); g++) {
+                bool present = false;
+                for (const auto key: shape.groups[g]) {
+                    if (in(without, key)) continue;
+                    fr.emplace(key, x::telem::Series(static_cast<float>(value)));
+                    present = true;
+                }
+                if (present)
+                    fr.emplace_time(
+                        static_cast<std::uint32_t>(g),
+                        x::telem::Series(std::vector{time(value, g)})
+                    );
             }
-        }
+            return fr;
+        };
+        const auto server = std::make_shared<TimedFactory>(refusal);
+        for (std::size_t g = 0; g < shape.groups.size(); g++)
+            for (const auto key: shape.groups[g]) {
+                if (in(gone, key)) continue;
+                auto &all = this->expected[key];
+                for (int i = 0; i < 5; i++)
+                    if (key != missing || !covered || (i != 1 && i != 2))
+                        all.push_back(time(i, g));
+                if (key != missing)
+                    server->store(
+                        key,
+                        {time(0, g), time(1, g), time(2, g), time(3, g)}
+                    );
+                else if (covered)
+                    server->store(key, {time(0, g), time(3, g)});
+                else {
+                    server->store(key, {time(0, g)});
+                    server->store(key, {time(3, g)});
+                }
+            }
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
             EXPECT_NIL(writer->write(frame_at(i, gone), shape.dropped));
@@ -6785,8 +6570,7 @@ protected:
             {.breaker = {.base_interval = x::telem::MILLISECOND},
              .spool = this->spool,
              .segment_header = fixed_header(header),
-             .read_samples = server->read_samples(),
-             .channel_indexes = [&known] { return known; }}
+             .read_times = server->read_times()}
         );
         EXPECT_NIL(forwarder.write(frame_at(4, shape.absent)));
         EXPECT_TRUE(this->awaited(
@@ -6794,8 +6578,8 @@ protected:
             "an empty spool"
         ));
         EXPECT_NIL(forwarder.close());
-        for (const auto &[clock, times]: this->expected)
-            this->stored[clock] = server->stored(clock);
+        for (const auto &[channel, times]: this->expected)
+            this->stored[channel] = server->stored(channel);
         return forwarder.dropped();
     }
 };
@@ -6804,92 +6588,42 @@ protected:
 /// refused.
 TEST_P(ForwarderHeldTest, SkipsFramesThatTheCoreHolds) {
     const auto dropped = this->replay(0);
-    const auto orphaned = std::get<0>(GetParam()).orphaned;
     ASSERT_EQ(this->stored, this->expected);
     ASSERT_EQ(dropped.refused, 0);
-    ASSERT_EQ(dropped.uncontrolled_samples, orphaned);
-    ASSERT_EQ(dropped.total(), orphaned);
+    ASSERT_EQ(dropped.total(), 0);
 }
 
 /// @brief it should store once the samples of the backlog frames that the Core misses
-/// on one index or on one channel with no index, and count no drop.
+/// on one channel, and count no drop.
 TEST_P(ForwarderHeldTest, SendsTheSamplesThatTheCoreMissesOfFramesThatItHoldsInPart) {
     const auto &shape = std::get<0>(GetParam());
     const auto dropped = this->replay(shape.partial);
     ASSERT_EQ(this->stored, this->expected);
     ASSERT_EQ(dropped.refused, 0);
-    ASSERT_EQ(dropped.uncontrolled_samples, shape.orphaned);
-    ASSERT_EQ(dropped.total(), shape.orphaned);
+    ASSERT_EQ(dropped.total(), 0);
 }
 
 /// @brief it should count as refused the backlog frames whose samples the Core misses
-/// on one index or on one channel with no index, when it stores other data there.
+/// on one channel, when it stores other data there.
 TEST_P(ForwarderHeldTest, CountsFramesThatTheCoreHoldsInPart) {
     const auto &shape = std::get<0>(GetParam());
     const auto dropped = this->replay(shape.partial, true);
     ASSERT_EQ(this->stored, this->expected);
     ASSERT_EQ(dropped.refused, 2);
-    ASSERT_EQ(dropped.uncontrolled_samples, shape.orphaned);
-    ASSERT_EQ(dropped.total(), 2 + shape.orphaned);
+    ASSERT_EQ(dropped.total(), 2);
 }
 
 /// @returns the shapes that the replay checks.
 std::vector<HeldShape> held_shapes() {
     return {
-        HeldShape{"NoIndex", {{1, 2}}, {{1, 0}, {2, 0}}, 2},
-        HeldShape{"IndexAndNoIndex", {{1, 2}}, {{1, 11}, {2, 0}}, 2},
-        HeldShape{"NoIndexAndIndex", {{1, 2}}, {{1, 0}, {2, 12}}, 1},
-        HeldShape{"TwoIndexes", {{1, 2}}, {{1, 11}, {2, 12}}, 12},
-        HeldShape{"TwoGroupsWithIndexes", {{1}, {2}}, {{1, 11}, {2, 12}}, 12},
-        HeldShape{"TwoGroupsWithNoIndex", {{1}, {2}}, {{1, 0}, {2, 0}}, 2},
-        HeldShape{
-            "DroppedFirstGroup",
-            {{2}, {1}, {3}},
-            {{1, 0}, {2, 0}, {3, 0}},
-            3,
-            {2}
-        },
-        HeldShape{
-            "DroppedMiddleGroup",
-            {{1}, {2}, {3}},
-            {{1, 0}, {2, 0}, {3, 13}},
-            13,
-            {2}
-        },
-        HeldShape{
-            "DroppedLastGroup",
-            {{1}, {3}, {2}},
-            {{1, 0}, {2, 0}, {3, 0}},
-            3,
-            {2}
-        },
-        HeldShape{
-            "PartlyDroppedGroup",
-            {{2, 1}, {3}},
-            {{1, 11}, {2, 12}, {3, 0}},
-            3,
-            {2}
-        },
-        HeldShape{
-            "GroupWithNoSamples",
-            {{2}, {1}, {3}},
-            {{1, 0}, {2, 0}, {3, 0}},
-            3,
-            {},
-            {2}
-        },
-        HeldShape{
-            "GroupWithADroppedIndex",
-            {{2}, {1}},
-            {{1, 11}, {2, 12}},
-            11,
-            {12},
-            {},
-            true,
-            4
-        },
-        HeldShape{"IndexChannels", {}, {{1, 11}, {2, 12}}, 12, {}, {}, true},
-        HeldShape{"DroppedIndexChannel", {}, {{1, 11}, {2, 12}}, 11, {12}, {}, true, 4}
+        HeldShape{"FirstOfAGroup", {{1, 2}}, 1},
+        HeldShape{"LastOfAGroup", {{1, 2}}, 2},
+        HeldShape{"TwoGroups", {{1}, {2}}, 2},
+        HeldShape{"DroppedFirstGroup", {{2}, {1}, {3}}, 3, {2}},
+        HeldShape{"DroppedMiddleGroup", {{1}, {2}, {3}}, 3, {2}},
+        HeldShape{"DroppedLastGroup", {{1}, {3}, {2}}, 3, {2}},
+        HeldShape{"PartlyDroppedGroup", {{2, 1}, {3}}, 1, {2}},
+        HeldShape{"GroupWithNoSamples", {{2}, {1}, {3}}, 3, {}, {2}},
     };
 }
 
@@ -6907,38 +6641,6 @@ INSTANTIATE_TEST_SUITE_P(
         return shape.name + (refusal == Refusal::WRITE ? "AtWrite" : "AtCommit");
     }
 );
-
-/// @brief it should count a refused backlog frame after a frame that keeps no channel,
-/// as the authority filter dropped the index of its only channel.
-TEST_F(ForwarderSpoolTest, CountsAFrameThatTheCoreDoesNotHoldAfterAFrameWithNoIndex) {
-    const auto header = indexed_header();
-    {
-        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
-        ASSERT_NIL(writer->write(indexed(0)));
-        ASSERT_NIL(writer->write(stamped(1), {2}));
-        ASSERT_NIL(writer->write(indexed(2)));
-        ASSERT_NIL(writer->write(indexed(3)));
-        ASSERT_NIL(writer->close());
-    }
-    const auto server = std::make_shared<GatedFactory>();
-    server->hold({0, 3}, stamp(3));
-    server->allow(1000);
-    Forwarder forwarder(
-        server,
-        {.channels = {1, 2}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
-         .spool = this->spool,
-         .segment_header = fixed_header(header),
-         .read_samples = server->read_samples()}
-    );
-    ASSERT_NIL(forwarder.write(indexed(4)));
-    ASSERT_TRUE(
-        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
-    );
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(forwarder.dropped().refused, 1);
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 1);
-}
 
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open
@@ -7391,9 +7093,9 @@ TEST_F(ForwarderSpoolTest, RetriesTheSearchPastHeldFramesWhenASearchOpenFails) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should open each check of a held search with the time groups of its task
-/// and the index of each group among the keys.
-TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithTheIndexOfEachGroup) {
+/// @brief it should open each check of a held search on the channels and the time
+/// groups of its task.
+TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithItsTimeGroups) {
     auto header = task_header();
     header.time_groups = {{1}};
     write_segment(*this->spool, header, 8);
@@ -7405,10 +7107,7 @@ TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithTheIndexOfEachGroup) {
         {.channels = {1}, .time_groups = {{1}}},
         {.breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = fixed_header(header),
-         .channel_indexes = [] {
-             return std::unordered_map<std::uint32_t, std::uint32_t>{{1, 11}};
-         }}
+         .segment_header = fixed_header(header)}
     );
     ASSERT_NIL(forwarder.write(stamped(8)));
     ASSERT_TRUE(awaited(
@@ -7420,7 +7119,7 @@ TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithTheIndexOfEachGroup) {
     const auto checks = server->checks();
     ASSERT_FALSE(checks.empty());
     for (const auto &config: checks) {
-        EXPECT_EQ(config.channels, (std::vector<synnax::channel::Key>{1, 11}));
+        EXPECT_EQ(config.channels, (std::vector<synnax::channel::Key>{1}));
         EXPECT_EQ(
             config.time_groups,
             (std::vector<std::vector<synnax::channel::Key>>{{1}})
@@ -7774,8 +7473,7 @@ TEST_F(ForwarderSpoolTest, SpillsTheChannelsItsFilterDrops) {
 }
 
 /// @brief it should send a spill whose frames lack channels that the authority filter
-/// dropped through the backlog writer, which drops and counts the samples of a channel
-/// whose index the filter dropped, and not through the live writer.
+/// dropped through the backlog writer, and not through the live writer.
 TEST_F(ForwarderSpoolTest, SendsASpillWithDroppedChannelsThroughTheBacklogWriter) {
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
@@ -7798,16 +7496,14 @@ TEST_F(ForwarderSpoolTest, SendsASpillWithDroppedChannelsThroughTheBacklogWriter
         "server->written.load() == frames"
     ));
     ASSERT_NIL(forwarder.close());
-    const auto persisted = server->persisted_values().size();
-    ASSERT_GT(persisted, 0);
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
-    ASSERT_EQ(forwarder.dropped().total(), persisted);
+    ASSERT_GT(server->persisted_values().size(), 0);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should send the frames of a spill that the spool refuses and that lack
 /// channels that the authority filter dropped through a writer on the channels they
-/// keep, and drop and count the samples of a channel whose index the filter dropped.
+/// keep.
 TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklog) {
     const auto server = std::make_shared<GatedFactory>();
     auto calls = std::make_shared<std::atomic<int>>(0);
@@ -7838,10 +7534,8 @@ TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklo
         "server->written.load() == frames"
     ));
     ASSERT_NIL(forwarder.close());
-    const auto persisted = server->persisted_values().size();
-    ASSERT_GT(persisted, 0);
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
-    ASSERT_EQ(forwarder.dropped().total(), persisted);
+    ASSERT_GT(server->persisted_values().size(), 0);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should count a spill frame that the spool refused as uncontrolled when
@@ -7882,7 +7576,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameThatTheCoreRefusesForContro
         "forwarder.dropped().uncontrolled >= persisted"
     ));
     ASSERT_EQ(forwarder.dropped().failed, 0);
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, persisted);
+    ASSERT_EQ(forwarder.dropped().uncontrolled, persisted);
     server->uncontrolled = false;
     server->allow(1);
     ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(frames))));
@@ -7974,8 +7668,7 @@ TEST_F(ForwarderSpoolTest, SendsQueuedFramesWithDroppedChannelsThroughTheirOwnWr
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values().size(), frames);
     ASSERT_EQ(server->persisted_starts().size(), 2);
-    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, frames);
-    ASSERT_EQ(forwarder.dropped().total(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should mark the Core unreachable when the open after a reopen for a spill
@@ -8118,7 +7811,7 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
 }
 
 /// @brief a Core that refuses a frame on channel 1 older than the last one it took, as
-/// the Core refuses an index out of order.
+/// the Core refuses times out of order.
 class OrderedCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     x::telem::Timestamp last{0};
@@ -8158,10 +7851,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                 }
                 this->others_only = false;
                 if (series.time_range.start < this->core.last)
-                    return x::errors::Error(
-                        x::errors::VALIDATION,
-                        "index out of order"
-                    );
+                    return x::errors::Error(x::errors::VALIDATION, "time out of order");
                 this->core.last = series.time_range.start;
                 this->core.values.push_back(series.at<float>(0));
             }
@@ -8189,7 +7879,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                 --this->core.refuse_commits;
                 this->core.values.resize(this->committed_size);
                 this->core.last = this->committed_last;
-                return x::errors::Error(x::errors::VALIDATION, "index out of order");
+                return x::errors::Error(x::errors::VALIDATION, "time out of order");
             }
             this->committed_size = this->core.values.size();
             this->committed_last = this->core.last;
@@ -8263,11 +7953,10 @@ at(const float value,
     return fr;
 }
 
-/// @returns a segment header for float32 channels without an index.
+/// @returns a segment header for float32 channels.
 SegmentHeader header_of(const std::vector<synnax::channel::Key> &channels) {
     return [channels] {
         spool::Header header{.cluster = x::uuid::create(), .channels = channels};
-        header.indexes.assign(channels.size(), 0);
         header.data_types.assign(channels.size(), x::telem::FLOAT32_T);
         return std::pair{header, x::errors::NIL};
     };
@@ -8734,7 +8423,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should skip the refused index group of the later frames in the stored
+/// @brief it should skip the refused time group of the later frames in the stored
 /// range of that group with a few reopens, not two for each frame of several groups.
 TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
     const auto core = std::make_shared<OrderedCore>();
@@ -8783,7 +8472,7 @@ TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should send the samples of a refused index group that come after its
+/// @brief it should send the samples of a refused time group that come after its
 /// stored range, when another group of the same frame starts in that range.
 TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
     const auto core = std::make_shared<OrderedCore>();
@@ -8835,6 +8524,56 @@ TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should read the stored range of a refused group from a channel that the
+/// frame holds, not from one that the authority filter dropped, which another writer
+/// can store.
+TEST_F(ForwarderSpoolTest, ReadsTheStoredRangeOfAChannelThatTheFrameHolds) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto held = base + x::telem::MILLISECOND * 3;
+    const auto reads = std::make_shared<std::vector<std::vector<std::uint32_t>>>();
+    Forwarder forwarder(
+        core,
+        {.channels = {2, 1}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = {2, 1},
+             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+             .time_groups = {{2, 1}},
+         }),
+         .read_stored =
+             [reads, held](
+                 const std::vector<std::uint32_t> &channels,
+                 x::telem::Timestamp t,
+                 const std::shared_ptr<freighter::Canceler> &
+             ) -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             reads->push_back(channels);
+             return {x::telem::TimeRange{t, held}, x::errors::NIL};
+         },
+         .filter = drop_second()}
+    );
+    for (int i = 1; i <= 5; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
+        ));
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
+    core->hold(held);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_TRUE(awaited(
+        [&] { return same(core->taken().size(), 3); },
+        "core->taken().size() == 3"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{3, 4, 5}));
+    ASSERT_EQ(*reads, (std::vector<std::vector<std::uint32_t>>{{1}}));
+}
+
 /// @brief it should skip one refused frame for each reopen when the read of the
 /// stored range fails.
 TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
@@ -8874,9 +8613,9 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should send a refused replayed frame of several index groups again one
+/// @brief it should send a refused replayed frame of several time groups again one
 /// group at a time, and drop only the groups that the Core refuses.
-TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
+TEST_F(ForwarderSpoolTest, KeepsTheValidTimeGroupsOfARefusedFrame) {
     const auto core = std::make_shared<OrderedCore>();
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     Forwarder forwarder(
@@ -8908,9 +8647,9 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
-/// @brief it should wait for an index group of a refused frame that another writer
+/// @brief it should wait for a time group of a refused frame that another writer
 /// holds, and send it once the hold ends, instead of dropping it as refused.
-TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
+TEST_F(ForwarderSpoolTest, WaitsForAHeldTimeGroupOfARefusedFrame) {
     const auto core = std::make_shared<OrderedCore>();
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
@@ -9234,7 +8973,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
     std::uint64_t drops = 0;
     std::vector<float> values;
     std::vector<float> left_out;
-    /// @brief the start of the last frame that the Core took, as for a shared index.
+    /// @brief the start of the last frame that the Core took, as for a shared channel.
     x::telem::Timestamp last{0};
     /// @brief the start of each frame that the Core took.
     std::set<x::telem::Timestamp> starts;
@@ -9295,12 +9034,12 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
                     this->core.cv.notify_all();
                     return this->refusal;
                 }
-                // As on the Core, a frame older than the last one on the index ends
+                // As on the Core, a frame older than the last one on the channel ends
                 // the stream.
                 if (start < this->core.last) {
                     this->refusal = x::errors::Error(
                         x::errors::VALIDATION,
-                        "index out of order"
+                        "time out of order"
                     );
                     this->core.cv.notify_all();
                     return this->refusal;
@@ -9732,7 +9471,7 @@ class SteppedCore final : public ::driver::pipeline::WriterFactory {
             if (series.time_range.start <= this->core.last) {
                 this->err = this->took ? x::errors::Error(
                                              x::errors::VALIDATION,
-                                             "index out of order"
+                                             "time out of order"
                                          )
                                        : x::errors::Error(x::errors::OVERLAP, "");
                 return x::errors::NIL;
@@ -9794,7 +9533,7 @@ TEST(ForwarderTest, GoesOnWithNoSpoolWhenTheClockOfTheHostStepsBack) {
     EXPECT_EQ(forwarder.dropped().total(), 5);
     EXPECT_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
         return w.first == "The Core refused frames" &&
-               w.second.contains("index out of order") &&
+               w.second.contains("time out of order") &&
                w.second.contains("Dropped 1 frame");
     }));
     ASSERT_NIL(forwarder.close());
@@ -9860,7 +9599,7 @@ TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesAFrameOfEachWriter) {
 }
 
 /// @brief it should go on after the Core refuses a frame of a writer that takes a
-/// shared index, when another writer sent a later frame first.
+/// shared channel, when another writer sent a later frame first.
 TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
     const auto core = std::make_shared<ControlCore>();
     const auto high_warnings = std::make_shared<Warnings>();
@@ -10905,14 +10644,12 @@ x::telem::Frame two_groups(const float value, const x::telem::Timestamp t) {
     return fr;
 }
 
-/// @returns the header of a segment of float32 channels 1, 2, and 3, which have no
-/// index among them, in time_groups.
+/// @returns the header of a segment of float32 channels 1, 2, and 3 in time_groups.
 spool::Header
 grouped_header(const std::vector<std::vector<std::uint32_t>> &time_groups) {
     return {
         .cluster = x::uuid::create(),
         .channels = {1, 2, 3},
-        .indexes = {0, 0, 0},
         .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
         .task = x::uuid::create(),
         .time_groups = time_groups,
@@ -10958,8 +10695,7 @@ private:
         TimedCore &core;
         std::vector<std::vector<synnax::channel::Key>> groups;
 
-        /// @returns the times of the frame, and in the index form the series of the
-        /// index of each group that the frame holds a channel of.
+        /// @returns the times of the frame.
         [[nodiscard]] std::vector<x::telem::GroupTime>
         times_of(const x::telem::Frame &fr) const {
             std::vector<x::telem::GroupTime> times;
@@ -10968,20 +10704,6 @@ private:
                     times.push_back(
                         {.group = t.group, .series = t.series.shallow_copy()}
                     );
-            for (std::uint32_t g = 0; g < this->groups.size(); g++) {
-                const auto it = this->core.indexes.find(this->groups[g].front());
-                if (it == this->core.indexes.end() || !fr.contains(it->second) ||
-                    !std::ranges::any_of(this->groups[g], [&](const auto key) {
-                        return fr.contains(key);
-                    }))
-                    continue;
-                times.push_back(
-                    {.group = g,
-                     .series = x::telem::Series(
-                         x::telem::Timestamp(fr.at<std::int64_t>(it->second, 0))
-                     )}
-                );
-            }
             return times;
         }
 
@@ -11031,9 +10753,6 @@ public:
     std::atomic<bool> down = true;
     /// @brief the time before which the Core refuses the time of channel 1.
     std::atomic<std::int64_t> held = 0;
-    /// @brief the index of each channel, which times its group in a frame with no
-    /// times.
-    std::unordered_map<std::uint32_t, std::uint32_t> indexes;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -11278,104 +10997,6 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfAnOutageThroughTheBacklogWrit
     }
 }
 
-/// @brief it should open the backlog writer of an outage with its time groups and the
-/// index of each group among its keys, so the Core takes it behind a live writer of
-/// that index, and put the time of each group under its index.
-TEST_F(
-    ForwarderSpoolTest,
-    SendsTheTimeGroupsOfAnOutageWithTheirIndexesThroughTheBacklog
-) {
-    const auto server = factory({freighter::UNREACHABLE});
-    Forwarder forwarder(
-        server,
-        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
-         .channel_indexes = [] {
-             return std::unordered_map<std::uint32_t, std::uint32_t>{
-                 {1, 11},
-                 {2, 12},
-                 {3, 11},
-             };
-         }}
-    );
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writer_opens.load(), 1); },
-        "server->writer_opens.load() == 1"
-    ));
-    ASSERT_NIL(forwarder.write(three_groups(1, x::telem::Timestamp(1000))));
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 1); },
-        "server->persisted->size() == 1"
-    ));
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persist_only_configs.size(), 1);
-    EXPECT_EQ(
-        server->persist_only_configs.at(0).channels,
-        (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12})
-    );
-    EXPECT_EQ(
-        server->persist_only_configs.at(0).time_groups,
-        (std::vector<std::vector<synnax::channel::Key>>{{1}, {2}, {3}})
-    );
-    const auto &fr = server->persisted->at(0);
-    EXPECT_EQ(*fr.channels, (std::vector<synnax::channel::Key>{1, 2, 3, 11, 12}));
-    EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
-    // Channel 3 shares index 11 with channel 1, so the index takes the first time.
-    EXPECT_EQ(fr.at<std::int64_t>(11, 0), 1000);
-    EXPECT_EQ(fr.at<std::int64_t>(12, 0), 1001);
-}
-
-/// @brief it should keep the time of a group with no index, and put the time of each
-/// other group under its index.
-TEST_F(ForwarderSpoolTest, SendsTheTimeOfAGroupWithNoIndexOfAnOutage) {
-    const auto server = factory({freighter::UNREACHABLE});
-    Forwarder forwarder(
-        server,
-        {.channels = {1, 2, 3}, .time_groups = {{1}, {2}, {3}}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = fixed_header(grouped_header({{1}, {2}, {3}})),
-         .channel_indexes = [] {
-             return std::unordered_map<std::uint32_t, std::uint32_t>{
-                 {1, 11},
-                 {2, 0},
-                 {3, 13},
-             };
-         }}
-    );
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->writer_opens.load(), 1); },
-        "server->writer_opens.load() == 1"
-    ));
-    ASSERT_NIL(forwarder.write(three_groups(1, x::telem::Timestamp(1000))));
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(server->persisted->size(), 1); },
-        "server->persisted->size() == 1"
-    ));
-    ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persist_only_configs.size(), 1);
-    EXPECT_EQ(
-        server->persist_only_configs.at(0).channels,
-        (std::vector<synnax::channel::Key>{1, 2, 3, 11, 13})
-    );
-    EXPECT_EQ(
-        server->persist_only_configs.at(0).time_groups,
-        (std::vector<std::vector<synnax::channel::Key>>{{1}, {2}, {3}})
-    );
-    const auto &fr = server->persisted->at(0);
-    EXPECT_EQ(*fr.channels, (std::vector<synnax::channel::Key>{1, 2, 3, 11, 13}));
-    EXPECT_EQ(fr.at<std::int64_t>(11, 0), 1000);
-    EXPECT_EQ(fr.at<std::int64_t>(13, 0), 1002);
-    EXPECT_EQ(
-        times_of(fr),
-        (std::vector<std::pair<std::uint32_t, std::int64_t>>{{1, 1001}})
-    );
-}
-
 /// @brief it should send the queued frames that the authority filter cut before its
 /// first open through a writer on the time groups they keep, with each time at the
 /// position of its group in that writer.
@@ -11417,9 +11038,8 @@ TEST_F(ForwarderSpoolTest, SendsTheKeptTimeGroupsOfQueuedFramesThroughAWriter) {
 }
 
 /// @brief it should send the times of the segments that its task left before a
-/// restart, whose time group has no index channel, and claim no segment whose time
-/// groups have another order.
-TEST_F(ForwarderSpoolTest, ReplaysTheTimesOfAHeldSegmentWhoseGroupHasNoIndex) {
+/// restart, and claim no segment whose time groups have another order.
+TEST_F(ForwarderSpoolTest, ReplaysTheTimesOfAHeldSegment) {
     const auto header = grouped_header({{1, 2}, {3}});
     auto reordered = header;
     reordered.time_groups = {{3}, {1, 2}};
@@ -11468,8 +11088,7 @@ TEST_F(ForwarderSpoolTest, ReplaysTheTimesOfAHeldSegmentWhoseGroupHasNoIndex) {
 }
 
 /// @brief it should send a refused replayed frame again one time group at a time, and
-/// read the stored data of a group whose channels have no index by a channel of the
-/// group.
+/// read the stored data of a group by a channel of the group.
 TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     const auto core = std::make_shared<TimedCore>();
     auto reads = std::make_shared<x::sync::List<std::vector<std::uint32_t>>>();
@@ -11527,77 +11146,4 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
-/// @brief it should replay each part of a refused frame with the index of its group
-/// among the keys and the time under that index, when two groups share the index.
-TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroupsThatShareAnIndex) {
-    const auto core = std::make_shared<TimedCore>();
-    const auto indexes = [] {
-        return std::unordered_map<std::uint32_t, std::uint32_t>{
-            {1, 11},
-            {2, 11},
-            {3, 11},
-        };
-    };
-    core->indexes = indexes();
-    Forwarder forwarder(
-        core,
-        {.channels = {1, 2, 3},
-         .subject = {.key = "task", .name = "task"},
-         .time_groups = {{1, 2}, {3}}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = fixed_header(grouped_header({{1, 2}, {3}})),
-         .read_stored = [](const std::vector<std::uint32_t> &,
-                           x::telem::Timestamp,
-                           const std::shared_ptr<freighter::Canceler> &)
-             -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
-             return {std::nullopt, x::errors::NIL};
-         },
-         .channel_indexes = indexes}
-    );
-    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
-    const auto time = [&](const int i) {
-        return (base + x::telem::MILLISECOND * i).nanoseconds();
-    };
-    for (int i = 1; i <= 3; i++)
-        ASSERT_NIL(forwarder.write(
-            two_groups(static_cast<float>(i), base + x::telem::MILLISECOND * i)
-        ));
-    ASSERT_TRUE(
-        awaited([&] { return marked(*this->spool, 1); }, "marked(*this->spool, 1)")
-    );
-    core->held = time(2);
-    core->down = false;
-    ASSERT_TRUE(forwarder.retry());
-    ASSERT_TRUE(awaited(
-        [&] { return same(core->taken().size(), 5); },
-        "core->taken().size() == 5"
-    ));
-    ASSERT_NIL(forwarder.close());
-    using Taken = TimedCore::Taken;
-    EXPECT_EQ(
-        core->taken(),
-        (std::vector<Taken>{
-            {.keys = {3}, .time = time(1)},
-            {.keys = {1, 2}, .time = time(2)},
-            {.keys = {3}, .time = time(2)},
-            {.keys = {1, 2}, .time = time(3)},
-            {.keys = {3}, .time = time(3)},
-        })
-    );
-    // The live writer writes times. Each replay and check opens with the index.
-    std::size_t replays = 0;
-    for (const auto &config: core->configs()) {
-        if (config.mode != synnax::framer::PersistOnly) continue;
-        replays++;
-        EXPECT_TRUE(std::ranges::contains(config.channels, synnax::channel::Key{11}))
-            << config.subject.key;
-        EXPECT_EQ(
-            config.time_groups,
-            (std::vector<std::vector<synnax::channel::Key>>{{1, 2}, {3}})
-        ) << config.subject.key;
-    }
-    EXPECT_GT(replays, 0);
-    ASSERT_TRUE(this->spool->segments().empty());
-}
 }

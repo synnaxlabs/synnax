@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -123,49 +124,35 @@ std::string field_name(const Payload &payload, const synnax::icd::FieldKey &key)
 }
 
 /// @brief rejects a time field that payload does not hold, that is not a timestamp
-/// field, or that takes a constant default, and a field of indexed, the fields that
-/// write index channels, that takes a constant default. Each payload that leaves out
-/// such a field would write the same time again.
+/// field, or that takes a constant default, with which each payload that leaves out the
+/// field would write the same time again.
 template<typename Payload>
-x::errors::Error check_time(
-    const synnax::icd::ReadMessage &rm,
-    const Payload &payload,
-    const std::vector<synnax::icd::FieldKey> &indexed
-) {
-    if (rm.time.has_value()) {
-        const auto *f = find_field(payload, *rm.time);
-        if (f == nullptr)
-            return x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "the time field " + rm.time->to_string() + " does not exist"
-            );
-        const auto &name = synnax::icd::base(*f).name;
-        const bool timestamp = std::visit(
-            []<typename F>(const F &) {
-                return std::is_same_v<F, synnax::icd::TimestampJSONField>;
-            },
-            *f
+x::errors::Error
+check_time(const synnax::icd::ReadMessage &rm, const Payload &payload) {
+    if (!rm.time.has_value()) return x::errors::NIL;
+    const auto *f = find_field(payload, *rm.time);
+    if (f == nullptr)
+        return x::errors::Error(
+            driver::errors::CONFIGURATION_ERROR,
+            "the time field " + rm.time->to_string() + " does not exist"
         );
-        if (!timestamp)
-            return x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "the time field " + name + " must be a timestamp field"
-            );
-        if (has_read_default(*f))
-            return x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "the time field " + name + " cannot take a constant default"
-            );
-    }
-    for (const auto &key: indexed)
-        if (const auto *f = find_field(payload, key);
-            f != nullptr && has_read_default(*f))
-            return x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "field " + synnax::icd::base(*f).name +
-                    " writes to an index channel, so it cannot take a constant "
-                    "default"
-            );
+    const auto &name = synnax::icd::base(*f).name;
+    const bool timestamp = std::visit(
+        []<typename F>(const F &) {
+            return std::is_same_v<F, synnax::icd::TimestampJSONField>;
+        },
+        *f
+    );
+    if (!timestamp)
+        return x::errors::Error(
+            driver::errors::CONFIGURATION_ERROR,
+            "the time field " + name + " must be a timestamp field"
+        );
+    if (has_read_default(*f))
+        return x::errors::Error(
+            driver::errors::CONFIGURATION_ERROR,
+            "the time field " + name + " cannot take a constant default"
+        );
     return x::errors::NIL;
 }
 
@@ -187,42 +174,6 @@ selection_in(const synnax::icd::Payload &payload, const synnax::icd::FieldKey &k
     if (p == nullptr) return std::nullopt;
     const auto *f = find_field(*p, key);
     return f == nullptr ? std::nullopt : selection(*f);
-}
-
-/// @brief rejects two bound fields on one index channel that different multiplexor
-/// values select, since a frame would then write one without the other. groups holds
-/// the group of each binding of rm, and indexes the index channel of each group.
-x::errors::Error check_selections(
-    const synnax::icd::ReadMessage &rm,
-    const synnax::icd::BinaryPayload &payload,
-    const std::vector<std::optional<std::size_t>> &groups,
-    const std::vector<synnax::channel::Key> &indexes
-) {
-    std::map<
-        std::size_t,
-        std::pair<const synnax::icd::BinaryField *, std::optional<Selection>>>
-        first;
-    for (std::size_t k = 0; k < rm.bindings.size(); k++) {
-        const auto group = groups[k];
-        if (!group.has_value()) continue;
-        const auto f = std::ranges::find(
-            payload.fields,
-            rm.bindings[k].field,
-            [](const synnax::icd::BinaryField &v) { return synnax::icd::base(v).key; }
-        );
-        if (f == payload.fields.end()) continue;
-        auto sel = selection(*f);
-        const auto [seen, added] = first.try_emplace(*group, &*f, sel);
-        if (added || seen->second.second == sel) continue;
-        return x::errors::Error(
-            driver::errors::CONFIGURATION_ERROR,
-            "fields " + synnax::icd::base(*seen->second.first).name + " and " +
-                synnax::icd::base(*f).name + " share index channel " +
-                std::to_string(indexes[*group]) +
-                ", but different multiplexor values select them"
-        );
-    }
-    return x::errors::NIL;
 }
 
 /// @brief returns the series of fr for key, after adding an empty series of dt that
@@ -282,15 +233,11 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
 ) {
     std::vector<codec::Binding> bindings;
     bindings.reserve(rm.bindings.size() + 1);
-    const auto group_of = [&m](
-                              const synnax::channel::Key index,
-                              const std::optional<Selection> &sel = std::nullopt
-                          ) -> Group & {
-        const auto g = std::ranges::find_if(m.groups, [&](const Group &v) {
-            return v.index == index && v.selection == sel;
-        });
-        if (g != m.groups.end()) return *g;
-        return m.groups.emplace_back(Group{.index = index, .selection = sel});
+    const auto group_of = [&m](const std::optional<Selection> &sel) -> std::size_t {
+        for (std::size_t g = 0; g < m.groups.size(); g++)
+            if (m.groups[g].selection == sel) return g;
+        m.groups.push_back({.selection = sel});
+        return m.groups.size() - 1;
     };
     const auto label = [&](const synnax::icd::FieldKey &key) {
         return std::visit(
@@ -298,8 +245,6 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
             msg.payload
         );
     };
-    std::optional<std::size_t> time;
-    bool time_writes_index = false;
     for (std::size_t i = 0; i < rm.bindings.size(); i++) {
         const auto &b = rm.bindings[i];
         const auto found = channels.find(b.channel);
@@ -315,56 +260,28 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         bindings.push_back({.field = b.field, .data_type = ch.data_type});
         m.channels.push_back(ch.key);
         m.fields.push_back(label(b.field));
-        if (rm.time == b.field) {
-            time = i;
-            time_writes_index = time_writes_index || ch.is_index;
-        }
-        if (ch.is_index) {
-            // A second binding to the index channel fails its claim in create.
-            if (auto &g = group_of(ch.key); !g.field.has_value()) {
-                g.field = i;
-                g.name = ch.name;
-            }
-            m.members.emplace_back();
-            m.times_only.push_back(true);
-            continue;
-        }
-        m.times_only.push_back(false);
+        if (rm.time == b.field) m.time = i;
         if (ch.is_virtual) {
             m.members.emplace_back();
             continue;
         }
-        // A payload holds only the fields that its multiplexors select, so channels
-        // with no index channel share a time only when the same values select them.
-        auto &g = group_of(
-            ch.index,
-            ch.index == 0 ? selection_in(msg.payload, b.field) : std::nullopt
-        );
-        g.channels.push_back(ch.key);
-        m.members.emplace_back(&g - m.groups.data());
+        const auto g = group_of(selection_in(msg.payload, b.field));
+        m.groups[g].channels.push_back(ch.key);
+        m.members.emplace_back(g);
     }
-    const auto takes_time = [&](const Group &g) {
-        return !g.field.has_value() && (g.index == 0 || !time_writes_index);
-    };
-    if (!rm.time.has_value() || !std::ranges::any_of(m.groups, takes_time))
+    if (!rm.time.has_value() || m.groups.empty())
         return {std::move(bindings), x::errors::NIL};
-    if (!time.has_value()) {
-        time = bindings.size();
+    if (!m.time.has_value()) {
+        m.time = bindings.size();
         bindings.push_back({.field = *rm.time, .data_type = x::telem::TIMESTAMP_T});
         m.channels.push_back(0);
         m.fields.push_back(label(*rm.time));
         m.members.emplace_back();
-        m.times_only.push_back(true);
     }
-    const auto name = std::visit(
+    m.time_name = std::visit(
         [&](const auto &p) { return field_name(p, *rm.time); },
         msg.payload
     );
-    for (auto &g: m.groups)
-        if (takes_time(g)) {
-            g.field = time;
-            g.name = name;
-        }
     return {std::move(bindings), x::errors::NIL};
 }
 
@@ -433,34 +350,18 @@ std::pair<Reader, x::errors::Error> Reader::create(
                 };
             Message m;
             auto [bindings, err] = bind(rm, *msg, channels, m);
-            if (!err) {
-                std::vector<synnax::icd::FieldKey> indexed;
-                for (std::size_t k = 0; k < rm.bindings.size(); k++)
-                    if (m.times_only[k]) indexed.push_back(rm.bindings[k].field);
+            if (!err)
                 err = std::visit(
-                    [&](const auto &p) { return check_time(rm, p, indexed); },
+                    [&](const auto &p) { return check_time(rm, p); },
                     msg->payload
                 );
-            }
-            if (const auto *p = std::get_if<synnax::icd::BinaryPayload>(&msg->payload);
-                p != nullptr && !err) {
-                std::vector<synnax::channel::Key> keys;
-                keys.reserve(m.groups.size());
-                for (const auto &g: m.groups)
-                    keys.push_back(g.index);
-                err = check_selections(rm, *p, m.members, keys);
-            }
             if (err) return {Reader{}, err.wrap("message " + name)};
             for (const auto key: m.channels)
                 if (key != 0)
                     if (auto claim_err = claim(writers, key, name))
                         return {Reader{}, claim_err};
-            for (const auto &g: m.groups)
-                if (g.index != 0 && !std::ranges::contains(m.channels, g.index))
-                    if (auto claim_err = claim(writers, g.index, name))
-                        return {Reader{}, claim_err};
             for (auto &g: m.groups)
-                if (!g.channels.empty()) g.time_group = next_group++;
+                g.time_group = next_group++;
             std::visit(
                 [&]<typename P>(const P &p) {
                     if constexpr (std::is_same_v<P, synnax::icd::BinaryPayload>)
@@ -510,14 +411,11 @@ std::pair<Reader, x::errors::Error> Reader::create(
 std::vector<synnax::channel::Key> Reader::channels() const {
     std::vector<synnax::channel::Key> keys;
     for (const auto &m: this->messages)
-        for (std::size_t k = 0; k < m.channels.size(); k++) {
-            const auto key = m.channels[k];
-            if (key == 0) continue;
-            if (m.times_only[k] &&
-                std::ranges::find(m.groups, key, &Group::index)->time_group.has_value())
-                continue;
-            keys.push_back(key);
-        }
+        std::ranges::copy_if(
+            m.channels,
+            std::back_inserter(keys),
+            [](const synnax::channel::Key key) { return key != 0; }
+        );
     return keys;
 }
 
@@ -525,16 +423,8 @@ std::vector<std::vector<synnax::channel::Key>> Reader::time_groups() const {
     std::vector<std::vector<synnax::channel::Key>> groups;
     for (const auto &m: this->messages)
         for (const auto &g: m.groups)
-            if (g.time_group.has_value()) groups.push_back(g.channels);
+            groups.push_back(g.channels);
     return groups;
-}
-
-std::vector<synnax::channel::Key> Reader::indexes() const {
-    std::vector<synnax::channel::Key> keys;
-    for (const auto &m: this->messages)
-        for (const auto &g: m.groups)
-            if (g.time_group.has_value() && g.index != 0) keys.push_back(g.index);
-    return keys;
 }
 
 std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
@@ -626,7 +516,11 @@ void Reader::add(
             nan_filled && (dt == x::telem::FLOAT32_T || dt == x::telem::FLOAT64_T))
             this->filled[f.binding] = true;
     }
-    this->present.assign(m.groups.size(), true);
+    const bool timed = !m.time.has_value() || !samples[*m.time].empty();
+    const auto ts = timed && m.time.has_value()
+                      ? samples[*m.time].at<x::telem::Timestamp>(0)
+                      : received;
+    this->present.assign(m.groups.size(), timed);
     for (std::size_t k = 0; k < samples.size(); k++)
         if (const auto group = m.members[k];
             samples[k].empty() && !this->filled[k] && group.has_value())
@@ -634,31 +528,19 @@ void Reader::add(
     for (std::size_t g = 0; g < m.groups.size(); g++) {
         if (!this->present[g]) continue;
         auto &grp = m.groups[g];
-        if (grp.field.has_value() && samples[*grp.field].empty()) {
-            this->present[g] = false;
-            continue;
-        }
-        const auto ts = grp.field.has_value()
-                          ? samples[*grp.field].at<x::telem::Timestamp>(0)
-                          : received;
-        if (grp.field.has_value() && grp.last.has_value() && ts <= *grp.last) {
+        if (m.time.has_value() && grp.last.has_value() && ts <= *grp.last) {
             this->present[g] = false;
             this->dropped.push_back(
-                {.channel = grp.index,
-                 .name = grp.name,
-                 .stalled = received - grp.written}
+                {.name = m.time_name, .stalled = received - grp.written}
             );
             continue;
         }
         grp.last = ts;
         grp.written = received;
-        if (grp.time_group.has_value())
-            time_of(fr, *grp.time_group, cap, grp.position).write(ts);
-        else
-            series(fr, grp.index, x::telem::TIMESTAMP_T, cap, grp.position).write(ts);
+        time_of(fr, grp.time_group, cap, grp.position).write(ts);
     }
     for (std::size_t k = 0; k < samples.size(); k++) {
-        if (m.times_only[k]) continue;
+        if (m.channels[k] == 0) continue;
         if (const auto group = m.members[k];
             group.has_value() && !this->present[*group])
             continue;

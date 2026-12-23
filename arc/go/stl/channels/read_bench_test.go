@@ -26,25 +26,13 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-const readIndex = 100
+const readClock = 100
 
-// readDigests returns the digests of readers channels, and of their index when index
-// is not zero.
-func readDigests(readers int, index uint32) []channels.Digest {
-	digests := make([]channels.Digest, 0, readers+1)
-	if index != 0 {
-		digests = append(digests, channels.Digest{
-			Key:      index,
-			Index:    index,
-			DataType: telem.TimestampT,
-		})
-	}
-	for i := range readers {
-		digests = append(digests, channels.Digest{
-			Key:      uint32(i + 1),
-			Index:    index,
-			DataType: telem.Float32T,
-		})
+// readDigests returns the digests of readers channels.
+func readDigests(readers int) []channels.Digest {
+	digests := make([]channels.Digest, readers)
+	for i := range digests {
+		digests[i] = channels.Digest{Key: uint32(i + 1), DataType: telem.Float32T}
 	}
 	return digests
 }
@@ -82,20 +70,19 @@ func newReadNodes(b *testing.B, readers int) (*rnode.ProgramState, []string) {
 }
 
 // newReadSources returns a state that holds readers channels, with one on node that
-// reads each. When indexed, the channels share one index.
+// reads each. When timed, the channels share one clock.
 func newReadSources(
 	b *testing.B,
 	readers int,
-	indexed bool,
+	timed bool,
 ) (*channels.ProgramState, []rnode.Node, uint32) {
 	b.Helper()
-	var index uint32
-	if indexed {
-		index = readIndex
+	var clock uint32
+	if timed {
+		clock = readClock
 	}
-	digests := readDigests(readers, index)
 	progState, keys := newReadNodes(b, readers)
-	s := newState(digests)
+	s := newState(readDigests(readers))
 	host, err := channels.NewHost(context.Background(), nil, s, nil)
 	if err != nil {
 		b.Fatal(err)
@@ -117,33 +104,33 @@ func newReadSources(
 			b.Fatal(err)
 		}
 	}
-	return s, sources, index
+	return s, sources, clock
 }
 
 // newReadFrame returns a frame with one series of samples for each of readers
-// channels, and one time series on index when index is not zero.
-func newReadFrame(readers, samples int, index uint32) telem.Frame[uint32] {
+// channels, and one time series on clock when clock is not zero.
+func newReadFrame(readers, samples int, clock uint32) telem.Frame[uint32] {
 	fr := telem.Frame[uint32]{}
 	for i := range readers {
 		ser := telem.NewSeries(make([]float32, samples))
-		ser.Clock = index
+		ser.Clock = clock
 		fr = fr.Append(uint32(i+1), ser)
 	}
-	if index != 0 {
+	if clock != 0 {
 		ser := telem.NewSeries(make([]telem.TimeStamp, samples))
-		ser.Clock = index
-		fr = fr.Append(index, ser)
+		ser.Clock = clock
+		fr = fr.Append(clock, ser)
 	}
 	return fr
 }
 
 // benchmarkRead ingests one series of samples for each of readers channels per cycle,
-// fires one on node per channel when fire is true, and clears the reads. When indexed,
-// the channels share one index, and each cycle also ingests one time series on it.
-func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
+// fires one on node per channel when fire is true, and clears the reads. When timed,
+// the channels share one clock, and each cycle also ingests one time series on it.
+func benchmarkRead(b *testing.B, readers, samples int, timed, fire bool) {
 	b.Helper()
-	s, sources, index := newReadSources(b, readers, indexed)
-	fr := newReadFrame(readers, samples, index)
+	s, sources, clock := newReadSources(b, readers, timed)
+	fr := newReadFrame(readers, samples, clock)
 	var emitted int
 	nodeCtx := rnode.Context{
 		Context:       context.Background(),
@@ -178,7 +165,7 @@ func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
 	}
 }
 
-func BenchmarkReadByIndex(b *testing.B) {
+func BenchmarkReadByClock(b *testing.B) {
 	for _, readers := range []int{1, 8} {
 		for _, samples := range []int{1, 1000} {
 			b.Run(
@@ -191,7 +178,7 @@ func BenchmarkReadByIndex(b *testing.B) {
 	}
 }
 
-func BenchmarkReadNoIndex(b *testing.B) {
+func BenchmarkReadNoClock(b *testing.B) {
 	for _, samples := range []int{1, 1000} {
 		b.Run(fmt.Sprintf("samples=%d", samples), func(b *testing.B) {
 			benchmarkRead(b, 1, samples, false, true)

@@ -10,11 +10,14 @@
 package testutil_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,6 +59,40 @@ var _ = Describe("Signals", func() {
 			return svc.NewWriter(tx).Delete(ctx, d.Key)
 		})).To(Succeed())
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
+	})
+
+	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {
+		env := testutil.OpenSignals(ctx)
+		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+		var chs []channel.Channel
+		Expect(env.Channel.NewRetrieve().
+			Where(channel.MatchNames(
+				"sy_labjack_device_set",
+				"sy_labjack_device_action_set",
+			)).
+			Entries(&chs).
+			Exec(ctx, env.Node.DB)).To(Succeed())
+		Expect(chs).To(HaveLen(2))
+		responses := testutil.OpenStreamer(ctx, env.Framer, chs[0].Key(), chs[1].Key())
+		d := device.Device{
+			Rack:       env.Rack.EmbeddedKey,
+			Name:       "T7-0004",
+			Serial:     470010004,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		var res framer.StreamerResponse
+		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
+		Expect(res.Frame.KeysSlice()).To(ConsistOf(chs[0].Key(), chs[1].Key()))
 	})
 
 	It("Should expect the create and dispatched actions of a service", func(

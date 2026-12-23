@@ -56,7 +56,8 @@ const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
 // Request represents a streaming call to a Writer.
 type Request struct {
 	// Config sets the configuration to use when opening the writer. CommandSetAuthority
-	// reads its authorities from Config, and CommandEndDomain reads its indexes.
+	// reads its authorities from Config, and CommandEndDomain reads its clocks from
+	// Config.Keys.
 	Config Config
 	// Frame is the telemetry frame. This field is only acknowledged during Write
 	// commands.

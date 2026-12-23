@@ -13,13 +13,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	distnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -32,16 +29,9 @@ var _ = Describe("Iterator breaker", func() {
 	) {
 		node := testutil.NewNode(ctx)
 		iteratorSvc, channelSvc, calcSvc := openServices(ctx, node)
-		index := channel.Channel{
-			Name:     "brk_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		channeltestutil.Create(ctx, node.DB, channelSvc, &index)
 		sensor := channel.Channel{
-			Name:       "brk_sensor",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			Name:     "brk_sensor",
+			DataType: telem.Float32T,
 		}
 		output := channel.Channel{
 			Name:        "brk_output",
@@ -62,18 +52,13 @@ var _ = Describe("Iterator breaker", func() {
 				Expression: "return brk_sensor * 2",
 			})
 		})).To(Succeed())
-		keys := channel.Keys{index.Key(), sensor.Key()}
-		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start:            telem.SecondTS,
-			Keys:             keys,
-			EnableAutoCommit: new(true),
-			ControlSubject:   testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+		writeSamples(
+			ctx,
+			node,
+			channel.Keys{sensor.Key()},
 			telem.NewSeriesSecondsTSV(1, 2, 3),
 			telem.NewSeriesV[float32](1, 2, 3),
-		}))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
+		)
 		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 			Keys:   channel.Keys{output.Key()},
 			Bounds: telem.TimeRangeMax,

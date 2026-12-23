@@ -132,11 +132,8 @@ import synnax as sy
 from synnax import http
 
 server = client.http.servers.retrieve(name="Weather station")
-time = client.channels.create(
-    name="weather_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 temperature = client.channels.create(
-    name="weather_temperature", index=time.key, data_type=sy.DataType.FLOAT64
+    name="weather_temperature", data_type=sy.DataType.FLOAT64
 )
 
 # The request is GET /api/data with no body, and its reply is {"temperature": 23.5}
@@ -189,14 +186,8 @@ TypeScript does not create channels. Create the channels and the ICD first.
 import { http, icd } from "@synnaxlabs/client";
 
 const server = await client.http.servers.retrieve({ name: "Weather station" });
-const time = await client.channels.create({
-  name: "weather_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const temperature = await client.channels.create({
   name: "weather_temperature",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -249,8 +240,7 @@ await task.start();
 </Client.Tabs>
 
 To take the timestamps from the response in code, add a timestamp field to the reply,
-bind it to the index channel, and set `time` of the read message to the `key` of that
-field.
+and set `time` of the read message to the `key` of that field.
 
 <Divider.Divider x />
 

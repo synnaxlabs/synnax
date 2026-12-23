@@ -630,21 +630,22 @@ var _ = Describe("Import", func() {
 			}).Name).To(Equal("Tank \uFFFD"))
 		})
 
-		It("Should recreate the root members and the group directories", func(
-			ctx SpecContext,
-		) {
-			proj := importProject(ctx, bundle())
-			children := childrenOf(ctx, project.ResourceID(proj.Key))
-			Expect(children).To(ConsistOf(
-				HaveField("Name", "Event Log"),
-				HaveField("Name", "Duplicate"),
-				HaveField("Name", "manifest"),
-				HaveField("Name", "Overview"),
-				HaveField("Name", "Subsystems"),
-			))
-			Expect(named(children, "Subsystems").ID.Type).
-				To(Equal(resource.TypeGroup))
-		})
+		It("Should recreate the root members, the panels, and the group directories",
+			func(ctx SpecContext) {
+				proj := importProject(ctx, bundle())
+				children := childrenOf(ctx, project.ResourceID(proj.Key))
+				Expect(children).To(ConsistOf(
+					HaveField("Name", "Event Log"),
+					HaveField("Name", "Duplicate"),
+					HaveField("Name", "manifest"),
+					HaveField("Name", "Overview"),
+					HaveField("Name", "Propulsion View"),
+					HaveField("Name", "Subsystems"),
+				))
+				Expect(named(children, "Subsystems").ID.Type).
+					To(Equal(resource.TypeGroup))
+			},
+		)
 
 		It("Should recreate every nested directory as a group", func(
 			ctx SpecContext,
@@ -661,7 +662,6 @@ var _ = Describe("Import", func() {
 			Expect(childrenOf(ctx, named(inner, "Propulsion").ID)).To(ConsistOf(
 				HaveField("Name", "Chamber Log"),
 				HaveField("Name", "Duplicate"),
-				HaveField("Name", "Propulsion View"),
 			))
 			Expect(childrenOf(ctx, named(inner, "Avionics").ID)).To(ConsistOf(
 				HaveField("Name", "Telemetry Log"),
@@ -732,7 +732,7 @@ var _ = Describe("Import", func() {
 			files := bundle()
 			Expect(files).To(HaveKey("README.md"))
 			proj := importProject(ctx, files)
-			Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(5))
+			Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(6))
 		})
 	})
 
@@ -806,19 +806,35 @@ var _ = Describe("Import", func() {
 		Expect(logs[0].ID.Type).To(Equal(resource.TypeLog))
 	})
 
-	It("Should place a panel under its directory's group", func(ctx SpecContext) {
+	It("Should place a panel from a directory at the project top", func(
+		ctx SpecContext,
+	) {
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
 			"Deck/Controls.json": bundlePanel("Controls", "Deck/Pressure.json"),
 		})
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
-		Expect(children).To(HaveLen(1))
-		deck := childrenOf(ctx, children[0].ID)
-		Expect(deck).To(HaveLen(2))
-		p := retrievePanel(ctx, childOfType(deck, resource.TypePanel).ID)
+		Expect(children).To(HaveLen(2))
+		deck := childrenOf(ctx, childOfType(children, resource.TypeGroup).ID)
+		Expect(deck).To(HaveLen(1))
+		p := retrievePanel(ctx, childOfType(children, resource.TypePanel).ID)
 		Expect(firstTabResource(p)).
 			To(Equal(childOfType(deck, resource.TypeLog).ID))
+	})
+
+	It("Should make no group for a directory that holds only panels", func(
+		ctx SpecContext,
+	) {
+		proj := importProject(ctx, zip.Files{
+			"manifest.json":        bundleManifest("Paneled"),
+			"Pressure.json":        bundleLog("Pressure"),
+			"Panels/Controls.json": bundlePanel("Controls", "Pressure.json"),
+		})
+		children := childrenOf(ctx, project.ResourceID(proj.Key))
+		Expect(children).To(HaveLen(2))
+		Expect(childOfType(children, resource.TypePanel).Name).To(Equal("Controls"))
+		Expect(childOfType(children, resource.TypeLog).Name).To(Equal("Pressure"))
 	})
 
 	DescribeTable("Should keep a panel's named color only when the Core holds it",

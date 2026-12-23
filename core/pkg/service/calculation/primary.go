@@ -206,7 +206,8 @@ func partsOf(fr framer.Frame, ch channel.Channel) []stljoin.Part {
 			continue
 		}
 		time := times[i]
-		if ch.IsIndex {
+		// A v0.62 index channel is its own clock.
+		if data.Clock == uint32(ch.Key()) {
 			time = data
 		}
 		if time.Len() < data.Len() {
@@ -251,13 +252,13 @@ func newestOf(parts []stljoin.Part, dt telem.DataType) []stljoin.Part {
 	return parts
 }
 
-// Clocks returns the clock of each channel among keys, as snap sees them: the index of
-// a channel that no calculation writes, or zero when it has none. A calculation that
-// reads one channel, or one that names a primary input among its reads, takes the clock
-// of that channel, which is compiler.PickedClock for a stored channel with no index.
-// Another calculation has the clock that compiler.OwnClock returns when a channel that
-// it reads has a clock, and zero when none has, since its stamps then come from
-// arrival. A key with no channel has no entry.
+// Clocks returns the clock of each channel among keys, as snap sees them: zero for a
+// channel that no calculation writes. A calculation that reads one channel, or one that
+// names a primary input among its reads, takes the clock of that channel, which is
+// compiler.PickedClock for a stored channel. Another calculation has the clock that
+// compiler.OwnClock returns when a channel that it reads has a clock, and zero when
+// none has, since its stamps then come from arrival. A key with no channel has no
+// entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -291,8 +292,7 @@ type clockReader struct {
 	// clocks holds the clock of each channel it passed: zero for a calculation that it
 	// still reads, so a calculation that reads its own output ends the search.
 	clocks map[channel.Key]channel.Key
-	// pickedBase holds each stored channel with no index, whose entry in clocks is
-	// compiler.PickedClock.
+	// pickedBase holds each stored channel, whose entry in clocks is PickedClock.
 	pickedBase set.Set[channel.Key]
 }
 
@@ -326,8 +326,8 @@ func (r *clockReader) read(ctx context.Context, keys channel.Keys) error {
 			}
 			continue
 		}
-		r.clocks[key] = ch.Index()
-		if ch.Index() == 0 && !ch.Virtual {
+		r.clocks[key] = 0
+		if !ch.Virtual {
 			r.clocks[key] = compiler.PickedClock
 			r.pickedBase.Add(key)
 		}
@@ -393,15 +393,9 @@ func (s *Service) timingReads(
 }
 
 // clocked returns true when ch has stamps that can time a calculation: it is stored, or
-// clocks holds a clock for it, or it has an index when clocks holds none.
+// clocks holds a clock for it.
 func clocked(ch channel.Channel, clocks map[channel.Key]channel.Key) bool {
-	if !ch.Virtual {
-		return true
-	}
-	if clock, ok := clocks[ch.Key()]; ok {
-		return clock != 0
-	}
-	return ch.Index() != 0
+	return !ch.Virtual || clocks[ch.Key()] != 0
 }
 
 // inputs returns the channels with keys, in the order of keys.

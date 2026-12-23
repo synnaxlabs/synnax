@@ -22,10 +22,9 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	arctypes "github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -46,7 +45,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -757,9 +755,12 @@ var _ = Describe("Calculation clock upgrade", func() {
 			ctx,
 			"stamp",
 			"return i64(temp_f_time) + i64(temp_f)",
-			&read,
+			nil,
 		)
-		setCalculation(ctx, stamp, func(c *calculation.Calculation) { c.Reads = nil })
+		// A v0.62 Core took a time channel as the primary input.
+		setCalculation(ctx, stamp, func(c *calculation.Calculation) {
+			c.Primary, c.Reads = &read, nil
+		})
 		plot := createPlot(ctx, stampTime.Key())
 
 		l := upgrade(ctx, timeStep)
@@ -1125,19 +1126,24 @@ var _ = Describe("Calculation clock upgrade", func() {
 				for i := range stamps {
 					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
 				}
-				w := MustSucceed(old.node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{ch.Index()},
-					Start:          stamps[0],
-					Sync:           new(true),
-					ControlSubject: control.Subject{Name: "input"},
+				// A v0.62 Core stored the samples on the clock of their index.
+				index, key := uint32(ch.Index()), uint32(ch.Key())
+				keys := []cesium.ChannelKey{index, key}
+				w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						index: telem.TimestampT,
+						key:   telem.Float32T,
+					},
+					Clock: index,
+					Start: stamps[0],
 				}))
-				Expect(w.Write(frame.NewUnary(
-					ch.Index(),
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesV(stamps...),
-				))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
+					telem.MakeSeries(telem.Float32T, len(stamps)),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			out, outTime := calculated(ctx, "out", expression, nil)
 			plot := createPlot(ctx, outTime.Key())
@@ -1210,15 +1216,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 				}),
 			}}}},
 		}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = sumTime.Key()
 		sch := schematic.Schematic{
 			Name:    "pid",
 			Project: &proj.Key,
-			Nodes: []schematic.Node{
-				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-			},
+			Nodes:   []schematic.Node{readoutNode(sumTime.Key())},
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {

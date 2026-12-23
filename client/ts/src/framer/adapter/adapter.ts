@@ -22,10 +22,12 @@ import { ClockAccess, type ClockReader } from "@/framer/clockAccess";
 import { Codec } from "@/framer/codec";
 import {
   addTime,
+  checkNoTime,
   type CrudeFrame,
   Frame,
   holdsClock,
   setClockAccess,
+  TIME,
 } from "@/framer/frame";
 
 /**
@@ -61,9 +63,6 @@ export class ReadAdapter {
   keys: Set<channel.Key>;
   codec: Codec;
   private fetched: channel.Payload[] = [];
-  // clocks holds the clock of each requested channel: its index, or its own key for an
-  // index.
-  private clocks = new Set<number>();
   // calculated holds the requested channels that calculations write.
   private calculated = new Set<channel.Key>();
   private readonly readClock: ClockReader | undefined;
@@ -98,6 +97,7 @@ export class ReadAdapter {
    */
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
+    checkNoTime(lookups);
     const fetched = await this.retrieveChannels(lookups);
     const newKeys = new Set(fetched.map((c) => c.key));
     // A frame holds keys or text, never both, so the first lookup picks for every
@@ -111,8 +111,6 @@ export class ReadAdapter {
             }),
           )
         : null;
-    this.clocks = new Set(fetched.map((c) => (c.isIndex ? c.key : c.index)));
-    this.clocks.delete(0);
     this.calculated = new Set(fetched.filter((c) => c.calculated).map((c) => c.key));
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
@@ -138,19 +136,18 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, and adds the time series of each clock
-   * of a requested channel, so a frame that holds only time still times the samples of
-   * an earlier frame. The first lookup picks how every column is keyed. A key keys
+   * Keeps the series of the requested channels, and adds the time series of each of
+   * their clocks. The first lookup picks how every column is keyed. A key keys
    * every column by key. A path keys each column by the text that names it, and a key
    * lookup by its channel's path.
    * @param streamed - Whether a stream sent the frame. The time series beside the
-   * samples of calculations alone then repeats stamps that the index streams in a frame
-   * of its own, so it times the samples but is no column of the index.
+   * samples of calculations alone then repeats stamps that the clock streams in a frame
+   * of its own, so it times the samples but is no column of the clock.
    */
   adapt(frm: Frame, streamed: boolean = false): Frame {
     const out = this.keep(streamed ? this.dropRepeated(frm) : frm);
     frm.forEach((k, s) => {
-      if (s.clock === k && this.requestsClock(out, k)) addTime(out, s);
+      if (s.clock === k) addTime(out, s);
     });
     if (this.clockAccess != null) setClockAccess(out, this.clockAccess);
     return out;
@@ -185,11 +182,6 @@ export class ReadAdapter {
     return repeated.size === 0 ? frm : frm.filter((k) => !repeated.has(k));
   }
 
-  // A channel read across a change of its index holds series on its old clock too.
-  private requestsClock(out: Frame, clock: number): boolean {
-    return this.clocks.has(clock) || out.series.some((s) => s.clock === clock);
-  }
-
   private keep(frm: Frame): Frame {
     if (this.adapter == null) {
       let shouldFilter = false;
@@ -210,9 +202,6 @@ export class ReadAdapter {
     });
   }
 }
-
-/** The key that holds the time of the channels of a write. No write looks it up. */
-const TIME = "time";
 
 /** A column of a write: the key of a channel, or the time of the write. */
 type Column = channel.Key | typeof TIME;
@@ -307,8 +296,6 @@ export class WriteAdapter {
   private namedAsKey: Map<channel.Key, channel.Payload>;
   // The clock of each stored channel: the key that its time is under.
   private clocks: Map<channel.Key, channel.Key>;
-  // False when the open named a channel "time". Then "time" in a write is that channel.
-  private timeReserved: boolean;
   private readonly retrieveChannels: ChannelRetriever;
   keys: channel.Key[];
   codec: Codec;
@@ -319,7 +306,6 @@ export class WriteAdapter {
     this.byKey = new Map();
     this.namedAsKey = new Map();
     this.clocks = new Map();
-    this.timeReserved = true;
     this.keys = [];
     this.codec = new Codec();
   }
@@ -343,6 +329,7 @@ export class WriteAdapter {
 
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
+    checkNoTime(lookups);
     const fetched = await this.retrieveChannels(lookups);
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
@@ -357,7 +344,6 @@ export class WriteAdapter {
       this.byLookup.set(c.name, c);
       if (key !== c.key && newKeySet.has(key)) this.namedAsKey.set(key, c);
     });
-    this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
       return false;
@@ -371,42 +357,19 @@ export class WriteAdapter {
   }
 
   /**
-   * Sets the clock of each channel from the clocks that the Core returned for the open
-   * of the writer. The clock of a channel is its index channel. A channel with no index
-   * channel takes the clock that is the index of no channel.
+   * Sets the clock of each stored channel from the clocks that the Core returned for
+   * the open of the writer.
    *
    * @param groups - The time groups that the open declared. Then clocks holds the clock
-   * of each group, in their order. A channel in no group whose index channel also times
-   * a group takes the clock of that group.
+   * of each group, in their order. Without groups, the writer has one clock.
    */
   setClocks(clocks: channel.Key[], groups?: channel.Key[][]): void {
-    const stored = [...this.byKey.values()].filter((c) => !c.virtual);
-    if (groups != null) {
-      const grouped = new Map(groups.flatMap((g, i) => g.map((k) => [k, clocks[i]])));
-      // The Core copies the time of a group under each index channel of the group, and
-      // refuses a write that holds one of them too.
-      const byIndex = new Map<channel.Key, channel.Key>();
-      stored.forEach((c) => {
-        const clock = grouped.get(c.key);
-        if (clock != null) byIndex.set(c.index, clock);
-      });
-      this.clocks = new Map();
-      stored.forEach((c) => {
-        const clock = c.isIndex
-          ? c.key
-          : (grouped.get(c.key) ?? byIndex.get(c.index) ?? c.index);
-        if (clock !== 0) this.clocks.set(c.key, clock);
-      });
-      return;
-    }
-    const indexOf = (c: channel.Payload): channel.Key => (c.isIndex ? c.key : c.index);
-    const indexes = new Set(stored.map(indexOf));
-    const unnamed = clocks.find((c) => !indexes.has(c)) ?? 0;
-    this.clocks = new Map();
-    stored.forEach((c) => {
-      const clock = indexOf(c) || unnamed;
-      if (clock !== 0) this.clocks.set(c.key, clock);
-    });
+    const stored = this.keys.filter((key) => this.byKey.get(key)?.virtual === false);
+    this.clocks = new Map(
+      (groups ?? [stored]).flatMap((group, i) =>
+        clocks[i] == null ? [] : group.map((key) => [key, clocks[i]]),
+      ),
+    );
   }
 
   /**
@@ -440,13 +403,9 @@ export class WriteAdapter {
     });
   }
 
-  private isTime(col: channel.Lookup): col is typeof TIME {
-    return this.timeReserved && col === TIME;
-  }
-
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
-   * its channels. A channel whose index channel is in the frame has its time already.
+   * its channels.
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {
@@ -463,22 +422,18 @@ export class WriteAdapter {
       keys.push(col);
       data.push(series[i]);
     });
-    const held = new Set(keys);
     const clocks = new Set<channel.Key>();
     keys.forEach((key) => {
       const clock = this.clocks.get(key);
-      if (clock != null && !held.has(clock)) clocks.add(clock);
+      if (clock != null) clocks.add(clock);
     });
     if (clocks.size === 0) throw noClockError();
-    clocks.forEach((clock) => {
-      // The codec takes a key that is no channel of the writer only from a series that
-      // names it as its clock.
-      const named = this.byKey.has(clock) ? 0 : clock;
+    clocks.forEach((clock) =>
       times.forEach((time) => {
         keys.push(clock);
-        data.push(timeOn(named, time));
-      });
-    });
+        data.push(timeOn(clock, time));
+      }),
+    );
     return new Frame(keys, data);
   }
 
@@ -487,7 +442,7 @@ export class WriteAdapter {
     col: channel.Lookup | channel.Payload,
     data: CrudeSamples | null,
   ): Promise<[Column, Series]> {
-    if (typeof col !== "object" && this.isTime(col))
+    if (col === TIME)
       return [TIME, seriesOf(data, { name: TIME, dataType: DataType.TIMESTAMP })];
     const pld = await this.fetchChannel(col);
     return [pld.key, seriesOf(data, pld)];
@@ -540,9 +495,8 @@ export class WriteAdapter {
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
-      const col = this.isTime(columnsOrData)
-        ? columnsOrData
-        : await this.fetchChannel(columnsOrData);
+      const col =
+        columnsOrData === TIME ? columnsOrData : await this.fetchChannel(columnsOrData);
       // A json sample can be an array.
       const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))
@@ -587,7 +541,7 @@ export class WriteAdapter {
       if (fr.columns.every((col) => typeof col === "number")) return fr;
       const cols = await Promise.all(
         fr.columns.map(async (col): Promise<Column> => {
-          if (typeof col === "number" || this.isTime(col)) return col;
+          if (typeof col === "number" || col === TIME) return col;
           const key = await this.writerKey(col);
           if (key == null) throw notInWriterError(col);
           return key;

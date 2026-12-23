@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -67,10 +66,8 @@ Source::Source(
     data_saving_disabled(data_saving_disabled) {}
 
 synnax::framer::WriterConfig Source::writer_config() const {
-    auto keys = this->reader.channels();
-    std::ranges::copy(this->reader.indexes(), std::back_inserter(keys));
     return {
-        .channels = std::move(keys),
+        .channels = this->reader.channels(),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
         .time_groups = this->reader.time_groups(),
     };
@@ -133,9 +130,9 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
             .description = parse_err.data(),
         };
         if (missing)
-            res.warning.description += ". The task skips each channel that shares an "
-                                       "index with the field. If the device can send a "
-                                       "message this short, set a default in the ICD "
+            res.warning.description += ". The task also skips the channels that it "
+                                       "writes with the field. If the device can send "
+                                       "a message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
     this->requester.send(this->sub->session());

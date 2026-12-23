@@ -317,16 +317,12 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	It("Should let a write hold a key leased to another node", func(ctx SpecContext) {
 		c := openOld(ctx)
 		live := createChannel(ctx, c)
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = distchannel.NewKey(node.Key(2), live.LocalKey+600)
 		sch := schematic.Schematic{
 			Name:    "other node",
 			Project: &proj.Key,
-			Nodes: []schematic.Node{{
-				Key:    "value",
-				Config: schematic.NodeConfig{Variant: value},
-			}},
+			Nodes: []schematic.Node{
+				readoutNode(distchannel.NewKey(node.Key(2), live.LocalKey+600)),
+			},
 		}
 		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return c.layer.Schematic.NewWriter(tx).Create(ctx, &sch)

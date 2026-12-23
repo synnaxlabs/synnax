@@ -155,7 +155,6 @@ type Service struct {
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
 	indexes      indexes
-	index        *gorp.KeyReference[Key, *Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
@@ -197,7 +196,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
-		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	s.builtins.Store(&builtinSet{})
@@ -239,7 +237,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.
-	cfg.TS.SetRecordedClocks(recordedClocks(channels))
+	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
+		return nil, err
+	}
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
@@ -266,7 +266,7 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), s.index),
+		References:      append(s.indexes.references(), indexReference()),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})

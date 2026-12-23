@@ -52,9 +52,7 @@ func (s *session) writers() []*cesium.Writer {
 	}
 	ws := make([]*cesium.Writer, 0, len(s.ws))
 	for _, c := range s.ws {
-		if c.own != nil {
-			ws = append(ws, c.own)
-		}
+		ws = append(ws, c.own)
 	}
 	return ws
 }
