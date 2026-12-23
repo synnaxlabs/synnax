@@ -1072,6 +1072,7 @@ var _ = Describe("Framer", func() {
 				Password:    svc.Password,
 				Rack:        svc.Rack,
 				Task:        svc.Task,
+				Activity:    svc.Activity,
 			}))
 		}
 
@@ -1267,6 +1268,7 @@ var _ = Describe("Framer", func() {
 							Password:    l.Password,
 							Rack:        l.Rack,
 							Task:        l.Task,
+							Activity:    l.Activity,
 						}))
 						data = channel.Channel{
 							Name:     UniqueChannelName(),
@@ -1641,6 +1643,7 @@ var _ = Describe("Framer", func() {
 				Password:    svc.Password,
 				Rack:        svc.Rack,
 				Task:        svc.Task,
+				Activity:    svc.Activity,
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
