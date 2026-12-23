@@ -6402,6 +6402,66 @@ var _ = Describe("Task", func() {
 				},
 			)
 
+			It("Should use samples whose times came before older ones came again", func(
+				ctx SpecContext,
+			) {
+				source := createText(ctx, "ahead_source")
+				echo := createText(ctx, "ahead_echo")
+				first := createText(ctx, "ahead_first")
+				firstOut := createText(ctx, "ahead_first_out")
+				second := createText(ctx, "ahead_second")
+				secondOut := createText(ctx, "ahead_second_out")
+				startText(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n%s -> %s",
+					source.Name, echo.Name, first.Name, firstOut.Name, second.Name,
+					secondOut.Name,
+				)}, "test-again")
+				echoes := openReader(ctx, echo, 6)
+				firstOutputs := openReader(ctx, firstOut, 6)
+				secondOutputs := openReader(ctx, secondOut, 6)
+				start := telem.Now()
+				sourceWriter, keys := openTimed(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{source.Key()},
+					Start:            start,
+					EnableAutoCommit: new(false),
+				})
+				DeferClose(sourceWriter)
+				openOn := func(ch channel.Channel) func(values ...string) {
+					GinkgoHelper()
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						TimeOf:         source.Key(),
+						Start:          start,
+						ControlSubject: control.Subject{Key: ch.Name, Name: ch.Name},
+					}))
+					DeferClose(w)
+					return func(values ...string) {
+						GinkgoHelper()
+						Expect(w.Write(
+							frame.NewUnary(ch.Key(), telem.NewSeriesV(values...)),
+						)).To(BeTrue())
+					}
+				}
+				writeFirst, writeSecond := openOn(first), openOn(second)
+				for i, values := range [][]string{{"0", "1", "2"}, {"3", "4", "5"}} {
+					Expect(sourceWriter.Write(frame.NewMulti(keys, []telem.Series{
+						telem.Arrange(
+							start+telem.TimeStamp(3*i)*telem.MicrosecondTS,
+							3,
+							telem.MicrosecondTS,
+						),
+						telem.NewSeriesV(values...),
+					}))).To(BeTrue())
+					Expect(echoes(3)).To(Equal(values))
+					// The first write after a commit brings the committed times again.
+					writeFirst(values...)
+					Expect(firstOutputs(3)).To(Equal(values))
+					writeSecond(values...)
+					Expect(secondOutputs(3)).To(Equal(values))
+					MustCommit(sourceWriter)
+				}
+			})
+
 			It(
 				"Should warn when more samples wait than it keeps",
 				func(ctx SpecContext) {
