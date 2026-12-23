@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, lineplot, type panel } from "@synnaxlabs/client";
+import { channel, lineplot, type panel, query } from "@synnaxlabs/client";
 import type { Haul } from "@synnaxlabs/lyra/haul";
-import { Access, LinePlot, Mosaic } from "@synnaxlabs/pluto";
+import { Access, Channel, Mosaic, Synnax } from "@synnaxlabs/pluto";
 
+import { ChannelView } from "@/platform/channel-view";
 import { useCreateTab } from "@/platform/lineplot/useCreate";
 
 const CREATE_KEY_PREFIX = "lineplot_channels:";
@@ -26,14 +27,18 @@ const parseCreateKey = (key: string): channel.Key[] | undefined => {
 /**
  * Returns a function that adds a yielding tab-create item to the items of a channel
  * drag. The layout opens the item as a new line plot of the channels where a pane takes
- * a new tab. A drag with no channel a plot can draw, or a user who may not create line
- * plots, gets no item.
+ * a new tab. The plot holds only the channels that open in a plot by default. With no
+ * such channel, or no grant to create line plots, the drag gets no item. A channel that
+ * the cache does not hold counts as one that opens in a plot.
  */
 export const useAddCreateHaulItem = (): ((items: Haul.Item[]) => Haul.Item[]) => {
-  const { filter } = LinePlot.useChannelDrop();
+  const client = Synnax.use();
   const canCreate = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
   return (items) => {
-    const channels = filter(items);
+    const channels = Channel.filterHaulItems(items).filter(({ key }) => {
+      const ch = client?.channels.watch(key).getCached();
+      return !query.isLive(ch) || ChannelView.of(ch) === "plot";
+    });
     if (!canCreate || channels.length === 0) return items;
     const key = `${CREATE_KEY_PREFIX}${channels.map(({ key }) => key).join(",")}`;
     return [...items, Mosaic.createTabCreateHaulItem(key, { yielding: true })];

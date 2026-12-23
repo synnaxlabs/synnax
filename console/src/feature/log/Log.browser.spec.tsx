@@ -21,7 +21,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -104,7 +104,6 @@ const renderLogPanel = async () => {
   const ch = await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
-    virtual: true,
   });
   const rng = await client.ranges.create({
     name: uniqueName("range"),
@@ -174,8 +173,11 @@ describe("Log tab content drop", () => {
     await expect
       .poll(async () => (await client.logs.retrieve({ key: lg.key })).channels)
       .toEqual([expect.objectContaining({ channel: ch.key })]);
-    const { root } = await client.panels.retrieve(p.key);
-    expect(panel.tabs(root)).toHaveLength(1);
+    // A wrong tab opens only after the Core creates its plot.
+    await expectAlways(async () => {
+      const { root } = await client.panels.retrieve(p.key);
+      expect(panel.tabs(root)).toHaveLength(1);
+    }, TimeSpan.seconds(1));
   });
 
   it("should show the drop highlight above a log while a range is over it", async () => {

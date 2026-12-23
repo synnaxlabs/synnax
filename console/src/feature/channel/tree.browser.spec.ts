@@ -222,7 +222,6 @@ describe("channel/tree", () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT32,
         isIndex: false,
-        virtual: true,
       });
       const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
       await screen.findByText("Create panel");

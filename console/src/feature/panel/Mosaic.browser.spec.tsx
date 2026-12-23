@@ -43,6 +43,7 @@ import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "r
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Panel } from "@/feature/panel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import {
   createJSONFile,
   fakeFileEntry,
@@ -701,8 +702,11 @@ describe("Panel.Mosaic empty state permissions", () => {
 });
 
 describe("Panel.Mosaic channel drop", () => {
-  const createChannel = async (dataType: DataType): Promise<channel.Channel> =>
-    await client.channels.create({ name: uniqueName("ch"), dataType, virtual: true });
+  const createChannel = async (
+    dataType: DataType,
+    overrides: Partial<channel.New> = {},
+  ): Promise<channel.Channel> =>
+    await client.channels.create({ name: uniqueName("ch"), dataType, ...overrides });
 
   // Shows the hauled count, so a spec knows the drag has rendered before it reads a
   // highlight. It shows the plot grant too: a drag carries the plot item only once the
@@ -916,8 +920,32 @@ describe("Panel.Mosaic channel drop", () => {
   const clientWith = async (...pols: TestPolicy[]): Promise<Client> =>
     await createTestClientWithPolicy(client, [READ, ...pols]);
 
-  it("should refuse a channel that a plot cannot draw", async () => {
-    const ch = await createChannel(DataType.STRING);
+  it("should leave out of the plot the channels that open in a log", async () => {
+    const data = await createChannel(DataType.FLOAT32);
+    const stamps = await createChannel(DataType.TIMESTAMP);
+    const unwritten = await createChannel(DataType.FLOAT32, { virtual: true });
+    const calculated = await createTestCalculatedChannel(client);
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [] });
+    const { drop } = await renderWithSource(
+      [stamps.key, data.key, unwritten.key, calculated.key],
+      { selected: pan },
+    );
+    await screen.findByText("No components open");
+    drop(getBySelector<HTMLElement>(document, ".console-mosaic__empty-content"));
+    const { channels } = await plotIn(pan.key);
+    expect(channels.y1).toEqual([data.key, calculated.key]);
+  });
+
+  it.each([
+    { name: "a string channel", dataType: DataType.STRING, virtual: true },
+    { name: "a timestamp channel", dataType: DataType.TIMESTAMP, virtual: false },
+    {
+      name: "a virtual channel that no calculation writes",
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    },
+  ])("should refuse $name", async ({ dataType, virtual }) => {
+    const ch = await createChannel(dataType, { virtual });
     const { store, drop } = await renderWithSource([ch.key]);
     const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
     await expectNoHighlight(empty);

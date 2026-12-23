@@ -7,38 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, log, panel, type resource } from "@synnaxlabs/client";
+import { log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
-import { DataType } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
 
+import { ChannelView } from "@/platform/channel-view";
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
-
-/** A visualization that a channel can open in. */
-export type View = "plot" | "log" | "video";
-
-/**
- * Returns the visualization that a channel opens in. A video view shows a video
- * channel. A log shows the samples of a virtual channel that no calculation writes, a
- * timestamp channel, and a channel whose data type a plot cannot draw. A calculated
- * channel plots like a stored one.
- */
-export const viewOf = ({
-  virtual,
-  calculated,
-  dataType,
-}: Pick<channel.Payload, "virtual" | "calculated" | "dataType">): View => {
-  if (dataType.equals(DataType.VIDEO)) return "video";
-  const inLog =
-    dataType.equals(DataType.TIMESTAMP) ||
-    (virtual && !calculated) ||
-    PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
-  return inLog ? "log" : "plot";
-};
 
 export interface OpenOptions {
   /** Opens a new plot or log even when one that fits has focus. */
@@ -67,7 +45,7 @@ export const use = (): ((
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const view = viewOf(await client.channels.retrieve(channelKey));
+      const view = ChannelView.of(await client.channels.retrieve(channelKey));
       if (view === "video") {
         createVideo({ channel: channelKey });
         return;

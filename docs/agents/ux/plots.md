@@ -123,6 +123,9 @@
 - A channel dropped on the plot area goes to Y1, on a Y axis to that axis, and on the X
   axis becomes its channel. A string, JSON, bytes, video, or UUID channel has no target,
   as the axis pickers hide these types. Both read `LinePlot.UNPLOTTABLE_DATA_TYPES`.
+- A channel drag that takes a new tab makes a plot of only the channels that search
+  opens in a plot. Both read `ChannelView.of`. A drop on an open plot still takes a
+  timestamp channel and a virtual channel with no expression.
 
 ## Plot lines tab
 

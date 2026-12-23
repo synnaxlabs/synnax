@@ -172,15 +172,14 @@ export const UNPLOTTABLE_DATA_TYPES = [
   DataType.UUID,
 ];
 
-export interface ChannelDrop {
+interface ChannelDrop {
   /** @returns the channel items of a drag that the plot can draw. */
   filter: (items: Haul.Item[]) => Channel.HaulItem[];
   /** @returns whether a drag holds a channel that the plot can draw. */
   canDrop: Haul.CanDrop;
 }
 
-/** Filters a drag down to the channels that a line plot can draw. */
-export const useChannelDrop = (): ChannelDrop => {
+const useChannelDrop = (): ChannelDrop => {
   const filter = Channel.useHaulFilter(UNPLOTTABLE_DATA_TYPES);
   return { filter, canDrop: ({ items }) => filter(items).length > 0 };
 };
