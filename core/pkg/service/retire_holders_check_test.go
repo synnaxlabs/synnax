@@ -504,13 +504,19 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			key := storeArc(ctx, raw)
 			expectUpgraded(ctx, n, start(ctx), key)
 		},
-			Entry("one that sets a level",
-				"authority (200 mark_time 50)\ntrig -> mark"),
 			Entry("one that writes the time of its data",
 				"func log() {\n\tmark = trig\n\tmark_time = stamp_in\n}\n"+
 					"trig -> log()"),
 			Entry("one that reads the times", "mark_time -> stamp_in"),
 		)
+		It("Should move the level of an Arc to its data", func(ctx SpecContext) {
+			key := storeArc(ctx, "authority (200 mark_time 50)\ntrig -> mark")
+			l := start(ctx)
+			Expect(sourceOf(ctx, n, key)).To(SatisfyAll(
+				ContainSubstring("mark 50"), Not(ContainSubstring("mark_time")),
+			))
+			expectSame(ctx, n, l, key)
+		})
 		It("Should keep the level of an Arc that writes only the index", func(
 			ctx SpecContext,
 		) {
@@ -567,6 +573,18 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 const writesBoth = "func log() {\n\tai_0 = trig\n\tai_1 = trig\n" +
 	"\tdaq_time = stamp_in\n}\ntrig -> log()"
 
+// statusesOf returns the variant and the description of each status of the Arc that is
+// named text.
+func statusesOf(ctx context.Context, n testutil.Node, l *service.Layer) []string {
+	GinkgoHelper()
+	var statuses []status.Status[any]
+	Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
+		To(Succeed())
+	return lo.FilterMap(statuses, func(s status.Status[any], _ int) (string, bool) {
+		return string(s.Variant) + ": " + s.Description, s.Name == "text"
+	})
+}
+
 // expectUpgraded asserts that a status tells what the upgrade did to the Arc with key,
 // which is named text, and that the status is an error when the Arc does not compile.
 func expectUpgraded(
@@ -576,16 +594,24 @@ func expectUpgraded(
 	key arc.Key,
 ) {
 	GinkgoHelper()
-	var statuses []status.Status[any]
-	Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
-		To(Succeed())
-	told := lo.FilterMap(statuses, func(s status.Status[any], _ int) (string, bool) {
-		return string(s.Variant) + ": " + s.Description, s.Name == "text"
-	})
+	told := statusesOf(ctx, n, l)
 	Expect(told).To(HaveLen(1), "the Arc changed with no status")
 	if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
 		Expect(told[0]).To(HavePrefix(string(status.VariantError)))
 	}
+}
+
+// expectSame asserts that the Arc with key, which is named text, compiles and has no
+// status, since it acts as it did before the upgrade.
+func expectSame(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	key arc.Key,
+) {
+	GinkgoHelper()
+	Expect(l.Arc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
+	Expect(statusesOf(ctx, n, l)).To(BeEmpty())
 }
 
 // readV062 stores the v0.62 config of a read task with key that writes the index clock,
@@ -758,7 +784,7 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, key)).
 			To(SatisfyAll(ContainSubstring("ai_0 50"), Not(ContainSubstring("daq_time"))))
-		expectUpgraded(ctx, n, l, key)
+		expectSame(ctx, n, l, key)
 	},
 		Entry("alone in a Kafka record", kafkaRead(false)),
 		Entry("beside a disabled Kafka field", kafkaRead(true)),
