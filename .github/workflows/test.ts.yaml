@@ -645,6 +645,24 @@ jobs:
             ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
 
+      # The scripts reset the sample project, so they run after every spec that uses this
+      # Core. The files have the layout of deploy/preview/sample.Dockerfile.
+      - name: Run the preview scripts
+        if:
+          inputs.test && inputs.package == 'console' && inputs.core_image != '' &&
+          matrix.lint && env.FORK != 'true'
+        shell: bash
+        working-directory: console
+        timeout-minutes: 5
+        run: |
+          pnpm exec vite build --config scripts/vite.config.ts
+          app="$RUNNER_TEMP/preview"
+          mkdir -p "$app/src/feature/project"
+          cp -R scripts/dist "$app/dist"
+          cp src/feature/project/*.arc "$app/src/feature/project/"
+          node "$app/dist/create_sample.js"
+          node "$app/dist/create_preview_workspace.js"
+
       - name: Set up Deno
         if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
