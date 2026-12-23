@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ const client = createTestClient();
 
 describe("WebSocket.Server.CHANNELS", async () => {
   const rack = await client.racks.create({ name: uniqueName("websocket_rack") });
-  const [index, field, a, b] = await client.channels.create([
+  const [index, field, a, b] = await createOldChannels(client, [
     { name: uniqueName("websocket_time"), dataType: "timestamp", isIndex: true },
     { name: uniqueName("websocket_field"), dataType: "float64", virtual: true },
     { name: uniqueName("websocket_a"), dataType: "float64", virtual: true },

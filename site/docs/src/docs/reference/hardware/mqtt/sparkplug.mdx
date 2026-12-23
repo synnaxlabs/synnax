@@ -70,9 +70,8 @@ again when it finds a gap in the sequence numbers of an edge node, or a tag that
 last birth did not declare. It sends at most one request every 5 seconds to each edge
 node.
 
-Each value of a tag carries the time at which the edge node took it, and the task writes
-that time to the index channel of the tag. Tags change at different times, so give each
-tag an index channel of its own.
+Each value of a tag carries the time at which the edge node took it, and the task stores
+the value at that time.
 
 An edge node can store values while it is offline and send them after its next birth,
 marked as historical. The task writes each one into the outage that it belongs to, or
@@ -104,18 +103,13 @@ The Console creates a channel for each tag.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Give each tag a channel with its own index.
+Python does not create channels. Create a channel for each tag first.
 
 ```python
 import synnax as sy
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-time = client.channels.create(
-    name="pump1_speed_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-speed = client.channels.create(
-    name="pump1_speed", index=time.key, data_type=sy.DataType.FLOAT32
-)
+speed = client.channels.create(name="pump1_speed", data_type=sy.DataType.FLOAT32)
 
 task = sy.mqtt.ReadTask(
     name="Line 1 tags",
@@ -138,7 +132,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Give each tag a channel with its own index.
+TypeScript does not create channels. Create a channel for each tag first.
 
 ```typescript
 import { mqtt } from "@synnaxlabs/client";
@@ -146,14 +140,8 @@ import { mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const time = await client.channels.create({
-  name: "pump1_speed_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const speed = await client.channels.create({
   name: "pump1_speed",
-  index: time.key,
   dataType: "float32",
 });
 
@@ -210,12 +198,7 @@ The Console creates a command channel for each tag.
 import synnax as sy
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-cmd_time = client.channels.create(
-    name="pump1_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="pump1_setpoint_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
-)
+cmd = client.channels.create(name="pump1_setpoint_cmd", data_type=sy.DataType.FLOAT64)
 
 task = sy.mqtt.WriteTask(
     name="Pump 1 commands",
@@ -244,14 +227,8 @@ import { mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const cmdTime = await client.channels.create({
-  name: "pump1_setpoint_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "pump1_setpoint_cmd",
-  index: cmdTime.key,
   dataType: "float64",
 });
 

@@ -15,6 +15,7 @@ import { query } from "@/query";
 import { ranger } from "@/ranger";
 import {
   countRequests,
+  createOldChannels,
   createTestClient,
   dispatchesTo,
   expectDeleted,
@@ -347,16 +348,20 @@ describe("range", () => {
 
   describe("write", () => {
     it("should write data at the start of the range", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "float32",
+          index: time.key,
+        },
+      ]);
       const start = TimeStamp.now();
       const r = await client.ranges.create({
         name: "write",
@@ -370,11 +375,13 @@ describe("range", () => {
       expect(Array.from(series)).toEqual([1, 2]);
     });
     it("should write one channel at the start of the range", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
       const start = TimeStamp.now();
       const r = await client.ranges.create({
         name: "write-one",
@@ -386,16 +393,20 @@ describe("range", () => {
       expect(Array.from(series)).toEqual(stamps.map((t) => t.valueOf()));
     });
     it("should write a list of channels at the start of the range", async () => {
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "float32",
+          index: time.key,
+        },
+      ]);
       const start = TimeStamp.now();
       const r = await client.ranges.create({
         name: "write-list",

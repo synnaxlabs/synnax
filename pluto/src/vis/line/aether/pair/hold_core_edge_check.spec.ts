@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import {
   DataType,
   id,
@@ -44,16 +44,20 @@ describe("Hold against a Core, at the start of the window", () => {
     time: channel.Key;
     data: channel.Key;
   }> => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const [time] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: time.key,
+      },
+    ]);
     return { time: time.key, data: data.key };
   };
 

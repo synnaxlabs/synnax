@@ -19,6 +19,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
+  createOldChannels,
   createTestClient,
   createTestClientAs,
   createTestClientWithPolicy,
@@ -77,13 +78,17 @@ const roles = new RoleClients(client);
 
 const Item = Channel.TREE_ITEMS.channel;
 
-const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
-  await client.channels.create({
-    name: uniqueName("ch"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-    ...overrides,
-  });
+const createChannel = async (overrides: Partial<channelClient.Payload> = {}) =>
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("ch"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+        ...overrides,
+      },
+    ])
+  )[0];
 
 /** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
 const createLabJack = async (ch: channelClient.Channel) => {
@@ -438,11 +443,13 @@ describe("channel/tree", () => {
     });
 
     it("wraps a long channel name inside the dialog", async () => {
-      const ch = await client.channels.create({
-        name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        },
+      ]);
       const task = await createReadTask(client, [ch.key]);
       // A task delete also needs update on the task's rack, which the user lacks.
       const userClient = await createTestClientWithPolicy(client, {

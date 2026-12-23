@@ -9,6 +9,7 @@
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -289,16 +290,22 @@ const renderWithServer = async (
 
 /** @returns a float channel on a new index, as deploying creates one. */
 const createIndexed = async (name: string): Promise<channel.Channel> => {
-  const time = await client.channels.create({
-    name: uniqueName(`${name}_time`),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  return await client.channels.create({
-    name: uniqueName(name),
-    dataType: DataType.FLOAT64,
-    index: time.key,
-  });
+  const [time] = await createOldChannels(client, [
+    {
+      name: uniqueName(`${name}_time`),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    },
+  ]);
+  return (
+    await createOldChannels(client, [
+      {
+        name: uniqueName(name),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      },
+    ])
+  )[0];
 };
 
 /** @returns a read that a server stores for the pointer of a request. */

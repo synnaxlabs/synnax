@@ -232,7 +232,8 @@ const updateForm = async ({
   if (values.requires != null) delete values.requires;
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const ch = await client.channels.create(values);
+    const { key: _, ...created } = values;
+    const ch = await client.channels.create(created);
     set(formPath.key, ch.key);
     return;
   }
