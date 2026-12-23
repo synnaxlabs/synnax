@@ -63,7 +63,7 @@ export interface Framed {
 }
 
 /**
- * Cuts out the framed square and shrinks it, so a photo of any size fits in one request.
+ * Cuts out the framed square and shrinks it, so any photo fits in one request.
  * @returns a PNG file, so the Core's JPEG is the only lossy copy.
  */
 export const cropPicture = async ({
