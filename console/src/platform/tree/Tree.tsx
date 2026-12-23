@@ -73,7 +73,8 @@ interface InternalProps
   rootContextMenu?: FC<RootContextMenuProps>;
   /**
    * Whether a drop on empty space, or on a row at the top of the tree, moves the items
-   * to the top of the root.
+   * to the top of the root through the drop of the root's item. For a root that no row
+   * shows, such as a project.
    */
   rootDroppable?: boolean;
   results?: Store.Results;
@@ -266,16 +267,22 @@ interface RootDropTargetProps {
   "data-drag-over"?: true;
 }
 
-interface RootDropProps {
+interface UseRootDropParams extends Pick<DragAndDrop, "canDrop" | "onDrop"> {
+  store: Store.Store;
+  root: resource.ID;
   enabled: boolean;
-  children: (props: RootDropTargetProps) => ReactElement;
 }
 
 // The list takes a drop that no row claims, but only over empty space or over a row at
 // the top of the tree. Over a row inside a group, it would silently pull the dragged
 // items out of that group.
-const RootDrop = ({ enabled, children }: RootDropProps): ReactElement => {
-  const { store, root, canDrop, onDrop } = useContext("Tree.RootDrop");
+const useRootDrop = ({
+  store,
+  root,
+  enabled,
+  canDrop,
+  onDrop,
+}: UseRootDropParams): RootDropTargetProps => {
   const rootKey = resource.idToString(root);
   const RootItem = useItems()[root.type] ?? DefaultItem;
   const drop = RootItem.useDrop();
@@ -304,11 +311,11 @@ const RootDrop = ({ enabled, children }: RootDropProps): ReactElement => {
   const handleDrop: DragEventHandler = (event) => {
     if (takes(event)) dropProps.onDrop(event);
   };
-  return children({
+  return {
     ...(enabled && { onDragOver: handleDragOver, onDrop: handleDrop }),
     onDragLeave: () => setOver(false),
     ...(over && { "data-droppable": true, "data-drag-over": true }),
-  });
+  };
 };
 
 const Internal = ({
@@ -420,6 +427,12 @@ const Internal = ({
     resolveItem,
     handleError,
   });
+  const rootDropProps = useRootDrop({
+    store,
+    root,
+    enabled: rootDroppable,
+    ...dragAndDrop,
+  });
   const menuProps = Menu.useContextMenu();
   const { content } = useCopy();
   const copyProps = Clipboard.useItemCopy(() => {
@@ -465,33 +478,29 @@ const Internal = ({
       ) : (
         <RenameKeys treeRef={treeRef} />
       )}
-      <RootDrop enabled={rootDroppable}>
-        {(rootDropProps) => (
-          <Base.Tree<string, Resource>
-            {...treeProps}
-            showRules
-            shape={shape}
-            subscribe={store.subscribeKey}
-            // Not getResource: it throws, and a resource may not be cached before
-            // the tree attempts to render it.
-            getItem={getItem}
-            // The root's children are unknown until its lists answer, and an empty
-            // answer alone shows the empty content.
-            emptyContent={store.getChildren(rootKey) == null ? null : emptyContent}
-            className={className}
-            // A draft's row stays mounted, so its rename can start out of view.
-            // Focusing the editable then scrolls the row into view.
-            pinned={shape.keys.filter(store.isDraft)}
-            onContextMenu={menuProps.open}
-            {...copyProps}
-            {...rootDropProps}
-            ref={combinedRef}
-            onKeyDown={onKeyDown}
-          >
-            {itemRenderProp}
-          </Base.Tree>
-        )}
-      </RootDrop>
+      <Base.Tree<string, Resource>
+        {...treeProps}
+        showRules
+        shape={shape}
+        subscribe={store.subscribeKey}
+        // Not getResource: it throws, and a resource may not be cached before the
+        // tree attempts to render it.
+        getItem={getItem}
+        // The root's children are unknown until its lists answer, and an empty answer
+        // alone shows the empty content.
+        emptyContent={store.getChildren(rootKey) == null ? null : emptyContent}
+        className={className}
+        // A draft's row stays mounted, so its rename can start out of view. Focusing
+        // the editable then scrolls the row into view.
+        pinned={shape.keys.filter(store.isDraft)}
+        onContextMenu={menuProps.open}
+        {...copyProps}
+        {...rootDropProps}
+        ref={combinedRef}
+        onKeyDown={onKeyDown}
+      >
+        {itemRenderProp}
+      </Base.Tree>
       {Selection != null && (
         <Selection
           state={state}
@@ -594,8 +603,9 @@ export interface TreeProps {
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
   /**
-   * Whether a drop on empty space moves the items to the top of the root, through the
-   * drop of the root's item. For a root that no row shows, such as a project.
+   * Whether a drop on empty space, or on a row at the top of the tree, moves the items
+   * to the top of the root through the drop of the root's item. For a root that no row
+   * shows, such as a project.
    */
   rootDroppable?: boolean;
   /** Shows the search answer in place of the tree while the search has one. */
