@@ -1295,16 +1295,14 @@ TEST(ChannelStateTest, SelectSeries_PicksTheSeriesThatAReadGives) {
         channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(v)));
     channel_state.ingest(::x::telem::Frame(2, ::x::telem::Series(7.0f)));
     EXPECT_EQ(read(1), 3.0f);
-    for (int i = 0; i < 4; i++) {
+    for (std::int64_t i = 0; i < 4; i++) {
+        const auto series = std::min<std::int64_t>(i + 1, 3);
         channel_state.select_series(i);
         channel_state.set_reserve_stamps(
             runtime::testutil::reserve_stamps(::x::telem::Timestamp(100 * (i + 1)))
         );
-        EXPECT_EQ(read(1), static_cast<float>(std::min(i + 1, 3)));
-        EXPECT_EQ(
-            channel_state.read_stamp(1),
-            ::x::telem::Timestamp(100 * std::min(i + 1, 3))
-        );
+        EXPECT_EQ(read(1), static_cast<float>(series));
+        EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(100 * series));
         EXPECT_EQ(read(2), 7.0f);
     }
     channel_state.select_series(0);

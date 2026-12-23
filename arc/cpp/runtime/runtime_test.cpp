@@ -950,8 +950,10 @@ struct ReadFixture {
 
     /// @param cfg the config of the runtime.
     static ReadFixture create(const Config &cfg = runtime_config()) {
-        const auto
+        auto
             prog = arc::ir::testutil::Builder().node("read").strata({{"read"}}).build();
+        // A node that reads no channel gets one cycle for each start only.
+        prog.nodes[0].channels.read[1] = "first";
         std::vector<stl::channels::Digest> digests;
         for (const types::ChannelKey key: {1, 2, 3})
             digests.push_back(
@@ -1061,6 +1063,7 @@ TEST(RuntimeSeriesTest, GivesNoCycleAfterTheOneThatExits) {
     node = fixture.node;
     ASSERT_TRUE(fixture.runtime->start());
     fixture.write({1, 2, 3}, {10});
+    ASSERT_EVENTUALLY_EQ(node->snapshot().size(), 2);
     std::vector<double> sent;
     Output out;
     while (fixture.runtime->read(out))
