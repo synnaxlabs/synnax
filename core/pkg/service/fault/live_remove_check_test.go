@@ -152,7 +152,6 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			Start:    telem.SecondTS,
 			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
 				Key:      other,
-				IsIndex:  true,
 				DataType: telem.TimestampT,
 			}),
 		}))
@@ -173,10 +172,9 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			Types: cesiumtestutil.Types(
 				cesiumtestutil.Channel{
 					Key:      idx,
-					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: data, DataType: telem.Int64T},
 			),
 		}))
 		MustSucceed2(faulted.Write(ctx, telem.MultiFrame(keys, []telem.Series{

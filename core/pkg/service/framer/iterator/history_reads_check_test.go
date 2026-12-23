@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -45,6 +46,15 @@ const (
 type readTurn struct {
 	session int
 	seconds []float64
+}
+
+// values returns scale times each second of t.
+func (t readTurn) values(scale float32) []float32 {
+	values := make([]float32, len(t.seconds))
+	for i, s := range t.seconds {
+		values[i] = scale * float32(s)
+	}
+	return values
 }
 
 // historyRead is one way to read the bounds from from to to. A read with a span takes
@@ -93,7 +103,8 @@ func historyReads() []historyRead {
 
 // Every read of a table entry reads the same stored data. table_in holds its second at
 // each stamp of the turns, and table_slow holds 100 times its second at 0.5 s and then
-// every 2 s, on an index of its own, so it always has a sample to hold.
+// every 2 s, on a clock of its own, so it always has a sample to hold. In an old case,
+// a v0.62 Core stored both, and calculations read the index table_in_time by its name.
 var _ = Describe("Check: each history read of calculations gives the same samples",
 	func() {
 		var (
@@ -109,11 +120,15 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 		})
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
-			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in := createIndexed(ctx, node, channelSvc, "table_in")
-				slow := createIndexed(ctx, node, channelSvc, "table_slow")
-				storeTurns(ctx, node, in, 1, turns)
-				storeTurns(ctx, node, slow, 100, slowTurns)
+			func(ctx SpecContext, entry int, old bool, turns, slowTurns []readTurn) {
+				in := createTurned(ctx, node, channelSvc, "table_in", old)
+				slow := createTurned(ctx, node, channelSvc, "table_slow", old)
+				store := storeTurns
+				if old {
+					store = storeOldTurns
+				}
+				store(ctx, node, in, 1, turns)
+				store(ctx, node, slow, 100, slowTurns)
 				var stored []float64
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
@@ -135,8 +150,6 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					names = make(map[channel.Key]string)
 					byKey = make(map[channel.Key]func(float32) float32)
 					keys  channel.Keys
-					// indexes holds the index of each calculation that has one.
-					indexes = make(map[channel.Key]channel.Key)
 					// owns holds the clock of each calculation that has a clock of its
 					// own.
 					owns  = make(map[channel.Key]channel.Key)
@@ -174,6 +187,9 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 						func(s float32) float32 { return s + 2*held(s) },
 					},
 				} {
+					if !old && strings.HasPrefix(c.name, "stamp") {
+						continue
+					}
 					cfg := calctestutil.Calculation{
 						Name:       c.name,
 						DataType:   telem.Float32T,
@@ -189,7 +205,6 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					}
 					names[ch.Key()], byKey[ch.Key()] = c.name, c.value
 					keys = append(keys, ch.Key())
-					indexes[ch.Key()] = ch.Index()
 					if c.name == "both" || c.name == "stamped" {
 						owns[ch.Key()] = compiler.OwnClock(ch.Key())
 					}
@@ -237,14 +252,8 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								fmt.Sprintf(format, args...),
 							))
 						}
-						request := slices.Clone(set)
-						for _, key := range set {
-							if index := indexes[key]; index != 0 {
-								request = append(request, index)
-							}
-						}
 						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-							Keys: request,
+							Keys: set,
 							Bounds: telem.TimeRange{
 								Start: secs(r.from), End: secs(r.to),
 							},
@@ -311,7 +320,6 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								stamps[key], values[key], ok = appendSamples(
 									iter.Value(),
 									key,
-									indexes[key],
 									stamps[key],
 									values[key],
 								)
@@ -379,15 +387,15 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
-			Entry("of one session", SpecTimeout(time.Minute), 0,
+			Entry("of one session", SpecTimeout(time.Minute), 0, false,
 				[]readTurn{{0, span(1, 40)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of one session with gaps", SpecTimeout(time.Minute), 1,
+			Entry("of one session with gaps", SpecTimeout(time.Minute), 1, false,
 				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2,
+			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2, false,
 				[]readTurn{
 					{0, span(1, 7)},
 					{1, span(8, 12)},
@@ -399,7 +407,19 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute), 3,
+			Entry("of one v0.62 session with gaps", SpecTimeout(time.Minute), 1, true,
+				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of v0.62 sessions with no gap", SpecTimeout(time.Minute), 2, true,
+				[]readTurn{{0, span(1, 7)}, {1, span(8, 23)}, {0, span(24, 40)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry(
+				"of three sessions in turn with gaps",
+				SpecTimeout(time.Minute),
+				3,
+				false,
 				[]readTurn{
 					{0, span(1, 6)},
 					{1, span(9, 11)},
@@ -441,23 +461,57 @@ func everyTwo(first, last int) []float64 {
 	return out
 }
 
-// createIndexed creates a float32 channel named name on an index of its own.
-func createIndexed(
+// createTurned creates a float32 channel named name. An old one has an index of its
+// own, as in v0.62.
+func createTurned(
 	ctx SpecContext,
 	node testutil.Node,
 	svc *channel.Service,
 	name string,
+	old bool,
 ) channel.Channel {
 	GinkgoHelper()
-	index := channel.Channel{
-		Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
-	}
-	channeltestutil.Create(ctx, node.DB, svc, &index)
-	ch := channel.Channel{
-		Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+	ch := channel.Channel{Name: name, DataType: telem.Float32T}
+	if old {
+		index := channel.Channel{
+			Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+		}
+		channeltestutil.Create(ctx, node.DB, svc, &index)
+		ch.LocalIndex = index.LocalKey
 	}
 	channeltestutil.Create(ctx, node.DB, svc, &ch)
 	return ch
+}
+
+// storeOldTurns writes scale times its second to ch at the stamps of turns, on the
+// clock of its index, as a v0.62 Core stored them.
+func storeOldTurns(
+	ctx SpecContext,
+	node testutil.Node,
+	ch channel.Channel,
+	scale float32,
+	turns []readTurn,
+) {
+	GinkgoHelper()
+	clock, key := uint32(ch.Index()), uint32(ch.Key())
+	keys := []cesium.ChannelKey{clock, key}
+	for _, t := range turns {
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Types: map[cesium.ChannelKey]telem.DataType{
+				clock: telem.TimestampT,
+				key:   telem.Float32T,
+			},
+			Clock: clock,
+			Start: secs(t.seconds[0]),
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stampsAt(t.seconds...)),
+			telem.NewSeries(t.values(scale)),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+	}
 }
 
 // storeTurns writes scale times its second to ch at the stamps of turns. Each session
@@ -477,7 +531,7 @@ func storeTurns(
 			writers[t.session] = MustSucceed(node.Framer.OpenWriter(
 				ctx,
 				framer.WriterConfig{
-					Keys:           channel.Keys{ch.Index(), ch.Key()},
+					Keys:           channel.Keys{ch.Key()},
 					Start:          secs(t.seconds[0]),
 					Sync:           new(true),
 					Authorities:    []control.Authority{10},
@@ -494,16 +548,12 @@ func storeTurns(
 				Authorities: []control.Authority{a},
 			})).To(Succeed())
 		}
-		values := make([]float32, len(t.seconds))
-		for i, s := range t.seconds {
-			values[i] = scale * float32(s)
-		}
 		authority(200)
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{ch.Index(), ch.Key()},
+			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
 			[]telem.Series{
 				telem.NewSeries(stampsAt(t.seconds...)),
-				telem.NewSeries(values),
+				telem.NewSeries(t.values(scale)),
 			},
 		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
@@ -519,7 +569,7 @@ func storeTurns(
 // returns false when a series of key has no stamps in fr for its alignments.
 func appendSamples(
 	fr framer.Frame,
-	key, index channel.Key,
+	key channel.Key,
 	stamps []telem.TimeStamp,
 	values []float32,
 ) ([]telem.TimeStamp, []float32, bool) {
@@ -527,11 +577,8 @@ func appendSamples(
 		if d.Len() == 0 {
 			continue
 		}
-		bounds, found, clock := d.AlignmentBounds(), false, index
-		if clock == 0 {
-			clock = channel.Key(d.Clock)
-		}
-		for _, t := range fr.Get(clock).Series {
+		bounds, found := d.AlignmentBounds(), false
+		for _, t := range fr.Get(channel.Key(d.Clock)).Series {
 			held := t.AlignmentBounds()
 			if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
 				continue
