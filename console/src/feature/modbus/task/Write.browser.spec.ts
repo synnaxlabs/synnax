@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, type Synnax, type task } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -488,18 +488,10 @@ describe("Write", () => {
 
     it("should reuse the unbound channel of a generated name", async () => {
       const dev = await createModbusServer(client);
-      const [index] = await createOldChannels(client, [
-        {
-          name: `${dev.name}_coil_output_0_cmd_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
-      const [existing] = await createOldChannels(client, [
+      const [existing] = await client.channels.create([
         {
           name: `${dev.name}_coil_output_0_cmd`,
           dataType: "uint8",
-          index: index.key,
         },
       ]);
       expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);

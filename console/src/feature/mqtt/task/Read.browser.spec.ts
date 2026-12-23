@@ -168,12 +168,10 @@ const createEntry = async ({
  * channels.
  */
 const createStoredRead = async () => {
-  const time = await createTimeChannel();
-  const [ch] = await createOldChannels(client, [
+  const [ch] = await client.channels.create([
     {
       name: uniqueName("temperature"),
       dataType: DataType.FLOAT64,
-      index: time.key,
     },
   ]);
   return { channels: { "/temperature": ch.key } };
@@ -1800,12 +1798,10 @@ describe("MQTT read form", () => {
       const { entry } = await createHeld();
       const held = createField("temperature", "float");
       const twin = await insertMessage(entry, "twin", [createTimeField(), held]);
-      const time = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
       ]);
       const stored = { channels: { "/temperature": ch.key } };
@@ -3090,12 +3086,10 @@ describe("MQTT read form", () => {
   });
 
   it("should reuse a channel stored under another message of a topic it adds", async () => {
-    const time = await createTimeChannel();
-    const [flow] = await createOldChannels(client, [
+    const [flow] = await client.channels.create([
       {
         name: uniqueName("flow"),
         dataType: DataType.FLOAT64,
-        index: time.key,
       },
     ]);
     const { dev, draft } = await renderRead({
@@ -3118,12 +3112,10 @@ describe("MQTT read form", () => {
   });
 
   it("should not reuse a channel stored for another message of the topic", async () => {
-    const time = await createTimeChannel();
-    const [flow] = await createOldChannels(client, [
+    const [flow] = await client.channels.create([
       {
         name: uniqueName("flow"),
         dataType: DataType.FLOAT64,
-        index: time.key,
       },
     ]);
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
@@ -5938,12 +5930,10 @@ describe("MQTT read form", () => {
     });
 
     it("should give a channel that two messages store to the first message alone", async () => {
-      const time = await createTimeChannel();
-      const [level] = await createOldChannels(client, [
+      const [level] = await client.channels.create([
         {
           name: uniqueName("level"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
       ]);
       const entry = await createEntry({ fields: [createField("level", "float")] });
@@ -6340,12 +6330,10 @@ describe("MQTT read form", () => {
     });
 
     it("should not reuse a stored channel that another field reads", async () => {
-      const time = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
       ]);
       const temperature = createField("temperature", "float");
@@ -6454,12 +6442,10 @@ describe("MQTT read form", () => {
     });
 
     it("should not give a new entry the stored channel that a disabled entry binds", async () => {
-      const time = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
       ]);
       const temperature = createField("temperature", "float");
@@ -6508,12 +6494,10 @@ describe("MQTT read form", () => {
     });
 
     it("should not give an entry the stored channel that a disabled tag binds", async () => {
-      const time = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
       ]);
       const temperature = createField("temperature", "float");

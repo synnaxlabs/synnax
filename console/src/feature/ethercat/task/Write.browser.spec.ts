@@ -507,18 +507,10 @@ describe("Write", () => {
   });
 
   it("should reject a custom state name that a channel of another device holds", async () => {
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("ni_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [live] = await createOldChannels(client, [
+    const [live] = await client.channels.create([
       {
         name: uniqueName("ni_do_0"),
         dataType: "uint16",
-        index: index.key,
       },
     ]);
     const slave = await createRackSlave(testRack.key, {

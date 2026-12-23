@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type http, icd } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { type channel, http, icd } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -87,23 +87,15 @@ describe("HTTP.Server bindings", () => {
   });
 
   describe("bind", () => {
-    const createIndexed = async (): Promise<channel.Channel[]> => {
-      const [time] = await createOldChannels(client, [
-        {
-          name: uniqueName("http_time"),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
+    const createPair = async (): Promise<channel.Channel[]> =>
+      await client.channels.create([
+        { name: uniqueName("http_a"), dataType: DataType.FLOAT64 },
+        { name: uniqueName("http_b"), dataType: DataType.FLOAT64 },
       ]);
-      return await createOldChannels(client, [
-        { name: uniqueName("http_a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("http_b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-    };
 
     it("should store reads, a virtual one included, and writes", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const virtual = await client.channels.create({
         name: uniqueName("http_virtual"),
         dataType: DataType.FLOAT64,
@@ -135,7 +127,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should replace the stored write of the same request and field", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const put: HTTP.Server.Request = { ...GET_DATA, method: "PUT" };
       await HTTP.Server.bind(
         client,
@@ -159,7 +151,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should rebind a channel from a stale copy of the server", async () => {
       const stale = await createHTTPServer(client);
-      const [a] = await createIndexed();
+      const [a] = await createPair();
       await HTTP.Server.bind(
         client,
         stale,
@@ -177,7 +169,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should swap the pointers of two stored reads", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client, {
         reads: [read(a.key, "/a"), read(b.key, "/b")],
       });
@@ -195,7 +187,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should keep the first read of a request and pointer", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client);
       await HTTP.Server.bind(
         client,
