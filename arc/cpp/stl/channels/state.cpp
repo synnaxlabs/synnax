@@ -245,6 +245,7 @@ void append_series(Series &dest, const Series &src) {
     if (dest->data_type() != src->data_type())
         throw std::runtime_error("cannot append series with mismatched data types");
     const auto alignment = dest->empty() ? src->alignment : dest->alignment;
+    const auto clock = dest->empty() ? src->clock : dest->clock;
     if (dest->data_type().is_variable()) {
         const auto old_time_range = dest->time_range;
         auto merged = dest->strings();
@@ -262,12 +263,12 @@ void append_series(Series &dest, const Series &src) {
             );
             grown->write(*dest);
             grown->time_range = dest->time_range;
-            grown->alignment = dest->alignment;
             dest = std::move(grown);
         }
         dest->write(*src);
     }
     dest->alignment = alignment;
+    dest->clock = clock;
     if (dest->time_range == x::telem::TimeRange()) {
         dest->time_range = src->time_range;
     } else {
@@ -472,15 +473,12 @@ static Series holder_of(const std::vector<Series> &times, const x::telem::Series
 static void extend(Series &dest, const x::telem::Series &src) {
     const auto end = end_of(*dest);
     if (end_of(src) <= end) return;
-    const auto clock = dest->clock;
     append_series(
         dest,
         x::mem::make_local_shared<x::telem::Series>(
             tail(src, end - src.alignment.uint64())
         )
     );
-    // An append that grows the buffer makes a series with no clock.
-    dest->clock = clock;
 }
 
 /// @brief adds time to joined, which holds times that do not touch, in the order of
