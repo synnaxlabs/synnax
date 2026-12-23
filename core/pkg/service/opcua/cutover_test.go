@@ -11,6 +11,7 @@ package opcua_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"uuid"
 
@@ -1029,6 +1030,125 @@ var _ = Describe("Cutover", func() {
 						HaveKeyWithValue("node_id", node(w.name)),
 						HaveKeyWithValue("name", labels[w.name]),
 						HaveKeyWithValue("channel", BeNumerically("==", keys[w.name])),
+						HaveKeyWithValue("disabled", w.disabled),
+					)
+				}
+				Expect(out["channels"]).To(HaveExactElements(matchers...))
+				var stats []status.Status[any]
+				Expect(e.statuses.NewRetrieve[any]().
+					Entries(&stats).
+					Exec(ctx, e.db)).To(Succeed())
+				warned := HaveField(
+					"Message", "Imported a task with some channels disabled",
+				)
+				if disabled == nil {
+					Expect(stats).ToNot(ContainElement(warned))
+					return
+				}
+				Expect(stats).To(ContainElement(SatisfyAll(
+					warned,
+					HaveField("Name", "Tank farm"),
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Description", ContainSubstring(
+						"disabled: "+disabled()+".",
+					)),
+				)))
+			},
+			Entry("from two time nodes with no mark",
+				[]entry{{name: "A"}, {name: "a"}, {name: "B"}, {name: "b"}},
+				"A",
+				[]entry{
+					{
+						name: "a",
+					},
+					{name: "B", disabled: true},
+					{name: "b", disabled: true},
+				},
+				func() string { return `"` + node("B") + `", "Flow"` },
+			),
+			Entry("from two marked time nodes",
+				[]entry{
+					{name: "A", isIndex: true},
+					{name: "a"},
+					{name: "B", isIndex: true},
+					{name: "b"},
+				},
+				"A",
+				[]entry{
+					{
+						name: "a",
+					},
+					{name: "B", disabled: true},
+					{name: "b", disabled: true},
+				},
+				func() string { return `"` + node("B") + `", "Flow"` },
+			),
+			Entry("from the Driver, beside a marked time node",
+				[]entry{{name: "b"}, {name: "A", isIndex: true}, {name: "a"}},
+				"A",
+				[]entry{{name: "b", disabled: true}, {name: "a"}},
+				func() string { return `"Flow"` },
+			),
+			Entry("but none when the marked node times no entry",
+				[]entry{{name: "A", isIndex: true}, {name: "B"}, {name: "b"}},
+				"B", []entry{{name: "A"}, {name: "b"}}, nil,
+			),
+			Entry("but none when one marked node times all the data",
+				[]entry{{name: "A", isIndex: true}, {name: "a"}},
+				"A", []entry{{name: "a"}}, nil,
+			),
+		)
+
+		DescribeTable(
+			"Should disable the entries of a file from before the upgrade that "+
+				"have a second time",
+			func(
+				ctx SpecContext,
+				in []entry,
+				time string,
+				want []entry,
+				disabled func() string,
+			) {
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, name := range []string{"A", "B"} {
+						data := keys[strings.ToLower(name)]
+						if err := gorp.WrapWriter[
+							channel.Key, *channel.RetiredClock,
+						](tx).Set(ctx, &channel.RetiredClock{
+							Key: keys[name], Path: name, Users: []channel.Key{data},
+						}); err != nil {
+							return err
+						}
+						if err := channel.ClearIndexFacts(
+							ctx, tx, channel.Keys{data, keys[name]},
+						); err != nil {
+							return err
+						}
+						if err := gorp.NewDelete[channel.Key, *channel.Channel]().
+							Where(gorp.MatchKeys[channel.Key, *channel.Channel](keys[name])).
+							Exec(ctx, tx); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+				// The upgrade removed the channels of "A" and "B".
+				left := maps.Clone(keys)
+				left["A"], left["B"] = 0, 0
+				svc := open(ctx)
+				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
+				var out msgpack.EncodedJSON
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					out, err = decoded.Import(ctx, tx, "Tank farm")
+					return err
+				})).To(Succeed())
+				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
+				matchers := make([]any, len(want))
+				for i, w := range want {
+					matchers[i] = SatisfyAll(
+						HaveKeyWithValue("node_id", node(w.name)),
+						HaveKeyWithValue("name", labels[w.name]),
+						HaveKeyWithValue("channel", BeNumerically("==", left[w.name])),
 						HaveKeyWithValue("disabled", w.disabled),
 					)
 				}
