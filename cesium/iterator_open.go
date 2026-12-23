@@ -24,8 +24,7 @@ import (
 // OpenIterator opens an iterator over the channels of cfg. A channel that holds no
 // sample in the bounds can read nothing until the first seek or SetBounds after a
 // commit of it. It returns ErrChannelNotFound for a channel whose delete has not
-// finished, also while a
-// writer still holds its files.
+// finished, also while a writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -90,8 +89,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Stamps:        it.stamps,
 		}
 		// The clock of the newest segment is the first index of the key. A key with no
-		// sample, or whose newest segment only a part holds, reads nothing until
-		// Iterator.take opens it.
+		// sample, or whose samples only parts hold, reads nothing until Iterator.take
+		// opens it, unless the engine holds its Reads.
 		r, clock, parted := db.readsAt(key, chs[n])
 		if r == nil {
 			it.untaken = it.untaken || parted

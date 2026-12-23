@@ -178,8 +178,7 @@ var _ = Describe("Late keys of a read", func() {
 	)
 
 	// seekInFirstWrite seeks iter while w writes fr, when the first key of fr has its
-	// new
-	// segment and the second has none yet. It then ends the write and commits it.
+	// new segment and the second has none yet. It then ends the write and commits it.
 	seekInFirstWrite := func(
 		ctx context.Context,
 		gate *opGateFS,
