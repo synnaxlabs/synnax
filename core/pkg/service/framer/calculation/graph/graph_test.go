@@ -1402,27 +1402,10 @@ var _ = Describe("Graph", func() {
 				prefix, expression string,
 				clock func(upstream channel.Channel) channel.Key,
 			) {
-				index := channel.Channel{
-					Name:     prefix + "_time",
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					if err := w.Create(ctx, &index); err != nil {
-						return err
-					}
-					return w.CreateMany(ctx, &[]channel.Channel{
-						{
-							Name:       prefix + "_a",
-							DataType:   telem.Int64T,
-							LocalIndex: index.LocalKey,
-						},
-						{
-							Name:       prefix + "_b",
-							DataType:   telem.Int64T,
-							LocalIndex: index.LocalKey,
-						},
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &[]channel.Channel{
+						{Name: prefix + "_a", DataType: telem.Int64T},
+						{Name: prefix + "_b", DataType: telem.Int64T},
 						{Name: prefix + "_v", DataType: telem.Int64T, Virtual: true},
 					})
 				})).To(Succeed())
@@ -1446,19 +1429,19 @@ var _ = Describe("Graph", func() {
 					}
 					return out
 				}
+				// Storage picks the clock of a stored channel, so it times the chain.
+				picked := []channel.Key{
+					compiler.PickedClock, compiler.PickedClock, compiler.PickedClock,
+				}
 				Expect(add(ctx, g, down)).To(Succeed())
-				Expect(clocks()).To(Equal(
-					[]channel.Key{index.Key(), index.Key(), index.Key()},
-				))
+				Expect(clocks()).To(Equal(picked))
 				setExpression(ctx, &upstream, expression)
 				Expect(update(ctx, g, upstream)).To(Succeed())
 				want := clock(upstream)
 				Expect(clocks()).To(Equal([]channel.Key{want, want, want}))
 				setExpression(ctx, &upstream, "return "+prefix+"_a")
 				Expect(update(ctx, g, upstream)).To(Succeed())
-				Expect(clocks()).To(Equal(
-					[]channel.Key{index.Key(), index.Key(), index.Key()},
-				))
+				Expect(clocks()).To(Equal(picked))
 			},
 			Entry(
 				"to a clock of its own",

@@ -377,8 +377,7 @@ var _ = Describe("Writer", func() {
 
 	Describe("The clock of a written channel", func() {
 		// open opens a node, a data channel on it, and a writer of the channel. It
-		// returns
-		// the clock that storage picked for the channel too.
+		// also returns the clock that storage picked for the channel.
 		open := func(ctx SpecContext) (
 			testutil.Node,
 			channel.Key,
@@ -409,7 +408,7 @@ var _ = Describe("Writer", func() {
 				},
 			)
 		}
-		It("Should store a channel with no index on the clock that storage picked",
+		It("Should store a channel on the clock that storage picked",
 			func(ctx SpecContext) {
 				n, channels, writers := openServices(ctx)
 				free := channel.Channel{
@@ -448,7 +447,7 @@ var _ = Describe("Writer", func() {
 			},
 		)
 		It("Should return from NewTimedStream the clock that storage picked for a "+
-			"channel with no index", func(ctx SpecContext) {
+			"channel", func(ctx SpecContext) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -472,8 +471,8 @@ var _ = Describe("Writer", func() {
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 		})
-		It("Should end the domain of the clock that storage picked for a channel with "+
-			"no index, so that late data lands", func(ctx SpecContext) {
+		It("Should end the domain of the clock that storage picked for a channel, "+
+			"so that late data lands", func(ctx SpecContext) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -572,7 +571,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		})
 		DescribeTable(
-			"Should refuse the index of a channel of the writer",
+			"Should refuse the index that a channel of the writer had in v0.62",
 			func(
 				ctx SpecContext,
 				virtual bool,
