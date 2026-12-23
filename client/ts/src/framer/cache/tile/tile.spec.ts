@@ -538,6 +538,36 @@ describe("tile", () => {
         reader.close();
       });
 
+      it("should give the other channels their time", async () => {
+        const start = TimeStamp.seconds(1_000_000);
+        const core = new SyntheticCore({
+          rate: Rate.hz(100),
+          start,
+          now: start.add(TimeSpan.minutes(10)),
+          channels: 2,
+        });
+        const [allowed, refused] = core.data.map(({ key }) => key);
+        const { reader } = createReader({
+          readRemote: async (tr, keys, reduction) => {
+            if (keys.includes(refused)) throw new AccessDeniedError("no read access");
+            return await core.readTimed(tr, keys, reduction);
+          },
+        });
+        const level = 18;
+        const tile = grid.tileAt(start, level) + 1;
+        const [data] = await Promise.all([
+          reader.read(createSpec({ key: allowed, level, tile })),
+          expect(
+            reader.read(createSpec({ key: refused, level, tile })),
+          ).rejects.toThrow("no read access"),
+        ]);
+        expect(data.series.length).toBeGreaterThan(0);
+        expect(data.time?.series.map((t) => t.length)).toEqual(
+          data.series.series.map((s) => s.length),
+        );
+        reader.close();
+      });
+
       it("should give each refused channel its own error", async () => {
         const { reader, calls } = createRefusing([1, 2]);
         await Promise.all(
