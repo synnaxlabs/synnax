@@ -45,24 +45,25 @@ type ResolvedRead struct {
 
 // ResolveReadConfig moves the staged requests and fields of cfg into a new ICD named
 // name. Each staged endpoint gets a request message, named after its method and path,
-// as liftRequest makes it, and a JSON reply message named after the request with "
-// response". The request goes before its reply in the ICD. Each endpoint sends its
+// as liftRequest makes it, and a JSON reply message named after the request with
+// " response". The request goes before its reply in the ICD. Each endpoint sends its
 // request and reads its reply. ResolveReadConfig returns the ICD, which the caller must
 // create, and false when cfg holds no inline fields. A field takes the kind of its
 // channel, read through snap with channels. A field binds no channel when it is
 // disabled, when its channel does not exist, or when an earlier field writes that
 // channel. A field that writes an index channel becomes the time field of the fields on
 // the data channels of that index, and then binds no channel. The other fields take the
-// time of arrival. When no field writes an index channel, the index field of the
-// endpoint gives the time of each field if its own channel does not exist, and it binds
-// no channel beside another enabled field. A read has one time, so cfg keeps the fields
-// of one, and the configs in Further take the fields of the others, in the order that
-// config.SplitTimes gives. A field that writes an index channel takes no fill value.
-// Any other fill value becomes the default of its field, and an optional float field
-// with no fill value takes the default NaN. A number or boolean field with enum values
-// then gets states through intern, as icdv1.InternStates gives them. An endpoint whose
-// fields are all disabled becomes disabled. note receives the path and each change.
-// ResolveReadConfig returns an error when a staged endpoint is not an endpoint of cfg.
+// time of arrival. If the channel of the index field of the endpoint does not exist,
+// that field gives the time of each field whose index channel no field writes, and it
+// binds no channel beside another enabled field. A read has one time, so cfg keeps the
+// fields of one, and the configs in Further take the fields of the others, in the order
+// that config.SplitTimes gives. A field that writes an index channel takes no fill
+// value. Any other fill value becomes the default of its field, and an optional float
+// field with no fill value takes the default NaN. A number or boolean field with enum
+// values then gets states through intern, as icdv1.InternStates gives them. An endpoint
+// whose fields are all disabled becomes disabled. note receives the path and each
+// change. ResolveReadConfig returns an error when a staged endpoint is not an endpoint
+// of cfg.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -189,7 +190,7 @@ func ResolveReadConfig(
 // splitTimes returns one read of the message of read, lifted to v1, for each part that
 // config.SplitTimes makes of its bindings, with the index facts in found. The part of
 // the index field of read leads. An index field whose channel found lacks gives the
-// time of the part that no channel times.
+// time of each binding whose index channel no field writes.
 func splitTimes(
 	ctx context.Context,
 	read icdv0.ReadMessage,
@@ -203,15 +204,30 @@ func splitTimes(
 		_, exists := found[read.Bindings[first].Channel]
 		missing = !exists
 	}
+	written := make(set.Set[channel.Key])
+	for _, b := range read.Bindings {
+		if found[b.Channel].Index {
+			written.Add(b.Channel)
+		}
+	}
+	// standIn is the key of the missing index channel, one that no field writes.
+	standIn := channel.Key(1)
+	for written.Contains(standIn) {
+		standIn++
+	}
 	parts := config.SplitTimes(
-		lo.Map(read.Bindings, func(b icdv0.ReadBinding, _ int) config.TimedEntry {
+		lo.Map(read.Bindings, func(b icdv0.ReadBinding, i int) config.TimedEntry {
 			ch, ok := found[b.Channel]
-			if !ok {
-				return config.TimedEntry{}
+			var fact servicechannel.IndexFact
+			switch {
+			case missing && i == first:
+				fact.Key, fact.Index, fact.IsIndex = standIn, standIn, true
+			case missing && !ch.Index && !written.Contains(ch.IndexKey):
+				fact.Key, fact.Index = b.Channel, standIn
+			case ok:
+				fact.Key, fact.Index, fact.IsIndex = b.Channel, ch.IndexKey, ch.Index
 			}
-			return config.TimedEntry{Fact: servicechannel.IndexFact{
-				Key: b.Channel, Index: ch.IndexKey, IsIndex: ch.Index,
-			}}
+			return config.TimedEntry{Fact: fact}
 		}),
 		first,
 	)
@@ -239,11 +255,11 @@ func splitTimes(
 }
 
 // readFields returns the fields of e to lift, the key of its index field, and the keys
-// of each field that can give a time: those that write an index channel in found, or,
-// when none does, the enabled field that e names as its index if found lacks its
-// channel. The index field is one of them, preferring the field that e names. A field
-// binds no channel when claimed holds an earlier field that writes it. readFields adds
-// each field it binds to claimed, and note receives each change at path.
+// of each field that can give a time: those that write an index channel in found, and
+// the enabled field that e names as its index if found lacks its channel. The index
+// field is one of them, preferring the field that e names. A field binds no channel
+// when claimed holds an earlier field that writes it. readFields adds each field it
+// binds to claimed, and note receives each change at path.
 func readFields(
 	e InlineEndpoint,
 	found map[channel.Key]icdv0.Channel,
@@ -281,7 +297,7 @@ func readFields(
 			index = f.Key
 		}
 	}
-	if index == "" && missing {
+	if missing {
 		index = e.Index
 		times.Add(index)
 	}

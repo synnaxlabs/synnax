@@ -31,7 +31,7 @@ import (
 // its channel, and an upgrade retires it. The time in the payload must stay the time of
 // the samples, and beside data the index field must bind no channel.
 var _ = Describe("The index field of a 0.62 read", func() {
-	const pressure, clock, second channel.Key = 7, 6, 9
+	const pressure, clock, second, level channel.Key = 7, 6, 9, 11
 	var (
 		stamp    = 1_700_000_000 * telem.SecondTS
 		document = []byte(`{"t": 1700000000, "u": 1600000000, "p": 1.5}`)
@@ -54,6 +54,17 @@ var _ = Describe("The index field of a 0.62 read", func() {
 				Index:    true,
 				IndexKey: clock,
 			},
+		}
+		// other holds an index channel on the key of the second time field, and a data
+		// channel on it. Two Cores can give one key to different channels.
+		other = map[channel.Key]icdv0.Channel{
+			second: {
+				Name:     "u",
+				DataType: telem.TimestampT,
+				Index:    true,
+				IndexKey: second,
+			},
+			level: {Name: "l", DataType: telem.Float32T, IndexKey: second},
 		}
 	)
 	lookup := func(found map[channel.Key]icdv0.Channel) icdv0.Channels {
@@ -91,18 +102,11 @@ var _ = Describe("The index field of a 0.62 read", func() {
 		"Should take the time in the payload once each data field has a channel",
 		func(
 			ctx SpecContext,
-			upgrade, hasData bool,
+			found map[channel.Key]icdv0.Channel,
 			fields []v4.ReadField,
 			unbound []string,
 			want channel.Keys,
 		) {
-			var found map[channel.Key]icdv0.Channel
-			switch {
-			case upgrade:
-				found = upgraded
-			case hasData:
-				found = imported
-			}
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{
 				Endpoints: []v4.ReadEndpoint{{
 					Key: "e", Method: v4.MethodGet, Index: "t", Fields: fields,
@@ -153,42 +157,91 @@ var _ = Describe("The index field of a 0.62 read", func() {
 			Expect(samples).To(HaveExactElements(HaveField("Stamp", stamp)))
 		},
 		Entry("with only the index channel missing",
-			false, true,
+			imported,
 			[]v4.ReadField{timeField("t", clock), value(false)},
 			[]string{},
 			channel.Keys{pressure},
 		),
 		Entry("with the index channel of its data",
-			true, true,
+			upgraded,
 			[]v4.ReadField{timeField("t", clock), value(false)},
 			[]string{},
 			channel.Keys{pressure},
 		),
 		Entry("with every channel missing",
-			false, false,
+			nil,
 			[]v4.ReadField{timeField("t", clock), value(false)},
 			[]string{"p"},
 			channel.Keys{pressure},
 		),
 		Entry("with a second time field",
-			false, true,
+			imported,
 			[]v4.ReadField{
 				timeField("u", second), timeField("t", clock), value(false),
 			},
 			[]string{"u"},
 			channel.Keys{second, pressure},
 		),
+		Entry("with a second time field on an index channel",
+			other,
+			[]v4.ReadField{
+				timeField("u", second), timeField("t", clock), value(false),
+			},
+			[]string{"p"},
+			channel.Keys{second, pressure},
+		),
 		Entry("with only a time field",
-			false, false,
+			nil,
 			[]v4.ReadField{timeField("t", clock)},
 			[]string{"t"},
 			channel.Keys{clock},
 		),
 		Entry("with a time field and a disabled field",
-			false, true,
+			imported,
 			[]v4.ReadField{timeField("t", clock), value(true)},
 			[]string{"t"},
 			channel.Keys{clock},
 		),
 	)
+
+	It("Should not give a field the time of an index that is not its own", func(
+		ctx SpecContext,
+	) {
+		onSecond := value(false)
+		onSecond.Key, onSecond.Name = "l", "l"
+		onSecond.Channel, onSecond.Pointer = level, "/l"
+		fields := []v4.ReadField{
+			timeField("u", second), onSecond, timeField("t", clock), value(false),
+		}
+		cfg := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{
+			Endpoints: []v4.ReadEndpoint{{
+				Key:    "e",
+				Method: v4.MethodGet,
+				Index:  "t",
+				Fields: fields,
+			}},
+		}))
+		resolved, ok := MustSucceed2(v5.ResolveReadConfig(
+			ctx, nil, lookup(other), "Plant", &cfg,
+			enumeration.NewPendingInterner().Intern,
+			func(string, string) {},
+		))
+		Expect(ok).To(BeTrue())
+		p, isJSON := resolved.ICD.Messages[1].Payload.Variant.(icdv1.JSONPayload)
+		Expect(isJSON).To(BeTrue())
+		names := make(map[icdv1.FieldKey]string)
+		for _, f := range p.Fields {
+			names[f.Base().Key] = f.Base().Name
+		}
+		// timed holds the name of the time field of each data field.
+		timed := make(map[string]string)
+		for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
+			rm := c.Endpoints[0].Messages[0]
+			Expect(rm.Time).ToNot(BeNil())
+			for _, b := range rm.Bindings {
+				timed[names[b.Field]] = names[*rm.Time]
+			}
+		}
+		Expect(timed).To(Equal(map[string]string{"l": "u", "p": "t"}))
+	})
 })
