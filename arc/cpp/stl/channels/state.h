@@ -246,6 +246,9 @@ class State {
     std::unordered_map<types::ChannelKey, Clock> clocks;
     /// @brief the buffers with series that wait for their time.
     std::vector<Buffer *> waiting;
+    /// @brief the buffers whose one series, the newest, stopped waiting with no time.
+    /// It still fires if its time comes.
+    std::vector<Buffer *> late;
     /// @brief the sum of the wait_bytes of all buffers.
     size_t wait_bytes = 0;
     /// @brief true when a time of an awaited clock came since the last clear_reads.

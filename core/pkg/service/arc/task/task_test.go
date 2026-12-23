@@ -6479,7 +6479,7 @@ var _ = Describe("Task", func() {
 					Expect(stat.Variant).To(Equal(status.VariantWarning))
 					Expect(stat.Message).To(Equal("Skipped samples of a channel"))
 					Expect(stat.Description).To(MatchRegexp(
-						`^The automation did not use some samples of (ahead_input_\w+) ` +
+						`^The automation may have left out some samples of (ahead_input_\w+) ` +
 							`\(\d+\), because their times did not arrive\. The stored ` +
 							`data is complete\. Check the writer that gives the times of ` +
 							`ahead_input_\w+\.$`,

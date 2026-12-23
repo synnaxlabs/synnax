@@ -1008,15 +1008,15 @@ TEST(RuntimeSkipTest, ReportsAChannelOnce) {
         EXPECT_EQ(message, "Skipped samples of a channel");
     EXPECT_EQ(
         reports[0].second,
-        "The automation did not use some samples of valve (1), because their times did "
-        "not arrive. The stored data is complete. Check the writer that gives the "
-        "times of valve."
+        "The automation may have left out some samples of valve (1), because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of valve."
     );
     EXPECT_EQ(
         reports[1].second,
-        "The automation did not use some samples of channel 2, because their times did "
-        "not arrive. The stored data is complete. Check the writer that gives the "
-        "times of channel 2."
+        "The automation may have left out some samples of channel 2, because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of channel 2."
     );
 }
 

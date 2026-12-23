@@ -1413,6 +1413,30 @@ given_of(const OnUnderTest &source, const ::x::telem::Frame &frame, const bool j
 }
 }
 
+/// @brief it should count the newest series, which stopped waiting because a later time
+/// of its clock came, in the frame that brings its own time beside a new series.
+TEST(WaitTest, CountsTheNewestSeriesThatStoppedWaiting) {
+    for (const auto comes: {false, true}) {
+        SCOPED_TRACE(comes);
+        auto channel_state = state_of(
+            std::vector<Digest>{{.key = WAITS, .data_type = ::x::telem::FLOAT32_T}}
+        );
+        const auto ingest = [&](const std::vector<WaitPart> &parts) {
+            channel_state.ingest(frame_of(parts));
+            const auto most = channel_state.most_added();
+            channel_state.clear_reads(FLUSH_NOW);
+            return most;
+        };
+        EXPECT_EQ(ingest({samples_at(0, {10})}), 1);
+        EXPECT_EQ(ingest({stamps_at(4, {14})}), 0);
+        EXPECT_EQ(channel_state.take_skips().size(), 1);
+        std::vector<WaitPart> parts{samples_at(5, {15}), stamps_at(5, {15})};
+        if (comes) parts.push_back(stamps_at(0, {10}));
+        EXPECT_EQ(ingest(parts), comes ? 2 : 1);
+        EXPECT_EQ(ingest({samples_at(6, {16}), stamps_at(6, {16})}), 1);
+    }
+}
+
 /// @brief it should give each sample that waited for its time once, in the frame that
 /// brings its last one, joined or one series in each cycle.
 TEST(WaitTest, GivesEachSampleThatWaitedForItsTimeOnce) {

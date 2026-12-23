@@ -132,9 +132,8 @@ func (w Writer) RetireIndexes(
 }
 
 // RecordUsers writes a RetiredClock for each index channel of keys that times a
-// channel.
-// It is for the indexes that RetireIndexes does not get, before they stop timing their
-// channels or lose their records.
+// channel. It is for the indexes that RetireIndexes does not get, before they stop
+// timing their channels or lose their records.
 func (w Writer) RecordUsers(ctx context.Context, keys Keys) error {
 	facts, err := IndexFacts(ctx, w.tx)
 	if err != nil {
@@ -376,8 +375,8 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 
 // RetiredClocks returns the entry of each index channel that the upgrade from v0.62
 // removed or that no longer times its channels, by key. An entry stays while storage
-// names the key of the index, while a copy to its
-// extra channel is still to do, and while a channel that the index timed has a record.
+// names the key of the index, while a copy to its extra channel is still to do, and
+// while a channel that the index timed has a record.
 func RetiredClocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
