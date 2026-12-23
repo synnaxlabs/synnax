@@ -624,6 +624,20 @@ describe("lineplot reducer", () => {
       },
     );
 
+    it.each([
+      ["a membership change", [1, 2, 3, 4], [1, 2, 3, 4, 6]],
+      ["a membership change with a reorder", [3, 1, 4], [3, 1, 4, 6]],
+    ])(
+      "should keep a channel that another writer adds after %s",
+      async (_, channels, expected) => {
+        const { controller, edit, remote, y1 } = setup([1, 2, 3]);
+        await edit(channels);
+        remote(lineplot.addChannel({ axisKey: "y1", channel: 6 }));
+        await controller.undo(PLOT);
+        expect(y1()).toEqual(expected);
+      },
+    );
+
     it("should undo a reorder when another writer changes another axis", async () => {
       const { controller, edit, remote, y1 } = setup([1, 2]);
       await edit([2, 1]);
