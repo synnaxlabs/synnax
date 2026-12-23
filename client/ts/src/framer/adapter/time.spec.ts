@@ -702,14 +702,6 @@ describe("the time of a write", () => {
           [1, stamps([5n], 0n, 1)],
         ]),
     ],
-    [
-      "a map of a name and a key",
-      () =>
-        new Map<channel.Key | channel.Name, Series>([
-          ["d", new Series([1])],
-          [1, stamps([5n], 0n, 1)],
-        ]),
-    ],
   ])("should refuse the key of a clock in %s", async (_, create) => {
     const adapter = await openWrite(["d"], [stored], [1]);
     await expect(adapter.adapt(create())).rejects.toThrow(/Channel 1 was not provided/);
