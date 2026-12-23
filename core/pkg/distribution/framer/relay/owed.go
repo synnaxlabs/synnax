@@ -158,10 +158,12 @@ func (o *owed) owe(ahead []past, keys, untimed set.Set[channel.Key]) {
 	}
 }
 
-// retain clears the owed clocks of each key that keys no longer holds, or that untimed
-// holds.
-func (o *owed) retain(keys, untimed set.Set[channel.Key]) {
+// reset clears every owed clock.
+func (o *owed) reset() { o.clocks = o.clocks[:0] }
+
+// retain clears the owed clocks of each key that keys no longer holds.
+func (o *owed) retain(keys set.Set[channel.Key]) {
 	o.clocks = slices.DeleteFunc(o.clocks, func(c owedClock) bool {
-		return !keys.Contains(c.by) || untimed.Contains(c.by)
+		return !keys.Contains(c.by)
 	})
 }
