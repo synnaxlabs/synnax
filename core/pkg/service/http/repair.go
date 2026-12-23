@@ -18,6 +18,7 @@ import (
 
 func reconcileRead(_ context.Context, _ gorp.Tx, c *ReadConfig) error {
 	v5.RepairReadConfig(c)
+	detachRequests(c)
 	return nil
 }
 

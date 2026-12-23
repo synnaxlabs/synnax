@@ -919,6 +919,12 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		Entry("an invalid valid range", xtceOne(`<IntegerParameterType name="T">
 <IntegerDataEncoding/><ValidRange minInclusive="x"/></IntegerParameterType>`),
 			`parameter P: invalid ValidRange minInclusive "x"`),
+		Entry("an exclusive valid range minimum", xtceOne(`<FloatParameterType name="T">
+<FloatDataEncoding/><ValidRange minExclusive="10"/></FloatParameterType>`),
+			"parameter P: the ValidRange minExclusive is not supported"),
+		Entry("an exclusive valid range maximum", xtceOne(`<FloatParameterType name="T">
+<FloatDataEncoding/><ValidRange maxExclusive="20"/></FloatParameterType>`),
+			"parameter P: the ValidRange maxExclusive is not supported"),
 		Entry("an invalid location", xtceDoc(xtceTypes+`
 <ParameterSet><Parameter name="A" parameterTypeRef="U8"/></ParameterSet>
 <ContainerSet><SequenceContainer name="M"><EntryList>

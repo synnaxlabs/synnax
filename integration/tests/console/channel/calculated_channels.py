@@ -13,7 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
 from console.plot import Plot
-from framework.utils import hold
+from framework.utils import create_indexed_pair, hold
 from x import random_name
 from x.telem import to_float
 
@@ -137,13 +137,10 @@ class CalculatedChannels(ConsoleCase):
         self.log("Testing live calculated channel beside its index")
 
         count = 10
-        time_name = f"calc_live_time_{self.suffix}"
         input_name = f"calc_live_input_{self.suffix}"
+        time_name = f"{input_name}_time"
         calc_name = f"calc_live_{self.suffix}"
-        index = self.client.channels.create(name=time_name, is_index=True)
-        self.client.channels.create(
-            name=input_name, data_type=sy.DataType.INT32, index=index.key
-        )
+        create_indexed_pair(self.client, input_name, data_type=sy.DataType.INT32)
         self.client.calculations.create(
             name=calc_name, expression=f"return {input_name} * 2"
         )

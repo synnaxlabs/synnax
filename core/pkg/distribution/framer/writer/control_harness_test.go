@@ -101,6 +101,27 @@ func createClock(
 	return idx.Key(), data
 }
 
+// readSecond returns the samples of data that a read on host of the second that starts
+// at second s returns.
+func readSecond(
+	ctx context.Context,
+	host testutil.Node,
+	data channel.Key,
+	s int,
+) []int64 {
+	GinkgoHelper()
+	series := MustSucceed(host.Storage.TS.Read(
+		ctx,
+		telem.NewRangeSeconds(s, s+1),
+		cesium.ChannelKey(data),
+	)).Get(cesium.ChannelKey(data))
+	out := make([]int64, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[int64]()...)
+	}
+	return out
+}
+
 // mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {

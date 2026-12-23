@@ -87,7 +87,7 @@
             "method": "GET",
             "path": "/api/status",
             "parameters": [],
-            "idempotent": false
+            "idempotent": true
           }
         },
         {

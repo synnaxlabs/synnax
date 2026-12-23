@@ -456,9 +456,9 @@ var _ = Describe("Channels with no index", func() {
 					uint32(on),
 					uint32(k),
 				))
-				Expect(fr.Get(uint32(on)).Data()).
+				Expect(DataOf(fr.Get(uint32(on)))).
 					To(Equal(telem.NewSeriesV([]int64{5, 6, 7}[i]).Data))
-				Expect(fr.Get(uint32(k)).Data()).
+				Expect(DataOf(fr.Get(uint32(k)))).
 					To(Equal(telem.NewSeriesV([]int64{50, 60, 70}[i]).Data))
 			}
 		},

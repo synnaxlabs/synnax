@@ -11,6 +11,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -31,28 +32,29 @@ type readEntry struct {
 // and every other enabled entry whose channel stores data is a data channel of that
 // index. At least one such entry must exist.
 func timeEntry(entries []readEntry, records map[channel.Key]channel.Channel) int {
-	for i, e := range entries {
+	i := slices.IndexFunc(entries, func(e readEntry) bool {
 		idx, ok := records[e.channel]
-		if e.disabled || !ok || !idx.IsIndex {
-			continue
-		}
-		timed := 0
-		for j, o := range entries {
-			ch, ok := records[o.channel]
-			if j == i || o.disabled || !ok || ch.Virtual {
-				continue
-			}
-			if ch.IsIndex || ch.Index() != idx.Key() {
-				return -1
-			}
-			timed++
-		}
-		if timed > 0 {
-			return i
-		}
+		return !e.disabled && ok && idx.IsIndex
+	})
+	if i < 0 {
 		return -1
 	}
-	return -1
+	idx := records[entries[i].channel]
+	timed := 0
+	for j, o := range entries {
+		ch, ok := records[o.channel]
+		if j == i || o.disabled || !ok || ch.Virtual {
+			continue
+		}
+		if ch.IsIndex || ch.Index() != idx.Key() {
+			return -1
+		}
+		timed++
+	}
+	if timed == 0 {
+		return -1
+	}
+	return i
 }
 
 // retrieveRecords returns the records of the channels of entries that exist, keyed by

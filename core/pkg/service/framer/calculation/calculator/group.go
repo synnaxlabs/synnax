@@ -71,10 +71,14 @@ func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
 	report Report,
-) (output framer.Frame, changed bool) {
+) (framer.Frame, bool) {
 	// Copy without the filter of input: a filtered frame that grows past its mask moves
 	// its raw positions.
-	shared := framer.Frame{}.Extend(input)
+	var (
+		shared  = framer.Frame{}.Extend(input)
+		output  Output
+		changed bool
+	)
 	for _, c := range g {
 		from := len(shared.RawKeys())
 		next, changedLocal, err := c.Next(ctx, shared, shared)
@@ -89,7 +93,7 @@ func (g Group) Next(
 			continue
 		}
 		shared = next
-		output = c.AppendWritten(output, shared, from)
+		output.Append(c, shared, from)
 		if !changedLocal {
 			c.reportMissing(ctx, report)
 			continue
@@ -108,31 +112,18 @@ func (g Group) Next(
 			c.failed, c.missing = false, nil
 		}
 	}
-	return output, changed
+	return output.Frame(), changed
 }
 
-// AppendWritten appends to out the series of fr from raw position from on, which the
-// last Next of c wrote, with their time under the clock of the primary input. It leaves
-// out a time series whose clock out holds with the same alignment bounds: calculations
-// on one clock write the same time for one alignment.
-func (c *Calculator) AppendWritten(out, fr framer.Frame, from int) framer.Frame {
-	for i := from; i < len(fr.RawKeys()); i++ {
-		if fr.ShouldExcludeRaw(i) {
-			continue
+// Wait returns the time until a calculator of g has a step to do with no new input, and
+// false when none has. The caller then calls Next with an empty frame.
+func (g Group) Wait() (wait telem.TimeSpan, ok bool) {
+	for _, c := range g {
+		if at, waits := c.wait(); waits && (!ok || at < wait) {
+			wait, ok = at, true
 		}
-		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
-		s.Clock = c.timeClock
-		if uint32(key) == c.timeKey {
-			key = channel.Key(c.timeClock)
-			if slices.ContainsFunc(out.Get(key).Series, func(held telem.Series) bool {
-				return held.AlignmentBounds() == s.AlignmentBounds()
-			}) {
-				continue
-			}
-		}
-		out = out.Append(key, s)
 	}
-	return out
+	return wait, ok
 }
 
 // reportMissing counts a step with no output that found an input missing, and from

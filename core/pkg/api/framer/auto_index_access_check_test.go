@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -388,9 +389,9 @@ var _ = Describe("Check: create access on the indexes that a writer stamps", fun
 		stored := func(ctx SpecContext, ch channel.Channel) []byte {
 			GinkgoHelper()
 			key := cesium.ChannelKey(ch.Key())
-			return MustSucceed(
+			return DataOf(MustSucceed(
 				st.TS.Read(ctx, telem.TimeRangeMax, key),
-			).Get(key).Data()
+			).Get(key))
 		}
 
 		It("Should refuse the open and store no stamp of the index for a "+

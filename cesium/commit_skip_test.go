@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -140,8 +141,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
 			for _, key := range []cesium.ChannelKey{held, other} {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
-				Expect(s.TimeRange()).
+				Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+				Expect(TimeRangeOf(s)).
 					To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 			}
 		},
@@ -186,8 +187,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(asked).To(HaveEach(held))
 			for _, key := range []cesium.ChannelKey{held, other} {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-				Expect(s.TimeRange()).
+				Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(TimeRangeOf(s)).
 					To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 			}
 		},
@@ -237,11 +238,11 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(end).To(Equal(13*telem.SecondTS + 1))
 			for _, key := range []cesium.ChannelKey{held, third} {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+				Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 			}
 			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-			Expect(s.TimeRange()).
+			Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(TimeRangeOf(s)).
 				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 		},
 	)
@@ -293,8 +294,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
 			for _, key := range keys {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
-				Expect(s.TimeRange()).
+				Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+				Expect(TimeRangeOf(s)).
 					To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 			}
 		},
@@ -334,8 +335,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
 			for _, key := range []cesium.ChannelKey{held, other} {
 				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-				Expect(s.TimeRange()).
+				Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(TimeRangeOf(s)).
 					To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 			}
 		},
@@ -379,12 +380,12 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(skipped).To(BeTrue())
 			Expect(mustCommit(ctx, w)).To(Equal(15*telem.SecondTS + 1))
 			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6).Data))
-			Expect(s.TimeRange()).
+			Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6).Data))
+			Expect(TimeRangeOf(s)).
 				To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
-			Expect(s.TimeRange()).
+			Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+			Expect(TimeRangeOf(s)).
 				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 		},
 	)
@@ -426,12 +427,12 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(skipped).To(BeTrue())
 			Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
 			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-			Expect(s.TimeRange()).
+			Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(TimeRangeOf(s)).
 				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
-			Expect(s.TimeRange()).
+			Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+			Expect(TimeRangeOf(s)).
 				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 		},
 	)
@@ -584,8 +585,8 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 					Expect(w.Close(ctx)).To(Succeed())
 					for _, key := range keys {
 						s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-						Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-						Expect(s.TimeRange()).To(Equal(
+						Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+						Expect(TimeRangeOf(s)).To(Equal(
 							(10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
 						))
 					}
@@ -687,7 +688,7 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					Expect(w.Close(ctx)).To(Succeed())
 					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
 						Get(keys[0])
-					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
+					Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
 					Expect(s.Series).To(HaveLen(2))
 					Expect(s.Series[0].TimeRange).To(Equal(
 						(10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
@@ -709,13 +710,13 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					Expect(end).To(Equal(12*telem.SecondTS + 1))
 					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).
 						Get(keys[1])
-					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-					Expect(s.TimeRange()).
+					Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+					Expect(TimeRangeOf(s)).
 						To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 					s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
 						Get(keys[0])
-					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
-					Expect(s.TimeRange()).
+					Expect(DataOf(s)).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+					Expect(TimeRangeOf(s)).
 						To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 				},
 			)

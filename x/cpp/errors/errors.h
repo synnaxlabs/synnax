@@ -193,6 +193,9 @@ inline const Error SAMPLES_DROPPED = VALIDATION.sub("unstamped");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");
+/// @brief the queried entity cannot answer the query, such as the history of a
+/// calculation of a channel that stores no samples.
+inline const Error UNSUPPORTED = QUERY.sub("unsupported");
 inline const Error NOT_SUPPORTED = SY.sub("not_supported");
 
 /// @brief a reply that does not decode, often because the Core is at another version.

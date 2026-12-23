@@ -19,7 +19,6 @@ export * from "@/feature/video/commands";
 export * from "@/feature/video/ContextMenu";
 export * from "@/feature/video/link";
 export * from "@/feature/video/search";
-export * from "@/feature/video/Selectable";
 export * from "@/feature/video/tree";
 export * from "@/platform/video/external";
 
