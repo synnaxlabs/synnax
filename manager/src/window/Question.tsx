@@ -16,13 +16,13 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useState } from "react";
 
-import { Activity } from "@/activity";
 import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
-import { Group, Groups } from "@/window/Group";
+import { Groups } from "@/window/Group";
 import { Hero } from "@/window/Hero";
+import { Recordings } from "@/window/Recordings";
 
 const ICONS: Record<Core.Question, ReactElement> = {
   stop: <Icon.Stop />,
@@ -131,9 +131,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
       </Hero>
       {interrupts && (
         <Groups>
-          <Group title="Recording now" scrolls>
-            <Activity.List activities={activities} markStaysStopped />
-          </Group>
+          <Recordings title="Recording now" activities={activities} markStaysStopped />
         </Groups>
       )}
     </div>

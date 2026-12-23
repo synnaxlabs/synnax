@@ -33,7 +33,7 @@ export const Failure = ({
       level="small"
       variant="error"
       message={Core.describeFailure(request.change)}
-      description={hideError ? undefined : request.error}
+      description={hideError ? undefined : Core.toSentence(request.error)}
       {...rest}
     />
   );

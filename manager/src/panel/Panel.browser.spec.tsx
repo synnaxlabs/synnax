@@ -32,7 +32,7 @@ describe("Panel", () => {
     const short = await renderPanel(failWith("raw"));
     const { height } = short.getByRole("menu").element().getBoundingClientRect();
     await short.unmount();
-    const long = "failed to open the engine ".repeat(20).trim();
+    const long = "Failed to open the engine ".repeat(20).trim();
     const { getByRole, getByText } = await renderPanel(failWith(long));
     expect(getByRole("menu").element().getBoundingClientRect().height).toBe(height);
     const line = getByText(long).element().getBoundingClientRect();

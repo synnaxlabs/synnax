@@ -57,13 +57,13 @@ describe("Window", () => {
     const { getByRole, getByText } = await renderWindow(
       pretendSnapshot("running", { state: { activities: ACTIVITIES } }),
     );
-    expect(isInView(getByRole("button", { name: "Stop" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
     expect(isInView(getByText("test-cell-2:9090").element())).toBe(true);
     const last = getByText("Task 23").element();
     expect(isInView(last)).toBe(false);
     last.scrollIntoView();
     expect(isInView(last)).toBe(true);
-    expect(isInView(getByRole("button", { name: "Stop" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
   });
 
   it("should reach every note when the window has no room for all of them", async () => {
@@ -76,10 +76,16 @@ describe("Window", () => {
         },
       }),
     );
+    // Three recordings show whole, with no scroll of their own.
+    const list = getByRole("list", { name: "Recording now" }).element();
+    expect(isInView(list)).toBe(true);
+    const group = list.parentElement;
+    if (group == null) throw new Error("the list has no group");
+    expect(group.scrollHeight).toBeLessThanOrEqual(group.clientHeight);
     const show = getByRole("button", { name: "Show icon" }).element();
     show.scrollIntoView();
     expect(isInView(show)).toBe(true);
-    expect(isInView(getByRole("button", { name: "Stop" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {

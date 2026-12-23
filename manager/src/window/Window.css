@@ -32,7 +32,7 @@
 
 .manager-window__hero {
     flex: 1 0 auto;
-    padding: 5rem 6rem 3rem;
+    padding: 5rem 3rem 3rem;
 }
 
 .manager-window__mark {
@@ -50,6 +50,7 @@
 }
 
 .manager-window__detail {
+    padding: 0 3rem;
     text-align: center;
 }
 
@@ -59,6 +60,7 @@
 
 .manager-window__summary {
     width: 100%;
+    padding: 0 3rem;
 }
 
 /* The state and the buttons above keep their place, whatever stands here. */
@@ -75,10 +77,10 @@
     border-top: var(--pluto-border);
 }
 
-/* One line stays in view. */
+/* A line cut in half shows that more follow. */
 .manager-window__group--scrolls {
     flex-shrink: 1;
-    min-height: 7rem;
+    min-height: 17rem;
     overflow-y: auto;
 }
 

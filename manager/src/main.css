@@ -20,3 +20,17 @@ body {
     cursor: default;
     user-select: none;
 }
+
+/* A bar that always shows tells that a list or a page goes on. */
+::-webkit-scrollbar {
+    width: 1rem;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius);
+}

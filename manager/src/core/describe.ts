@@ -11,6 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { TimeStamp } from "@synnaxlabs/x";
 
+import { startSentence, toSentence } from "@/core/sentence";
 import type { Condition, Snapshot } from "@/core/snapshot";
 
 const TITLES: Record<Condition, string> = {
@@ -78,7 +79,10 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "data_refused":
       // The message of this cause already says what to do.
-      return { reason: "This version can't open its data", detail: cause.message };
+      return {
+        reason: "This version can't open its data",
+        detail: toSentence(cause.message),
+      };
     case "config_invalid":
       return {
         reason: "A setting is wrong",
@@ -99,7 +103,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: cause.message,
+        reason: startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };

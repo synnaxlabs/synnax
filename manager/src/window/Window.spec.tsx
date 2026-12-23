@@ -91,6 +91,25 @@ describe("Window", () => {
       ).toBeTruthy();
     });
 
+    it("should leave out a data folder that the Core does not know", () => {
+      renderWindow(pretendSnapshot("running", { state: { data: "" } }));
+      expect(screen.getByText("Version")).toBeTruthy();
+      expect(screen.queryByText("Data")).toBeNull();
+    });
+
+    it.each<[Core.Condition, string[]]>([
+      ["running", ["Restart", "Stop"]],
+      ["held", ["Start Core"]],
+      ["stopped", []],
+      ["failed", ["Use another port"]],
+    ])("should mark what needs an administrator when it is %s", (condition, names) => {
+      renderWindow(pretendSnapshot(condition));
+      const locked = screen
+        .queryAllByLabelText("Needs an administrator")
+        .map((lock) => lock.closest("button")?.textContent.trim());
+      expect(locked).toEqual(names);
+    });
+
     it("should show the start steps of a Core that cannot start", () => {
       renderWindow(pretendSnapshot("failed"));
       expect(screen.getByText("Port 9090")).toBeTruthy();
@@ -114,7 +133,7 @@ describe("Window", () => {
         }),
       );
       expect(screen.getByText("Failed to stop the Core")).toBeTruthy();
-      expect(screen.getByText("it hangs")).toBeTruthy();
+      expect(screen.getByText("It hangs.")).toBeTruthy();
     });
 
     it("should offer no second change while one waits", () => {
@@ -123,7 +142,7 @@ describe("Window", () => {
           snapshot: { request: { change: { type: "stop" } } },
         }),
       );
-      fireEvent.click(button("Restart"));
+      fireEvent.click(button(/^Restart/));
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
@@ -149,7 +168,7 @@ describe("Window", () => {
       ["Restart", "restart", "Interrupt 3 recordings to restart the Core?"],
     ])("should ask before %s", (name, type, message) => {
       const { change } = renderWindow(pretendSnapshot());
-      fireEvent.click(button(name));
+      fireEvent.click(button(new RegExp(`^${name}`)));
       expect(change).not.toHaveBeenCalled();
       const question = within(screen.getByRole("alertdialog", { name: message }));
       expect(document.activeElement).toBe(
@@ -162,7 +181,7 @@ describe("Window", () => {
 
     it("should name the tasks that stay stopped, and list them first", () => {
       renderWindow(pretendSnapshot());
-      fireEvent.click(button("Stop"));
+      fireEvent.click(button(/^Stop/));
       const items = screen.getAllByRole("listitem").map((el) => el.textContent);
       expect(items[0]).toBe("Load cellsStays stopped");
       expect(items.filter((text) => text.includes("Stays stopped"))).toHaveLength(1);
@@ -173,7 +192,7 @@ describe("Window", () => {
       ["Escape", () => fireEvent.keyDown(button("Cancel"), { key: "Escape" })],
     ])("should change nothing on %s", (_, leave) => {
       const { change } = renderWindow(pretendSnapshot());
-      fireEvent.click(button("Stop"));
+      fireEvent.click(button(/^Stop/));
       leave();
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(change).not.toHaveBeenCalled();
@@ -189,7 +208,7 @@ describe("Window", () => {
 
     it("should drop a question that lost its reason, and not bring it back", () => {
       const { setCore } = renderWindow(pretendSnapshot());
-      fireEvent.click(button("Stop"));
+      fireEvent.click(button(/^Stop/));
       setCore(pretendSnapshot("crashed"));
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(screen.getByText("Stopped by itself")).toBeTruthy();
@@ -199,7 +218,7 @@ describe("Window", () => {
 
     it("should offer the next port, and use the one that the person types", () => {
       const { change } = renderWindow(pretendSnapshot("failed"));
-      fireEvent.click(button("Use another port"));
+      fireEvent.click(button(/^Use another port/));
       const input = screen.getByRole("textbox");
       expect(document.activeElement).toBe(input);
       expect(button(/^Use port 9091/)).toBeTruthy();
@@ -211,7 +230,7 @@ describe("Window", () => {
 
     it("should not offer the port that the other program holds", () => {
       const { change } = renderWindow(pretendSnapshot("failed"));
-      fireEvent.click(button("Use another port"));
+      fireEvent.click(button(/^Use another port/));
       const input = screen.getByRole("textbox");
       fireEvent.change(input, { target: { value: "9090" } });
       fireEvent.blur(input);

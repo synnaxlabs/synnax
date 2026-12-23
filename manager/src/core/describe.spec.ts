@@ -127,6 +127,16 @@ describe("Core.describe", () => {
       const { detail, error } = describeCause({ type: "data_refused", message });
       expect(detail).toBe(message);
       expect(error).toBeUndefined();
+      expect(describeCause({ type: "data_refused", message: "too new" }).detail).toBe(
+        "Too new.",
+      );
+    });
+
+    it("should start the line of an error that nothing else explains as a sentence", () => {
+      const message = "failed to open the engine";
+      const { reason, error } = describeCause({ type: "other", message });
+      expect(reason).toBe("Failed to open the engine");
+      expect(error).toBe(message);
     });
 
     it("should say when no cause is known", () => {

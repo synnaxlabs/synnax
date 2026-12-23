@@ -17,13 +17,13 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Activity } from "@/activity";
 import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Group, Groups, Line } from "@/window/Group";
 import { Hero } from "@/window/Hero";
+import { Recordings } from "@/window/Recordings";
 
 const Summary = (props: Status.SummaryProps): ReactElement => (
   <div className={CSS.BE("window", "summary")}>
@@ -86,6 +86,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
           <Button.Button disabled={waiting} onClick={() => onAsk("restart")}>
             <Icon.Refresh />
             Restart
+            <Change.Lock />
           </Button.Button>
           <Button.Button
             status="error"
@@ -94,6 +95,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
           >
             <Icon.Stop />
             Stop
+            <Change.Lock />
           </Button.Button>
           {console}
         </>
@@ -116,6 +118,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
           {Core.canAsk("port", core) && (
             <Button.Button disabled={waiting} onClick={() => onAsk("port")}>
               Use another port
+              <Change.Lock />
             </Button.Button>
           )}
           <Change.Button change={{ type: "start" }} variant="filled">
@@ -231,7 +234,7 @@ const Facts = (): ReactElement | null => {
           {version}
         </Text.Text>
       </Line>
-      {data != null && (
+      {data != null && data.length > 0 && (
         <Line label="Data">
           <CopyValue name="path">{data}</CopyValue>
         </Line>
@@ -289,9 +292,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
       </Hero>
       <Groups>
         {condition === "running" && state != null && (
-          <Group scrolls>
-            <Activity.List activities={state.activities} />
-          </Group>
+          <Recordings activities={state.activities} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
         {condition === "failed" && error == null && state != null && (

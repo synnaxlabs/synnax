@@ -26,7 +26,7 @@ export type Activity = z.infer<typeof activityZ>;
 
 export const stateZ = installation.stateZ.extend({
   activities: activityZ.array(),
-  /** The path of the folder that holds the data. */
+  /** The path of the folder that holds the data. Empty when the Core has none. */
   data: z.string().optional(),
 });
 /** What the Core tells the users of its own computer. */

@@ -11,5 +11,6 @@ export * from "@/core/change";
 export * from "@/core/checks";
 export * from "@/core/describe";
 export * from "@/core/question";
+export { toSentence } from "@/core/sentence";
 export * from "@/core/snapshot";
 export * from "@/core/state";

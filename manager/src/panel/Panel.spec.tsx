@@ -96,6 +96,14 @@ describe("Panel", () => {
     expect(change).not.toHaveBeenCalled();
   });
 
+  it("should mark a stop and a restart as an administrator's", () => {
+    renderPanel(pretendSnapshot());
+    const locked = screen
+      .getAllByLabelText("Needs an administrator")
+      .map((lock) => lock.closest("button")?.textContent);
+    expect(locked).toEqual(["Restart Core…", "Stop Core…"]);
+  });
+
   it("should start a stopped Core at once, with no administrator", () => {
     const { change } = renderPanel(pretendSnapshot("stopped"));
     expect(screen.queryByLabelText("Needs an administrator")).toBeNull();
