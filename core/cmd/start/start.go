@@ -519,13 +519,6 @@ func (b *boot) undo(ctx context.Context, err error) error {
 
 // prepare resolves what the layers need before they open.
 func (b *boot) prepare() (err error) {
-	restrictServiceDirs(b.cfg)
-	if *b.cfg.autoCert {
-		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
-			return errors.Wrap(err, "failed to generate auto certs")
-		}
-	}
-
 	b.cfg.L.Zap().
 		Sugar().
 		Infof("\033[34mSynnax version %s starting\033[0m", b.cfg.Version)
@@ -535,6 +528,14 @@ func (b *boot) prepare() (err error) {
 		zap.String("commit", version.Commit()),
 		zap.Time("build", version.Time()),
 	)
+
+	// The first run on a large data folder takes time, so the lines above come first.
+	restrictServiceDirs(b.cfg)
+	if *b.cfg.autoCert {
+		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
+			return errors.Wrap(err, "failed to generate auto certs")
+		}
+	}
 
 	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()

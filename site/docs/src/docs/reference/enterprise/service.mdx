@@ -118,8 +118,10 @@ The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
 Only administrators, SYSTEM, and the owner of the folder can open
-`C:\ProgramData\Synnax` and the data folder. The service sets this access each time it
-starts, and keeps access that you give an account on the folder itself. For example, to
+`C:\ProgramData\Synnax` and the data folder, with all files in them, so do not keep
+files that other accounts need in the data folder. The service checks this access each
+time it starts. It cannot protect a data folder that is the root of a drive, such as
+`D:\`. It keeps access that you give an account on the folder itself. For example, to
 let a backup account read the data, run this as an administrator:
 
 ```powershell
