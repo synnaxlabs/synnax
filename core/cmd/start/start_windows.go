@@ -12,8 +12,10 @@
 package start
 
 import (
+	"os"
 	"path/filepath"
 
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"go.uber.org/zap"
 )
@@ -23,8 +25,9 @@ func DisablePermissionBits() {}
 
 // restrictServiceDirs lets only SYSTEM, the local Administrators group, the account of
 // the service, and the owner of each folder open the config folder and the data folder
-// of a Windows service. It does nothing for a Core that no service runs. It logs a
-// warning when it cannot restrict a folder, because the Core can still run.
+// of a Windows service, and each store that is a link to another folder. It does
+// nothing for a Core that no service runs. It logs a warning when it cannot restrict a
+// folder, because the Core can still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return
@@ -32,6 +35,13 @@ func restrictServiceDirs(cfg CoreConfig) {
 	dirs := []string{filepath.Dir(cfg.serviceConfigPath)}
 	if !*cfg.memBacked {
 		dirs = append(dirs, cfg.dataPath)
+		for _, store := range storage.StoreDirs(cfg.dataPath) {
+			// The data folder covers a store that is not a link. RestrictDir would make
+			// a missing one, which storage uses to detect a disk that is not mounted.
+			if _, err := os.Readlink(store); err == nil {
+				dirs = append(dirs, store)
+			}
+		}
 	}
 	for _, dir := range dirs {
 		path := zap.String("path", dir)

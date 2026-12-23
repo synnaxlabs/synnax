@@ -138,26 +138,26 @@ const restrictingFile = "RESTRICTING"
 // The change takes time for each file in the folder. When it stops partway, it leaves a
 // file named RESTRICTING in the folder, and the next RestrictDir changes all files.
 //
-// RestrictDir returns validate.ErrValidation when path is not absolute or is the root
-// of a volume. It fails if a file is at path.
+// RestrictDir returns validate.ErrValidation when path, or the folder that it links to,
+// is not on a local drive or is the root of one. On a network share, the service has an
+// account of its own, which could lose its access. RestrictDir fails if a file is at
+// path, and if path is a link to a folder that does not exist.
 func RestrictDir(path string) (changed, explicit bool, err error) {
 	path = filepath.Clean(path)
-	if !filepath.IsAbs(path) || filepath.Dir(path) == path {
-		return false, false, errors.Wrapf(
-			validate.ErrValidation,
-			"%s must be an absolute path to a folder, not to the root of a volume",
-			path,
-		)
-	}
-	if err = os.MkdirAll(path, 0o755); err != nil {
+	if err = checkLocalDir(path); err != nil {
 		return false, false, err
 	}
 	// A link has access entries of its own, which do not protect its target.
-	if target, err := os.Readlink(path); err == nil {
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(path), target)
+	if _, err = os.Readlink(path); err == nil {
+		if path, err = finalPath(path); err != nil {
+			return false, false, err
 		}
-		return RestrictDir(target)
+		if err = checkLocalDir(path); err != nil {
+			return false, false, err
+		}
+	}
+	if err = os.MkdirAll(path, 0o755); err != nil {
+		return false, false, err
 	}
 	sids := []string{systemSID, adminsSID}
 	admin, err := isAdmin()
@@ -187,6 +187,44 @@ func RestrictDir(path string) (changed, explicit bool, err error) {
 		return false, false, err
 	}
 	return true, explicit, nil
+}
+
+// checkLocalDir returns validate.ErrValidation unless path has a drive letter and is
+// not the root of the drive.
+func checkLocalDir(path string) error {
+	if filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) &&
+		filepath.Dir(path) != path {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s must be an absolute path to a folder on a local drive, not to its root",
+		path,
+	)
+}
+
+// finalPath returns the path of the file or folder at path, with no links in it.
+func finalPath(path string) (_ string, err error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Combine(err, f.Close()) }()
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(
+		windows.Handle(f.Fd()),
+		&buf[0],
+		uint32(len(buf)),
+		0,
+	)
+	if err != nil {
+		return "", &os.PathError{Op: "finalpath", Path: path, Err: err}
+	}
+	final := windows.UTF16ToString(buf[:n])
+	if share, ok := strings.CutPrefix(final, `\\?\UNC\`); ok {
+		return `\\` + share, nil
+	}
+	return strings.TrimPrefix(final, `\\?\`), nil
 }
 
 // isAdmin reports whether this process has the rights of the local Administrators

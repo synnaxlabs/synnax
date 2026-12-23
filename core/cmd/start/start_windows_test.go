@@ -73,6 +73,43 @@ var _ = Describe("Access to the folders of a service", func() {
 		Expect(AllowedSIDs(telemetry)).ToNot(ContainElement(EveryoneSID))
 		restricted := logs.FilterMessage("restricted access to a folder of the service")
 		Expect(restricted.Len()).To(Equal(2))
+		Expect(filepath.Join(viper.GetString(start.FlagData), "kv")).
+			ToNot(BeADirectory())
+	})
+
+	DescribeTable("Should stop the access of other accounts to a store on another disk",
+		func(ctx SpecContext, name string) {
+			disk := GinkgoT().TempDir()
+			SetDACL(disk, "D:(A;OICI;FA;;;WD)")
+			target := filepath.Join(disk, name)
+			Expect(os.Mkdir(target, xfs.UserRWX)).To(Succeed())
+			file := filepath.Join(target, "file")
+			Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+			Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+			store := filepath.Join(viper.GetString(start.FlagData), name)
+			Expect(os.RemoveAll(store)).To(Succeed())
+			LinkDir(ctx, store, target)
+			prepare(ctx, config)
+			Expect(AllowedSIDs(file)).ToNot(ContainElement(EveryoneSID))
+			restricted := logs.
+				FilterMessage("restricted access to a folder of the service").
+				FilterField(zap.String("path", store))
+			Expect(restricted.Len()).To(Equal(1))
+		},
+		Entry("for the metadata", "kv"),
+		Entry("for the telemetry", "cesium"),
+	)
+
+	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {
+		target := filepath.Join(GinkgoT().TempDir(), "kv")
+		Expect(os.Mkdir(target, xfs.UserRWX)).To(Succeed())
+		store := filepath.Join(viper.GetString(start.FlagData), "kv")
+		LinkDir(ctx, store, target)
+		Expect(os.Remove(target)).To(Succeed())
+		prepare(ctx, config)
+		Expect(target).ToNot(BeADirectory())
+		Expect(logs.FilterMessageSnippet("could not restrict access").
+			FilterField(zap.String("path", store)).Len()).To(Equal(1))
 	})
 
 	It("Should not change the folders of a Core that no service runs", func(

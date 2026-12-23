@@ -13,7 +13,6 @@ package fs_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -276,14 +275,37 @@ var _ = Describe("RestrictDir", func() {
 		file := filepath.Join(dir, "0.domain")
 		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
 		link := filepath.Join(parent, "link")
-		Expect(exec.CommandContext(ctx, "cmd", "/c", "mklink", "/J", link, dir).Run()).
-			To(Succeed())
-		DeferCleanup(os.Remove, link)
+		LinkDir(ctx, link, dir)
 		changed, explicit := MustSucceed2(xfs.RestrictDir(link))
 		Expect(changed).To(BeTrue())
 		Expect(explicit).To(BeFalse())
 		expectRestricted(dir)
 		expectRestricted(file)
+	})
+
+	It("Should resolve a relative link from the folder that holds it", func(
+		ctx SpecContext,
+	) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		disk := filepath.Join(parent, "disk")
+		target, inner := filepath.Join(disk, "kv"), filepath.Join(disk, "data")
+		Expect(os.MkdirAll(target, xfs.UserRWX)).To(Succeed())
+		Expect(os.Mkdir(inner, xfs.UserRWX)).To(Succeed())
+		Expect(os.Symlink(`..\kv`, filepath.Join(inner, "kv"))).To(Succeed())
+		outer := filepath.Join(dir, "outer")
+		LinkDir(ctx, outer, inner)
+		MustSucceed2(xfs.RestrictDir(filepath.Join(outer, "kv")))
+		Expect(AllowedSIDs(target)).ToNot(ContainElement(EveryoneSID))
+		Expect(filepath.Join(dir, "kv")).ToNot(BeADirectory())
+	})
+
+	It("Should not create the folder that a link leads to", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		link := filepath.Join(parent, "link")
+		LinkDir(ctx, link, dir)
+		Expect(os.Remove(dir)).To(Succeed())
+		Expect(xfs.RestrictDir(link)).Error().To(MatchError(os.ErrNotExist))
+		Expect(dir).ToNot(BeADirectory())
 	})
 
 	DescribeTable("Should fail for a path that names no folder of its own",
@@ -295,6 +317,7 @@ var _ = Describe("RestrictDir", func() {
 		Entry("relative", "data"),
 		Entry("without a volume", `\data`),
 		Entry("the root of a volume that does not exist", `?:\`),
+		Entry("on a network share", `\\server\share\data`),
 	)
 
 	It("Should fail when a file is at the path", func() {

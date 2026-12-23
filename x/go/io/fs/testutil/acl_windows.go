@@ -10,6 +10,9 @@
 package testutil
 
 import (
+	"context"
+	"os"
+	"os/exec"
 	"unsafe"
 
 	"github.com/onsi/ginkgo/v2"
@@ -36,6 +39,16 @@ func SetDACL(path, sddl string) {
 		dacl,
 		nil,
 	)).To(gomega.Succeed())
+}
+
+// LinkDir makes a link at path that leads to the folder target, and removes it when the
+// spec ends. It needs no rights that a normal user lacks.
+func LinkDir(ctx context.Context, path, target string) {
+	ginkgo.GinkgoHelper()
+	gomega.Expect(
+		exec.CommandContext(ctx, "cmd", "/c", "mklink", "/J", path, target).Run(),
+	).To(gomega.Succeed())
+	ginkgo.DeferCleanup(os.Remove, path)
 }
 
 // AllowedSIDs returns the SID of each entry that gives access to the file or folder at
