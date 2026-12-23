@@ -262,27 +262,28 @@ func (w Writer) freeName(
 	name string,
 	g *group.Key,
 ) (string, error) {
-	var parent group.Key
-	if g != nil {
-		parent = *g
-	}
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
-		taken, err := w.svc.NewRetrieve().
-			Where(MatchSiblings(siblingOf(g, candidate))).
-			Exists(ctx, w.tx)
-		if err == nil && !taken {
-			_, taken, err = w.svc.indexes.sibling.Holder(
-				ctx,
-				w.tx,
-				group.Sibling{Parent: parent, Name: candidate},
-			)
-		}
-		if err == nil && !taken {
-			taken, err = w.hasTombstone(ctx, candidate, g)
-		}
-		if err != nil || !taken {
+		if taken, err := w.nameHeld(ctx, candidate, g); err != nil || !taken {
 			return candidate, err
 		}
 	}
+}
+
+// nameHeld reports whether a channel, folder, or tombstone holds name in the folder g.
+func (w Writer) nameHeld(
+	ctx context.Context,
+	name string,
+	g *group.Key,
+) (bool, error) {
+	place := siblingOf(g, name)
+	held, err := w.svc.NewRetrieve().Where(MatchSiblings(place)).Exists(ctx, w.tx)
+	if err != nil || held {
+		return held, err
+	}
+	_, held, err = w.svc.indexes.sibling.Holder(ctx, w.tx, place)
+	if err != nil || held {
+		return held, err
+	}
+	return w.hasTombstone(ctx, name, g)
 }

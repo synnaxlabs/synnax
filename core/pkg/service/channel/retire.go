@@ -13,11 +13,13 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // RetiringIndexes returns the index channels in facts whose records the upgrade from
@@ -143,6 +145,63 @@ func (w Writer) RetireIndexes(
 		w.svc.syncRecordedClocks(context.Background())
 	})
 	return nil
+}
+
+// KeepStamps creates a timestamp channel for the stamps of the index channel with key
+// that time no sample of another channel, copies them, and returns the channel with
+// their number. The channel sits in the folder of the index, at its name with _extra,
+// or the first free name after that. It can hold no stamps. The channel limit does not
+// apply, since the channel takes the place of an index that RetireIndexes removes in
+// the same transaction.
+//
+// Storage does not follow the transaction, so a PendingDrop holds the copy until the
+// commit: after a crash or an error, the next start drops it. No writer of the index or
+// of a channel that it times can run meanwhile.
+func (w Writer) KeepStamps(ctx context.Context, key Key) (Channel, int64, error) {
+	var index Channel
+	if err := w.svc.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&index).
+		Exec(ctx, w.tx); err != nil {
+		return Channel{}, 0, err
+	}
+	name := index.Name + "_extra"
+	held, err := w.nameHeld(ctx, name, index.Group)
+	if err != nil {
+		return Channel{}, 0, err
+	}
+	if held {
+		if name, err = w.freeName(ctx, name, index.Group); err != nil {
+			return Channel{}, 0, err
+		}
+	}
+	created := []Channel{{
+		Name:        name,
+		Group:       index.Group,
+		Description: index.Description,
+		DataType:    telem.TimestampT,
+	}}
+	if err = w.create(ctx, &created, createOptions{replacesCounted: true}); err != nil {
+		return Channel{}, 0, err
+	}
+	extra := created[0]
+	pending := PendingDrop{Key: uuid.New(), Keys: Keys{extra.Key()}}
+	if err = w.svc.pendingDrops.NewCreate().
+		Entry(&pending).
+		Exec(ctx, w.svc.db); err != nil {
+		return Channel{}, 0, err
+	}
+	n, err := w.svc.cfg.TS.CopyUnusedStamps(
+		ctx,
+		cesium.ChannelKey(key),
+		cesium.ChannelKey(extra.Key()),
+	)
+	if err != nil {
+		return Channel{}, 0, err
+	}
+	return extra, n, w.svc.pendingDrops.NewDelete().
+		Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](pending.Key)).
+		Exec(ctx, w.tx)
 }
 
 // takeNames gives each channel that kept maps one of retired to the name of the retired

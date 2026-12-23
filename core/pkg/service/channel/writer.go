@@ -61,6 +61,9 @@ type createOptions struct {
 	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
 	builtin bool
+	// replacesCounted is true when each channel takes the place of a counted channel
+	// that the same transaction deletes, so the limit cannot refuse it.
+	replacesCounted bool
 }
 
 // limited reports whether the channel limit counts ch.
@@ -907,7 +910,7 @@ func (w Writer) checkLimit(
 			externalNewCount++
 		}
 	}
-	if externalNewCount == 0 {
+	if externalNewCount == 0 || opts.replacesCounted {
 		return nil
 	}
 	w.svc.mu.RLock()

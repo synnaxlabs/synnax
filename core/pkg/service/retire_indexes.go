@@ -67,6 +67,8 @@ var programTables = set.New(
 //   - A record that reads its samples moves onto a new calculated channel of the times
 //     of one of its data channels, under the same name.
 //   - A stream loses it from its list, since each channel goes out with its times.
+//   - Its times at which no other channel has a sample go to a new timestamp channel,
+//     since storage deletes them with the last channel that it timed.
 //
 // It runs after calculation.Service.ClockMigration, which moves records onto indexes.
 func (r indexRetirement) migration() gorp.Migration {
@@ -92,6 +94,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				facts:           facts,
 				users:           usersOf(facts, stored),
 				kept:            make(map[channel.Key]channel.Key),
+				extra:           make(map[channel.Key]channel.Key),
 			}
 			return p.exec(ctx, channel.RetiringIndexes(facts, stored), stored)
 		},
@@ -133,6 +136,9 @@ type retirePass struct {
 	// kept maps each index that a record reads to the calculated channel that takes its
 	// place.
 	kept map[channel.Key]channel.Key
+	// extra maps each index to the channel that takes its times at which no other
+	// channel has a sample.
+	extra map[channel.Key]channel.Key
 }
 
 func (p *retirePass) exec(
@@ -159,6 +165,9 @@ func (p *retirePass) exec(
 		return err
 	}
 	if err = p.unlistAll(ctx, retiring, effects.Restricts); err != nil {
+		return err
+	}
+	if err = p.keepExtra(ctx, retiring); err != nil {
 		return err
 	}
 	if err = p.grant(ctx, retiring); err != nil {
@@ -347,7 +356,11 @@ func (p *retirePass) keep(
 			ctx,
 			source,
 			channel.Channel{
-				Name:        "retire_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+				Name: "retire_" + strings.ReplaceAll(
+					uuid.New().String(),
+					"-",
+					"_",
+				),
 				Group:       index.Group,
 				Description: index.Description,
 			},
@@ -386,6 +399,66 @@ func (p *retirePass) keep(
 			"or sends them, so each is now a calculated channel of the times of one "+
 			"channel: "+strings.Join(shared, "; ")+". A time at which only another "+
 			"channel had a sample is not in it.",
+	)
+}
+
+// keepExtra copies the times of each index of retiring at which no other channel has a
+// sample to a new channel, and fills p.extra. A warning names each new channel, and
+// each index whose times storage cannot read.
+func (p *retirePass) keepExtra(ctx context.Context, retiring channel.Keys) error {
+	counts, err := p.storage.UnusedStamps(ctx, retiring.Uint32())
+	if err != nil {
+		return err
+	}
+	var copied, unread []string
+	for _, key := range retiring {
+		count, ok := counts[uint32(key)]
+		if ok && count == 0 {
+			continue
+		}
+		from, err := p.path(ctx, key)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			unread = append(unread, "`"+from+"`")
+			continue
+		}
+		extra, n, err := p.channels.NewWriter(p.tx).KeepStamps(ctx, key)
+		if err != nil {
+			return err
+		}
+		p.extra[key] = extra.Key()
+		to, err := p.path(ctx, extra.Key())
+		if err != nil {
+			return err
+		}
+		copied = append(copied, fmt.Sprintf("`%s` has %d times of `%s`", to, n, from))
+	}
+	if len(copied) > 0 {
+		if err = p.warn(
+			ctx,
+			"Kept times that no channel has a sample at",
+			"Each channel now has timestamps of its own. Some time channels also held "+
+				"times at which none of their channels has a sample: event marks, or "+
+				"the times of a deleted channel. Those times are now in channels of "+
+				"their own: "+strings.Join(copied, "; ")+". Delete a channel that you "+
+				"do not need.",
+		); err != nil {
+			return err
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	return p.warn(
+		ctx,
+		"Failed to check time channels for more times",
+		"Each channel now has timestamps of its own. Storage could not read a part of "+
+			"the data, so the Core does not know whether these time channels also held "+
+			"times at which none of their channels has a sample: "+
+			strings.Join(unread, ", ")+". The samples of their channels keep their "+
+			"times. The log of the Core names the file that failed.",
 	)
 }
 
@@ -467,8 +540,9 @@ func (p *retirePass) unlistAll(
 	return nil
 }
 
-// grant takes each index of retiring out of the access policies that name it. A policy
-// on one that p.kept holds gets the calculated channel and its calculation in its place.
+// grant takes each index of retiring out of the access policies that name it. In its
+// place, a policy gets the calculated channel of p.kept with its calculation, and the
+// channel of p.extra.
 func (p *retirePass) grant(ctx context.Context, retiring channel.Keys) error {
 	var policies []policy.Policy
 	if err := p.policies.NewRetrieve().Entries(&policies).Exec(ctx, p.tx); err != nil {
@@ -495,6 +569,10 @@ func (p *retirePass) grant(ctx context.Context, retiring channel.Keys) error {
 				calculation.ResourceID(byOutput[output].Key),
 			}
 		}
+	}
+	for index, extra := range p.extra {
+		id := channel.ResourceID(index)
+		instead[id] = append(instead[id], channel.ResourceID(extra))
 	}
 	w := p.policies.NewWriter(p.tx, true)
 	for _, stored := range policies {
