@@ -6226,6 +6226,69 @@ TEST_F(
     ASSERT_EQ(read.load(), 1);
 }
 
+/// @brief it should count as dropped the backlog frames of a time group with no index
+/// that the Core holds on only one channel of the group.
+TEST_F(ForwarderSpoolTest, CountsFramesWithNoIndexThatTheCoreStoresInPart) {
+    auto header = task_header();
+    header.channels = {1, 2};
+    header.indexes = {0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{1, 2}};
+    const auto both = [](const int value) {
+        auto fr = timed(static_cast<float>(value));
+        fr.emplace(2, x::telem::Series(static_cast<float>(value)));
+        return fr;
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(both(i)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1, 2, 3}, stamp(3));
+    server->allow(1000);
+    const auto stored = server->read_samples();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}, .time_groups = {{1, 2}}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header),
+         .read_samples =
+             [stored](
+                 const std::uint32_t channel,
+                 const x::telem::TimeRange bounds,
+                 const std::shared_ptr<freighter::Canceler> &canceler
+             ) {
+                 auto res = stored(channel, bounds, canceler);
+                 // The Core stores frames 1 and 2 only on channel 1.
+                 if (channel == 2)
+                     std::erase_if(res.first, [](const x::telem::Timestamp t) {
+                         return t == stamp(1) || t == stamp(2);
+                     });
+                 return res;
+             },
+         .channel_indexes =
+             [] {
+                 return std::unordered_map<std::uint32_t, std::uint32_t>{
+                     {1, 0},
+                     {2, 0}
+                 };
+             }}
+    );
+    ASSERT_NIL(forwarder.write(both(4)));
+    ASSERT_TRUE(this->awaited(
+        [&] { return forwarder.dropped().refused == 2; },
+        "2 refused frames"
+    ));
+    ASSERT_TRUE(
+        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open
 /// does not overlap.

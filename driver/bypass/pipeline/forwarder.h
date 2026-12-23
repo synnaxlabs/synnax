@@ -2260,8 +2260,8 @@ class Forwarder {
         /// @brief the position of the time group whose time holds start, or NO_GROUP
         /// when none does.
         std::uint32_t group = x::telem::NO_GROUP;
-        /// @brief the first channel of the frame in group, or 0 with no group.
-        std::uint32_t channel = 0;
+        /// @brief the channels of the frame, or none with no group.
+        std::vector<std::uint32_t> channels;
     };
 
     /// @returns the Sent of fr, a frame of a segment with header whose read offset
@@ -2286,13 +2286,7 @@ class Forwarder {
             if (t.group < header.time_groups.size() && !t.series.empty() &&
                 x::telem::Timestamp(t.series.at<std::int64_t>(0)) == *sent.start) {
                 sent.group = t.group;
-                break;
-            }
-        if (sent.group == x::telem::NO_GROUP) return sent;
-        const auto &group = header.time_groups[sent.group];
-        for (const auto channel: *fr.channels)
-            if (std::ranges::find(group, channel) != group.end()) {
-                sent.channel = channel;
+                sent.channels = *fr.channels;
                 break;
             }
         return sent;
@@ -2343,17 +2337,19 @@ class Forwarder {
         return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
     }
 
-    /// @returns the channel to read for each frame of sent, a replay of a segment with
+    /// @returns the channels to read for each frame of sent, a replay of a segment with
     /// header: the index that holds its start, or the first index of the time group
-    /// whose time holds its start, or the first channel of the frame in that group when
-    /// the group has no index. None when a frame has no such channel.
-    std::optional<std::vector<std::uint32_t>>
+    /// whose time holds its start, or each channel of the frame in that group when the
+    /// group has no index. None when a frame has no such channel.
+    std::optional<std::vector<std::vector<std::uint32_t>>>
     time_channels_of(const spool::Header &header, const std::vector<Sent> &sent) {
-        std::vector<std::uint32_t> channels(sent.size(), 0);
+        std::vector<std::vector<std::uint32_t>> channels(sent.size());
         std::optional<std::vector<std::vector<std::uint32_t>>> groups;
         for (size_t i = 0; i < sent.size(); i++) {
-            channels[i] = sent[i].index;
-            if (channels[i] != 0) continue;
+            if (sent[i].index != 0) {
+                channels[i] = {sent[i].index};
+                continue;
+            }
             if (sent[i].group == x::telem::NO_GROUP || this->channel_indexes == nullptr)
                 return std::nullopt;
             if (!groups) {
@@ -2366,15 +2362,26 @@ class Forwarder {
                     }
                 );
             }
-            const auto &group = groups->at(sent[i].group);
-            channels[i] = group.empty() ? sent[i].channel : group.front();
+            if (const auto &indexes = groups->at(sent[i].group); !indexes.empty()) {
+                channels[i] = {indexes.front()};
+                continue;
+            }
+            const auto &group = header.time_groups[sent[i].group];
+            std::ranges::copy_if(
+                sent[i].channels,
+                std::back_inserter(channels[i]),
+                [&group](const std::uint32_t key) {
+                    return std::ranges::find(group, key) != group.end();
+                }
+            );
         }
         return channels;
     }
 
     /// @returns for each frame of sent, a replay of a segment with header, true when
-    /// the Core stores a sample at its start on its channel of time_channels_of. None
-    /// without read_samples, or when a frame has no such channel or no start.
+    /// the Core stores a sample at its start on each of its channels of
+    /// time_channels_of. It reads each channel once. None without read_samples, or when
+    /// a frame has no such channel or no start.
     /// SPILL_UNREAD past the drain deadline or when a read fails.
     std::pair<std::optional<std::vector<bool>>, x::errors::Error>
     held_samples(const spool::Header &header, const std::vector<Sent> &sent) {
@@ -2387,12 +2394,14 @@ class Forwarder {
             const auto &s = sent[i];
             if (!s.start) return {std::nullopt, x::errors::NIL};
             const x::telem::TimeRange at{*s.start, *s.start + x::telem::TimeSpan(1)};
-            const auto [it, added] = bounds.try_emplace(channels->at(i), at);
-            if (added) continue;
-            it->second.start = std::min(it->second.start, at.start);
-            it->second.end = std::max(it->second.end, at.end);
+            for (const auto channel: channels->at(i)) {
+                const auto [it, added] = bounds.try_emplace(channel, at);
+                if (added) continue;
+                it->second.start = std::min(it->second.start, at.start);
+                it->second.end = std::max(it->second.end, at.end);
+            }
         }
-        std::vector<bool> held(sent.size(), false);
+        std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
         for (const auto &[channel, range]: bounds) {
             if (this->expired())
                 return {
@@ -2410,7 +2419,7 @@ class Forwarder {
                 if (this->closing && this->expired()) canceler->cancel();
                 this->opening = canceler;
             }
-            const auto [samples, err] = this->read_samples(channel, range, canceler);
+            auto [found, err] = this->read_samples(channel, range, canceler);
             {
                 std::lock_guard lock(this->mu);
                 this->opening = nullptr;
@@ -2427,12 +2436,14 @@ class Forwarder {
                     ),
                 };
             }
-            for (size_t i = 0; i < sent.size(); i++) {
-                const auto &start = sent[i].start;
-                if (channels->at(i) == channel && start.has_value())
-                    held[i] = std::ranges::binary_search(samples, start.value());
-            }
+            samples[channel] = std::move(found);
         }
+        std::vector<bool> held(sent.size(), false);
+        for (size_t i = 0; i < sent.size(); i++)
+            if (const auto &start = sent[i].start; start.has_value())
+                held[i] = std::ranges::all_of(channels->at(i), [&](const auto channel) {
+                    return std::ranges::binary_search(samples[channel], start.value());
+                });
         return {held, x::errors::NIL};
     }
 
