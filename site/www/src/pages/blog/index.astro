@@ -44,34 +44,34 @@ import HmiTile from "@/components/blog/HmiTile.astro";
     </section>
 </Blog>
 
-<style is:global>
-    .blog-page:has(> .blog-index) {
+<style>
+    :global(.blog-page:has(> .blog-index)) {
         overflow-x: clip;
     }
 
-    .blog-page > .blog-index {
+    :global(.blog-page) > .blog-index {
         display: flex;
         max-width: 1150px;
         padding: 0 2rem;
     }
 
-    .blog {
+    .blog-index > :global(.blog) {
         flex: 1 1 840px;
         min-width: 0;
         padding: 5rem 8rem;
     }
 
-    .blog-entries {
+    .blog-index :global(.blog-entries) {
         padding-top: 3rem;
         padding-bottom: 20rem;
     }
 
     @media (width <= 800px) {
-        .blog-page > .blog-index {
+        :global(.blog-page) > .blog-index {
             padding: 0 1rem;
         }
 
-        .blog {
+        .blog-index > :global(.blog) {
             padding: 3rem;
         }
     }

@@ -9,7 +9,7 @@
 // included in the file licenses/APL.txt.
 ---
 
-<svg viewBox="0 0 800 200" style={{ width: "100%", maxWidth: 700 }}>
+<svg class="blog-arc" viewBox="0 0 800 200">
     <defs>
         <filter id="blog-arc-glow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur1" />
@@ -100,6 +100,11 @@
 </svg>
 
 <style>
+    .blog-arc {
+        width: 100%;
+        max-width: 700px;
+    }
+
     .blog-arc-main {
         animation: blog-arc-flicker 3s ease-in-out infinite;
     }
