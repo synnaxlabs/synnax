@@ -283,7 +283,7 @@ describe("channel/search", () => {
   });
 });
 
-// The pane of a channel that opens in a plot draws, so its specs are in the browser spec.
+// The pane of a channel that opens in a plot draws, so its specs need a browser.
 describe("channel/search pane", () => {
   const renderChannelPane = async (ch: channelClient.Channel, as = client) =>
     await renderPane({

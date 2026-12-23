@@ -9,6 +9,7 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { canvas, value } from "@synnaxlabs/pluto/ether";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -38,6 +39,8 @@ const renderAppPalette = async () => {
   const { wrapper, store } = await createConsoleWrapper({
     client,
     bindings: Command.BINDINGS,
+    additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
+    telemetry: true,
   });
   await selectTestProject(store, client);
   render(
