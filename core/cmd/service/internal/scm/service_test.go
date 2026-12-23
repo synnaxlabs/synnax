@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -126,6 +127,85 @@ var _ = Describe("Service", func() {
 			Expect(failureFlag()).To(BeFalse())
 			Expect(service.Configure()).To(Succeed())
 			Expect(failureFlag()).To(BeTrue())
+		})
+
+		Describe("The rights of users", func() {
+			// usual is what Windows gives to users who are logged in, for a new
+			// service.
+			const usual = windows.SERVICE_QUERY_CONFIG | windows.SERVICE_QUERY_STATUS |
+				windows.SERVICE_ENUMERATE_DEPENDENTS | windows.SERVICE_INTERROGATE |
+				windows.SERVICE_USER_DEFINED_CONTROL | windows.READ_CONTROL
+			var handle windows.Handle
+			BeforeEach(func() {
+				manager := MustSucceed(mgr.Connect())
+				DeferCleanup(manager.Disconnect)
+				opened := MustSucceed(manager.OpenService(service.Name))
+				DeferClose(opened)
+				handle = opened.Handle
+			})
+			read := func() *windows.SECURITY_DESCRIPTOR {
+				GinkgoHelper()
+				return MustSucceed(windows.GetSecurityInfo(
+					handle,
+					windows.SE_SERVICE,
+					windows.DACL_SECURITY_INFORMATION,
+				))
+			}
+			set := func(mode windows.ACCESS_MODE, access windows.ACCESS_MASK) {
+				GinkgoHelper()
+				users := MustSucceed(windows.CreateWellKnownSid(
+					windows.WinInteractiveSid,
+				))
+				old, _, err := read().DACL()
+				Expect(err).ToNot(HaveOccurred())
+				acl := MustSucceed(windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+					AccessPermissions: access,
+					AccessMode:        mode,
+					Trustee: windows.TRUSTEE{
+						TrusteeForm:  windows.TRUSTEE_IS_SID,
+						TrusteeType:  windows.TRUSTEE_IS_WELL_KNOWN_GROUP,
+						TrusteeValue: windows.TrusteeValueFromSID(users),
+					},
+				}}, old))
+				Expect(windows.SetSecurityInfo(
+					handle,
+					windows.SE_SERVICE,
+					windows.DACL_SECURITY_INFORMATION,
+					nil,
+					nil,
+					acl,
+					nil,
+				)).To(Succeed())
+			}
+
+			It("Should add the start, and no other right", func() {
+				set(windows.SET_ACCESS, usual)
+				before := read().String()
+				Expect(before).To(ContainSubstring("(A;;CCLCSWLOCRRC;;;IU)"))
+				Expect(service.Configure()).To(Succeed())
+				Expect(read().String()).To(Equal(strings.Replace(
+					before,
+					"(A;;CCLCSWLOCRRC;;;IU)",
+					"(A;;CCLCSWRPLOCRRC;;;IU)",
+					1,
+				)))
+			})
+
+			It("Should change nothing when users have the right", func() {
+				before := read().String()
+				Expect(before).To(ContainSubstring("(A;;CCLCSWRPLOCRRC;;;IU)"))
+				Expect(service.Configure()).To(Succeed())
+				Expect(read().String()).To(Equal(before))
+			})
+
+			It("Should keep what an administrator denied", func() {
+				set(windows.SET_ACCESS, usual)
+				set(windows.DENY_ACCESS, windows.SERVICE_START)
+				before := read().String()
+				Expect(before).To(ContainSubstring("(D;;RP;;;IU)"))
+				Expect(service.Configure()).To(Succeed())
+				Expect(read().String()).To(Equal(before))
+			})
 		})
 
 		It("Should return the cause of an error and start the Core again", func(

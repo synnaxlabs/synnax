@@ -95,9 +95,10 @@ func (s Service) Install(
 	return s.Configure()
 }
 
-// Configure makes the settings of the service match this version of the Core.
+// Configure makes the settings of the service match this version of the Core, and lets
+// each user who is logged in to the computer start the service.
 func (s Service) Configure() error {
-	return s.open(windows.SERVICE_CHANGE_CONFIG, func(service *mgr.Service) error {
+	err := s.open(windows.SERVICE_CHANGE_CONFIG, func(service *mgr.Service) error {
 		// Without this, Windows restarts a Core that crashes, but not one that exits
 		// with an error.
 		return errors.Wrap(
@@ -105,6 +106,7 @@ func (s Service) Configure() error {
 			"failed to turn on the restart after an error",
 		)
 	})
+	return errors.Combine(err, s.grantStart())
 }
 
 // Uninstall deletes the service. Windows keeps a service that runs until it stops.
