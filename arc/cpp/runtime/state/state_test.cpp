@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <limits>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/telem/series.h"
@@ -852,6 +854,9 @@ TEST(StateTest, HasTruthySample_ChecksEverySample) {
     EXPECT_TRUE(check(x::telem::Series(std::vector<std::int64_t>{0, 1LL << 40, 0})));
     EXPECT_FALSE(check(x::telem::Series(std::vector<std::int64_t>{0, 0, 0})));
     EXPECT_FALSE(check(x::telem::Series(static_cast<std::uint8_t>(0))));
+    EXPECT_TRUE(check(x::telem::Series(static_cast<std::uint8_t>(1))));
+    constexpr auto NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(check(x::telem::Series(std::vector<double>{0, NOT_A_NUMBER, 0})));
     EXPECT_FALSE(check(x::telem::Series(x::telem::FLOAT64_T, 0)));
     EXPECT_TRUE(check(x::telem::Series(std::vector<std::string>{"", "ox_alarm", ""})));
     EXPECT_FALSE(check(x::telem::Series(std::vector<std::string>{"", ""})));
