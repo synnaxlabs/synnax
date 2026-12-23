@@ -1594,9 +1594,11 @@ sequence {
 	)
 
 	// A line whose expression gives no value for a sample does not act, and the other
-	// line of the channel does.
+	// line of the channel does. A call acts once, so the failed one can act later and
+	// alone. v0.62.1 gave 50 and then 200 to the samples 0 and 2, and 50 to the sample
+	// 2.
 	DescribeTable("Should keep the level when one of two calls does not act",
-		func(ctx SpecContext, byTime, byData string) {
+		func(ctx SpecContext, byTime, byData string, stops bool) {
 			c := levelMaker{users: levelUsers[:1]}.cluster()
 			text := fmt.Sprintf(
 				"%strig -> ai_0\n%s -> control.set_authority(value=50, channel=daq_time)\n"+
@@ -1611,10 +1613,11 @@ sequence {
 				"TRAP %s, %s: %d stops, %d limits\n%sEND",
 				byTime, byData, len(res.Stops), len(res.Limits), after,
 			))
-			if len(res.Stops) > 0 {
-				return
-			}
+			stopped := len(res.Stops) > 0
 			for _, samples := range [][]float64{{0, 1, 0}, {1, 0, 1}, {2, 0, 2}} {
+				if stopped {
+					break
+				}
 				p := openLevelPair(ctx, c, text, after)
 				p.through = true
 				i := -1
@@ -1624,12 +1627,13 @@ sequence {
 				}, len(samples)+1)
 				Expect(d.String()).To(BeEmpty(), after)
 			}
+			Expect(stopped).To(Equal(stops), after)
 		},
-		Entry("a comparison, which always gives one", "c_0", "u8(c_0 > 0)"),
-		Entry("the data by a division", "c_0", "u8(10 / c_0)"),
-		Entry("the time by a division", "u8(10 / c_0)", "c_0"),
-		Entry("the data by a modulo", "c_0", "u8(10 % c_0)"),
-		Entry("a comparison and a division", "u8(c_0 > 0)", "u8(10 / c_0)"),
-		Entry("both by one division", "u8(10 / c_0)", "u8(10 / c_0)"),
+		Entry("a comparison, which always gives one", "c_0", "u8(c_0 > 0)", false),
+		Entry("the data by a division", "c_0", "u8(10 / c_0)", true),
+		Entry("the time by a division", "u8(10 / c_0)", "c_0", false),
+		Entry("the data by a modulo", "c_0", "u8(10 % c_0)", true),
+		Entry("a comparison and a division", "u8(c_0 > 0)", "u8(10 / c_0)", true),
+		Entry("both by one division", "u8(10 / c_0)", "u8(10 / c_0)", false),
 	)
 })
