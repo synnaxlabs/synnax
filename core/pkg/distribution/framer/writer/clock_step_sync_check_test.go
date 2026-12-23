@@ -28,8 +28,8 @@ import (
 
 var _ = Describe("Handoff step sync", func() {
 	It(
-		"Should not sync the writer of a channel at a handoff while an earlier commit waits "+
-			"for a sync",
+		"Should sync the samples of the last holder at the first write of the next one, "+
+			"also while an earlier commit waits for a sync",
 		func(ctx SpecContext) {
 			tsFS := xfs.NewMem()
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
@@ -86,18 +86,16 @@ var _ = Describe("Handoff step sync", func() {
 				return fr.Get(key).Len()
 			}
 			// The first holder commits each write and syncs at most once an hour, so
-			// its commit waits in memory for the next sync of the writer. The handoff
-			// at the first write of taker commits the samples of holder, and makes none
-			// of them
-			// durable.
+			// its commit waits in memory until the next holder writes.
 			early := open("early", 50, true)
 			write(early, 10, 11)
+			Expect(stored()).To(BeZero())
 			holder := open("holder", 100, false)
 			write(holder, 12, 13)
 			taker := open("taker", 200, false)
-			Expect(stored()).To(BeZero())
+			Expect(stored()).To(BeEquivalentTo(2))
 			write(taker, 14)
-			Expect(stored()).To(BeZero())
+			Expect(stored()).To(BeEquivalentTo(4))
 			Expect(taker.Close()).To(Succeed())
 			Expect(holder.Close()).To(Succeed())
 			Expect(early.Close()).To(Succeed())

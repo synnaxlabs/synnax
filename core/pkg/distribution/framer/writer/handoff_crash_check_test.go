@@ -130,6 +130,7 @@ func openHandoffEngine(
 			return nil, errors.Join(err, e.Close(ctx))
 		}
 		e.node.Framer.SetChannelResolver(channels)
+		layer.TS.SetRecordedClocks(nil)
 		return e, nil
 	}
 }

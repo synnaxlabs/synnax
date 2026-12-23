@@ -364,23 +364,25 @@ var _ = Describe("Refused writes across time groups", func() {
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(4))
 		})
 
-		It("Should commit held data of a data channel that the other holder does "+
-			"not write, and leave the one that it stored", func(ctx SpecContext) {
+		It("Should store each sample of a data channel that the other holder does "+
+			"not write, also from a write that another channel refused, and leave the "+
+			"ones that the other holder stored", func(ctx SpecContext) {
 			a, b := hold(ctx, both1, group1)
 			Expect(write(b, 12, group1)).To(BeTrue())
 			MustSucceed2(b.Commit())
-			// The handoff to b committed the whole held group of a, data1b included.
+			// The write of a at 11 landed in data1b, which a still controlled. The
+			// handoff to b committed the whole group of a, data1b included.
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
-			Expect(stored(ctx, data1b)).To(BeEquivalentTo(1))
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(2))
 			regain(a)
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
-			Expect(stored(ctx, data1b)).To(BeEquivalentTo(1))
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(2))
 			Expect(write(a, 13, both1)).To(BeTrue())
 			end, authorized := commit(a)
 			Expect(end).To(Equal(at(13) + 1))
 			Expect(authorized).To(BeTrue())
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
-			Expect(stored(ctx, data1b)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(3))
 		})
 
 		It("Should leave held data that another holder stored before it ended the "+

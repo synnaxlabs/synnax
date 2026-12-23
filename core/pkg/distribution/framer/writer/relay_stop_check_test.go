@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -27,7 +28,10 @@ var _ = Describe("Relay stop check", func() {
 	It("Should not block the writes of a stored channel once the relay stops", func(
 		ctx SpecContext,
 	) {
-		store := storagetestutil.OpenLayer(GinkgoT().Context())
+		store := storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{ClockKeys: newClockKeys},
+		)
 		DeferCleanup(func() { Expect(store.Close()).To(Succeed()) })
 		run, stopRun := context.WithCancel(GinkgoT().Context())
 		host := testutil.OpenNode(run, distribution.LayerConfig{Storage: store.Layer})

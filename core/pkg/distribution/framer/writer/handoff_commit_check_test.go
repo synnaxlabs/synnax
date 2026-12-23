@@ -185,8 +185,8 @@ var _ = Describe("Handoff sync check", func() {
 		held := stampsFrom(start, 4)
 		Expect(storedStamps(ctx, e)).To(Equal(held))
 		Expect(taker.Close()).To(MatchError(syscall.EIO))
-		later := MustSucceed(e.open(ctx, "later", 250, start))
 		at := start + 2*takerAt - 1
+		later := MustSucceed(e.open(ctx, "later", 250, at))
 		Expect(write(later, e.frame(later, at, []byte{9}))).To(Succeed())
 		MustSucceed2(later.Commit())
 		Expect(later.Close()).To(Succeed())
