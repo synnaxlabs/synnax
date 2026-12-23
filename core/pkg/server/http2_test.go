@@ -215,6 +215,7 @@ var _ = Describe("HTTP/2", func() {
 		go func() {
 			defer GinkgoRecover()
 			if res, err := t.RoundTrip(req); err == nil {
+				MustSucceed(io.Copy(io.Discard, res.Body))
 				Expect(res.Body.Close()).To(Succeed())
 			}
 		}()

@@ -194,10 +194,7 @@ var _ = Describe("HTTP", func() {
 						ctx, http.MethodGet, base+"/stuck", nil,
 					)
 					if err == nil {
-						var res *http.Response
-						if res, err = http.DefaultClient.Do(req); err == nil {
-							err = res.Body.Close()
-						}
+						_, err = httptestutil.Send(http.DefaultClient.Do, req)
 					}
 					sent <- err
 				}()
