@@ -345,6 +345,17 @@ describe("sparkline", () => {
       line?.flat().forEach(({ mean }) => expect(mean).toBeCloseTo(box.center(plot).y));
     });
 
+    it("should center a flat line whose value cannot hold the last digit", () => {
+      const average = createPoints([101325, 101325, 101325]);
+      const { plot, line } = layoutOf({ average }, { precision: 17 });
+      const { y } = box.center(plot);
+      line
+        ?.flat()
+        .forEach(({ low, mean, high }) =>
+          [low, mean, high].forEach((v) => expect(v).toBeCloseTo(y)),
+        );
+    });
+
     it("should keep noise to a part of the height", () => {
       const noisy = Array.from({ length: 100 }, (_, i) => 100 + (i % 2));
       expect(heightOf(layoutOf({ average: createPoints(noisy) }))).toBeLessThan(0.3);
