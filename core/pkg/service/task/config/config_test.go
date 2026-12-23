@@ -1015,12 +1015,15 @@ var _ = Describe("Service", func() {
 			upgrade   func(*arctask.Config)
 			// migrated holds the old entry that each call of MigrateEntry got.
 			migrated []msgpack.EncodedJSON
-			// imported holds the name that each call of ImportEntry got.
-			imported  []string
+			// imported holds the name that each call of ImportEntry for an older
+			// file got.
+			imported []string
+			// latest holds the name of each call for a file of the latest version.
+			latest    []string
 			importErr error
 		)
 		BeforeEach(func(ctx SpecContext) {
-			migrated, imported, importErr = nil, nil, nil
+			migrated, imported, latest, importErr = nil, nil, nil, nil
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				return errors.New("ran the reconcile hook in Decode")
@@ -1059,8 +1062,13 @@ var _ = Describe("Service", func() {
 						_ gorp.Tx,
 						name string,
 						_ imex.ImportOptions,
+						older bool,
 						c *arctask.Config,
 					) error {
+						if !older {
+							latest = append(latest, name)
+							return nil
+						}
 						imported = append(imported, name)
 						c.Performance = arctask.PerformanceLow
 						return importErr
@@ -1126,6 +1134,7 @@ var _ = Describe("Service", func() {
 				To(Equal(MustSucceed(decoded.Normalize(ctx, db))))
 			Expect(migrated).To(BeEmpty())
 			Expect(imported).To(BeEmpty())
+			Expect(latest).To(Equal([]string{"Tank farm"}))
 		})
 
 		It("Should return the error of an import", func(ctx SpecContext) {

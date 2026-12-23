@@ -171,8 +171,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				tx gorp.Tx,
 				name string,
 				opts imex.ImportOptions,
+				older bool,
 				c *ReadConfig,
 			) error {
+				if !older {
+					return nil
+				}
 				warning, ok, err := importTimes(ctx, tx, name, c)
 				if err != nil || !ok {
 					return err

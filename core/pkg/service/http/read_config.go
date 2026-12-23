@@ -104,6 +104,7 @@ func (r readResolver) importInline(
 	tx gorp.Tx,
 	name string,
 	opts imex.ImportOptions,
+	_ bool,
 	cfg *ReadConfig,
 ) error {
 	l, ok, err := r.lift(ctx, tx, name, cfg)

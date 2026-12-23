@@ -292,11 +292,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
-	// ImportEntry changes an entry that Decode decoded from a file of a version older
-	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task,
-	// and opts.Warn tells a person of a change that they must know.
-	// Import runs it. Normalize does not, since a stored config takes the same change
-	// from a migration.
+	// ImportEntry changes an entry that Decode decoded from a file, after
+	// ReconcileEntry. name is the name of the imported task, and opts.Warn tells a
+	// person of a change that they must know. older is true for a file of a version
+	// older than Ladder.Latest. Import runs it. Normalize does not, since a stored
+	// config takes the same change from a migration.
 	//
 	// [OPTIONAL] - nil when an import needs no change of its own.
 	ImportEntry func(
@@ -304,6 +304,7 @@ type ServiceConfig[T any, E entry[T]] struct {
 		tx gorp.Tx,
 		name string,
 		opts imex.ImportOptions,
+		older bool,
 		e E,
 	) error
 	// ValidateEntry checks a decoded entry before it is stored.
@@ -828,8 +829,8 @@ func (s *Service[T, E]) Decode(
 			if err := normalize(ctx, tx, opts.Move); err != nil {
 				return nil, err
 			}
-			if older && s.cfg.ImportEntry != nil {
-				if err := s.cfg.ImportEntry(ctx, tx, name, opts, e); err != nil {
+			if s.cfg.ImportEntry != nil {
+				if err := s.cfg.ImportEntry(ctx, tx, name, opts, older, e); err != nil {
 					return nil, err
 				}
 			}

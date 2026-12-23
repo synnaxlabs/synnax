@@ -387,7 +387,11 @@ var _ = Describe("Split of a task with two times", func() {
 
 	DescribeTable("Should import a task and log its warning for a person who may "+
 		"create no status",
-		func(ctx SpecContext, file func() imex.Envelope, typ, name, message string) {
+		func(
+			ctx SpecContext,
+			file func(context.Context, *service.Layer) imex.Envelope,
+			typ, name, message string,
+		) {
 			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			layer := MustOpenContext(svclayer.Open(
 				ctx, node, service.LayerConfig{Instrumentation: ins},
@@ -398,7 +402,7 @@ var _ = Describe("Split of a task with two times", func() {
 				{Type: resource.TypeEnumeration},
 			}
 			importThroughRoute(
-				ctx, node, layer, file(), `{"filename":"file.json"}`,
+				ctx, node, layer, file(ctx, layer), `{"filename":"file.json"}`,
 				map[access.Action][]resource.ID{
 					access.ActionCreate: records,
 					access.ActionRetrieve: append(
@@ -412,10 +416,29 @@ var _ = Describe("Split of a task with two times", func() {
 				HaveField("ContextMap()", HaveKeyWithValue("name", name)),
 			))
 		},
-		Entry("over HTTP", func() imex.Envelope { return weatherFile() },
-			"http_read", "Weather", "Imported a task without some of its fields"),
-		Entry("over OPC UA", func() imex.Envelope { return pressFile() },
-			"opc_read", "Press", "Imported a task with some channels disabled"),
+		Entry("over HTTP", func(context.Context, *service.Layer) imex.Envelope {
+			return weatherFile()
+		}, "http_read", "Weather", "Imported a task without some of its fields"),
+		Entry("over HTTP, from a file of this version that holds inline fields", func(
+			ctx context.Context, l *service.Layer,
+		) (env imex.Envelope) {
+			GinkgoHelper()
+			cfg := timedReadConfig(chs, false)
+			delete(cfg, "device")
+			data := MustSucceed(MustSucceed(l.HTTP.Read.Decode(ctx, 4, cfg)).
+				Normalize(ctx, node.DB))
+			Expect(data).To(HaveKey("inline"))
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any(data), map[string]any{
+					"version": l.HTTP.Read.Version(), "type": "http_read",
+					"name": "Weather",
+				},
+			))), &env)).To(Succeed())
+			return env
+		}, "http_read", "Weather", "Imported a task without some of its fields"),
+		Entry("over OPC UA", func(context.Context, *service.Layer) imex.Envelope {
+			return pressFile()
+		}, "opc_read", "Press", "Imported a task with some channels disabled"),
 	)
 
 	DescribeTable(
