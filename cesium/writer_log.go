@@ -423,17 +423,21 @@ func (db *DB) readLogChannels(
 			// An index channel with no segment yet is a clock only by the set that
 			// SetRecordedClocks gave.
 			own = own || db.anyRecorded(key)
+			times := false
+			if own && err == nil && (picked || timed) {
+				times, err = db.engine.partFault(db.engine.timesOne(key, cfg))
+			}
 			switch {
 			case err != nil:
 				return state.WriterConfig{}, err
-			case own && picked:
+			case times:
 				return state.WriterConfig{}, refuse(
-					key, "an index channel is the clock of its own group",
+					key,
+					"the channel holds the stored times of another channel of the open",
 				)
-			case own && timed:
-				return state.WriterConfig{}, refuse(
-					key, "a group with a source writes no index channel",
-				)
+			case own && (picked || timed):
+				// The new samples of the key are data on the clock of the group. Its
+				// older segments keep their own stamps.
 			case own:
 				return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
 					validate.ErrValidation,
@@ -537,6 +541,44 @@ func (e *engine) known(key ChannelKey) bool {
 func (e *engine) timedByOther(key ChannelKey) (bool, error) {
 	known, own, err := e.stamps(key)
 	return known && !own, err
+}
+
+// timesOne reports whether a segment or a part of another key of cfg, or of a source of
+// its groups, names clock as its clock. It returns the error of a part that it cannot
+// read.
+func (e *engine) timesOne(clock ChannelKey, cfg WriterConfig) (bool, error) {
+	keys := cfg.Channels
+	for _, g := range cfg.Groups {
+		keys = append(slices.Concat(keys, g.Keys), g.TimeOf)
+	}
+	for _, key := range lo.Uniq(keys) {
+		if key == clock {
+			continue
+		}
+		if named, err := e.names(key, clock); named || err != nil {
+			return named, err
+		}
+	}
+	return false, nil
+}
+
+// names reports whether a segment or a part of key names clock as its clock. It returns
+// the error of a part that it cannot read.
+func (e *engine) names(key, clock ChannelKey) (bool, error) {
+	ch := e.state.Channel(key)
+	if ch == nil {
+		return false, nil
+	}
+	if slices.Contains(ch.Clocks(), clock) || ch.Oldest == 0 {
+		return slices.Contains(ch.Clocks(), clock), nil
+	}
+	count := e.register()
+	defer e.unregister(count)
+	if ch = e.loadChannel(key); ch == nil {
+		return false, nil
+	}
+	clocks, err := e.ckpt.Cache().Clocks(ch)
+	return slices.Contains(clocks, clock), err
 }
 
 // partFault returns found, or false with the error handler given err when err is the

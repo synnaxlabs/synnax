@@ -110,6 +110,18 @@ func countFiles(fs xfs.FS, dir string) int {
 	return n
 }
 
+// matchTimesAnother matches the refusal of an open at path, whose key holds the stored
+// times of another key of the open.
+func matchTimesAnother(path string) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(validate.ErrValidation),
+		MatchError(ContainSubstring(path)),
+		MatchError(ContainSubstring(
+			"holds the stored times of another channel of the open",
+		)),
+	)
+}
+
 var _ = Describe("Picked clocks", func() {
 	var (
 		fs                  xfs.FS
@@ -572,6 +584,137 @@ var _ = Describe("Picked clocks", func() {
 		Expect(values(ctx, telem.TimeRangeMax, d2)).To(Equal([]int64{10, 11, 12, 13}))
 	})
 
+	Describe("A channel that stored its own stamps", func() {
+		// stampsOf reads the samples of idx in tr, and the time of each, in seconds.
+		stampsOf := func(ctx SpecContext, tr telem.TimeRange) (samples, times []int64) {
+			GinkgoHelper()
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   tr,
+				Channels: []cesium.ChannelKey{idx},
+				Timed:    []cesium.ChannelKey{idx},
+			}))
+			defer func() { Expect(iter.Close()).To(Succeed()) }()
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			fr := iter.Value()
+			for _, s := range fr.Get(idx).Series {
+				for _, ts := range s.Unmarshal[telem.TimeStamp]() {
+					samples = append(samples, int64(ts/telem.SecondTS))
+				}
+				for _, time := range fr.Get(s.Clock).Series {
+					if s.Clock == idx || time.Alignment != s.Alignment {
+						continue
+					}
+					for _, ts := range time.Unmarshal[telem.TimeStamp]() {
+						times = append(times, int64(ts/telem.SecondTS))
+					}
+				}
+			}
+			return samples, times
+		}
+		// writeData writes samples as the data of idx at the seconds at.
+		writeData := func(ctx SpecContext, at, samples []telem.TimeStamp) cesium.ChannelKey {
+			GinkgoHelper()
+			w := open(ctx, at[0], idx)
+			clock := w.Clocks()[0]
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, idx},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at...),
+					telem.NewSeriesSecondsTSV(samples...),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			return clock
+		}
+		restart := func(ctx SpecContext) {
+			GinkgoHelper()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx)
+		}
+
+		DescribeTable("Should store new samples as data on a picked clock, and keep "+
+			"its older ones",
+			func(ctx SpecContext, recorded bool) {
+				wroteOn(ctx, idx, seconds(10, 11))
+				if !recorded {
+					db.SetRecordedClocks([]cesium.ChannelKey{other})
+				}
+				// A read before the change makes the engine hold idx as an index.
+				samples, times := stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{10, 11}))
+				Expect(times).To(BeEmpty())
+				clock := writeData(ctx, seconds(20, 21), seconds(120, 121))
+				Expect(clock).To(Equal(firstLeased))
+				check := func() {
+					GinkgoHelper()
+					samples, times = stampsOf(ctx, telem.TimeRangeMax)
+					Expect(samples).To(Equal([]int64{10, 11, 120, 121}))
+					Expect(times).To(Equal([]int64{20, 21}))
+					samples, times = stampsOf(ctx, telem.NewRangeSeconds(11, 21))
+					Expect(samples).To(Equal([]int64{11, 120}))
+					Expect(times).To(Equal([]int64{20}))
+				}
+				check()
+				restart(ctx)
+				check()
+				Expect(writeData(ctx, seconds(30), seconds(130))).To(Equal(clock))
+				samples, times = stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{10, 11, 120, 121, 130}))
+				Expect(times).To(Equal([]int64{20, 21, 30}))
+			},
+			Entry("while SetRecordedClocks names it", true),
+			Entry("once SetRecordedClocks does not name it", false),
+		)
+
+		It("Should delete a range across the change", func(ctx SpecContext) {
+			wroteOn(ctx, idx, seconds(10, 11, 12))
+			writeData(ctx, seconds(20, 21, 22), seconds(120, 121, 122))
+			Expect(db.DeleteTimeRange(
+				ctx, []cesium.ChannelKey{idx}, nil, telem.NewRangeSeconds(11, 21),
+			)).To(Succeed())
+			samples, times := stampsOf(ctx, telem.TimeRangeMax)
+			Expect(samples).To(Equal([]int64{10, 121, 122}))
+			Expect(times).To(Equal([]int64{21, 22}))
+		})
+
+		It("Should lose all of its samples in a delete", func(ctx SpecContext) {
+			wroteOn(ctx, idx, seconds(10, 11))
+			writeData(ctx, seconds(20, 21), seconds(120, 121))
+			db.SetRecordedClocks([]cesium.ChannelKey{other})
+			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
+			Eventually(func(g Gomega) {
+				for _, stored := range MustSucceed(db.Keys()) {
+					g.Expect(stored.Key).ToNot(Equal(idx))
+				}
+			}).Should(Succeed())
+		})
+
+		It("Should take the time of a stored channel", func(ctx SpecContext) {
+			wroteOn(ctx, idx, seconds(10, 11))
+			wrote(ctx, seconds(20, 21), onOther)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types: chTypes,
+				Groups: []cesium.Group{{
+					TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
+				}},
+				Start: 20 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				w,
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(120, 121)),
+			)
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			samples, times := stampsOf(ctx, telem.TimeRangeMax)
+			Expect(samples).To(Equal([]int64{10, 11, 120, 121}))
+			Expect(times).To(Equal([]int64{20, 21}))
+		})
+	})
+
 	Describe("A clock with no channel", func() {
 		var clock cesium.ChannelKey
 		shut := func(ctx SpecContext) {
@@ -847,34 +990,27 @@ var _ = Describe("Picked clocks", func() {
 			Expect(lease.count()).To(BeZero())
 			Expect(countFiles(fs, "")).To(Equal(files))
 		},
-		Entry("of a group with no index that holds an index channel",
+		Entry("of a group with no index that holds the clock of another of its keys",
 			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
-				wroteOn(ctx, idx, seconds(1))
+				wroteOn(ctx, idx, seconds(1), d1)
 				return []cesium.Group{group(d2), group(idx, d1)}, 10
 			},
-			func() types.GomegaMatcher {
-				return SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("groups.1.keys")),
-					MatchError(ContainSubstring(
-						"an index channel is the clock of its own group",
-					)),
-				)
-			},
+			func() types.GomegaMatcher { return matchTimesAnother("groups.1.keys") },
 		),
-		Entry("of a group with no index that holds an index channel with no data",
-			func(SpecContext) ([]cesium.Group, telem.TimeStamp) {
-				return []cesium.Group{group(d2), group(idx, d1)}, 10
+		Entry("of a group with no index that holds the clock of a key of another group",
+			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
+				wroteOn(ctx, idx, seconds(1), d1)
+				return []cesium.Group{group(d1), group(idx)}, 10
 			},
-			func() types.GomegaMatcher {
-				return SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("groups.1.keys")),
-					MatchError(ContainSubstring(
-						"an index channel is the clock of its own group",
-					)),
-				)
+			func() types.GomegaMatcher { return matchTimesAnother("groups.1.keys") },
+		),
+		Entry("of a group with no index that holds the older clock of a key",
+			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
+				wroteOn(ctx, idx, seconds(1), d1)
+				wrote(ctx, seconds(2), d1)
+				return []cesium.Group{group(idx, d1)}, 10
 			},
+			func() types.GomegaMatcher { return matchTimesAnother("groups.0.keys") },
 		),
 		Entry("of a key that the writer gives no data type for",
 			func(SpecContext) ([]cesium.Group, telem.TimeStamp) {
