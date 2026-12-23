@@ -347,7 +347,11 @@ var _ = Describe("Late samples", func() {
 			Expect(res.Late).To(BeEmpty())
 		}
 		Expect(person.Close()).To(Succeed())
+		// The refused writes stored no time, so the time is free for the next write.
 		res := write(11 * s)
+		Expect(res.Authorized).To(BeTrue())
+		Expect(res.Late).To(BeEmpty())
+		res = write(11 * s)
 		Expect(res.Authorized).To(BeTrue())
 		Expect(res.Late).To(Equal([]writer.Late{{
 			Clock:   clocks[valves[0]],
@@ -358,7 +362,7 @@ var _ = Describe("Late samples", func() {
 		}}))
 		in.Close()
 		Expect(sCtx.Wait()).To(Succeed())
-		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10}))
+		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 11}))
 	})
 
 	It("Should store and stream samples on both sides of one of another writer", func(

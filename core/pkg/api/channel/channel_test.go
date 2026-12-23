@@ -231,6 +231,28 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
+		DescribeTable(
+			"Should refuse a channel with an index",
+			func(ctx SpecContext, field string, ch apichannel.Channel) {
+				ch.Name, ch.DataType = UniqueChannelName(), telem.TimestampT
+				Expect(create(
+					ctx,
+					apichannel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+					},
+					ch,
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"1.%s: a new channel has no index", field,
+					)),
+					MatchError(ContainSubstring("frame.time(channel)")),
+				))
+			},
+			Entry("That is an index", "is_index", apichannel.Channel{IsIndex: true}),
+			Entry("On an index", "index", apichannel.Channel{Index: 1048577}),
+		)
 	})
 
 	Describe("Group", func() {
@@ -257,8 +279,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Channels
@@ -288,8 +309,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Error().To(MatchError(access.ErrDenied))

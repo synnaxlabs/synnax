@@ -74,7 +74,7 @@ var _ = Describe("Calculation fault checks", func() {
 				})).To(Succeed())
 			}
 			start := 10 * telem.SecondTS
-			// stored creates a channel whose index holds 3 stamps.
+			// stored creates a channel that has an index and holds 3 samples.
 			stored := func(name string) {
 				GinkgoHelper()
 				index := channel.Channel{
@@ -83,23 +83,31 @@ var _ = Describe("Calculation fault checks", func() {
 					IsIndex:  true,
 				}
 				create(&index)
+				data := channel.Channel{
+					Name:       name,
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}
+				create(&data)
 				w := MustSucceed(n.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{index.Key()},
+					Keys:           channel.Keys{data.Key()},
 					Start:          start,
 					Sync:           new(true),
 					ControlSubject: testSubject,
 				}))
-				Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(
-					start, start.Add(telem.Second), start.Add(2*telem.Second),
-				)))).To(BeTrue())
+				Expect(w.Clocks).To(HaveKey(data.Key()))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[data.Key()], data.Key()},
+					[]telem.Series{
+						telem.NewSeriesV(
+							start, start.Add(telem.Second), start.Add(2*telem.Second),
+						),
+						telem.NewSeriesV[float32](1, 2, 3),
+					},
+				))).To(BeTrue())
 				_, authorized := MustSucceed2(w.Commit())
 				Expect(authorized).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
-				create(&channel.Channel{
-					Name:       name,
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
-				})
 			}
 			stored("a")
 			stored("b")

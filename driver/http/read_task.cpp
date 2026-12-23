@@ -102,9 +102,7 @@ std::pair<Readers, x::errors::Error> build_readers(
             groups
         );
         if (err) return {Readers{}, err.wrap(name)};
-        auto keys = reader.channels();
-        std::ranges::copy(reader.indexes(), std::back_inserter(keys));
-        for (const auto key: keys) {
+        for (const auto key: reader.channels()) {
             const auto [other, claimed] = writers.try_emplace(key, name);
             if (!claimed)
                 return {
@@ -135,10 +133,8 @@ ReadTaskSource::ReadTaskSource(
     readers(std::move(readers)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
-    for (const auto &reader: this->readers.endpoints)
-        std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
     for (const auto &reader: this->readers.endpoints) {
-        std::ranges::copy(reader.indexes(), std::back_inserter(this->keys));
+        std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
         std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));
     }
 }

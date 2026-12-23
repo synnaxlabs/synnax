@@ -1919,6 +1919,32 @@ var _ = Describe("Read", func() {
 			),
 		)
 
+		DescribeTable("Should keep the bounds of a data pointer on a clock that falls",
+			func(d old, values []telem.TimeStamp, want state.Pointer) {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 40, 50, 25, 60))
+				root.pointers(1, old{10, 61, 1, 0, 56})
+				root.channel(data(telem.Int64T))
+				root.file(2, 1, stamps(values...))
+				root.pointers(2, d)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{want}))
+				Expect(warned(moved)).To(BeEmpty())
+			},
+			Entry(
+				"with a start one stamp early",
+				old{10, 41, 1, 0, 24},
+				[]telem.TimeStamp{20, 30, 40},
+				ptr(10, 30, 1, 0, 0, 24, 3),
+			),
+			Entry(
+				"with an end one stamp early",
+				old{10, 30, 1, 0, 24},
+				[]telem.TimeStamp{10, 20, 30},
+				ptr(10, 20, 1, 0, 0, 16, 2),
+			),
+		)
+
 		It(
 			"Should move the end of a data pointer that starts 1 ns after a stamp, with "+
 				"one sample more than stamps",
@@ -2409,8 +2435,8 @@ var _ = Describe("Read", func() {
 			"an earlier data pointer took", func() {
 			root.channel(idx(1))
 			// A damaged file holds stamps that do not rise.
-			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 7, 12, 12))
-			root.pointers(1, old{1, 13, 1, 0, 96})
+			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 12))
+			root.pointers(1, old{1, 13, 1, 0, 80})
 			root.channel(data(telem.Int64T))
 			root.file(
 				2,

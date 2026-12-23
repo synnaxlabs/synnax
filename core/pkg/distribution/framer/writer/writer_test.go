@@ -119,10 +119,11 @@ var _ = Describe("Writer", func() {
 		}
 		read := func(ctx SpecContext, bounds telem.TimeRange) []string {
 			GinkgoHelper()
-			iter := MustOpen(host.Framer.OpenIterator(ctx, iterator.Config{
+			iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 				Keys:   []channel.Key{str},
 				Bounds: bounds,
 			}))
+			defer func() { Expect(iter.Close()).To(Succeed()) }()
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 			series := iter.Value().Get(str).Series
@@ -1435,16 +1436,10 @@ var _ = Describe("Writer", func() {
 					))
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
 					Expect(taker.Close()).To(Succeed())
-					lost := SatisfyAll(
-						MatchError(ErrFault),
-						MatchError(
-							ContainSubstring("failed to make the samples of clock"),
-						),
-					)
 					if lazy {
-						Expect(holder.Commit()).Error().To(lost)
+						Expect(holder.Commit()).Error().To(MatchError(ErrFault))
 					}
-					Expect(holder.Close()).To(lost)
+					Expect(holder.Close()).To(MatchError(ErrFault))
 					Expect(samples(ctx)).To(Equal(int64(1)))
 				},
 				Entry("at its close", false),
