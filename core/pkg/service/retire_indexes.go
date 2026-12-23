@@ -96,7 +96,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				indexRetirement: r,
 				tx:              tx,
 				facts:           facts,
-				users:           usersOf(facts, stored),
+				users:           usersOf(facts),
 				kept:            make(map[channel.Key]channel.Key),
 				gone:            make(set.Set[channel.Key]),
 				extra:           make(map[channel.Key]channel.Key),
@@ -107,28 +107,18 @@ func (r indexRetirement) migration() gorp.Migration {
 	)
 }
 
-// usersOf returns the data channels of facts that each index times, by the records and
-// by storage, in key order.
-func usersOf(
-	facts map[channel.Key]channel.IndexFact,
-	stored []cesium.StoredKey,
-) map[channel.Key]channel.Keys {
+// usersOf returns the data channels of facts that each index times, in key order. It
+// takes the records alone, since storage also names channels that an index never timed
+// (cesium.StoredKey.Users).
+func usersOf(facts map[channel.Key]channel.IndexFact) map[channel.Key]channel.Keys {
 	users := make(map[channel.Key]channel.Keys)
 	for key, f := range facts {
 		if !f.IsIndex && f.Index != 0 {
 			users[f.Index] = append(users[f.Index], key)
 		}
 	}
-	for _, s := range stored {
-		for _, u := range s.Users {
-			if f, ok := facts[channel.Key(u)]; ok && !f.IsIndex {
-				users[channel.Key(s.Key)] = append(users[channel.Key(s.Key)], f.Key)
-			}
-		}
-	}
-	for key, keys := range users {
+	for _, keys := range users {
 		slices.Sort(keys)
-		users[key] = slices.Compact(keys)
 	}
 	return users
 }

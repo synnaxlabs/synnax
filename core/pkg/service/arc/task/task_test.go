@@ -2148,15 +2148,19 @@ var _ = Describe("Task", func() {
 			besideA = createStored(ctx, "beside_a")
 		})
 
-		keepText := func(value, stamp channel.Channel, kept, keptTime string) arc.Text {
+		// keepText returns an Arc that start starts, and that keeps value and stamp.
+		keepText := func(
+			start, value, stamp channel.Channel,
+			kept, keptTime string,
+		) arc.Text {
 			return arc.Text{Raw: fmt.Sprintf(`
 				func keep() {
 				    %[3]s = %[1]s
 				    %[4]s = %[2]s
 				}
 
-				%[2]s -> keep()
-			`, textOf(value), stamp.Name, kept, keptTime)}
+				%[5]s -> keep()
+			`, textOf(value), stamp.Name, kept, keptTime, textOf(start))}
 		}
 
 		DescribeTable("Should fire an Arc that reads the value of the same sample",
@@ -2168,7 +2172,7 @@ var _ = Describe("Task", func() {
 					ctx,
 					newTask(ctx, newTextFactory(
 						ctx,
-						keepText(value, stamp, kept.Name, keptTime.Name),
+						keepText(stamp, value, stamp, kept.Name, keptTime.Name),
 					)),
 					kept,
 					keptTime,
@@ -2176,6 +2180,58 @@ var _ = Describe("Task", func() {
 			},
 			Entry("of a calculation with a bare name", "temp_f"),
 			Entry("of a calculation with a name in quotes", "temp f"),
+		)
+
+		It("Should fire an Arc by a value that reads the time of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(value, value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		DescribeTable("Should act on a sample of a value and its time",
+			func(ctx SpecContext, source string, want ...uint8) {
+				value, stamp := createTimed(ctx, "temp_f")
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: strings.NewReplacer(
+					"STAMP", stamp.Name, "VALUE", value.Name, "KEPT", kept.Name,
+				).Replace(source)}))
+				responses, stop := openTestStreamer(ctx, channel.Keys{kept.Key()}, 10)
+				defer stop()
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+				stamps := stampsFrom(telem.Now(), 3)
+				write(openWriter(ctx, stamps[0]), stamps, 0, 1, 1, 1)
+				var got []uint8
+				for len(got) < len(want) {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					for _, s := range res.Frame.Get(kept.Key()).Series {
+						got = append(got, s.Unmarshal[uint8]()...)
+					}
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("once for each statement that one of them starts", `
+				func keep() {
+				    KEPT = VALUE
+				}
+
+				STAMP -> keep()
+				VALUE -> keep()
+			`, uint8(2), uint8(2), uint8(4), uint8(4), uint8(6), uint8(6)),
+			Entry("once for a statement that waits for both",
+				"u8(i64(STAMP) * 0) + VALUE -> KEPT", uint8(2), uint8(4), uint8(6)),
 		)
 
 		It("Should fire a graph that reads the value of the same sample", func(
@@ -2241,7 +2297,7 @@ var _ = Describe("Task", func() {
 				ctx,
 				newTask(ctx, newTextFactory(
 					ctx,
-					keepText(value, stamp, kept.Name, keptTime.Name),
+					keepText(stamp, value, stamp, kept.Name, keptTime.Name),
 				)),
 				kept,
 				keptTime,

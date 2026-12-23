@@ -331,11 +331,11 @@ func (p *clockPass) explain(
 	if len(result.Deps) > 1 {
 		differ = " Its times can differ from the times in the earlier version."
 	}
-	woken, both, err := p.woken(ctx, r.index.Key(), timed.Output, uses)
+	woken, err := p.woken(ctx, r.index.Key(), timed.Output, uses)
 	if err != nil {
 		return err
 	}
-	variant, wakes := status.VariantInfo, describeWakes(name, woken, both)
+	variant, wakes := status.VariantInfo, describeWakes(name, woken)
 	if wakes != "" {
 		variant = status.VariantWarning
 	}
@@ -357,44 +357,33 @@ func (p *clockPass) explain(
 }
 
 // describeWakes returns the sentences that name the users of a kept time channel that
-// can act more often, or an empty string. woken and both are as woken returns them, and
-// name is the channel that the kept one timed.
-func describeWakes(name string, woken, both []string) string {
-	var text string
-	if len(woken) > 0 {
-		text = fmt.Sprintf(
-			" An earlier version sent these times only while something read `%s`. "+
-				"These do not read it, so they can act more often now: %s. Each now "+
-				"acts on every sample, also when another statement calls the same "+
-				"function.",
-			name,
-			strings.Join(woken, ", "),
-		)
+// can act more often, or an empty string. woken is as woken returns it, and name is the
+// channel that the kept one timed.
+func describeWakes(name string, woken []string) string {
+	if len(woken) == 0 {
+		return ""
 	}
-	if len(both) > 0 {
-		text += fmt.Sprintf(
-			" These use `%s` too: %s. The two channels now come one after the other, "+
-				"so a statement that waits for both can act twice for each sample.",
-			name,
-			strings.Join(both, ", "),
-		)
-	}
-	return text
+	return fmt.Sprintf(
+		" An earlier version sent these times only while something read `%s`. "+
+			"These do not read it, so they can act more often now: %s. Each now "+
+			"acts on every sample, also when another statement calls the same "+
+			"function.",
+		name,
+		strings.Join(woken, ", "),
+	)
 }
 
 // woken returns the name of each Arc and task that uses index and does not use output,
 // the channel that it timed, with the tasks that start each Arc. A v0.62 Core sent the
 // times only while something read output, so these can get samples that they did not.
-// both names the Arcs that use the two channels. A v0.62 Core sent the two in one
-// frame, so a statement that waits for both acted once for each sample.
 func (p *clockPass) woken(
 	ctx context.Context,
 	index, output channel.Key,
 	uses []gorp.DeleteEffect,
-) (woken, both []string, err error) {
+) ([]string, error) {
 	_, held, err := p.svc.channels.PlanDelete(ctx, p.tx, channel.Keys{output})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	reads := set.New[gorp.Target]()
 	for _, e := range slices.Concat(
@@ -407,19 +396,19 @@ func (p *clockPass) woken(
 	for _, u := range p.Uses[output] {
 		reads.Add(u.Holder)
 	}
+	var woken []string
 	for _, u := range p.Uses[index] {
-		if u.Holder.Table != string(resource.TypeArc) {
+		if u.Holder.Table != string(resource.TypeArc) || reads.Contains(u.Holder) {
 			continue
 		}
 		words := u.Record + " " + u.At
-		if len(u.Starts) > 0 {
-			words += " (started by `" + strings.Join(u.Starts, "`, `") + "`)"
+		// An Arc and its own task have one name.
+		if others := lo.Without(u.Starts, u.Name); len(others) > 0 {
+			words += " (started by `" + strings.Join(others, "`, `") + "`)"
+		} else if len(u.Starts) > 0 {
+			words += " (starts by itself)"
 		}
-		if reads.Contains(u.Holder) {
-			both = append(both, words)
-		} else {
-			woken = append(woken, words)
-		}
+		woken = append(woken, words)
 	}
 	for _, e := range uses {
 		if p.RecordOf(e.Holder).Type != resource.TypeTask || reads.Contains(e.Holder) {
@@ -427,13 +416,12 @@ func (p *clockPass) woken(
 		}
 		words, err := p.Name(ctx, p.tx, e.Holder)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		woken = append(woken, words)
 	}
 	slices.Sort(woken)
-	slices.Sort(both)
-	return slices.Compact(woken), slices.Compact(both), nil
+	return slices.Compact(woken), nil
 }
 
 // unlist takes the index of r out of the list of each of streams, and tells a person.
