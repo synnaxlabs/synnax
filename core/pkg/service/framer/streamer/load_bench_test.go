@@ -123,6 +123,7 @@ func (e *benchStreamerEnv) firstOutput(
 	at telem.TimeStamp,
 	want float32,
 ) {
+	b.Helper()
 	b.StopTimer()
 	prefix := fmt.Sprintf("live_%d", i)
 	index, live := e.createIndexedChannels(b, prefix, 1)
