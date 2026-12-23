@@ -37,7 +37,7 @@ void cycle(benchmark::State &state) {
         digests.push_back(
             {.key = static_cast<std::uint32_t>(i), .data_type = x::telem::INT64_T}
         );
-    State channels(digests);
+    State channels(digests, {});
     const auto now = x::telem::Timestamp::now();
     x::telem::Frame out;
     for (std::int64_t i = 0; i < state.range(1); i++) {
