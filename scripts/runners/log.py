@@ -18,8 +18,8 @@ from publisher import Publisher
 
 class Log:
     """A failed channel write reports to stdout, since it cannot report to itself.
-    The channel is virtual unless persisted is set, which stores each line on the
-    <channel>_time index."""
+    The channel is virtual unless persisted is set, which stores each line at
+    the times <channel>_time."""
 
     def __init__(
         self,
@@ -33,10 +33,7 @@ class Log:
         self.channel = channel
         self.echo = echo
         if persisted:
-            channels.data(
-                index=channels.index(f"{channel}_time"),
-                channels={channel: sy.DataType.STRING},
-            )
+            channels.timed(f"{channel}_time", channels={channel: sy.DataType.STRING})
         else:
             channels.virtual(channel, data_type=sy.DataType.STRING)
         self.publisher = Publisher(
@@ -44,7 +41,7 @@ class Log:
             name=channel,
             channels=[channel],
             report=to_stdout,
-            auto_index=persisted,
+            arrival_timed=persisted,
         )
 
     def __call__(self, line: str) -> None:

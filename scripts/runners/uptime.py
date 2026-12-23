@@ -26,7 +26,7 @@ from common import (
 )
 from publisher import Publisher
 
-INDEX = "state_uptime_time"
+TIME = "state_uptime_time"
 TICK = 1 * sy.TimeSpan.SECOND
 
 
@@ -44,7 +44,6 @@ class Uptime:
         report: Callable[[str, Exception], None] = warn,
     ) -> None:
         self.channels = channels
-        self.index = channels.index(INDEX)
         self.states: dict[str, tuple[int, sy.TimeStamp | None]] = {}
         # The runners the writer covers. A frame must carry each of their channels.
         self.known: set[str] = set()
@@ -55,13 +54,13 @@ class Uptime:
             name="runner_uptime",
             channels=[],
             report=report,
-            auto_index=True,
+            arrival_timed=True,
         )
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
     def retarget(self, known: set[str]) -> None:
-        self.channels.data(index=self.index, channels=uptime_channels(known))
+        self.channels.timed(TIME, channels=uptime_channels(known))
         with self.lock:
             self.known = set(known)
             self.publisher.retarget(list(uptime_channels(known)))
