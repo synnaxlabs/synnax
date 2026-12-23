@@ -336,7 +336,7 @@ class ChannelValue<V>
   }
 }
 
-type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType" | "isIndex">;
+type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType">;
 
 const channelDataPropsZ = z.object({
   channel: z.number().or(z.string()),
@@ -401,8 +401,10 @@ export class ChannelData
   private generation = 0;
   private valid = false;
   private channel: SelectedChannelProperties | null = null;
-  // xy is true when the line's x channel is not an index.
+  // xy is true when the line's x channel does not time itself.
   private xy = false;
+  // closeClock stops the read that finds if the line's x channel times itself.
+  private closeClock: destructor.Destructor | null = null;
   private points = DEFAULT_POINTS;
   // draw serves the samples the line draws, and bounds the min_max samples that bound a
   // line that is not xy. Each status is the last one its subscription served.
@@ -515,12 +517,13 @@ export class ChannelData
     const { time } = this.props;
     const series = this.served(snapshot);
     const timestamps = (time || ch.dataType.equals(DataType.TIMESTAMP)) && !this.xy;
-    // Cesium finds time in an index channel by binary search, so its samples ascend.
+    // The Core finds time in a clock by binary search, so its samples ascend.
     return {
       data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
-      stamps: time || ch.isIndex,
+      stamps:
+        time || (series.length > 0 && series.series.every((s) => s.clock === ch.key)),
       edge: timestamps ? this.edge() : undefined,
       stretches,
       time: snapshot.time,
@@ -775,12 +778,12 @@ export class ChannelData
     const { channel, xChannel } = this.props;
     while (generation === this.generation)
       try {
-        const { key, dataType, isIndex } = await client.channels.retrieve(channel);
+        const { key, dataType } = await client.channels.retrieve(channel);
         const xy =
           !primitive.isZero(xChannel) &&
-          !(await client.channels.retrieve(xChannel)).isIndex;
+          !(await this.timesItself(client, xChannel, generation));
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [{ key, dataType, isIndex }, xy];
+        [this.channel, this.xy] = [{ key, dataType }, xy];
         this.breaker.reset();
         this.failures.reset();
         const live = client.channels.watch(key);
@@ -803,6 +806,48 @@ export class ChannelData
       }
   }
 
+  // Resolves to true when the x channel is the clock of its own samples. A timestamp
+  // channel with no samples counts as one until its first sample names another clock,
+  // which makes the line an xy line.
+  private async timesItself(
+    client: Client,
+    xChannel: channel.Key | channel.Name,
+    generation: number,
+  ): Promise<boolean> {
+    const { key, dataType } = await client.channels.retrieve(xChannel);
+    if (!dataType.equals(DataType.TIMESTAMP)) return false;
+    if (generation !== this.generation) return true;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const x = client.feed.subscribe({
+      keys: [key],
+      limit: { variant: "latest", count: 1 },
+    });
+    this.closeClock?.();
+    this.closeClock = () => {
+      this.closeClock = null;
+      x.close();
+      resolve(true);
+    };
+    const decide = (): void => {
+      const { series, reading } = x.value(key);
+      if (series.length === 0) {
+        if (reading !== true) resolve(true);
+        return;
+      }
+      const own = series.series.every((s) => s.clock === key);
+      resolve(own);
+      this.closeClock?.();
+      if (own || this.channel == null || this.xy) return;
+      const { channel } = this;
+      this.release();
+      [this.channel, this.xy] = [channel, true];
+      this.observer.notify();
+    };
+    x.onChange(decide);
+    decide();
+    return await promise;
+  }
+
   // Stops reading a channel the Core deleted, and drops its samples. The source stays
   // valid, so it never retrieves the channel again.
   private delete(): void {
@@ -819,6 +864,7 @@ export class ChannelData
   }
 
   private release(): void {
+    this.closeClock?.();
     this.draw?.close();
     this.draw = null;
     this.drawStatus = undefined;

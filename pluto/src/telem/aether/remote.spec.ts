@@ -1016,18 +1016,101 @@ describe("remote", () => {
       });
     });
 
-    it("should report only time and the samples of an index as stamps", async () => {
+    describe("x channel", () => {
+      // Returns a line on b whose x channel is x, once its first draw lands.
+      const draw = async (
+        core: SyntheticCore,
+        client: telem.Client,
+        xChannel: channel.Key,
+      ): Promise<telem.ChannelData> => {
+        const source = create(client, { channel: core.data[1].key, xChannel });
+        await settle(source);
+        return source;
+      };
+
+      // Gives the first data channel timestamps that another clock times, as a device
+      // that sends its own time does.
+      const createDeviceTime = (
+        props?: Partial<SyntheticCoreProps>,
+      ): [SyntheticCore, channel.Key] => {
+        const core = createCore({ channels: 2, ...props });
+        const { key } = core.data[0];
+        core.retype(key, DataType.TIMESTAMP);
+        const { retrieve } = core.channels;
+        core.channels.retrieve = async (k) => {
+          const ch = await retrieve(k);
+          if (ch.key === key) Object.assign(ch, { dataType: DataType.TIMESTAMP });
+          return ch;
+        };
+        return [core, key];
+      };
+
+      it("should draw over time against a channel that times itself", async () => {
+        const core = createCore({ channels: 2 });
+        const source = await draw(core, connect(core), core.index.key);
+        expect(source.value().aggregation).toBe("min_max");
+      });
+
+      it("should draw xy against a channel of numbers", async () => {
+        const core = createCore({ channels: 2 });
+        const source = await draw(core, connect(core), core.data[0].key);
+        expect(source.value().aggregation).toBe("decimate");
+      });
+
+      it("should draw xy against a device time on another clock", async () => {
+        const [core, time] = createDeviceTime();
+        const source = await draw(core, connect(core), time);
+        expect(source.value().aggregation).toBe("decimate");
+      });
+
+      it("should draw xy once the first sample of a device time names its clock", async () => {
+        const [core, time] = createDeviceTime({ start: NOW });
+        const source = create(connect(core), {
+          channel: core.data[1].key,
+          xChannel: time,
+          window: dynamicWindow(TimeSpan.minutes(5)),
+        });
+        await settle(source);
+        expect(source.value().aggregation).toBe("min_max");
+        core.advance(TimeSpan.seconds(1));
+        await expect.poll(() => source.value().aggregation, POLL).toBe("decimate");
+        await expect.poll(() => source.value().data[1].length, POLL).toBeGreaterThan(0);
+      });
+
+      it("should close the read of the x channel once it knows its clock", async () => {
+        const core = createCore({ channels: 2 });
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        await draw(core, client, core.index.key);
+        const index = subscribe.mock.calls.findIndex(([r]) =>
+          r.keys.includes(core.index.key),
+        );
+        const x = subscribe.mock.results[index].value as framer.Subscription;
+        expect(() => x.value(core.index.key)).toThrow();
+      });
+    });
+
+    it("should report no stamps for a channel with no samples", async () => {
+      const core = createCore({ start: NOW });
+      const source = create(connect(core), { channel: core.index.key });
+      await settle(source);
+      expect(source.value().stamps).toBe(false);
+    });
+
+    it("should report only time and the samples of a clock as stamps", async () => {
       const core = createCore({ channels: 2 });
       const client = connect(core);
       const [a, b] = core.data.map((c) => c.key);
       const time = create(client, { channel: a, time: true });
       const data = create(client, { channel: a });
       const xy = create(client, { channel: b, xChannel: a });
-      await Promise.all([settle(time), settle(data), settle(xy)]);
-      expect([time, data, xy].map((s) => s.value().stamps)).toEqual([
+      const clock = create(client, { channel: core.index.key });
+      await Promise.all([time, data, xy, clock].map(async (s) => await settle(s)));
+      expect([time, data, xy, clock].map((s) => s.value().stamps)).toEqual([
         true,
         false,
         false,
+        true,
       ]);
     });
 

@@ -784,16 +784,25 @@ describe("the time of a write", () => {
     expect(columns(fr)).toEqual({ 4: [1], 9: [5] });
   });
 
-  it.each([
-    ["an index channel", indexPayload(1, "time")],
-    ["a data channel", payload(1, 2, { name: "time" })],
-  ])("should write %s named time when the open names it", async (_, time) => {
-    const adapter = await openWrite(["time", "d"], [time, stored], [1]);
-    expect(columns(await adapter.adapt({ time: [5n], d: [1] }))).toEqual({
-      1: [5],
+  it("should refuse an open that names time", async () => {
+    await expect(
+      openWrite(["time", "d"], [indexPayload(1, "time"), stored], [1]),
+    ).rejects.toThrow(
+      '"time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel\'s time.',
+    );
+  });
+
+  it("should write a channel named time by its key", async () => {
+    const adapter = await openWrite(
+      [5, "d"],
+      [payload(5, 1, { name: "time" }), stored],
+      [1],
+    );
+    expect(columns(await adapter.adapt({ time: [5n], 5: [7], d: [1] }))).toEqual({
+      5: [7],
       3: [1],
+      1: [5],
     });
-    expect(columns(await adapter.adapt("time", [6n]))).toEqual({ 1: [6] });
   });
 
   it.each<[string, Record<string, CrudeSeries>]>([
