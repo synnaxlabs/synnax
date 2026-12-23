@@ -350,15 +350,14 @@ func (c *keyEntry) holds(
 				break
 			}
 		}
-		for ; j < len(parts.order) && parts.order[j].first <= last; j++ {
-			seg, q := parts.pointer(j)
-			if q.Alignment.DomainIndex() != a.DomainIndex() || q.end() < need {
-				continue
-			}
-			if !ok || q.Alignment < p.Alignment {
-				p, ok, fallible = q, true, unchecked(*seg)
-			}
-			break
+		var (
+			q   Pointer
+			seg *Segment
+			has bool
+		)
+		j, seg, q, has = parts.holderFrom(j, a, need, last)
+		if has && (!ok || q.Alignment < p.Alignment) {
+			p, ok, fallible = q, true, unchecked(*seg)
 		}
 		if !ok || p.Alignment.SampleIndex() > need ||
 			(need == a.SampleIndex() && !stampAt(p, need, first)) {
@@ -372,6 +371,25 @@ func (c *keyEntry) holds(
 		}
 		need = p.end() + 1
 	}
+}
+
+// holderFrom returns the first pointer of c in time order from index j, up to the
+// pointer that starts after last, that holds sample index need of the domain of a. It
+// also returns the index and segment of that pointer, and false when no pointer holds
+// need.
+func (c *Channel) holderFrom(
+	j int,
+	a telem.Alignment,
+	need uint32,
+	last telem.TimeStamp,
+) (int, *Segment, Pointer, bool) {
+	for ; j < len(c.order) && c.order[j].first <= last; j++ {
+		seg, q := c.pointer(j)
+		if q.Alignment.DomainIndex() == a.DomainIndex() && q.end() >= need {
+			return j, seg, q, true
+		}
+	}
+	return j, nil, Pointer{}, false
 }
 
 // unchecked reports whether seg is a version 0 segment with no check yet. The stamps of
