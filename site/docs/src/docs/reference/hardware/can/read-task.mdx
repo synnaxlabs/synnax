@@ -230,16 +230,15 @@ change the message for every task that sends it. You can also select a message o
 ICD that has a CAN identifier. When it has a field with no default, give the field a
 value under the request.
 
-The Console puts the fields of a message on one index channel, and a reply holds only
-one of the values. So in the Console, make one task for each value of a device that
-answers this way. The tasks do not take turns, so a device can miss a request that comes
-while it answers another. In Python and TypeScript, one task can read them all.
+To read more values of the device, add a field for each one to the message, with its own
+**Multiplex values**, and add its request to the same entry. The task writes each value
+with the time of the reply that holds it.
 
   </Fragment>
   <Fragment slot="python">
 
 This task reads the coolant temperature and the intake manifold pressure. Each reply
-holds only one of them, so give each value its own index channel.
+holds only one of them, and the task writes each value with the time of its reply.
 
 ```python
 import synnax as sy
@@ -298,12 +297,7 @@ ic = client.icds.create(
 
 bindings = []
 for field in (temperature, pressure):
-    time = client.channels.create(
-        name=f"{field.name}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    value = client.channels.create(
-        name=field.name, index=time.key, data_type=sy.DataType.FLOAT64
-    )
+    value = client.channels.create(name=field.name, data_type=sy.DataType.FLOAT64)
     bindings.append(sy.icd.ReadBinding(field=field.key, channel=value.key))
 
 task = can.ReadTask(
@@ -334,7 +328,7 @@ task.start()
   <Fragment slot="typescript">
 
 This task reads the coolant temperature and the intake manifold pressure. Each reply
-holds only one of them, so give each value its own index channel.
+holds only one of them, and the task writes each value with the time of its reply.
 
 ```typescript
 import { can } from "@synnaxlabs/client";
@@ -394,16 +388,7 @@ const [replyMessage, temperatureQuery, pressureQuery] = ic.messages;
 
 const bindings = [];
 for (const { key: field, name } of replyMessage.payload.fields.slice(1)) {
-  const time = await client.channels.create({
-    name: `${name}_time`,
-    isIndex: true,
-    dataType: "timestamp",
-  });
-  const channel = await client.channels.create({
-    name,
-    index: time.key,
-    dataType: "float64",
-  });
+  const channel = await client.channels.create({ name, dataType: "float64" });
   bindings.push({ field, channel: channel.key });
 }
 
