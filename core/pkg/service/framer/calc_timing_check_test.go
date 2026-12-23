@@ -732,6 +732,12 @@ func (l liveRule) passed(stamp, next float64) bool {
 	return l.arrival(stamp).order > l.arrival(next).order
 }
 
+// late reports whether the sample at stamp came too late for an output of its own, when
+// the next output is the one at next.
+func (l liveRule) late(stamp, next float64) bool {
+	return l.passed(stamp, next) || l.behind && l.overtaken(stamp)
+}
+
 // bounds returns the least and the most value of an output at stamp: each input holds a
 // sample at or before stamp, and not one older than the newest that had arrived. An
 // input also holds its samples up to known.
@@ -798,8 +804,7 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 					known = w.stamp
 				}
 				started := !first && (i > 0 || !resumed)
-				late := l.passed(w.stamp, o.stamp) || l.behind && l.overtaken(w.stamp)
-				if started && !late {
+				if started && !l.late(w.stamp, o.stamp) {
 					Fail(fmt.Sprintf(
 						"no output at %v s, arrived %+v: output %d is %v, arrived %+v, "+
 							"the first are %v",
