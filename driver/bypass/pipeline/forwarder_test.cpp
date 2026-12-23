@@ -6202,6 +6202,8 @@ public:
     /// @brief the opens and commits that a block refused.
     std::atomic<std::size_t> refusals = 0;
     std::atomic<std::size_t> live_writes = 0;
+    /// @brief runs before each open of a writer that only persists.
+    std::function<void()> on_open = [] {};
 
     ClockedFactory(
         std::unordered_map<std::uint32_t, std::uint32_t> indexes,
@@ -6273,6 +6275,7 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        if (config.mode == synnax::framer::PersistOnly) this->on_open();
         std::lock_guard lock(this->mu);
         for (const auto &[key, type]: config.data_types)
             if (std::ranges::find(config.channels, key) == config.channels.end())
@@ -6657,6 +6660,28 @@ TEST_F(ForwarderMissingTest, SetsAsideASegmentThatItCannotReadAgain) {
     ASSERT_EQ(this->server->taken(1), Times{});
     ASSERT_EQ(this->server->taken(2), at({10}));
     ASSERT_EQ(this->server->taken(3), at({10}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should keep a segment whose first frame starts to fail its checks before
+/// the search for stored samples, and set it aside without a write.
+TEST_F(ForwarderMissingTest, SetsAsideASegmentWithAFirstFrameThatItCannotReadAgain) {
+    const auto header = this->spool_backlog();
+    const auto key = this->spool->segments().front();
+    const auto path = this->dir / (std::to_string(key) + ".seg");
+    const auto first = ASSERT_NIL_P(this->spool->open_reader(key))->offset();
+    this->server->on_open = [path, first, done = false]() mutable {
+        if (std::exchange(done, true)) return;
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(static_cast<std::streamoff>(first));
+        file.write("bad!", 4);
+    };
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_TRUE(std::filesystem::exists(path.string() + ".bad"));
+    ASSERT_EQ(this->server->taken(2), Times{});
+    ASSERT_EQ(this->server->taken(3), Times{});
     ASSERT_EQ(forwarder->dropped().total(), 0);
 }
 
