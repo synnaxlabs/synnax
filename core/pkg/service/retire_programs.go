@@ -205,26 +205,12 @@ func (p *retirePass) convert(
 	if err != nil {
 		return nil, nil, err
 	}
-	moved := false
-	for _, res := range results {
-		for _, s := range res.Stops {
-			p.gone.Add(s.Channel.Key)
-			moved = moved || s.Channel.Stays
-		}
+	moved, err := p.leaveNames(ctx, results, facts)
+	if err != nil {
+		return nil, nil, err
 	}
 	// Each program must follow a channel that stays to its new name.
 	if moved {
-		for key, ch := range facts.Channels {
-			if !ch.Stays || !p.gone.Contains(key) {
-				continue
-			}
-			name, err := p.channels.NewWriter(p.tx).FreeName(ctx, key)
-			if err != nil {
-				return nil, nil, err
-			}
-			ch.Extra = sibling(ch.Path, name)
-			facts.Channels[key] = ch
-		}
 		if results, err = convertAll(ctx, programs, facts); err != nil {
 			return nil, nil, err
 		}
@@ -244,6 +230,33 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// leaveNames adds the channel of each stop of results to p.gone. It gives each of them
+// that stays a new name in facts, and reports whether there is one.
+func (p *retirePass) leaveNames(
+	ctx context.Context,
+	results []retired.Result,
+	facts retired.Facts,
+) (moved bool, err error) {
+	for _, res := range results {
+		for _, s := range res.Stops {
+			p.gone.Add(s.Channel.Key)
+		}
+	}
+	for key, ch := range facts.Channels {
+		if !ch.Stays || !p.gone.Contains(key) {
+			continue
+		}
+		name, err := p.channels.NewWriter(p.tx).FreeName(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		ch.Extra = sibling(ch.Path, name)
+		facts.Channels[key] = ch
+		moved = true
+	}
+	return moved, nil
 }
 
 // sibling returns the path of name in the folder of the channel at path.
