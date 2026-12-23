@@ -13,6 +13,7 @@ import { errors } from "@/errors";
 import { primitive } from "@/primitive";
 import { atKeys } from "@/zod/atKeys";
 import { type FormatOptions, formatPath, formatValue } from "@/zod/fmt";
+import { redact } from "@/zod/sensitive";
 
 const DEFAULT_LABEL = "value";
 const PARSE_ERROR_TYPE = "zod.parse";
@@ -463,8 +464,9 @@ errors.register({
 
 /**
  * Parses `value` against `schema`. On failure, throws a `ParseError` that retains the
- * original input along with a human-readable label and optional context fields. The
- * error's `message` is a pre-formatted breakdown suitable for logs and status display.
+ * original input along with a human-readable label and optional context fields. A value
+ * that a `sensitive` schema checks is redacted in that input. The error's `message` is
+ * a pre-formatted breakdown suitable for logs and status display.
  */
 export const parse = <S extends z.ZodType>(
   schema: S,
@@ -475,7 +477,7 @@ export const parse = <S extends z.ZodType>(
   if (result.success) return result.data;
   throw new ParseError({
     issues: result.error.issues,
-    input: value,
+    input: redact(schema, value),
     label: options.label ?? DEFAULT_LABEL,
     context: options.context,
     cause: result.error,
