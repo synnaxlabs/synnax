@@ -112,6 +112,9 @@ type levelCall struct {
 	level int
 	// trigger tells the stage of the call and what makes it.
 	trigger string
+	// start is true for a call with no trigger, which acts at the start of its stage
+	// or as a step of its sequence.
+	start bool
 }
 
 // levelNode tells act each call of a set_authority node when it acts.
@@ -184,11 +187,14 @@ func openLevelProgram(
 		})
 		Expect(err).ToNot(HaveOccurred(), "node %s of\n%s", n.Key, text)
 		if strings.HasSuffix(n.Type, "set_authority") {
-			trigger := scopes[n.Key] + ": " + p.source(n.Key)
+			source := p.source(n.Key)
+			trigger := scopes[n.Key] + ": " + source
 			p.setters.Add(n.Key)
 			created = levelNode{
 				Node: created, auth: auth, act: func(c control.AuthorityChange) {
-					call := levelCall{level: int(c.Authority), trigger: trigger}
+					call := levelCall{
+						level: int(c.Authority), trigger: trigger, start: source == "",
+					}
 					if c.Channel != nil {
 						call.key = channel.Key(*c.Channel)
 					}
@@ -401,7 +407,7 @@ func meet(calls []levelCall, clock channel.Key) bool {
 		return (a.key == clock || a.key == 0) &&
 			slices.ContainsFunc(calls, func(b levelCall) bool {
 				return b.key != clock && b.trigger != a.trigger &&
-					(a.key != 0 || b.key != 0)
+					(!a.start || !b.start) && (a.key != 0 || b.key != 0)
 			})
 	})
 }
@@ -518,7 +524,8 @@ func (m levelMaker) program() string {
 	case 3:
 		fmt.Fprintf(&b, "c_%d => main()\nsequence main() {\n", m.IntN(3))
 	}
-	for range 1 + m.IntN(3) {
+	last := m.IntN(3)
+	for i := range last + 1 {
 		// These calls are steps of the sequence.
 		for range max(0, m.IntN(6)-3) {
 			b.WriteString("    " + m.call())
@@ -527,7 +534,11 @@ func (m levelMaker) program() string {
 		for range m.IntN(3) {
 			b.WriteString(m.calls("        ", true))
 		}
-		fmt.Fprintf(&b, "        c_%d => next\n    }\n", m.IntN(3))
+		// The last stage has no next one, and v0.62.1 refuses a program that names it.
+		if i < last {
+			fmt.Fprintf(&b, "        c_%d => next\n", m.IntN(3))
+		}
+		b.WriteString("    }\n")
 	}
 	b.WriteString("}\n")
 	return b.String()
@@ -597,6 +608,8 @@ type levelPair struct {
 	is             levelsAfter
 	// through is true to go on when calls of two triggers meet.
 	through bool
+	// started is true when one start made calls in two places.
+	started bool
 }
 
 func openLevelPair(
@@ -622,6 +635,18 @@ func openLevelPair(
 	return p
 }
 
+// oneStart reports whether one start makes calls of calls in two places, such as a step
+// and the stage after it.
+func oneStart(calls []levelCall) bool {
+	places := make(set.Set[string])
+	for _, c := range calls {
+		if c.start {
+			places.Add(c.trigger)
+		}
+	}
+	return len(places) > 1
+}
+
 // step executes one cycle of both programs. It reports whether a call acted in it, and
 // whether calls that may change the levels met.
 func (p *levelPair) step(
@@ -629,6 +654,7 @@ func (p *levelPair) step(
 	inputs map[channel.Key]float64,
 ) (acted, met bool) {
 	calls, later := p.old.step(ctx, inputs), p.converted.step(ctx, inputs)
+	p.started = p.started || oneStart(calls)
 	for _, levels := range p.was {
 		if !p.through && meet(calls, levels.clock) {
 			return true, true
@@ -722,7 +748,10 @@ type levelCount struct {
 	// alwaysDiffers are those with another level and no status.
 	always        int
 	alwaysDiffers []levelFault
-	other         []levelFault
+	// started counts the programs that go on in which one start made calls in two
+	// places.
+	started int
+	other   []levelFault
 	// met counts the orders of samples that ended because calls met.
 	met int
 }
@@ -1082,13 +1111,20 @@ func (n *levelCount) add(
 		n.always++
 	}
 	var all levelDifference
+	started := false
 	for range orders {
-		d := openLevelPair(ctx, c, before, fault.after).compare(ctx, m.inputs, cycles)
+		p := openLevelPair(ctx, c, before, fault.after)
+		d := p.compare(ctx, m.inputs, cycles)
+		started = started || p.started
 		all.before = cmp.Or(all.before, d.before)
 		all.after = cmp.Or(all.after, d.after)
 		if d.met {
 			n.met++
 		}
+	}
+	if started {
+		n.started++
+		fault.note += ", one start in two places"
 	}
 	if always && !limited && all.String() == "" {
 		n.differs(ctx, m, c, fault, orders, cycles)
@@ -1112,7 +1148,7 @@ func (n *levelCount) add(
 func (n *levelCount) String() string {
 	return fmt.Sprintf(
 		"exact %d stopped %d form-1 %d case-A %d both %d other %d needed %d idle %d "+
-			"always %d always-differs %d warned-before %d "+
+			"started %d always %d always-differs %d warned-before %d "+
 			"warned-after %d needless %d silent %d met %d",
 		n.exact,
 		len(n.stopped),
@@ -1122,6 +1158,7 @@ func (n *levelCount) String() string {
 		len(n.other),
 		n.needed,
 		len(n.idle),
+		n.started,
 		n.always,
 		len(n.alwaysDiffers),
 		len(n.warned)-n.warnedAfter,
@@ -1294,6 +1331,84 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 				"c_0 => control.set_authority(value=200, channel=ai_0)\n"+
 				"c_0 -> control.set_authority(value=50, channel=daq_time)",
 			[2]bool{true, true}, [2]bool{}),
+	)
+
+	// One start makes the calls of a step and of the stage after it, so they act in one
+	// cycle each time.
+	DescribeTable("Should keep a level that one start sets in two places",
+		func(ctx SpecContext, text string, stops bool) {
+			var (
+				m     = levelMaker{users: levelUsers[:1]}
+				c     = m.cluster()
+				res   = convertLevels(ctx, head+text, c)
+				after = res.Program.Sources[0].Text
+			)
+			if stops && len(res.Stops) > 0 {
+				return
+			}
+			Expect(res.Stops).To(BeEmpty())
+			for _, order := range [][]channel.Key{{c0, c1, c2}, {c2, c0, c1}} {
+				p := openLevelPair(ctx, c, head+text, after)
+				_, met := p.step(ctx, nil)
+				Expect(met).To(BeFalse())
+				Expect(p.difference()).To(BeEmpty(), after)
+				for _, key := range order {
+					_, met = p.step(ctx, map[channel.Key]float64{key: 1})
+					Expect(met).To(BeFalse())
+					Expect(p.difference()).To(BeEmpty(), after)
+				}
+			}
+		},
+		Entry("the time, then the data", `trig -> ai_0
+sequence {
+    control.set_authority(value=100, channel=daq_time)
+    stage {
+        control.set_authority(value=150, channel=ai_0)
+    }
+}
+`, false),
+		Entry("the data, then the time", `trig -> ai_0
+sequence {
+    control.set_authority(value=150, channel=ai_0)
+    stage {
+        control.set_authority(value=100, channel=daq_time)
+    }
+}
+`, false),
+		Entry("the time, then another channel", `authority 200
+trig -> ai_0
+sequence {
+    control.set_authority(value=100, channel=daq_time)
+    stage {
+        control.set_authority(value=20, channel=flag)
+    }
+}
+`, false),
+		Entry("between two stages", `trig -> ai_0
+sequence {
+    stage {
+        c_0 => next
+    }
+    control.set_authority(value=100, channel=daq_time)
+    stage {
+        control.set_authority(value=150, channel=ai_0)
+    }
+}
+`, false),
+		// Another stage can start this stage with no step before it, so the level after
+		// its start is 100 or 150.
+		Entry("before a stage that another stage names", `trig -> ai_0
+sequence {
+    control.set_authority(value=100, channel=daq_time)
+    stage first {
+        control.set_authority(value=150, channel=ai_0)
+        c_1 => next
+    }
+    stage second {
+        c_2 => first
+    }
+}
+`, true),
 	)
 
 	const sequences = 16
