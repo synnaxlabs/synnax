@@ -40,7 +40,7 @@ import (
 )
 
 // PickedClock stands in Config.Clocks for the clocks that storage picks for the
-// segments of a stored channel with no index. It names no channel.
+// segments of a stored channel. It names no channel.
 const PickedClock channel.Key = math.MaxUint32
 
 // OwnClock returns the clock that a calculation with the given output has for itself:
@@ -68,8 +68,9 @@ type Config struct {
 	Calculation calculation.Calculation
 	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
 	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
-	// its stamps. A calculation that a stored channel with no index times has
-	// PickedClock. A read with no entry has the clock of its index.
+	// its stamps. A calculation that a stored channel times has PickedClock. A read
+	// with
+	// no entry has no clock.
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
@@ -359,10 +360,9 @@ func inputsOf(
 // joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
-// stored channel has a clock, even with no index, since the clocks of its segments time
-// it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
-// its index. The join has no primary when the calculation names none of inputs as its
-// primary.
+// stored channel has a clock, since the clocks of its segments time it. Another channel
+// has the clock that cfg.Clocks holds for it. The join has no primary when the
+// calculation names none of inputs as its primary.
 func joinOf(cfg Config, inputs []input) *symbol.Symbol {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
 	if channelCount(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
@@ -386,18 +386,9 @@ func channelCount(inputs []input) int {
 }
 
 // clockedInput returns true when in has stamps that can time a calculation: it is
-// stored, or clockOf returns a clock for it.
+// stored, or cfg.Clocks holds a clock for it.
 func clockedInput(cfg Config, in input) bool {
-	return !in.channel.Virtual || clockOf(cfg, in) != 0
-}
-
-// clockOf returns the clock of in: the clock that cfg.Clocks holds for it, or else its
-// index.
-func clockOf(cfg Config, in input) channel.Key {
-	if clock, ok := cfg.Clocks[in.channel.Key()]; ok {
-		return clock
-	}
-	return in.channel.Index()
+	return !in.channel.Virtual || cfg.Clocks[in.channel.Key()] != 0
 }
 
 // primaryOf returns the position of the primary input of the calculation of cfg among
@@ -433,7 +424,7 @@ func timingOf(
 	if !clockedInput(cfg, in) {
 		return 0, 0, false
 	}
-	if clock = clockOf(cfg, in); clock == PickedClock {
+	if clock = cfg.Clocks[in.channel.Key()]; clock == PickedClock {
 		clock = 0
 	}
 	return clock, in.channel.Key(), true

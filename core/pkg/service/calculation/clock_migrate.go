@@ -150,7 +150,11 @@ func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v63_retire_calculation_indexes",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			retired, err := s.retiredIndexes(ctx, tx)
+			facts, err := channel.IndexFacts(ctx, tx)
+			if err != nil {
+				return err
+			}
+			retired, err := s.retiredIndexes(ctx, tx, facts)
 			if err != nil || len(retired) == 0 {
 				return err
 			}
@@ -158,6 +162,7 @@ func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 				ClockMigrationConfig: cfg,
 				svc:                  s,
 				tx:                   tx,
+				facts:                facts,
 				statuses:             cfg.Status.NewWriter(tx),
 			}
 			// Every kept channel becomes a calculation before a clock is read, since a
@@ -186,6 +191,7 @@ type clockPass struct {
 	ClockMigrationConfig
 	svc      *Service
 	tx       gorp.Tx
+	facts    map[channel.Key]channel.IndexFact
 	statuses status.Writer
 	report   retireReport
 }
@@ -198,7 +204,11 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 	if err != nil {
 		return err
 	}
-	if err = p.svc.clearIndex(ctx, p.tx, *r); err != nil {
+	outputs := lo.Map(
+		r.calcs,
+		func(c Calculation, _ int) channel.Key { return c.Output },
+	)
+	if err = channel.ClearIndexFacts(ctx, p.tx, outputs); err != nil {
 		return err
 	}
 	var (
@@ -208,13 +218,16 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 			effects.Detaches,
 			effects.Cascades,
 		)
-		streams, others, uses []gorp.DeleteEffect
-		timing                bool
+		streams, uses []gorp.DeleteEffect
+		// others starts with each channel that the index still times.
+		others = p.timed(*r)
+		timing = len(others) > 0
 	)
 	for _, e := range all {
 		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
 		switch {
-		case r.outputs.Contains(e.Holder):
+		// p.timed gives the channels that the index times.
+		case e.Holder.Table == string(resource.TypeChannel):
 		case id == p.Stream:
 			streams = append(streams, e)
 		default:
@@ -223,7 +236,6 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 				continue
 			}
 			uses = append(uses, e)
-			timing = timing || e.Holder.Table == string(resource.TypeChannel)
 		}
 	}
 	used := len(uses) > 0 || len(p.Uses[key]) > 0
@@ -253,6 +265,21 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 	return p.unlist(ctx, *r, streams)
 }
 
+// timed returns an effect for each channel that the index of r times and that no
+// calculation of r writes, in key order.
+func (p *clockPass) timed(r retiredIndex) []gorp.DeleteEffect {
+	var out []gorp.DeleteEffect
+	for _, key := range slices.Sorted(maps.Keys(p.facts)) {
+		f := p.facts[key]
+		holder := gorp.NewTarget(string(resource.TypeChannel), key)
+		if f.IsIndex || f.Index != r.index.Key() || r.outputs.Contains(holder) {
+			continue
+		}
+		out = append(out, gorp.DeleteEffect{Holder: holder, Reference: "index"})
+	}
+	return out
+}
+
 // convert makes the index of r the output of a calculation of the times of the channel
 // that it timed, and tells a person so.
 func (p *clockPass) convert(
@@ -266,9 +293,7 @@ func (p *clockPass) convert(
 		return err
 	}
 	kept := r.index
-	kept.IsIndex, kept.LocalIndex = false, 0
-	if err = gorp.WrapWriter[channel.Key, *channel.Channel](p.tx).
-		Set(ctx, &kept); err != nil {
+	if err = channel.ClearIndexFacts(ctx, p.tx, channel.Keys{kept.Key()}); err != nil {
 		return err
 	}
 	c := Calculation{
@@ -610,10 +635,11 @@ type retiredIndex struct {
 }
 
 // retiredIndexes returns, sorted by key, each virtual index that times the output of a
-// calculation, as tx holds them.
+// calculation, as tx holds them. facts holds the fact of each channel of tx.
 func (s *Service) retiredIndexes(
 	ctx context.Context,
 	tx gorp.Tx,
+	facts map[channel.Key]channel.IndexFact,
 ) ([]retiredIndex, error) {
 	var calcs []Calculation
 	if err := gorp.BindValues(s.table.NewRetrieve(), &calcs).
@@ -623,18 +649,10 @@ func (s *Service) retiredIndexes(
 	if len(calcs) == 0 {
 		return nil, nil
 	}
-	keys := make(channel.Keys, len(calcs))
-	for i, c := range calcs {
-		keys[i] = c.Output
-	}
-	chs, err := s.channelsByKey(ctx, tx, keys)
-	if err != nil {
-		return nil, err
-	}
 	var indexKeys channel.Keys
 	for _, c := range calcs {
-		if out, ok := chs[c.Output]; ok && !out.IsIndex && out.LocalIndex != 0 {
-			indexKeys = append(indexKeys, out.Index())
+		if out := facts[c.Output]; !out.IsIndex && out.Index != 0 {
+			indexKeys = append(indexKeys, out.Index)
 		}
 	}
 	indexes, err := s.channelsByKey(ctx, tx, indexKeys)
@@ -643,12 +661,12 @@ func (s *Service) retiredIndexes(
 	}
 	retired := make(map[channel.Key]retiredIndex, len(indexes))
 	for _, c := range calcs {
-		out, ok := chs[c.Output]
-		if !ok || out.IsIndex || out.LocalIndex == 0 {
+		out := facts[c.Output]
+		if out.IsIndex || out.Index == 0 {
 			continue
 		}
-		idx, ok := indexes[out.Index()]
-		if !ok || !idx.Virtual || !idx.IsIndex {
+		idx, ok := indexes[out.Index]
+		if !ok || !idx.Virtual || !facts[out.Index].IsIndex {
 			continue
 		}
 		r, seen := retired[idx.Key()]
@@ -656,7 +674,7 @@ func (s *Service) retiredIndexes(
 			r = retiredIndex{index: idx, outputs: set.New[gorp.Target]()}
 		}
 		r.calcs = append(r.calcs, c)
-		r.outputs.Add(gorp.NewTarget(string(resource.TypeChannel), out.Key()))
+		r.outputs.Add(gorp.NewTarget(string(resource.TypeChannel), out.Key))
 		retired[idx.Key()] = r
 	}
 	return slices.SortedFunc(maps.Values(retired), func(a, b retiredIndex) int {
@@ -732,7 +750,8 @@ func (s *Service) primaryClock(
 			if source.Virtual {
 				return 0, nil
 			}
-			return source.Index(), nil
+			facts, err := channel.IndexFactsOf(ctx, tx, channel.Keys{source.Key()})
+			return facts[source.Key()].Index, err
 		}
 		c = next
 	}
@@ -760,29 +779,6 @@ func (s *Service) channelsByKey(
 		out[ch.Key()] = ch
 	}
 	return out, nil
-}
-
-// clearIndex clears the index of each output of r.
-func (s *Service) clearIndex(ctx context.Context, tx gorp.Tx, r retiredIndex) error {
-	var timed []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(s.channels.MatchIndexes(r.index.Key())).
-		Entries(&timed).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	entries := make([]*channel.Channel, 0, len(timed))
-	for i := range timed {
-		target := gorp.NewTarget(string(resource.TypeChannel), timed[i].Key())
-		if r.outputs.Contains(target) {
-			timed[i].LocalIndex = 0
-			entries = append(entries, &timed[i])
-		}
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, entries...)
 }
 
 // staying returns each of effects whose holder stays on the deleted index, other than
@@ -902,8 +898,7 @@ func (rep *retireReport) status(
 const rateSamples = 17
 
 // lastSamples returns the last n stored samples of each of keys before end, or fewer
-// when fewer exist. Each series of a data channel comes with the stamps of its index
-// for the same alignments, unless keys holds the index.
+// when fewer exist. Each series comes with its stamps.
 func lastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -929,11 +924,10 @@ func lastSamples(
 	return fr, nil
 }
 
-// medianInterval returns the median interval between the stamps of series, a read of an
-// index, or of the clocks of a channel with no index, in the stretch of its newest
-// sample: the samples on the clock of the newest stamp whose alignments share the
-// domain of the newest sample there. It returns false when the stretch holds fewer than
-// 2 samples.
+// medianInterval returns the median interval between the stamps of series, the stamps
+// of a channel, in the stretch of its newest sample: the samples on the clock of the
+// newest stamp whose alignments share the domain of the newest sample there. It returns
+// false when the stretch holds fewer than 2 samples.
 func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	var (
 		newest telem.Alignment
@@ -982,24 +976,6 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	return low + (high-low)/2, true
 }
 
-// timeKey returns the key whose read gives the stamps of ch, a stored channel: its
-// index, or ch itself when it has none.
-func timeKey(ch channel.Channel) channel.Key {
-	if idx := ch.Index(); idx != 0 {
-		return idx
-	}
-	return ch.Key()
-}
-
-// stampsOf returns the stamps of ch, a stored channel, in fr, a read of timeKey(ch).
-// The clocks of its segments give the stamps of a channel with no index.
-func stampsOf(fr framer.Frame, ch channel.Channel) []telem.Series {
-	if ch.Index() == 0 {
-		return fr.TimeOf(ch.Key()).Series
-	}
-	return fr.Get(ch.Index()).Series
-}
-
 // pick returns the one of inputs that a v0.62 index of a calculation moves to: the
 // input with the smallest median interval in its newest stored stretch, the first on a
 // tie. When no input has stored data, it is the first input that is not virtual, or
@@ -1025,7 +1001,7 @@ func (s *Service) pick(
 		fr, err := lastSamples(
 			ctx,
 			s.framer,
-			channel.Keys{timeKey(in)},
+			channel.Keys{in.Key()},
 			telem.TimeStampMax,
 			rateSamples,
 		)
@@ -1043,7 +1019,7 @@ func (s *Service) pick(
 			}
 			continue
 		}
-		span, ok := medianInterval(stampsOf(fr, in))
+		span, ok := medianInterval(fr.TimeOf(in.Key()).Series)
 		if ok && (best.Key() == 0 || span < bestSpan) {
 			best, bestSpan = in, span
 		}
