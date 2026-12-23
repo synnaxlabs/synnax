@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <random>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -61,7 +62,8 @@ using Sample = std::pair<std::int64_t, std::int64_t>;
 }
 
 /// @brief returns each value and stamp that an on node over channel key gives for
-/// frames, with or without a join of the series of each frame.
+/// frames. With a join, it must give all samples of a frame in the first cycle after
+/// the frame. Without one, it gives each series in a cycle of its own.
 std::vector<Sample> fired(
     const std::vector<std::vector<Part>> &frames,
     const bool join,
@@ -111,7 +113,8 @@ std::vector<Sample> fired(
         }
         s->ingest(frame);
         if (join) s->join_series();
-        for (bool changed = true; changed;) {
+        int cycles = 0;
+        for (bool changed = true; changed; cycles++) {
             changed = false;
             runtime::node::Context ctx{
                 .cycle = {.elapsed = ::x::telem::SECOND},
@@ -121,6 +124,7 @@ std::vector<Sample> fired(
             };
             EXPECT_NIL(node->next(ctx));
             if (!changed) break;
+            EXPECT_FALSE(join && cycles > 0) << "a second cycle gives samples";
             const auto stamps = view.output_time(0)->values<std::int64_t>();
             EXPECT_EQ(view.output(0)->size(), stamps.size());
             for (size_t i = 0; i < stamps.size(); i++) {
@@ -183,6 +187,69 @@ TEST(JoinSeriesCheck, KeepsEachValueWithItsTimeForAnyMixOfSeries) {
         if (frames[0].size() > 1 && even && place == Place::Beside) joined_more++;
     }
     EXPECT_GT(joined_more, 100);
+}
+
+/// @brief it should give the samples that it gives without a join, when one index has
+/// the sessions of several writers and a writer repeats series that came before.
+TEST(JoinSeriesCheck, GivesTheSameSamplesForSessionsAndRepeats) {
+    std::mt19937 rng(20261224);
+    const auto pick = [&rng](const int n) {
+        return std::uniform_int_distribution(0, n - 1)(rng);
+    };
+    int wrong = 0;
+    for (int trial = 0; trial < 5000 && wrong < 5; trial++) {
+        const bool named = pick(2) == 0;
+        const bool repeats = pick(2) == 0;
+        const auto place = static_cast<Place>(pick(2));
+        const int sessions = 1 + pick(3);
+        std::vector<std::uint64_t> next;
+        for (int i = 0; i < sessions; i++)
+            next.push_back(::x::telem::Alignment(5 + i, 0).uint64());
+        std::vector<Part> sent;
+        std::vector<std::vector<Part>> frames(4);
+        std::int64_t stamp = 1;
+        for (auto &parts: frames)
+            for (int i = pick(4); i >= 0; i--) {
+                if (repeats && !sent.empty() && pick(4) == 0) {
+                    parts.push_back(sent[pick(static_cast<int>(sent.size()))]);
+                    continue;
+                }
+                auto &at = next[pick(sessions)];
+                Part p{.alignment = at, .place = place};
+                for (int j = pick(3); j >= 0; j--)
+                    p.stamps.push_back(stamp++);
+                at += p.stamps.size() + pick(3);
+                sent.push_back(p);
+                parts.push_back(p);
+            }
+        const auto text = [&frames] {
+            std::string out;
+            for (const auto &parts: frames) {
+                out += "frame";
+                for (const auto &p: parts) {
+                    const auto a = ::x::telem::Alignment(p.alignment);
+                    out += " " + std::to_string(a.domain_index()) + ":" +
+                           std::to_string(a.uint64() & 0xffffffff) + "[" +
+                           std::to_string(p.stamps.front()) + ".." +
+                           std::to_string(p.stamps.back()) + "]";
+                }
+                out += "\n";
+            }
+            return out;
+        };
+        for (const auto key: {DATA, CLOCK}) {
+            if (key == CLOCK && !named) continue;
+            const auto apart = fired(frames, false, named, key);
+            const auto joined = fired(frames, true, named, key);
+            if (apart == joined) continue;
+            wrong++;
+            ADD_FAILURE() << "trial " << trial << (named ? ", named" : "")
+                          << (place == Place::Beside ? ", beside" : ", as a channel")
+                          << (key == DATA ? ", data" : ", index") << "\n"
+                          << text() << "apart  " << testing::PrintToString(apart)
+                          << "\njoined " << testing::PrintToString(joined);
+        }
+    }
 }
 
 /// @brief it should give a new sample that comes in one frame with a repeat.
