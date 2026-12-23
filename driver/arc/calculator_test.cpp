@@ -1291,6 +1291,42 @@ compute_until_stamped(Calculator &calculator, const double start = 18) {
 }
 }
 
+/// @brief it should join the average that another calculation gives, at the stamp of
+/// the last sample in the average.
+TEST(CalculatorJoinTest, JoinsAnAverageOfAnotherCalculation) {
+    auto calculator = load_joined(
+        {calculation(B, NEGATED, "avg"), join_calculation(NEGATED)},
+        std::make_shared<Heard>(),
+        nullptr
+    );
+    auto frame = a_frame({1}, {2}, 0);
+    add(frame, B, B_CLOCK, {10, 20}, {1, 2}, 0);
+    calculator.compute(frame);
+    ASSERT_TRUE(frame.contains(JOINED));
+    EXPECT_EQ(frame.at<double>(JOINED, 0), 15.0);
+}
+
+/// @brief it should join a sample that comes after its time, when an average on the
+/// same clock came between them.
+TEST(CalculatorJoinTest, JoinsALateSampleBesideAnAverageOnOneClock) {
+    auto calculator = load_joined(
+        {calculation(A, NEGATED, "avg"), join_calculation(B)},
+        std::make_shared<Heard>(),
+        nullptr
+    );
+    auto first = a_frame({1}, {2}, 0);
+    calculator.compute(first);
+    ASSERT_TRUE(first.contains(NEGATED));
+    x::telem::Series late(std::vector{10.0});
+    late.alignment = x::telem::Alignment(1, 0);
+    late.clock = A_CLOCK;
+    auto second = a_frame({2}, {3}, 1);
+    second.emplace(B, std::move(late));
+    calculator.compute(second);
+    ASSERT_TRUE(second.contains(JOINED));
+    EXPECT_EQ(second.at<double>(JOINED, 0), 10.0);
+}
+
 /// @brief it should start the read of stored samples at the first compute, not at the
 /// load, and read only the input other than the primary.
 TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
