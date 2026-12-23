@@ -20,10 +20,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/windows"
 )
+
+const adminsSID = "S-1-5-32-544"
 
 var _ = Describe("WriteConfig", func() {
 	var (
@@ -74,6 +77,26 @@ var _ = Describe("WriteConfig", func() {
 			Expect(AllowedSIDs(configPath)).To(ContainElement(EveryoneSID))
 			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
 			Expect(AllowedSIDs(configPath)).ToNot(ContainElement(EveryoneSID))
+		})
+
+		It("Should give a new config file to the Administrators group", func() {
+			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
+			Expect(testutil.MustSucceed(xfs.OwnerSID(configPath)).String()).
+				To(Equal(adminsSID))
+		})
+
+		It("Should give an administrator's config file to the group", func(
+			ctx SpecContext,
+		) {
+			user := testutil.MustSucceed(
+				windows.GetCurrentProcessToken().GetTokenUser(),
+			)
+			Expect(os.MkdirAll(filepath.Dir(configPath), 0o755)).To(Succeed())
+			Expect(os.WriteFile(configPath, nil, 0o600)).To(Succeed())
+			SetOwner(ctx, configPath, user.User.Sid.String())
+			Expect(service.WriteConfig(GinkgoWriter, configPath)).To(Succeed())
+			Expect(testutil.MustSucceed(xfs.OwnerSID(configPath)).String()).
+				To(Equal(adminsSID))
 		})
 
 		It("Should warn about a file that another account owns", func(ctx SpecContext) {

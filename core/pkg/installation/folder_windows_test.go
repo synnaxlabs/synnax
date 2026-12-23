@@ -97,7 +97,8 @@ var _ = Describe("Access to the state folder", func() {
 		owner, rights := access(dir)
 		Expect(owner).To(Equal(adminsSID))
 		Expect(rights).To(Equal(want))
-		_, rights = access(filepath.Join(dir, "hold.json"))
+		owner, rights = access(filepath.Join(dir, "hold.json"))
+		Expect(owner).To(Equal(adminsSID))
 		Expect(rights).To(Equal(want))
 	}
 
@@ -174,16 +175,6 @@ var _ = Describe("Access to the state folder", func() {
 			expectSecure()
 			Expect(MustSucceed(os.ReadDir(dir))).
 				To(ConsistOf(HaveField("Name()", "hold.json")))
-		})
-
-		It("Should keep the files of an administrator", func() {
-			Expect(installation.WriteHold(dir, hold)).To(Succeed())
-			setSecurity(filepath.Join(dir, "hold.json"), "O:BAD:P(A;;FA;;;BA)")
-			MustSucceed(installation.OpenReporter(installation.ReporterConfig{
-				Dir:     dir,
-				Version: "0.64.0",
-			})).Close(nil)
-			Expect(installation.ReadHold(dir)).ToNot(BeNil())
 		})
 	})
 

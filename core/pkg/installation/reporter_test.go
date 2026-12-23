@@ -99,8 +99,16 @@ var _ = Describe("Reporter", func() {
 			).Should(BeNil())
 		})
 
+		It("Should keep a hold", func() {
+			hold := installation.Hold{StartType: installation.StartTypeAutomatic}
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			open()
+			Expect(installation.ReadHold(dir)).To(HaveValue(Equal(hold)))
+		})
+
 		It("Should start with no cause when it cannot read the last state", func() {
-			Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+			open().Close(cause)
+			// The file keeps its owner, so Windows trusts it.
 			Expect(os.WriteFile(filepath.Join(dir, "core.json"), []byte("{"), 0o644)).
 				To(Succeed())
 			open()
