@@ -108,8 +108,9 @@ export class Client extends statused.GroupedClient<
    * @param server - The server, or its key.
    * @throws {NotFoundError} if the server does not exist, or if its rack has no OPC UA
    * scan task.
-   * @throws {Error} with the status of the reply if the Driver cannot browse the node,
-   * or once the timeout passes.
+   * @throws the message and description of the reply when the Driver cannot browse the
+   * node.
+   * @throws once the timeout passes, or when the Driver of the rack stops.
    */
   async browse(
     server: Key | { key: Key; rack: rack.Key },

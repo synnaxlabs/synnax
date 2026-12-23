@@ -12,18 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
 import type { opcua } from "@/opcua";
-import type { status } from "@/status";
 import { task } from "@/task";
-import { createTestClient } from "@/testutil";
+import { createTestClient, type DriverReply } from "@/testutil";
 
 const client = createTestClient();
-
-interface Reply {
-  variant: status.Variant;
-  message: string;
-  description?: string;
-  data?: unknown;
-}
 
 /**
  * Answers the next command to the scan task as a Driver does. Resolves once it listens,
@@ -31,7 +23,7 @@ interface Reply {
  */
 const answerNextCommand = async (
   scan: task.Task,
-  { data, ...reply }: Reply,
+  { data, ...reply }: DriverReply,
 ): Promise<{ answered: Promise<task.Command> }> => {
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   const respond = async (): Promise<task.Command> => {
