@@ -250,12 +250,14 @@ func (s *splitter) shiftedBound(d pointer, from spot) (pointer, error) {
 		return d, nil
 	}
 	// In stamps that fall, a count that differs by one can be chance.
-	fell, err := s.h.falls(s.c, from.k)
+	fell, err := s.h.falls(s.c)
 	if err != nil {
 		return pointer{}, err
 	}
-	if fell {
-		return d, nil
+	for _, tr := range fell {
+		if tr.Start < p.end && tr.End > d.start {
+			return d, nil
+		}
 	}
 	return p, nil
 }
