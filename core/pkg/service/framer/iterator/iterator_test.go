@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -3248,6 +3249,102 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(backward.Close()).To(Succeed())
 				Expect(values(prev)).To(Equal(groupEnds(ramp(7), 20)))
 				Expect(groups(prev)).To(Equal(groups(next)))
+			})
+
+			Describe("Of a text input", func() {
+				// Each text takes 44 bytes or more, so a chunk of storage holds the
+				// bytes of two.
+				const samples = 30
+				var (
+					calc channel.Channel
+					want []float32
+				)
+				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
+					index := &channel.Channel{
+						Name:     "chunk_text_time",
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, index)
+					text := &channel.Channel{
+						Name:       "chunk_text",
+						DataType:   telem.StringT,
+						LocalIndex: index.LocalKey,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, text)
+					number := &channel.Channel{
+						Name:       "chunk_number",
+						DataType:   telem.Float32T,
+						LocalIndex: index.LocalKey,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, number)
+					var (
+						stamps  = make([]telem.TimeStamp, samples)
+						texts   = make([]string, samples)
+						numbers = make([]float32, samples)
+					)
+					want = make([]float32, samples)
+					for i := range samples {
+						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+						texts[i] = strings.Repeat("a", 40+i%5)
+						numbers[i] = float32(1_000 * i)
+						want[i] = numbers[i] + float32(len(texts[i]))
+					}
+					keys := []channel.Key{index.Key(), text.Key(), number.Key()}
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Start:            telem.SecondTS,
+						Keys:             keys,
+						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
+					}))
+					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(texts),
+						telem.NewSeries(numbers),
+					}))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       "chunk_text_length",
+						DataType:   telem.Float32T,
+						Expression: "return f32(len(chunk_text)) + chunk_number",
+					}))
+				})
+
+				DescribeTable(
+					"Should give each sample once when bytes end the chunks",
+					func(ctx SpecContext, span telem.TimeSpan, prev bool) {
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys: channel.Keys{calc.Key()},
+							Bounds: telem.SecondTS.Range(
+								(samples + 1) * telem.SecondTS,
+							),
+							ChunkSize: 7,
+						}))
+						seek, move := iter.SeekFirst, iter.Next
+						if prev {
+							seek, move = iter.SeekLast, iter.Prev
+						}
+						Expect(seek()).To(BeTrue())
+						var got []float32
+						for move(span) {
+							v := values(iter.Value().Get(calc.Key()))
+							if prev {
+								got = append(v, got...)
+							} else {
+								got = append(got, v...)
+							}
+							Expect(len(got)).To(BeNumerically("<=", samples))
+						}
+						Expect(iter.Close()).To(Succeed())
+						Expect(got).To(Equal(want))
+					},
+					Entry("Next, auto span", iterator.AutoSpan, false),
+					Entry("Prev, auto span", iterator.AutoSpan, true),
+					Entry("Next, all", telem.TimeSpanMax, false),
+					Entry("Next, 9 seconds", 9*telem.Second, false),
+					Entry("Prev, 9 seconds", 9*telem.Second, true),
+				)
 			})
 
 			It("Should clip the groups of Prev with a fixed span at its edges", func(

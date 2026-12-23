@@ -288,13 +288,15 @@ the bore at 10% at rest and 40% while it moves (decision 9).
 ### 4.9 Operation
 
 A lens picker fades parts by color, not opacity: saturation 0.45 and a map 25% of the
-way from the ground (locked 2026-12-06), over 160 ms. The lenses are All, Active,
-Controls, State, and Off-nominal. The kept lens is window view state, never stored in
-the schematic. A sparkline cell shows the last 120 s of a readout that sets
-`sparkline_visible`, a new optional flag on `value` that is false by default, as
-`caret_visible` is on `tank`. Inputs show a send: a blue border while typing, a sweep
-after 1 s, and "Not applied after 5 s" after the input's staleness timeout. The valve
-command look and the limits chamber wait on §9.
+way from the ground (locked 2026-12-06), over 160 ms. The lenses are All, Active, and
+Controls (locked 2026-12-22). Active keeps open and running symbols, moving lines, and
+off-nominal readings: those in a band with a color that is not marked `normal`. Controls
+keeps every reading and every symbol that a person can command. Lost data never fades.
+The kept lens is window view state, never stored in the schematic. A sparkline cell
+shows the last 120 s of a readout that sets `sparkline_visible`, a new optional flag on
+`value` that is false by default, as `caret_visible` is on `tank`. Inputs show a send: a
+blue border while typing, a sweep after 1 s, and "Not applied after 5 s" after the
+input's staleness timeout. The valve command look and the limits chamber wait on §9.
 
 ## 5 Performance
 
@@ -381,9 +383,9 @@ Console, in both themes, before code review, and adds its locked rule to
 | 34    | Draw flow bands at the measured rate                   | `pluto/src/schematic/edge/common/lines`                                                                                                                                                                                                                                                                                                         | 33             |
 | 35    | Add line glow and turn pump rotors                     | `pluto/src/schematic/edge/common/lines`, `pluto/src/schematic/node/pumps`, `core/pkg/service/schematic/symbol`                                                                                                                                                                                                                                  | 12, 34         |
 | 36    | Add vacuum and power lines and every line mark         | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`                                                                                                                                                                                                                | 34             |
-| 37    | Add the lens picker and the fade                       | `pluto/src/schematic`, `console/src/feature/schematic`                                                                                                                                                                                                                                                                                          | 32, 34         |
+| 37    | Add the lens picker and the fade                       | `schemas/x/color.oracle`, `pluto/src/vis`, `pluto/src/schematic`, `console/src/feature/schematic`                                                                                                                                                                                                                                               | 32, 34         |
 | 38    | Show valve command against position                    | `pluto/src/schematic/node/symbol`, `schemas/synnax/symbol.oracle`, `schemas/synnax/versions/symbol`                                                                                                                                                                                                                                             | 11             |
-| 39    | Add the limits chamber and the off-nominal lens        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                       | 29, 37         |
+| 39    | Add the limits chamber                                 | `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                       | 29, 37         |
 | 40    | Add the sparkline to readouts                          | `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                       | 29             |
 | 41    | Show send feedback on inputs                           | `pluto/src/schematic/node/general`                                                                                                                                                                                                                                                                                                              | -              |
 

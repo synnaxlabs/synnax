@@ -49,7 +49,7 @@ inline x::json::json BearerAuth::to_json() const {
 inline BasicAuth BasicAuth::parse(x::json::Parser parser) {
     BasicAuth result;
     result.username = parser.required_field<std::string>("username");
-    result.password = parser.required_field<::synnax::secret::Key>("password");
+    result.password = parser.field<std::optional<::synnax::secret::Key>>("password");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -57,7 +57,7 @@ inline BasicAuth BasicAuth::parse(x::json::Parser parser) {
 inline x::json::json BasicAuth::to_json() const {
     x::json::json j = x::json::json::object();
     j["username"] = this->username;
-    j["password"] = this->password.to_json();
+    if (this->password.has_value()) j["password"] = this->password->to_json();
     j["type"] = this->type;
     return j;
 }

@@ -290,15 +290,6 @@ var _ driver.Reader = (*reader)(nil)
 // Start implements driver.Reader.
 func (r *reader) Start(clocks framer.PickedClocks) { r.clocks = clocks }
 
-// clockOf returns the key of the series that holds the times of timeKey in a frame: the
-// clock that storage picked for it, or else timeKey, an index channel.
-func (r *reader) clockOf(timeKey channel.Key) channel.Key {
-	if clock, ok := r.clocks[timeKey]; ok {
-		return clock
-	}
-	return timeKey
-}
-
 func (r *reader) subscribe(ctx context.Context) error {
 	if err := r.attachment.settle(ctx); err != nil {
 		return err
@@ -514,7 +505,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	if err != nil {
 		reason = err.Error()
 	}
-	// An index takes timestamps in rising order only. A stale stamp marks a repeat of a
+	// Storage takes timestamps in rising order only. A stale stamp marks a repeat of a
 	// message, such as a QoS 1 redelivery, so none of its groups write. A retained
 	// message repeats a value that the task may have, so a stale one is no loss.
 	if r.repeats(t, samples) {
@@ -539,7 +530,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 			r.lastStamp[key] = stamp
 			var data [8]byte
 			b.append(
-				r.clockOf(key),
+				r.clocks[key],
 				telem.TimestampT,
 				telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 			)
@@ -666,7 +657,7 @@ func (r *reader) appendTime(
 	if stamp == 0 {
 		stamp = received
 	}
-	// An index takes timestamps in rising order only. A birth repeats values that the
+	// Storage takes timestamps in rising order only. A birth repeats values that the
 	// task may have, so a stale one is no loss.
 	if stamp <= r.lastStamp[key] {
 		if !birth {
@@ -683,7 +674,7 @@ func (r *reader) appendTime(
 	}
 	var data [8]byte
 	b.append(
-		r.clockOf(key),
+		r.clocks[key],
 		telem.TimestampT,
 		telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 	)
@@ -701,14 +692,14 @@ func (r *reader) reads(scope tagScope) bool {
 	return false
 }
 
-// endDomains opens a gap for each tag in scope and returns the indexes and clocks that
-// end a domain.
+// endDomains opens a gap for each tag in scope and returns the clocks that end a
+// domain.
 func (r *reader) endDomains(scope tagScope) channel.Keys {
 	var ended channel.Keys
 	for id, t := range r.tags {
 		key := t.timeKey()
 		if scope.holds(id) && r.history.end(key, r.lastStamp[key]) {
-			ended = append(ended, r.clockOf(key))
+			ended = append(ended, r.clocks[key])
 		}
 	}
 	return ended

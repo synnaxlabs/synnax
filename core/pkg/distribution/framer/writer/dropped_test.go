@@ -31,12 +31,14 @@ import (
 var _ = Describe("Samples dropped at the close of a stream writer", func() {
 	var (
 		host    testutil.Node
+		source  channel.Channel
 		data    channel.Channel
 		handled chan error
 	)
 	BeforeEach(func(ctx SpecContext) {
 		st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory: new(true),
+			InMemory:  new(true),
+			ClockKeys: newClockKeys,
 		}))
 		DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(st.Run))
@@ -45,19 +47,27 @@ var _ = Describe("Samples dropped at the close of a stream writer", func() {
 			Storage:      st,
 			ErrorHandler: func(err error) { handled <- err },
 		})
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-			{Name: "lovelace", IsIndex: true, DataType: telem.TimestampT},
-		}))[0]
-		data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-			{Name: "babbage", DataType: telem.Int64T, LocalIndex: idx.LocalKey},
-		}))[0]
+		created := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+			{Name: "lovelace", DataType: telem.Int64T},
+			{Name: "babbage", DataType: telem.Int64T},
+		}))
+		source, data = created[0], created[1]
+		w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           channel.Keys{source.Key()},
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(clockedFrame(w, channel.Keys{source.Key()}, 10))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
 	})
-	// open starts a stream writer on data, which writes three samples that the index
-	// has no stamps for.
+	// open starts a stream writer on data with the times of source, which has one
+	// sample. The writer writes four samples, so three of them have no time.
 	open := func(ctx SpecContext) (confluence.Inlet[writer.Request], signal.Context, func()) {
 		GinkgoHelper()
 		w := MustSucceed(host.Framer.NewStreamWriter(ctx, writer.Config{
 			Keys:           channel.Keys{data.Key()},
+			TimeOf:         source.Key(),
 			Start:          10 * telem.SecondTS,
 			Sync:           new(true),
 			ControlSubject: testSubject,
@@ -68,7 +78,7 @@ var _ = Describe("Samples dropped at the close of a stream writer", func() {
 		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		in.Inlet() <- writer.Request{
 			Command: writer.CommandWrite,
-			Frame:   frame.NewUnary(data.Key(), telem.NewSeriesV[int64](1, 2, 3)),
+			Frame:   frame.NewUnary(data.Key(), telem.NewSeriesV[int64](1, 2, 3, 4)),
 		}
 		Eventually(ctx, out.Outlet()).Should(Receive(SatisfyAll(
 			HaveField("Authorized", BeTrue()),

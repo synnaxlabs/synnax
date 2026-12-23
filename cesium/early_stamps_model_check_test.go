@@ -348,16 +348,14 @@ func (m *earlyModel) open(ctx context.Context) {
 		testutil.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
 	))
 	w.w = MustSucceed(m.db.OpenWriter(ctx, cesium.WriterConfig{
-		Groups: []cesium.Group{{
-			Index: m.idx,
-			Keys:  w.keys,
-			SyncClock: func(ctx context.Context) error {
-				if m.clock == nil {
-					return nil
-				}
-				return m.clock.Sync(ctx)
-			},
-		}},
+		Clock:    m.idx,
+		Channels: w.keys,
+		SyncClock: func(ctx context.Context) error {
+			if m.clock == nil {
+				return nil
+			}
+			return m.clock.Sync(ctx)
+		},
 		Start: telem.TimeStamp(w.start) * telem.SecondTS,
 		Types: types,
 	}))

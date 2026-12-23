@@ -1962,6 +1962,121 @@ TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
     EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{secs(10)});
 }
 
+/// @brief returns the time of each sample that frame holds for key, by the group of its
+/// series. A series with no time, or a time of another length, gives none.
+std::vector<std::int64_t>
+group_times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
+    std::vector<std::int64_t> times;
+    if (frame.groups == nullptr) return times;
+    for (size_t i = 0; i < frame.size(); i++) {
+        if (frame.channels->at(i) != key) continue;
+        const auto *time = frame.time(frame.groups->at(i));
+        if (time == nullptr || time->size() != frame.series->at(i).size()) return {};
+        const auto values = time->values<std::int64_t>();
+        times.insert(times.end(), values.begin(), values.end());
+    }
+    return times;
+}
+
+/// @brief it should give each sample of the outputs that waited for one read, of a
+/// primary that a local writer timed by its group, its own time, and so should a
+/// calculation of the outputs.
+TEST(CalculatorJoinTest, GroupsEachLateOutputOfAGroupedPrimary) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B), calculation(JOINED, NEGATED, "neg")},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            return std::pair{b_stored({7}, {1}), x::errors::NIL};
+        }
+    );
+    const std::vector<std::vector<std::int64_t>> stamps{
+        {secs(10)},
+        {secs(11), secs(12)}
+    };
+    for (std::uint32_t i = 0; i < stamps.size(); i++) {
+        x::telem::Series data(std::vector<double>(stamps[i].size(), 5));
+        data.alignment = x::telem::Alignment(i + 1, 0);
+        x::telem::Frame frame(A, std::move(data));
+        frame.writer = 9;
+        frame.groups = std::make_unique<std::vector<std::uint32_t>>(1, 3);
+        x::telem::Series time(stamps[i], x::telem::TIMESTAMP_T);
+        time.alignment = x::telem::Alignment(i + 1, 0);
+        frame.emplace_time(3, std::move(time));
+        calculator.compute(frame);
+        ASSERT_TRUE(joined_of(frame).empty());
+    }
+    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+    x::telem::Frame woken;
+    while (joined_of(woken).empty() && Calculator::now() < end) {
+        woken = x::telem::Frame();
+        calculator.compute(woken);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(joined_of(woken), std::vector<double>({7, 7, 7}));
+    for (const auto key: {JOINED, NEGATED}) {
+        SCOPED_TRACE(key);
+        EXPECT_EQ(
+            group_times_of(woken, key),
+            std::vector<std::int64_t>({secs(10), secs(11), secs(12)})
+        );
+    }
+}
+
+/// @brief it should give each text of the outputs of several grouped series its time.
+TEST(CalculatorJoinTest, GroupsTheTextOfSeveralSeries) {
+    constexpr ::arc::types::ChannelKey text = 4096, copy = 4097;
+    auto copies = calculation(text, copy, "copy");
+    auto &nodes = copies.program.nodes;
+    nodes.erase(nodes.begin() + 1);
+    nodes.front().outputs.front().type.kind = ::arc::types::Kind::String;
+    nodes.back().inputs.front().type.kind = ::arc::types::Kind::String;
+    copies.program.edges.clear();
+    copies.program.edges.emplace_back(
+        ::arc::ir::Handle{"on", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"write", ::arc::ir::default_input_param},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    copies.program.root.strata.clear();
+    for (const auto &key: {"on", "write"})
+        copies.program.root.strata.push_back({::arc::ir::node_member(key)});
+    auto calculator = load_joined(
+        {copies},
+        std::make_shared<Heard>(),
+        nullptr,
+        {{.key = text, .data_type = x::telem::STRING_T, .name = "text"},
+         {.key = copy,
+          .data_type = x::telem::STRING_T,
+          .is_virtual = true,
+          .name = "copy"}}
+    );
+    x::telem::Frame frame(2);
+    frame.writer = 9;
+    frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+    const std::vector<std::vector<std::string>> values{{"a"}, {"bb", ""}};
+    const std::vector<std::vector<std::int64_t>> stamps{{1}, {2, 3}};
+    for (std::uint32_t i = 0; i < values.size(); i++) {
+        x::telem::Series data(values[i]);
+        x::telem::Series time(stamps[i], x::telem::TIMESTAMP_T);
+        data.alignment = time.alignment = x::telem::Alignment(1, i);
+        frame.emplace(text, std::move(data));
+        frame.groups->back() = i;
+        frame.emplace_time(i, std::move(time));
+    }
+    calculator.compute(frame);
+    std::vector<std::string> copied;
+    for (const auto [key, series]: frame)
+        if (key == copy)
+            for (const auto &v: series.strings())
+                copied.push_back(v);
+    EXPECT_EQ(copied, std::vector<std::string>({"a", "bb", ""}));
+    EXPECT_EQ(group_times_of(frame, copy), std::vector<std::int64_t>({1, 2, 3}));
+}
+
 /// @brief it should read no stored sample for a calculation with no join.
 TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto heard = std::make_shared<Heard>();
@@ -2333,5 +2448,229 @@ TEST(CalculatorAutomaticTest, JoinsTwoChannelsOfOneLocalGroup) {
     // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
     std::iota(want.begin(), want.end(), 0);
     EXPECT_EQ(joined, want);
+}
+
+/// @brief it should give the same output of two grouped results however many series of
+/// its input one frame of a local writer holds.
+TEST(CalculatorAutomaticTest, JoinsGroupedResultsOfSeveralSeries) {
+    constexpr ::arc::types::ChannelKey other = 4096;
+    auto automatic = join_calculation(other, false, true);
+    automatic.program.nodes.front() = on_node("read_a", NEGATED);
+    using Joined = std::pair<std::vector<double>, std::vector<std::int64_t>>;
+    const auto join = [&](const bool split) -> Joined {
+        auto calculator = load_joined(
+            {calculation(U, NEGATED, "neg"), calculation(V, other, "neg"), automatic},
+            std::make_shared<Heard>(),
+            nullptr,
+            {{.key = other,
+              .data_type = x::telem::FLOAT64_T,
+              .is_virtual = true,
+              .name = "other"}}
+        );
+        Joined out;
+        for (std::uint32_t i = 0; i < 40; i++) {
+            x::telem::Frame frame(3);
+            frame.writer = 9;
+            frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+            const auto put = [&](const ::arc::types::ChannelKey key,
+                                 const std::uint32_t at,
+                                 const std::uint32_t n) {
+                x::telem::Series data(x::telem::FLOAT64_T, n);
+                x::telem::Series time(x::telem::TIMESTAMP_T, n);
+                for (std::uint32_t k = at; k < at + n; k++) {
+                    data.write(static_cast<double>(k));
+                    time.write(secs(1 + k * 0.01));
+                }
+                data.alignment = time.alignment = x::telem::Alignment(1, at);
+                const auto group = static_cast<std::uint32_t>(frame.size());
+                frame.emplace(key, std::move(data));
+                frame.groups->back() = group;
+                frame.emplace_time(group, std::move(time));
+            };
+            if (split && i % 2 == 0) {
+                put(U, 2 * i, 1);
+                put(U, 2 * i + 1, 1);
+            } else
+                put(U, 2 * i, 2);
+            put(V, 2 * i, 2);
+            calculator.compute(frame);
+            const auto joined = joined_of(frame);
+            out.first.insert(out.first.end(), joined.begin(), joined.end());
+            const auto times = times_of(frame, JOINED);
+            out.second.insert(out.second.end(), times.begin(), times.end());
+        }
+        return out;
+    };
+    const auto whole = join(false);
+    ASSERT_FALSE(whole.first.empty());
+    EXPECT_EQ(join(true), whole);
+}
+
+/// @brief it should give a calculation over two results of one local writer the same
+/// outputs as over results on two clocks, when the first samples of one result wait for
+/// a read and come in a frame with no writer.
+TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
+    constexpr ::arc::types::ChannelKey over = (1U << 20) + 112, other = 113,
+                                       other_index = 114;
+    const auto outputs = [&](const bool grouped) {
+        auto over_both = join_calculation(NEGATED, false, true);
+        over_both.channel = over;
+        auto &nodes = over_both.program.nodes;
+        nodes.front() = on_node("read_a", JOINED);
+        nodes.back().inputs.back() = channel_param(over);
+        nodes.back().channels.write = {{over, "channel"}};
+        std::promise<void> release;
+        auto calculator = load_joined(
+            {join_calculation(B), calculation(other, NEGATED, "neg"), over_both},
+            std::make_shared<Heard>(),
+            [released = release.get_future().share()](
+                const ::arc::runtime::state::ChannelDigest &ch,
+                x::telem::Timestamp,
+                x::telem::Timestamp,
+                size_t
+            ) {
+                if (ch.key != B) return std::pair{x::telem::Frame(), x::errors::NIL};
+                released.wait();
+                return std::pair{b_stored({7}, {1}), x::errors::NIL};
+            },
+            {{.key = over,
+              .data_type = x::telem::FLOAT64_T,
+              .is_virtual = true,
+              .name = "over"},
+             {.key = other,
+              .data_type = x::telem::FLOAT64_T,
+              .index = other_index,
+              .name = "other"},
+             {.key = other_index,
+              .data_type = x::telem::TIMESTAMP_T,
+              .index = other_index,
+              .name = "other_time"}}
+        );
+        std::vector<std::pair<double, std::int64_t>> all;
+        // Returns whether frame, once computed, holds a sample of JOINED.
+        const auto compute = [&](x::telem::Frame frame) {
+            calculator.compute(frame);
+            for (const auto &[key, series]: frame) {
+                if (key != over) continue;
+                const auto time = common::stamps_of(frame, over, series);
+                EXPECT_TRUE(time.has_value());
+                if (!time.has_value()) continue;
+                for (int k = 0; std::cmp_less(k, series.size()); k++)
+                    all.emplace_back(
+                        series.at<double>(k),
+                        time.value().at<std::int64_t>(k)
+                    );
+            }
+            return !joined_of(frame).empty();
+        };
+        const auto live = [&](const int i) {
+            x::telem::Frame frame(4);
+            const auto give = [&](const ::arc::types::ChannelKey key,
+                                  const ::arc::types::ChannelKey index,
+                                  const std::uint32_t group,
+                                  const double at) {
+                if (!grouped) {
+                    add(frame, key, index, {at}, {at}, i);
+                    return;
+                }
+                x::telem::Series data(std::vector{at});
+                x::telem::Series time(std::vector{x::telem::Timestamp(secs(at))});
+                data.alignment = time.alignment = x::telem::Alignment(1, i);
+                frame.emplace(key, std::move(data));
+                frame.groups->back() = group;
+                frame.emplace_time(group, std::move(time));
+            };
+            if (grouped) {
+                frame.writer = 9;
+                frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+            }
+            give(A, A_INDEX, 3, 10 + i);
+            give(other, other_index, 4, 10.5 + i);
+            return compute(std::move(frame));
+        };
+        for (int i = 0; i < 10; i++)
+            EXPECT_FALSE(live(i));
+        release.set_value();
+        const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+        auto late = false;
+        while (!late && Calculator::now() < end) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            late = compute(x::telem::Frame());
+        }
+        EXPECT_TRUE(late);
+        for (int i = 10; i < 40; i++)
+            EXPECT_TRUE(live(i));
+        return all;
+    };
+    const auto want = outputs(false);
+    EXPECT_GE(want.size(), 30U);
+    EXPECT_EQ(outputs(true), want);
+}
+
+/// @brief it should give a calculation over two results of one local writer the same
+/// outputs as over results on two clocks, also when a frame holds no sample of one.
+TEST(CalculatorAutomaticTest, KeepsTheClockOfAGroupedResultWhenAnotherIsMissing) {
+    constexpr ::arc::types::ChannelKey SECOND = 108;
+    const auto outputs = [](const bool grouped, const int every) {
+        auto over_both = join_calculation(SECOND, false, true);
+        over_both.program.nodes.front() = on_node("read_a", NEGATED);
+        auto calculator = load_joined(
+            {calculation(A, NEGATED, "neg"), calculation(B, SECOND, "neg"), over_both},
+            std::make_shared<Heard>(),
+            nullptr,
+            {{.key = SECOND,
+              .data_type = x::telem::FLOAT64_T,
+              .is_virtual = true,
+              .name = "second"}}
+        );
+        std::vector<std::pair<double, std::int64_t>> all;
+        std::uint64_t taken = 0;
+        for (int i = 0; i < 60; i++) {
+            const auto s = 1 + i * 0.01;
+            x::telem::Frame frame(4);
+            const auto give = [&](const ::arc::types::ChannelKey key,
+                                  const ::arc::types::ChannelKey index,
+                                  const std::uint32_t group,
+                                  const double at,
+                                  const std::uint64_t alignment) {
+                if (!grouped) {
+                    add(frame, key, index, {at}, {at}, alignment);
+                    return;
+                }
+                x::telem::Series data(std::vector{at});
+                data.alignment = x::telem::Alignment(1, alignment);
+                frame.emplace(key, std::move(data));
+                frame.groups->back() = group;
+                x::telem::Series time(std::vector{x::telem::Timestamp(secs(at))});
+                time.alignment = x::telem::Alignment(1, alignment);
+                frame.emplace_time(group, std::move(time));
+            };
+            if (grouped) {
+                frame.writer = 9;
+                frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+            }
+            if (i % every == 0) give(A, A_INDEX, 3, s, taken++);
+            give(B, B_INDEX, 4, s + 0.005, i);
+            calculator.compute(frame);
+            for (const auto &[key, series]: frame) {
+                if (key != JOINED) continue;
+                const auto time = common::stamps_of(frame, JOINED, series);
+                EXPECT_TRUE(time.has_value());
+                if (!time.has_value()) return all;
+                for (int k = 0; std::cmp_less(k, series.size()); k++)
+                    all.emplace_back(
+                        series.at<double>(k),
+                        time.value().at<std::int64_t>(k)
+                    );
+            }
+        }
+        return all;
+    };
+    for (const int every: {1, 2}) {
+        SCOPED_TRACE(every);
+        const auto want = outputs(false, every);
+        EXPECT_GE(want.size(), 50U);
+        EXPECT_EQ(outputs(true, every), want);
+    }
 }
 }

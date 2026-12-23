@@ -190,7 +190,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		It("Should give an added index the highest authority of its data channels",
 			func(ctx SpecContext) {
 				cfg := config("a", channel.Keys{dataA, dataA2}, 3, 7)
-				cfg.AutoIndex = new(true)
+				cfg.ArrivalTimed = new(true)
 				openCfg(ctx, cfg)
 				Expect(states()).To(Equal(map[string]string{
 					"idxA": "a@7", "dataA": "a@3", "dataA2": "a@7",
@@ -200,7 +200,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		It("Should give an added index the one authority of its writer",
 			func(ctx SpecContext) {
 				cfg := config("a", channel.Keys{dataA, dataA2}, 4)
-				cfg.AutoIndex = new(true)
+				cfg.ArrivalTimed = new(true)
 				openCfg(ctx, cfg)
 				Expect(states()).To(Equal(map[string]string{
 					"idxA": "a@4", "dataA": "a@4", "dataA2": "a@4",

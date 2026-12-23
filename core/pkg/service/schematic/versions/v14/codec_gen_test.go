@@ -25,7 +25,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	border "github.com/synnaxlabs/x/border/versions/v0"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -609,12 +609,13 @@ var _ = Describe("Codec", func() {
 							Threshold: 11.5,
 							Color:     xcolor.Color{},
 							Flashing:  true,
+							Normal:    false,
 						},
 					},
-					Smooth: false,
+					Smooth: true,
 				},
-				Units:      "test_15",
-				InlineSize: new(uint16(17)),
+				Units:      "test_16",
+				InlineSize: new(uint16(18)),
 				Level:      text.Level("h1"),
 			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
@@ -2495,12 +2496,13 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 						Threshold: 11.5,
 						Color:     xcolor.Color{},
 						Flashing:  true,
+						Normal:    false,
 					},
 				},
-				Smooth: false,
+				Smooth: true,
 			},
-			Units:      "test_15",
-			InlineSize: new(uint16(17)),
+			Units:      "test_16",
+			InlineSize: new(uint16(18)),
 			Level:      text.Level("h1"),
 		}}
 		w := orc.NewWriter(0)

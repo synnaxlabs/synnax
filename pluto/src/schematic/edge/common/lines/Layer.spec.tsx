@@ -35,10 +35,10 @@ const line = (
 });
 
 describe("Drawing", () => {
-  const draw = (lines: Lines.Line[]): SVGElement =>
+  const draw = (lines: Lines.Line[], faded?: Set<string>): SVGElement =>
     render(
       <svg>
-        <Lines.Drawing lines={lines} drawOf={drawOf} />
+        <Lines.Drawing lines={lines} drawOf={drawOf} faded={faded} />
       </svg>,
       { wrapper },
     ).container.querySelector("svg") as SVGElement;
@@ -64,6 +64,32 @@ describe("Drawing", () => {
 
   it("should draw a jacketed line as a pipe inside a jacket", () => {
     expect(widths(draw([line("a", "jacketed", across)]))).toEqual([19, 16, 10, 7]);
+  });
+
+  it("should fade the wall and the wall mark of only the faded lines", () => {
+    const crossed = (key: string): Lines.Line => ({
+      ...line(key, "pipe", across),
+      wallCrossings: [
+        {
+          wall: "c",
+          mark: "gland",
+          at: { x: 100, y: 20 },
+          out: { x: 1, y: 0 },
+          depth: 2,
+          pins: [0],
+        },
+      ],
+    });
+    const inksOf = (svg: SVGElement): string[] =>
+      [...svg.querySelectorAll("[stroke]")].map(
+        (el) => el.getAttribute("stroke") ?? "",
+      );
+    const isMixed = (ink: string): boolean => ink.startsWith("color-mix(");
+    const bright = inksOf(draw([crossed("a")]));
+    expect(bright.length).toBeGreaterThan(1);
+    expect(bright.some(isMixed)).toBe(false);
+    expect(inksOf(draw([crossed("a")], new Set(["a"]))).every(isMixed)).toBe(true);
+    expect(inksOf(draw([crossed("a")], new Set(["b"])))).toEqual(bright);
   });
 
   it("should draw no disc where lines meet", () => {

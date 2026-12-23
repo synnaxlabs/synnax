@@ -78,16 +78,14 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			}
 			var iw *cesium.Writer
 			dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{
-					Index: idx,
-					Keys:  keys,
-					SyncClock: func(ctx context.Context) error {
-						if iw == nil {
-							return nil
-						}
-						return iw.Sync(ctx)
-					},
-				}},
+				Clock:    idx,
+				Channels: keys,
+				SyncClock: func(ctx context.Context) error {
+					if iw == nil {
+						return nil
+					}
+					return iw.Sync(ctx)
+				},
 				Start: stamps[0],
 				Types: types,
 			}))

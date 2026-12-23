@@ -158,6 +158,19 @@ func readSeries(
 	t types.Type,
 ) (data, time []telem.Series) {
 	GinkgoHelper()
+	return newSource(s, key, t).read()
+}
+
+// testSource is an on node.
+type testSource struct {
+	// read returns the data and time series that the node emits until it has none.
+	read  func() (data, time []telem.Series)
+	reset func()
+}
+
+// newSource creates an on node of output type t for key.
+func newSource(s *channels.ProgramState, key uint32, t types.Type) testSource {
+	GinkgoHelper()
 	ctx := context.Background()
 	g := graph.Graph{
 		Nodes:  []graph.Node{{Key: "source"}},
@@ -180,19 +193,24 @@ func readSeries(
 			State: state,
 		},
 	))
-	for {
-		emitted := false
-		source.Next(rnode.Context{
-			Context:       ctx,
-			ReserveStamps: stltest.ReserveStamps(0),
-			MarkChanged:   func(int) { emitted = true },
-		})
-		if !emitted {
-			return data, time
+	read := func() (data, time []telem.Series) {
+		for {
+			emitted := false
+			source.Next(rnode.Context{
+				Context:       ctx,
+				ReserveStamps: stltest.ReserveStamps(0),
+				MarkChanged:   func(int) { emitted = true },
+			})
+			if !emitted {
+				return data, time
+			}
+			data = append(data, *state.Output(0))
+			time = append(time, *state.OutputTime(0))
 		}
-		data = append(data, *state.Output(0))
-		time = append(time, *state.OutputTime(0))
 	}
+	return testSource{read: read, reset: func() {
+		source.Reset(rnode.Context{Context: ctx})
+	}}
 }
 
 // aligned returns s at alignment a, so that reads tell apart ingested series.
@@ -253,6 +271,207 @@ var _ = Describe("ProgramState", func() {
 			Expect(changed).To(BeTrue())
 			Expect(fr.Get(10).Series).To(HaveLen(1))
 			Expect(fr.Get(0).Series).To(BeEmpty())
+		})
+	})
+
+	Describe("JoinSeries", func() {
+		type part struct {
+			key       uint32
+			alignment telem.Alignment
+			series    telem.Series
+		}
+		// ingest gives s one frame that holds parts, each on clock 2.
+		ingest := func(s *channels.ProgramState, parts ...part) {
+			var fr telem.Frame[uint32]
+			for _, p := range parts {
+				fr = fr.Append(p.key, onClock(aligned(p.series, p.alignment), 2))
+			}
+			s.Ingest(fr)
+		}
+		floats := func(v ...float32) telem.Series { return telem.NewSeries(v) }
+		seconds := func(v ...telem.TimeStamp) telem.Series {
+			return telem.NewSeriesSecondsTSV(v...)
+		}
+		BeforeEach(func() {
+			s = newState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T, Index: 2},
+				{Key: 3, DataType: telem.Float32T, Index: 2},
+				{Key: 5, DataType: telem.Float32T, Index: 6},
+			})
+		})
+
+		It("Should give the samples of all series with their times at once", func() {
+			ingest(
+				s,
+				part{1, 0, floats(11)}, part{2, 0, seconds(1)},
+				part{1, 2, floats(22)}, part{2, 2, seconds(2)},
+				part{1, 4, floats(33)}, part{2, 4, seconds(3)},
+			)
+			s.JoinSeries()
+			data, time := readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+			Expect(time).To(HaveLen(1))
+			Expect(time[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+			Expect(s.ReadStamp(1)).To(Equal(3 * telem.SecondTS))
+		})
+
+		It(
+			"Should give all samples of each channel and of a time read by name",
+			func() {
+				s = newState([]channels.Digest{
+					{Key: 1, DataType: telem.Float32T, Index: 2},
+					{Key: 2, DataType: telem.TimestampT, Index: 2},
+					{Key: 3, DataType: telem.Float32T, Index: 2},
+				})
+				ingest(
+					s,
+					part{
+						1,
+						0,
+						floats(11),
+					},
+					part{3, 0, floats(1)},
+					part{2, 0, seconds(1)},
+					part{1, 2, floats(22)},
+					part{2, 2, seconds(2)},
+					part{1, 4, floats(33)},
+					part{2, 4, seconds(3)},
+				)
+				s.JoinSeries()
+				data, time := readSeries(s, 1, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+				Expect(time[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+				data, _ = readSeries(s, 2, types.TimeStamp())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesData(seconds(1, 2, 3)))
+				data, _ = readSeries(s, 3, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](1))
+			},
+		)
+
+		DescribeTable("Should give each sample its own time",
+			func(time telem.Series, parts ...part) {
+				ingest(s, parts...)
+				s.JoinSeries()
+				data, times := readSeries(s, 1, types.F32())
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](11, 22))
+				Expect(times).To(HaveLen(1))
+				Expect(times[0]).To(MatchSeriesData(time))
+			},
+			Entry("in one time series over all of them", seconds(1, 3),
+				part{1, 0, floats(11)}, part{1, 2, floats(22)},
+				part{2, 0, seconds(1, 2, 3)},
+			),
+			Entry("in one time series for each", seconds(1, 2),
+				part{1, 0, floats(11)}, part{1, 2, floats(22)},
+				part{2, 0, seconds(1)}, part{2, 2, seconds(2)},
+			),
+			Entry("for series of two data types", seconds(1, 2),
+				part{1, 0, floats(11)}, part{1, 2, telem.NewSeriesV(22.0)},
+				part{2, 0, seconds(1)}, part{2, 2, seconds(2)},
+			),
+		)
+
+		It("Should not write to the bytes of the frame", func() {
+			// The bytes of the first series have room for the second.
+			held := telem.NewSeriesV[float32](11, 22, 33)
+			first := held
+			first.Data = held.Data[:4]
+			ingest(
+				s,
+				part{1, 0, first}, part{2, 0, seconds(1)},
+				part{1, 2, floats(44)}, part{2, 2, seconds(2)},
+			)
+			s.JoinSeries()
+			data, _ := readSeries(s, 1, types.F32())
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 44))
+			Expect(held).To(MatchSeriesDataV[float32](11, 22, 33))
+		})
+
+		It("Should not give the times of earlier sessions again", func() {
+			s = newState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T, Index: 2},
+				{Key: 2, DataType: telem.TimestampT, Index: 2},
+			})
+			times := newSource(s, 2, types.TimeStamp())
+			at := func(session uint32) telem.Alignment {
+				return telem.NewAlignment(session, 0)
+			}
+			for i := range uint32(3) {
+				ingest(s, part{2, at(3 + i), seconds(telem.TimeStamp(i + 1))})
+				s.JoinSeries()
+				data, _ := times.read()
+				Expect(data).To(HaveLen(1))
+				s.ClearReads()
+			}
+			ingest(
+				s,
+				part{1, at(3), floats(11)}, part{2, at(3), seconds(1)},
+				part{1, at(4), floats(22)}, part{2, at(4), seconds(2)},
+				part{1, at(5), floats(33)}, part{2, at(5), seconds(3)},
+			)
+			s.JoinSeries()
+			data, _ := times.read()
+			Expect(data).To(BeEmpty())
+			data, _ = readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+		})
+
+		It("Should give the next samples of the first stretch of a frame", func() {
+			values := newSource(s, 1, types.F32())
+			next := func(parts ...part) telem.Series {
+				GinkgoHelper()
+				ingest(s, parts...)
+				s.JoinSeries()
+				data, _ := values.read()
+				Expect(data).To(HaveLen(1))
+				s.ClearReads()
+				return data[0]
+			}
+			first, second := telem.NewAlignment(1, 5), telem.NewAlignment(2, 0)
+			Expect(next(
+				part{1, first, floats(1)}, part{2, first, seconds(1)},
+				part{1, second, floats(2, 3, 4)}, part{2, second, seconds(2, 3, 4)},
+			)).To(MatchSeriesDataV[float32](1, 2, 3, 4))
+			Expect(next(
+				part{1, first + 1, floats(5)}, part{2, first + 1, seconds(5)},
+			)).To(MatchSeriesDataV[float32](5))
+		})
+
+		It("Should give nothing of a frame that came before a reset", func() {
+			values := newSource(s, 1, types.F32())
+			ingest(
+				s,
+				part{1, 0, floats(11)}, part{2, 0, seconds(1)},
+				part{1, 2, floats(22)}, part{2, 2, seconds(2)},
+			)
+			s.JoinSeries()
+			values.reset()
+			data, _ := values.read()
+			Expect(data).To(BeEmpty())
+			s.ClearReads()
+			ingest(
+				s,
+				part{1, 4, floats(33)}, part{2, 4, seconds(3)},
+				part{1, 6, floats(44)}, part{2, 6, seconds(4)},
+			)
+			s.JoinSeries()
+			data, _ = values.read()
+			Expect(data).To(HaveLen(1))
+			Expect(data[0]).To(MatchSeriesDataV[float32](33, 44))
+		})
+
+		It("Should leave series with no clock apart", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1))
+			s.Ingest(fr.Append(1, aligned(floats(2), 5)))
+			s.JoinSeries()
+			data, _ := readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(2))
 		})
 	})
 

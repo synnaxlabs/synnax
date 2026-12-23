@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	color "github.com/synnaxlabs/x/color/versions/v3"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
@@ -54,7 +55,11 @@ func readoutNode(
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
 		n.FillColor = fixed(v.FillColor)
-		n.Redline = v.Redline
+		redline, err := color.MigrateScale(ctx, v.Redline)
+		if err != nil {
+			return ReadoutNodeConfig{}, false, err
+		}
+		n.Redline = redline
 		n.Units = v.Units
 		n.InlineSize = valueWidth(v)
 		n.Level = v.Level
