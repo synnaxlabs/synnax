@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
@@ -441,19 +442,23 @@ var _ = Describe("ProgramState", func() {
 					ingest(s, st.parts...)
 					s.JoinSeries()
 					data, time := values.read()
-					var (
-						got   []float32
-						times []telem.TimeStamp
+					got := lo.FlatMap(data, func(s telem.Series, _ int) []float32 {
+						return s.Unmarshal[float32]()
+					})
+					times := lo.FlatMap(
+						time, func(s telem.Series, _ int) []telem.TimeStamp {
+							return s.Unmarshal[telem.TimeStamp]()
+						},
 					)
-					for j := range data {
-						got = append(got, data[j].Unmarshal[float32]()...)
-						times = append(times, time[j].Unmarshal[telem.TimeStamp]()...)
-					}
 					for j := range times {
 						times[j] /= telem.SecondTS
 					}
-					Expect(got).To(Equal(st.values), "values after frame %d", i)
-					Expect(times).To(Equal(st.times), "times after frame %d", i)
+					Expect(
+						got,
+					).To(HaveExactElements(st.values), "values after frame %d", i)
+					Expect(
+						times,
+					).To(HaveExactElements(st.times), "times after frame %d", i)
 					s.ClearReads()
 				}
 			},

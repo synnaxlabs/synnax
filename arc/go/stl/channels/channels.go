@@ -423,11 +423,16 @@ func (s *source) Next(ctx node.Context) {
 	}
 	var (
 		first = data.first()
+		// from is the index of the first series that can have its times.
+		from  int
 		given gathered
 	)
-	for i, ser := range data.Series {
-		number := first + uint64(i)
-		if number < s.cursor || (i < data.waits && !s.state.brought) {
+	if !s.state.brought {
+		from = data.waits
+	}
+	for i := from; i < len(data.Series); i++ {
+		ser, number := data.Series[i], first+uint64(i)
+		if number < s.cursor {
 			continue
 		}
 		if given.series > 0 && (!s.state.joins || ser.Clock == 0) {
@@ -480,8 +485,7 @@ func (s *source) Next(ctx node.Context) {
 // alignment bounds are ab, and its timestamps, trimmed to the samples at or after the
 // entry stamp. It returns false while ser waits for its timestamps, and the next series
 // of the channel may fire. It also returns false, and takes ser, when no sample is at
-// or
-// after the entry stamp.
+// or after the entry stamp.
 func (s *source) alignToClock(
 	data *buffer,
 	number uint64,

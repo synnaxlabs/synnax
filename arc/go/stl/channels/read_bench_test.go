@@ -227,24 +227,33 @@ func BenchmarkReadWhileSeriesWait(b *testing.B) {
 	}
 }
 
-// BenchmarkReadLateTimes measures reads of a channel whose times come one cycle after
-// its samples.
+// BenchmarkReadLateTimes measures reads of a channel whose times come behind cycles
+// after its samples.
 func BenchmarkReadLateTimes(b *testing.B) {
-	s, sources, clock := newReadSources(b, 1, true)
-	data, times := telem.NewSeriesV[float32](1), telem.NewSeriesSecondsTSV(1)
-	data.Clock, times.Clock = clock, clock
-	nodeCtx := rnode.Context{
-		Context:       context.Background(),
-		ReserveStamps: stltest.ReserveStamps(0),
-		MarkChanged:   func(int) {},
-		ReportError:   func(err error) { b.Fatal(err) },
-	}
-	b.ReportAllocs()
-	for i := uint32(1); b.Loop(); i++ {
-		data.Alignment = telem.NewAlignment(0, i)
-		times.Alignment = data.Alignment - 1
-		s.Ingest(telem.UnaryFrame[uint32](1, data).Append(clock, times))
-		sources[0].Next(nodeCtx)
-		s.ClearReads()
+	for _, behind := range []uint32{1, 1000} {
+		b.Run(fmt.Sprintf("behind=%d", behind), func(b *testing.B) {
+			s, sources, clock := newReadSources(b, 1, true)
+			data, times := telem.NewSeriesV[float32](1), telem.NewSeriesSecondsTSV(1)
+			data.Clock, times.Clock = clock, clock
+			for i := range behind {
+				data.Alignment = telem.NewAlignment(0, i)
+				s.Ingest(telem.UnaryFrame[uint32](1, data))
+				s.ClearReads()
+			}
+			nodeCtx := rnode.Context{
+				Context:       context.Background(),
+				ReserveStamps: stltest.ReserveStamps(0),
+				MarkChanged:   func(int) {},
+				ReportError:   func(err error) { b.Fatal(err) },
+			}
+			b.ReportAllocs()
+			for i := uint32(0); b.Loop(); i++ {
+				data.Alignment = telem.NewAlignment(0, i+behind)
+				times.Alignment = telem.NewAlignment(0, i)
+				s.Ingest(telem.UnaryFrame[uint32](1, data).Append(clock, times))
+				sources[0].Next(nodeCtx)
+				s.ClearReads()
+			}
+		})
 	}
 }

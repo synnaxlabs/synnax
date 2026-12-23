@@ -6192,6 +6192,166 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		Describe("A writer ahead of its times", func() {
+			// openSource opens a writer of a new channel and writes the first sample of
+			// it, at start. It returns the channel and a function that writes and
+			// commits count samples from the sample first on, 1us apart.
+			openSource := func(
+				ctx SpecContext,
+				start telem.TimeStamp,
+			) (channel.Channel, func(first, count int)) {
+				GinkgoHelper()
+				source := createStored(ctx, "ahead_source")
+				w, keys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{source.Key()}, Start: start,
+				})
+				DeferClose(w)
+				write := func(first, count int) {
+					GinkgoHelper()
+					stamps := telem.Arrange(
+						start+telem.TimeStamp(first)*telem.MicrosecondTS,
+						count,
+						telem.MicrosecondTS,
+					)
+					values := telem.NewSeries(make([]uint8, count))
+					Expect(w.Write(
+						frame.NewMulti(keys, []telem.Series{stamps, values}),
+					)).To(BeTrue())
+					MustCommit(w)
+				}
+				write(0, 1)
+				return source, write
+			}
+			// writeWith writes the samples 0 to count-1 of ch, one in each frame, with
+			// the times of source. The writer stays open until the end of the spec.
+			writeWith := func(
+				ctx SpecContext,
+				ch, source channel.Channel,
+				start telem.TimeStamp,
+				count int,
+			) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					TimeOf:         source.Key(),
+					Start:          start,
+					ControlSubject: testSubject,
+				}))
+				DeferClose(w)
+				for i := range count {
+					Expect(w.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV(uint8(i))),
+					)).To(BeTrue())
+				}
+			}
+			// openReader returns a function that waits for the next count samples of
+			// ch.
+			openReader := func(
+				ctx SpecContext,
+				ch channel.Channel,
+				buffer int,
+			) func(count int) []uint8 {
+				GinkgoHelper()
+				responses, stop := openTestStreamer(ctx, channel.Keys{ch.Key()}, buffer)
+				DeferCleanup(stop)
+				return func(count int) []uint8 {
+					GinkgoHelper()
+					values := make([]uint8, 0, count)
+					for len(values) < count {
+						var res framer.StreamerResponse
+						Eventually(responses, 5*time.Second).Should(Receive(&res))
+						for _, s := range res.Frame.Get(ch.Key()).Series {
+							values = append(values, s.Unmarshal[uint8]()...)
+						}
+					}
+					return values
+				}
+			}
+			// ahead starts input -> output, and writes count samples of input before
+			// their times. It returns the first wanted samples of output and the task.
+			ahead := func(ctx SpecContext, count, wanted int) ([]uint8, task.Task) {
+				GinkgoHelper()
+				input := createStored(ctx, "ahead_input")
+				output := createStored(ctx, "ahead_output")
+				svcTask := startText(ctx, arc.Text{
+					Raw: input.Name + " -> " + output.Name,
+				}, "test-ahead")
+				outputs := openReader(ctx, output, wanted)
+				inputs := openReader(ctx, input, count)
+				start := telem.Now()
+				source, writeSource := openSource(ctx, start)
+				writeWith(ctx, input, source, start, count)
+				Expect(inputs(count)).To(HaveLen(count))
+				writeSource(1, count-1)
+				return outputs(wanted), svcTask
+			}
+			current := func(ctx SpecContext, svcTask task.Task) task.Status {
+				GinkgoHelper()
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+
+			It("Should use every sample once the times come", func(ctx SpecContext) {
+				values, svcTask := ahead(ctx, 5, 5)
+				Expect(values).To(Equal([]uint8{0, 1, 2, 3, 4}))
+				Expect(current(ctx, svcTask).Variant).To(Equal(status.VariantSuccess))
+			})
+
+			It(
+				"Should use every sample of a writer that is behind another on the same "+
+					"source",
+				func(ctx SpecContext) {
+					const count = 5
+					first := createStored(ctx, "ahead_first")
+					second := createStored(ctx, "ahead_second")
+					firstOut := createStored(ctx, "ahead_first_out")
+					secondOut := createStored(ctx, "ahead_second_out")
+					startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s",
+						first.Name, firstOut.Name, second.Name, secondOut.Name,
+					)}, "test-behind")
+					firstOutputs := openReader(ctx, firstOut, count)
+					secondOutputs := openReader(ctx, secondOut, count)
+					inputs := openReader(ctx, first, count)
+					start := telem.Now()
+					source, writeSource := openSource(ctx, start)
+					writeWith(ctx, first, source, start, count)
+					Expect(inputs(count)).To(HaveLen(count))
+					for i := 1; i < count; i++ {
+						writeSource(i, 1)
+					}
+					Expect(firstOutputs(count)).To(Equal([]uint8{0, 1, 2, 3, 4}))
+					writeWith(ctx, second, source, start, count)
+					Expect(secondOutputs(count)).To(Equal([]uint8{0, 1, 2, 3, 4}))
+				},
+			)
+
+			It(
+				"Should warn when more samples wait than it keeps",
+				func(ctx SpecContext) {
+					// The first sample has its time, and 1024 can wait before the
+					// newest.
+					const count = 1100
+					values, svcTask := ahead(ctx, count, 1026)
+					Expect(values).To(HaveLen(1026))
+					Expect(values[len(values)-1]).To(Equal(uint8((count - 1) % 256)))
+					stat := current(ctx, svcTask)
+					Expect(stat.Variant).To(Equal(status.VariantWarning))
+					Expect(stat.Message).To(Equal("Skipped samples of a channel"))
+					Expect(stat.Description).To(MatchRegexp(
+						`^The automation did not use some samples of (ahead_input_\w+) ` +
+							`\(\d+\), because their times did not arrive\. The stored ` +
+							`data is complete\. Check the writer that gives the times of ` +
+							`ahead_input_\w+\.$`,
+					))
+					Expect(stat.Details.Running).To(BeTrue())
+				},
+			)
+		})
+
 		It("Should warn once and go on when a channel becomes a float", func(
 			ctx SpecContext,
 		) {

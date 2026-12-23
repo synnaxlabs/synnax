@@ -98,8 +98,7 @@ type buffer struct {
 	arrived   telem.TimeStamp
 	arrivedTo uint64
 	// times holds the times of the newest series at the last ClearReads, when the
-	// newest
-	// series of its clock does not hold them.
+	// newest series of its clock does not hold them.
 	times telem.Series
 	// runs holds the times of a clock that series wait for, in order, with those that
 	// touch joined. folded is the ingest number after the last series that is in runs.
@@ -108,6 +107,8 @@ type buffer struct {
 	// waits counts the series at the start of Series that waited for their times at the
 	// last ClearReads. ready counts those that got their times since then.
 	waits, ready int
+	// kept counts the series that the last ClearReads kept.
+	kept int
 	// waitBytes counts the bytes of the series that wait, without the newest one.
 	waitBytes int
 	// truncated is true once Ingest recorded a Truncation of the channel.
@@ -409,8 +410,7 @@ func (ps *ProgramState) stampArrivals(now telem.TimeStamp) {
 }
 
 // timesOf returns the timestamps of ser, a series of b whose alignment bounds are ab.
-// It
-// returns false when a timestamp of ser did not come yet.
+// It returns false when a timestamp of ser did not come yet.
 func (ps *ProgramState) timesOf(
 	b *buffer,
 	ser telem.Series,
@@ -845,9 +845,9 @@ type timedBuffer struct {
 
 // ClearReads clears accumulated channel read buffers. It keeps the newest series of
 // each channel with its times, and each older one that waits for its times. It records
-// a
-// Skip for a channel with a series whose times can no longer come, or that waits before
-// one that has its times. It drops a clock that the program does not name once it times
+// a Skip for a channel with a series whose times can no longer come, or that waits
+// before one that has its times. It drops a clock that the program does not name once
+// it times
 // no newest series and no series waits for it.
 func (ps *ProgramState) ClearReads() {
 	ps.timed, ps.waiting, ps.mostAdded = ps.timed[:0], ps.waiting[:0], 0
@@ -879,9 +879,7 @@ func (ps *ProgramState) ClearReads() {
 			continue
 		}
 		if last.Clock == 0 && b.waits == 0 {
-			if n > 1 {
-				b.keepLast(1)
-			}
+			b.keepLast(1)
 			continue
 		}
 		if last.Clock != 0 && last.Clock != lastClock {
@@ -893,8 +891,10 @@ func (ps *ProgramState) ClearReads() {
 				newest = times.Series[len(times.Series)-1].AlignmentBounds()
 			}
 		}
-		if n == 1 && b.waits == 0 && within(newest, last.AlignmentBounds()) {
+		// The usual case: one new series, which has its times.
+		if n <= b.kept+1 && b.waits == 0 && within(newest, last.AlignmentBounds()) {
 			b.times = telem.Series{}
+			b.keepLast(1)
 			continue
 		}
 		stale = ps.settle(key, b) || stale
@@ -929,14 +929,15 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 	var (
 		n       = len(b.Series)
 		old     = b.waits
+		judged  = min(b.kept-b.waits, n-1)
 		start   = n
 		named   = ps.named.Contains(key)
 		newest  telem.Series
 		skipped bool
 	)
-	for i := n - 1; i >= 0; i-- {
+	for i := n - 1; i >= judged; i-- {
 		if i < old && !ps.brought && start == i+1 {
-			// No time came for the first old series, so they all still wait.
+			// No time came for the old series, so they all still wait.
 			start = 0
 			break
 		}
@@ -1004,6 +1005,7 @@ func (ps *ProgramState) canCome(clock uint32, end telem.Alignment) bool {
 
 // keepLast leaves the last n series in b.
 func (b *buffer) keepLast(n int) {
+	b.kept = n
 	drop := len(b.Series) - n
 	if drop <= 0 {
 		return
