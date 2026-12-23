@@ -326,6 +326,8 @@ param([string]$Name, [string]$Out, [string[]]$Files)
 Write-Observation "The Core stops with an error: its port is in use" {
     sc.exe stop $name | Out-Null
     Wait-CoreState "Stopped"
+    # Leaves the event of this stop out of the events of the failed start.
+    Start-Sleep -Seconds 3
     $since = Get-Date
     Use-Port {
         sc.exe start $name | Out-Null
@@ -341,6 +343,8 @@ Write-Observation "The process of the Core is killed" {
     $null = Wait-Core $newVersion
     $since = Get-Date
     Stop-Process -Id (Get-Core).ProcessId -Force
+    # Windows restarts the service after 5 seconds, so this reads the exit code first.
+    Wait-CoreState "Stopped" 4
     sc.exe queryex $name
     Watch-Core 45
     sc.exe queryex $name
@@ -406,3 +410,5 @@ if ($failed.Count -gt 0) {
     exit 1
 }
 Write-Host "All $($results.Count) checks passed."
+# Without this, the exit code is the one of the last sc.exe.
+exit 0
