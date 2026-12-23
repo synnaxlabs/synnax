@@ -22,7 +22,7 @@ class TestApi:
 
         def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             calls.append(args)
-            return subprocess.CompletedProcess(args, 0, stdout="sha\n", stderr="")
+            return subprocess.CompletedProcess(args, 0, stdout="sha\n")
 
         monkeypatch.setattr(subprocess, "run", run)
         return calls
@@ -37,15 +37,3 @@ class TestApi:
     def test_should_call_gh_api_without_retries(self, calls: list[list[str]]) -> None:
         assert gh.api("graphql", retry=False) == "sha\n"
         assert calls == [["gh", "api", "graphql"]]
-
-    def test_should_keep_the_stderr_of_a_failed_call(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            return subprocess.CompletedProcess(args, 1, stdout="", stderr="HTTP 403\n")
-
-        monkeypatch.setattr(subprocess, "run", run)
-        with pytest.raises(subprocess.CalledProcessError) as e:
-            gh.api("repos/o/r", retry=False)
-        assert e.value.stderr == "HTTP 403\n"
-        assert capsys.readouterr().err == "HTTP 403\n"

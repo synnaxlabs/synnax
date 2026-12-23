@@ -85,6 +85,14 @@ class TestRecheck:
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([12], [])
         assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
 
+    def test_reruns_the_job_of_the_newest_run(self) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}],
+            {"a": [[job(7, conclusion="success")], [job(6, conclusion="cancelled")]]},
+        )
+        assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([12], [])
+        assert fake.writes == [f"repos/{REPO}/actions/jobs/7/rerun"]
+
     def test_reruns_each_child(self) -> None:
         fake = Fake(
             [{"number": 12, "sha": "a"}, {"number": 13, "sha": "b"}],
@@ -191,10 +199,16 @@ class TestMain:
     """Tests the writes and the exit status of the command."""
 
     def run(self, monkeypatch: pytest.MonkeyPatch, fake: Fake) -> None:
-        def api(*args: str, retry: bool = True) -> str:
-            return fake.api(*args) if retry else fake.write(*args)
+        def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            assert args[:2] == ["gh", "api"]
+            try:
+                out = fake.write(*args[2:])
+            except subprocess.CalledProcessError as e:
+                return subprocess.CompletedProcess(args, 1, "", e.stderr)
+            return subprocess.CompletedProcess(args, 0, out, "")
 
-        monkeypatch.setattr(gh, "api", api)
+        monkeypatch.setattr(gh, "api", fake.api)
+        monkeypatch.setattr(subprocess, "run", run)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setattr(sys, "argv", ["recheck_rules.py", "3"])
         recheck_rules.main()
@@ -205,6 +219,19 @@ class TestMain:
         )
         self.run(monkeypatch, fake)
         assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+
+    def test_waits_when_github_says_that_the_run_is_active(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
+        )
+        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake.waits.append(fake.fail.clear)
+        monkeypatch.setattr(recheck_rules.recheck, "__defaults__", (fake.sleep,))
+        self.run(monkeypatch, fake)
+        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert ACTIVE in capsys.readouterr().err
 
     def test_exits_1_after_a_failed_rerun(
         self, monkeypatch: pytest.MonkeyPatch

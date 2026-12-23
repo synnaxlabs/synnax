@@ -113,17 +113,17 @@ def recheck(
             try:
                 job = rules_job(api, repo, sha)
                 if job is None or job["status"] in QUEUED:
-                    print(f"#{number}: no rules job to rerun")
+                    print(f"#{number}: no rules job to rerun", flush=True)
                     continue
                 if job["status"] != "completed" or not _rerun(write, repo, job["id"]):
-                    print(f"#{number}: the run of job {job['id']} is active")
+                    print(f"#{number}: job {job['id']} is in an active run", flush=True)
                     active.append(number)
                     continue
             except subprocess.CalledProcessError as e:
                 print(f"#{number}: {e}", file=sys.stderr)
                 failed.append(number)
                 continue
-            print(f"#{number}: reran job {job['id']}")
+            print(f"#{number}: reran job {job['id']}", flush=True)
             reran.append(number)
         if not active or poll == POLLS:
             break
@@ -138,7 +138,11 @@ def recheck(
 
 
 def _write(*args: str) -> str:
-    return gh.api(*args, retry=False)
+    """Runs gh api one time. The error of a failed call holds its stderr."""
+    done = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+    print(done.stderr, end="", file=sys.stderr)
+    done.check_returncode()
+    return done.stdout
 
 
 def main() -> None:
