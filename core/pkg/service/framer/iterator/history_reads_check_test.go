@@ -225,6 +225,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 							ctx,
 							iteratorSvc,
 							set,
+							names,
 							indexes,
 							owns,
 							r,
@@ -341,12 +342,14 @@ func readSets(keys channel.Keys, shuffles int) []channel.Keys {
 }
 
 // readSet reads the calculations of set with r and returns the stamps and the values
-// of each, in stamp order. indexes holds the index of each calculation that has one,
-// and owns holds the clock of each calculation that has a clock of its own. It calls
-// fail with each fault of the read, and returns false when a series has no stamps.
+// of each, in stamp order. names holds the name of each calculation, indexes holds the
+// index of each calculation that has one, and owns holds the clock of each calculation
+// that has a clock of its own. It calls fail with each fault of the read, and returns
+// false when a series has no stamps.
 func readSet(
 	ctx SpecContext, svc *iterator.Service,
 	set channel.Keys,
+	names map[channel.Key]string,
 	indexes map[channel.Key]channel.Key,
 	owns map[channel.Key]channel.Key,
 	r historyRead,
@@ -383,7 +386,7 @@ func readSet(
 			}
 			continue
 		}
-		private = appendPrivate(private, iter.Value(), set, owns, fail)
+		private = appendPrivate(private, iter.Value(), set, names, owns, fail)
 		for _, key := range set {
 			timed = appendSamples(iter.Value(), key, indexes[key], stamps, values) &&
 				timed
@@ -434,12 +437,13 @@ func withIndexes(set channel.Keys, indexes map[channel.Key]channel.Key) channel.
 
 // appendPrivate appends each key of fr and of its clocks that is of no stored channel,
 // which is each key below 2^20, to keys. The own clock of a calculation of set is not
-// private. It calls fail with each series of a calculation in owns that is not on the
-// own clock of that calculation.
+// private. It calls fail with the name in names of each calculation in owns that has a
+// series not on its own clock.
 func appendPrivate(
 	keys []channel.Key,
 	fr framer.Frame,
 	set channel.Keys,
+	names map[channel.Key]string,
 	owns map[channel.Key]channel.Key,
 	fail func(format string, args ...any),
 ) []channel.Key {
@@ -451,7 +455,7 @@ func appendPrivate(
 	for key, s := range fr.Entries() {
 		clock := channel.Key(s.Clock)
 		if own, ok := owns[key]; ok && s.Len() > 0 && clock != own {
-			fail("%v is on the clock %v, not %v", key, clock, own)
+			fail("%s is on the clock %v, not %v", names[key], clock, own)
 		}
 		for _, k := range []channel.Key{key, clock} {
 			if k != 0 && k < 1<<20 && !ofRead(k) {

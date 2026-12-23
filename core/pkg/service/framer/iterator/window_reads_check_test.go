@@ -183,6 +183,7 @@ var _ = Describe(
 							ctx,
 							iteratorSvc,
 							set,
+							names,
 							indexes,
 							nil,
 							r,
