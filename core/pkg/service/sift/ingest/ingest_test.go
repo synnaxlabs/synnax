@@ -760,7 +760,7 @@ var _ = Describe("Engine", func() {
 			ctx SpecContext,
 		) {
 			east, west := createFolder(ctx), createFolder(ctx)
-			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			a, b := createIn(ctx, east), createIn(ctx, west)
 			other := createData(ctx, telem.Float64T)
 			keys := channel.Keys{a.Key(), other.Key(), b.Key()}
 			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(SatisfyAll(
@@ -1130,7 +1130,7 @@ var _ = Describe("Engine", func() {
 			ctx SpecContext,
 		) {
 			east, west := createFolder(ctx), createFolder(ctx)
-			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			a, b := createIn(ctx, east), createIn(ctx, west)
 			w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
 			Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
 			for _, key := range []channel.Key{a.Key(), b.Key()} {
