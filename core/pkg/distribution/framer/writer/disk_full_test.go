@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"slices"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -146,9 +147,9 @@ var _ = Describe("Writes on a full disk", func() {
 			configure(&cfg)
 			w := MustOpen(db.svc.Open(ctx, cfg))
 			waiting := open(ctx, "waiting", 100, true)
-			var transfers int
+			var transfers atomic.Int64
 			DeferCleanup(db.OnControlUpdate(func(u controlUpdate) {
-				transfers += len(u.Transfers)
+				transfers.Add(int64(len(u.Transfers)))
 			}))
 			seen := make(set.Set[telem.Alignment])
 			for second := telem.TimeStamp(10); second < 19; second++ {
@@ -164,7 +165,7 @@ var _ = Describe("Writes on a full disk", func() {
 					Expect(authorized).To(BeTrue())
 				}
 			}
-			Expect(transfers).To(BeZero())
+			Expect(transfers.Load()).To(BeZero())
 			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
 		},
 		Entry("with auto commit", func(cfg *writer.Config) {
