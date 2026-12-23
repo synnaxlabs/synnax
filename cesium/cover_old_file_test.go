@@ -97,8 +97,7 @@ var _ = Describe("Old data files at a restart", func() {
 })
 
 // writeOldIndex writes to disk, in the old layout, the index channel 1 with n samples
-// at
-// the seconds from 1 to n, each in a pointer of its own in file 1, and returns the
+// at the seconds from 1 to n, each in a pointer of its own in file 1, and returns the
 // stamps.
 func writeOldIndex(disk xfs.FS, n int) []telem.TimeStamp {
 	GinkgoHelper()
