@@ -17,7 +17,7 @@ import synnax.channel.payload as channel
 from freighter import FileTransport
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import UnexpectedError
-from synnax.framer.adapter import ReadFrameAdapter
+from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.frame import Frame
 from synnax.telem import Reduction, StrideReduction, TimeRange
 from x.exceptions import ExceptionPayload, Registry
@@ -36,6 +36,7 @@ class _Request(BaseModel):
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
     timestamps_included: bool = False
+    contiguous: bool = False
 
 
 class Reader:
@@ -79,6 +80,7 @@ class Reader:
             self._retriever,
             reduction=reduction,
             timestamps_included=timestamps_included,
+            read_clock=None if untimed else self.read_clock,
         )
         adapter.update(channels)
         req = _Request(
@@ -86,13 +88,25 @@ class Reader:
             untimed_keys=adapter.keys if untimed else [],
             time_ranges=_time_ranges(tr),
             reduction=reduction,
+            contiguous=True,
         )
         frame = Frame()
         with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
             for record in _records(body, self._registry):
                 pld = adapter.codec.decode(record)
+                scope_alignments(pld.series)
                 frame.append(Frame(channels=pld.keys, series=pld.series))
         return adapter.adapt(frame)
+
+    def read_clock(self, clock: channel.Key) -> None:
+        """Reads no samples of a clock, to learn whether the caller may read it.
+
+        :raises AccessDenied: If the caller may not read the clock.
+        """
+        req = _Request(keys=[clock], time_ranges=[TimeRange(0, 0)])
+        with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:
+            for _ in _records(body, self._registry):
+                pass
 
     def read_csv(
         self,

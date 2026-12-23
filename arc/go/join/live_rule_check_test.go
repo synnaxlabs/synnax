@@ -54,9 +54,12 @@ type ruleModel struct {
 	// decided stamp has counted.
 	counts, next []int
 	arrivals     [][]telem.TimeStamp
-	oneClock     bool
-	decided      telem.TimeStamp
-	outputs      []ruleOutput
+	// paused is the time after the last frame of each input that does not count toward
+	// its stop, or 0.
+	paused   []telem.TimeStamp
+	oneClock bool
+	decided  telem.TimeStamp
+	outputs  []ruleOutput
 }
 
 func newRuleModel(inputs int, oneClock bool) *ruleModel {
@@ -65,6 +68,7 @@ func newRuleModel(inputs int, oneClock bool) *ruleModel {
 		counts:   make([]int, inputs),
 		next:     make([]int, inputs),
 		arrivals: make([][]telem.TimeStamp, inputs),
+		paused:   make([]telem.TimeStamp, inputs),
 		oneClock: oneClock,
 		decided:  -1,
 	}
@@ -96,7 +100,45 @@ func (m *ruleModel) stops(i int) telem.TimeStamp {
 	if gap, ok := usual(arrivals, true); ok {
 		limit = max(limit, 3*gap)
 	}
-	return arrivals[len(arrivals)-1] + telem.TimeStamp(limit)
+	return arrivals[len(arrivals)-1] + m.paused[i] + telem.TimeStamp(limit)
+}
+
+// fast returns true when input i is fast on all of its samples.
+func (m *ruleModel) fast(i int) bool {
+	stamps := make([]telem.TimeStamp, len(m.samples[i]))
+	for k, s := range m.samples[i] {
+		stamps[k] = s.stamp
+	}
+	median, ok := usual(stamps, false)
+	return ok && median <= 750*telem.Millisecond
+}
+
+// resume ends a pause when a frame of input i arrives at now: the first time after the
+// last frame of an input in which every fast input was quiet past its own limit does
+// not count toward its stop.
+func (m *ruleModel) resume(i int, now telem.TimeStamp) {
+	if !m.fast(i) {
+		return
+	}
+	var (
+		from telem.TimeStamp
+		fast []int
+	)
+	for k, arrivals := range m.arrivals {
+		if len(arrivals) == 0 || !m.fast(k) {
+			continue
+		}
+		if now <= m.stops(k) {
+			return
+		}
+		from = max(from, arrivals[len(arrivals)-1])
+		fast = append(fast, k)
+	}
+	for _, k := range fast {
+		if m.paused[k] == 0 && from <= m.stops(k) {
+			m.paused[k] = now - from
+		}
+	}
 }
 
 // leader returns the first input that no other one beats by more than 1.4 times, or -1.
@@ -202,11 +244,6 @@ func (m *ruleModel) decide(now telem.TimeStamp) {
 
 // arrive adds a frame at now.
 func (m *ruleModel) arrive(now telem.TimeStamp, f ruleFrame) {
-	// Frames that arrive at one time have no gap between them.
-	arrivals := m.arrivals[f.input]
-	if len(arrivals) == 0 || arrivals[len(arrivals)-1] < now {
-		m.arrivals[f.input] = append(arrivals, now)
-	}
 	for _, ms := range f.stamps {
 		var (
 			samples = m.samples[f.input]
@@ -218,6 +255,13 @@ func (m *ruleModel) arrive(now telem.TimeStamp, f ruleFrame) {
 			m.samples[f.input] = append(samples, s)
 		}
 	}
+	m.resume(f.input, now)
+	// Frames that arrive at one time have no gap between them.
+	arrivals := m.arrivals[f.input]
+	if len(arrivals) == 0 || arrivals[len(arrivals)-1] < now {
+		m.arrivals[f.input] = append(arrivals, now)
+	}
+	m.paused[f.input] = 0
 	m.decide(now)
 }
 

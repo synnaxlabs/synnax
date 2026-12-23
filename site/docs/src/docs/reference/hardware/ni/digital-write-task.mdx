@@ -23,11 +23,10 @@ to turn it off.
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
 
-The Console gives the digital write tasks of a device one state index channel, and only
-one writer can hold an index channel. So only one of these tasks can run on a device at
-a time, even when the tasks use different lines. A second task stops right after it
-starts, with an error that names the running task. Tasks from a client library have this
-limit only when they share an index channel.
+Two tasks whose channels share an index channel, such as two tasks of a device from an
+earlier version, cannot run at the same time, because only one writer can hold an index
+channel. The second task stops right after it starts, with an error that names the
+running task.
 
 <Divider.Divider x />
 
@@ -51,8 +50,7 @@ every frame.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0, line
-0 gives the command channel `dev1_do_0_0_cmd` with the index `dev1_do_0_0_cmd_time`, and
-the state channel `dev1_do_0_0_state` with the index `dev1_do_state_time`.
+0 gives the command channel `dev1_do_0_0_cmd` and the state channel `dev1_do_0_0_state`.
 
 <Video
   id="hardware/ni/digital-write-task"

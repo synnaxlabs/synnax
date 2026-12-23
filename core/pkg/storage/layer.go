@@ -138,7 +138,8 @@ type LayerConfig struct {
 	// LogFileSize is the size of each new log file of the pointer log layout, a whole
 	// number of 4 KiB blocks of at least 8 times LogDeleteReserve.
 	//
-	// [OPTIONAL] - Defaults to 64 MiB.
+	// [OPTIONAL] - Defaults to 64 MiB. When InMemory is true, defaults to 8 MiB, or to
+	// 8 times LogDeleteReserve if that is more.
 	LogFileSize telem.Size
 	// LogDeleteReserve is the space at the end of each log file of the pointer log
 	// layout that only deletes, Restarts, and take-back Seals may use, a whole number
@@ -623,6 +624,16 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
+const (
+	// inMemoryLogFileSize is the least size of a Cesium log file in memory. Cesium
+	// keeps the live log, the one before it, and the next one, whose zeros xfs.NewMem
+	// does not store.
+	inMemoryLogFileSize telem.Size = 8 << 20
+	// inMemoryMemTableSize is the size of a Pebble memtable in memory. Pebble keeps up
+	// to six WAL files of about this size.
+	inMemoryMemTableSize telem.Size = 4 << 20
+)
+
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
 	// Create a shared block cache for Pebble.
 	// For read-heavy workloads, a large cache is critical for performance.
@@ -666,7 +677,11 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	}
 
 	logger := pebblekv.NewLogger(ins)
-	db, err := pebble.Open(dirname, pebblekv.Options(fs, cache, logger))
+	opts := pebblekv.Options(fs, cache, logger)
+	if *cfg.InMemory {
+		opts.MemTableSize = uint64(inMemoryMemTableSize)
+	}
+	db, err := pebble.Open(dirname, opts)
 	if err != nil {
 		return nil, errors.Wrapf(
 			err,
@@ -751,6 +766,10 @@ func tsOptions(
 	}
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))
+	} else if *cfg.InMemory {
+		opts = append(opts, cesium.WithLogFileSize(
+			max(inMemoryLogFileSize, 8*cfg.LogDeleteReserve),
+		))
 	}
 	if cfg.LogDeleteReserve != 0 {
 		opts = append(opts, cesium.WithLogDeleteReserve(cfg.LogDeleteReserve))

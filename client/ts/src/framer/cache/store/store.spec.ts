@@ -747,13 +747,13 @@ describe("Store", () => {
   describe("calculations", () => {
     // The index of the calculation's primary input, which clocks the calculation.
     const index = new channel.Channel({
-      key: 1,
+      key: channel.MIN_KEY + 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
       isIndex: true,
     }).payload;
     const calc = new channel.Channel({
-      key: 2,
+      key: channel.MIN_KEY + 2,
       name: "calc",
       dataType: DataType.FLOAT32,
       virtual: true,
@@ -861,7 +861,7 @@ describe("Store", () => {
     it("should keep the block of a stored channel on the clock of a calculation", () => {
       const store = createStore();
       const data = new channel.Channel({
-        key: 900,
+        key: channel.MIN_KEY + 900,
         name: "data",
         dataType: DataType.FLOAT32,
         index: index.key,
@@ -883,9 +883,27 @@ describe("Store", () => {
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(cacheReader.COMMIT_MARGIN);
+      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
+    it("should give only a calculated channel the long commit margin", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: channel.MIN_KEY + 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        index: index.key,
+      });
+      store.setChannel(data);
+      expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
+      expect(cacheReader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
+      for (const key of [index.key, data.key])
+        expect(store.commitMargin(key)).toEqual(cacheReader.COMMIT_MARGIN);
+      // The last key is the clock of a calculation.
+      for (const key of [calc.key, calc.key - channel.MIN_KEY])
+        expect(store.commitMargin(key)).toEqual(cacheReader.CALCULATION_COMMIT_MARGIN);
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {

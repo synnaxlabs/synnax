@@ -15,7 +15,7 @@ from abc import abstractmethod
 from uuid import UUID
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax.arc.task import Task as ArcTask
 from tests.driver.task import StatusWatch
 from tests.hitl.remote_driver import DRIVER, RemoteDriver, RemoteDriverCase
@@ -90,7 +90,7 @@ class ServiceCase[DriverT: ServiceDriver](RemoteDriverCase[DriverT]):
     _arc_key: UUID | None = None
 
     def run(self) -> None:
-        create_indexed_pair(self.client, _TICK, data_type=sy.DataType.INT64)
+        create_channel(self.client, _TICK, data_type=sy.DataType.INT64)
         arc = self.client.arcs.create(
             name="HITL Service Crash", text=sy.Text(raw=_SOURCE), mode="text"
         )

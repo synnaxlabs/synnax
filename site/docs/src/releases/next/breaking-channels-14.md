@@ -22,3 +22,9 @@ topic: Channels
   with no new times when a task needs it. When a channel that no calculation writes uses
   `temp_f_time` as its index, the upgrade keeps it as an index with no new times. A
   warning names each use of it.
+- To get the times of a calculated channel with one input, or with a primary input that
+  a person named, a user needs access to the index channel of that input. Access to
+  `temp_f_time` no longer gives them. Without that access, the values still arrive, a
+  plot of the channel shows an error, and `frame.time` and `to_df()` raise an error that
+  gives the key of the index channel. A calculated channel with several inputs and no
+  primary input has times of its own. Each user who can read its values gets them.
