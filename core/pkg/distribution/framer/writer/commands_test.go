@@ -418,10 +418,10 @@ var _ = Describe("Old commands", func() {
 	) {
 		command(ctx, person, 13*s)
 		command(ctx, automation, 14*s)
-		write := openAs(ctx, automation, index, valve)
-		sent, late := write(commands(11 * s))
-		Expect(stampsIn(sent)).To(BeEmpty())
-		Expect(late).To(Equal([]writer.Late{old(1, 11*s, 13*s)}))
+		auto := openAs(ctx, automation, valve)
+		sent, late := auto.write(commands(auto.clock, 11*s))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
 	})
 
 	It("Should send the new command of a writer with no stamps of its own whose index "+
