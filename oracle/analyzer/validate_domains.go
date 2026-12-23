@@ -254,10 +254,8 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateSensitive errors on a @sensitive that is not on a field, where no generator
-// reads it, and on one with an argument. It also errors on the retired @ts sensitive
-// and
-//
-//	@ts	no_sensitive, which no generator reads.
+// reads it, on one with an argument, and on the retired @ts sensitive and its
+// no_sensitive form.
 func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
 	report := func(t resolution.Type, name, problem string) {
 		diag.Report(
