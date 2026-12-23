@@ -539,9 +539,7 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 }
 
 // moment returns the trigger of the calls that act with the statement at start.
-func (s *source) moment(
-	start int,
-) string {
+func (s *source) moment(start int) string {
 	return fmt.Sprintf("%d %d", s.index, start)
 }
 
@@ -667,8 +665,7 @@ func acts(tree antlr.Tree, fn parser.IFunctionContext) bool {
 }
 
 // together returns the triggers of the call fn, which item, a statement that acts,
-// makes. All calls of a stage act in one cycle, and so do the calls of steps that
-// follow
+// makes. All calls of a stage act in one cycle, and so do those of steps that follow
 // each other in a sequence. The start of a stage or a sequence acts with the statements
 // beside it, and a flow that starts it too is a second trigger.
 func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string {
