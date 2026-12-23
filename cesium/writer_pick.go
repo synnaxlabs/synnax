@@ -35,9 +35,7 @@ var errNoRecordedClocks = errors.New(
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
-	// cfg is the config of the state writer of w. Its Clock is zero until the open
-	// picks
-	// one.
+	// cfg configures the state writer of w. Its Clock is zero until the open picks one.
 	cfg state.WriterConfig
 }
 
