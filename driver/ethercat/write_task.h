@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <set>
 #include <vector>
 
@@ -170,14 +171,41 @@ public:
         return unapplied_warning(this->writer->unapplied());
     }
 
+    [[nodiscard]] std::vector<synnax::channel::Key> held_drops() override {
+        std::vector<synnax::channel::Key> channels;
+        for (const auto i: this->writer->dropped())
+            channels.push_back(this->cfg.outputs[i]->command_key);
+        return channels;
+    }
+
+    /// @brief reads the state of the outputs. The state of an output whose command the
+    /// engine dropped goes back to the latest value that its slave took.
+    x::errors::Error read(
+        x::breaker::Breaker &breaker,
+        x::telem::Frame &frame,
+        pipeline::Authorities &authorities
+    ) override {
+        {
+            std::lock_guard lock(this->chan_state_lock);
+            for (const auto &[entry, taken]: this->writer->take_drops())
+                if (const auto &state = this->cfg.outputs[entry]->state)
+                    this->chan_state[state->key] = state->data_type.cast(taken);
+        }
+        return Sink::read(breaker, frame, authorities);
+    }
+
     x::errors::Error write(x::telem::Frame &frame) override {
         const auto &commands = this->convert(frame);
-        const auto tx = this->writer->open_tx();
-        for (size_t i = 0; i < this->cfg.outputs.size(); ++i) {
-            const auto &ch = this->cfg.outputs[i];
-            const auto *value = commands.find(ch->command_key, ch->entry.data_type);
-            if (value == nullptr) continue;
-            if (auto err = tx.write(i, *value); err) return err;
+        {
+            // read() locks the state and then the engine, so the transaction ends
+            // before set_state() locks the state.
+            const auto tx = this->writer->open_tx();
+            for (size_t i = 0; i < this->cfg.outputs.size(); ++i) {
+                const auto &ch = this->cfg.outputs[i];
+                const auto *value = commands.find(ch->command_key, ch->entry.data_type);
+                if (value == nullptr) continue;
+                if (auto err = tx.write(i, *value); err) return err;
+            }
         }
         this->set_state();
         return x::errors::NIL;

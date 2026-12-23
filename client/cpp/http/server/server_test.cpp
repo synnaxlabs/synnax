@@ -63,7 +63,6 @@ TEST(Server, RoundTrips) {
                     .query = {{.parameter = "units", .value = "si"}},
                 },
             .pointer = "/t",
-            .index = 1,
             .channel = 2,
         }
     );
@@ -113,11 +112,10 @@ TEST(Server, RoundTripsCertificateTLS) {
     ASSERT_EQ(parsed_transport.client_certificate, cert);
 }
 
-/// @brief it should reject an auth that names no secret.
+/// @brief it should reject a bearer token or API key that names no secret.
 TEST(Server, RequiresAuthSecret) {
     for (const auto &[auth, field]: std::vector<std::pair<x::json::json, std::string>>{
              {{{"type", "bearer"}}, "token"},
-             {{{"type", "basic"}, {"username", "admin"}}, "password"},
              {{{"type", "api_key_header"}, {"header", "X-Key"}}, "key"},
          }) {
         auto j = valid_server();
@@ -128,12 +126,24 @@ TEST(Server, RequiresAuthSecret) {
         ASSERT_EQ(parser.errors->at(0)["path"], "auth." + field);
     }
 }
+
+/// @brief it should accept basic auth with no password secret.
+TEST(Server, AcceptsBasicAuthWithNoPassword) {
+    auto j = valid_server();
+    j["auth"] = {{"type", "basic"}, {"username", "admin"}};
+    x::json::Parser parser(j);
+    const auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    const auto &basic = std::get<::synnax::http::auth::BasicAuth>(server.auth);
+    ASSERT_EQ(basic.username, "admin");
+    ASSERT_FALSE(basic.password.has_value());
+}
 /// @brief it should reject two reads that bind the same channel.
 TEST(Server, RejectsDuplicateReadChannel) {
     auto j = valid_server();
     j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 2}},
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"channel", 2}},
+        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"channel", 2}},
     });
     x::json::Parser parser(j);
     Server::parse(parser);
@@ -146,8 +156,8 @@ TEST(Server, RejectsDuplicateReadChannel) {
 TEST(Server, RejectsDuplicateReadKey) {
     auto j = valid_server();
     j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 3}},
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"channel", 2}},
+        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"channel", 3}},
     });
     x::json::Parser parser(j);
     Server::parse(parser);

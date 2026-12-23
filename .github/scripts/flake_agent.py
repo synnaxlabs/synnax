@@ -276,6 +276,13 @@ class Gate:
         return "run", prompt(taken)
 
 
+def write_prompt(output: Path, text: str) -> None:
+    """Appends the run flag and the prompt to the GitHub Actions output file."""
+    delimiter = os.urandom(16).hex()
+    with output.open("a") as f:
+        f.write(f"run=true\nprompt<<{delimiter}\n{text}{delimiter}\n")
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -308,9 +315,7 @@ def main(argv: list[str]) -> None:
     )
     print(f"#{args.issue}: {verdict}")
     if args.output and text:
-        delimiter = os.urandom(16).hex()
-        with args.output.open("a") as f:
-            f.write(f"run=true\nprompt<<{delimiter}\n{text}{delimiter}\n")
+        write_prompt(args.output, text)
 
 
 if __name__ == "__main__":

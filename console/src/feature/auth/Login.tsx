@@ -33,7 +33,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors } from "@synnaxlabs/x";
+import { deep, errors, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -559,14 +559,7 @@ export const Login = (): ReactElement => {
   );
   return (
     <Shell.Frame
-      className={CSS.cls(
-        CSS.B("login"),
-        CSS.M(`step-${step}`),
-        step === "login" &&
-          passwordAccepted &&
-          (providersShown || inviteRevealed || providersFailed) &&
-          CSS.M("tall"),
-      )}
+      className={CSS.cls(CSS.B("login"), CSS.M(`step-${step}`))}
       connection={step === "login" ? target : undefined}
     >
       {step === "cores" ? (
@@ -597,7 +590,19 @@ export const Login = (): ReactElement => {
               gap="huge"
               className={CSS.BE("login", "content")}
             >
-              <PlatformShell.Mark />
+              <Flex.Box y align="center" gap="medium" full="x">
+                <PlatformShell.Mark />
+                {target != null && (
+                  <Flex.Box y align="center" gap="tiny" full="x">
+                    <Text.Text level="h5" weight={500} color={11} overflow="fade">
+                      {target.name}
+                    </Text.Text>
+                    <Text.Text level="small" color={9} overflow="fade">
+                      {url.formatAddress(target.host, Number(target.port))}
+                    </Text.Text>
+                  </Flex.Box>
+                )}
+              </Flex.Box>
               <Flex.Box y align="center" gap="medium" full="x">
                 {inviteShown && (
                   <Input.Item label="Invite code" full="x" padHelpText>

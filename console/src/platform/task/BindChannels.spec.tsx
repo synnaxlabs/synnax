@@ -154,6 +154,40 @@ describe("BindChannels", () => {
     expect(form.current?.get(nested.a.channel.name).value).toBe("n");
   });
 
+  it("should bind a union member of another variant whole, unless its channel is missing", async () => {
+    type Command = { type: "none" } | { type: "channel"; channel: number };
+    interface Target {
+      key: string;
+      port: number;
+      command: Command;
+    }
+    const targets = deep.path<{ config: { channels: Target[] } }>().config.channels;
+    const gone = await createChannel();
+    await client.channels.delete(gone);
+    const resolve = ({ port }: Target): Partial<Target> => ({
+      command: { type: "channel", channel: port === 1 ? MAPPED[1] : gone },
+    });
+    const { form } = await renderInTaskFormWithClient(
+      <Task.BindChannels<Target> path={targets} resolve={resolve} />,
+      {
+        client,
+        values: {
+          config: {
+            channels: [
+              { key: "a", port: 1, command: { type: "none" } },
+              { key: "b", port: 2, command: { type: "none" } },
+            ],
+          },
+        },
+      },
+    );
+    const command = (key: string) => form.current?.get(targets[key].command).value;
+    await waitFor(() =>
+      expect(command("a")).toEqual({ type: "channel", channel: MAPPED[1] }),
+    );
+    expect(command("b")).toEqual({ type: "none" });
+  });
+
   it("should leave a preview form alone", async () => {
     const { form } = await render(
       [{ key: "a", port: 1, channel: 0 }],

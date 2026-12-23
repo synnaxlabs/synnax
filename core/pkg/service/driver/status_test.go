@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -71,7 +72,7 @@ var _ = Describe("StatusHandler", func() {
 			Name:       "handler-test",
 			Type:       "mock",
 			ConfigHash: "hash-1",
-			Rack:       7,
+			Rack:       new(rack.Key(7)),
 		}
 		createTask(ctx, t)
 		handler = driver.NewStatusHandler(db, statusSvc, t)
@@ -125,7 +126,7 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		It("should clear the description a prior warning set", func(ctx SpecContext) {
@@ -513,7 +514,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		DescribeTable("should answer with the seeded status before any send",
@@ -711,7 +712,7 @@ var _ = Describe("StatusHandler", func() {
 		) {
 			Expect(sendFirst(ctx, handler)).To(Succeed())
 			moved := t
-			moved.Rack = t.Rack + 1
+			moved.Rack = new(*t.Rack + 1)
 			moved.ConfigHash = "hash-2"
 			reporter().Report(ctx, moved, "cmd-2", cfgErr)
 			stat := retrieve(ctx)

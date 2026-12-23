@@ -10,11 +10,18 @@
 package arc_test
 
 import (
+	"context"
+	"encoding/json/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	arclang "github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/symbol"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/spatial"
@@ -144,5 +151,54 @@ var _ = Describe("Hash", func() {
 		a := textBase(text.Text{})
 		b := graphBase(graph.Graph{})
 		Expect(MustSucceed(arc.Hash(a))).ToNot(Equal(MustSucceed(arc.Hash(b))))
+	})
+
+	Describe("Compiled programs", func() {
+		compile := func(ctx context.Context, raw string) arclang.Program {
+			GinkgoHelper()
+			chans := make([]symbol.Symbol, 0, 3)
+			for name, key := range map[string]int{"x": 1, "b": 2, "a": 3} {
+				chans = append(chans, symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   key,
+				})
+			}
+			root := symboltestutil.NewRoot(nil, chans...)
+			return MustSucceed(arclang.CompileText(ctx, arclang.Text{Raw: raw}, root))
+		}
+		// The body writes the channels in descending order of key.
+		const merged = "func f() {\n    a = 1\n    b = 2\n}\nx -> f()"
+
+		It("Should give one hash to each compile of a program with groups", func(
+			ctx SpecContext,
+		) {
+			want := MustSucceed(arc.HashProgram(compile(ctx, merged)))
+			for range 20 {
+				Expect(
+					MustSucceed(arc.HashProgram(compile(ctx, merged))),
+				).To(Equal(want))
+			}
+		})
+
+		It("Should hash the channels of a group in ascending order", func(
+			ctx SpecContext,
+		) {
+			prog := compile(ctx, merged)
+			Expect(
+				prog.TimeGroups,
+			).To(Equal([]ir.TimeGroup{{Channels: []uint32{2, 3}}}))
+			Expect(string(MustSucceed(json.Marshal(prog, json.Deterministic(true))))).
+				To(ContainSubstring(`"time_groups":[{"channels":[2,3]}]`))
+		})
+
+		It("Should hash a program with no groups with no time groups", func(
+			ctx SpecContext,
+		) {
+			prog := compile(ctx, "x -> a")
+			Expect(string(MustSucceed(json.Marshal(prog, json.Deterministic(true))))).
+				ToNot(ContainSubstring("time_groups"))
+		})
 	})
 })

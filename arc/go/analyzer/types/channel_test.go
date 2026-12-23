@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -89,7 +90,7 @@ var _ = Describe("CheckChannel", func() {
 		func(ctx SpecContext, kind symbol.Kind, t types.Type) {
 			ok, aCtx := check(ctx, kind, t)
 			Expect(ok).To(BeTrue())
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a numeric channel", symbol.KindChannel, types.Chan(types.F32())),
 		Entry("a value of no type", symbol.KindVariable, types.Type{}),

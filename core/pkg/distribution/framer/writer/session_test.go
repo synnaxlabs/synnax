@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -22,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,50 +33,39 @@ import (
 
 var _ = Describe("Session", func() {
 	var (
-		fs    *xfs.MemFS
-		db    *cesium.DB
+		fs    *fault.FS
+		db    *testDB
 		clock *timetestutil.Clock
 		svc   *writer.Service
-		idxA  = channel.NewKey(1, 1)
-		dataA = channel.NewKey(1, 2)
-		idxB  = channel.NewKey(1, 3)
-		dataB = channel.NewKey(1, 4)
-		keysA = channel.Keys{idxA, dataA}
+		dataA = channel.NewKey(1, 1)
+		dataB = channel.NewKey(1, 2)
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		fs = MustSucceed(fault.New(fault.Config{}))
+		db = &testDB{DB: MustOpenContext(
+			cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithLogFileSize(logFileSize),
+				cesium.WithClockKeys(newClockKeys),
+			),
+		)}
 		StartRun(db.Run)
+		db.SetRecordedClocks(nil)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
-				Key:      uint32(idxA),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataA),
-				Index:    uint32(idxA),
-				DataType: telem.Int64T,
-			},
-			cesium.Channel{
-				Key:      uint32(idxB),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataB),
-				Index:    uint32(idxB),
-				DataType: telem.Int64T,
-			},
+			cesiumtestutil.Channel{Key: uint32(dataA), DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: uint32(dataB), DataType: telem.Int64T},
 		)).To(Succeed())
 		clock = timetestutil.NewClock(time.Unix(0, 0))
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
+			TS:           db.DB,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        clock,
 		}))
+		svc.SetChannelResolver(db)
 	})
 	// visible returns the number of samples of key that reads see.
 	visible := func(ctx SpecContext, key channel.Key) int64 {
@@ -83,12 +73,20 @@ var _ = Describe("Session", func() {
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// durable returns the number of samples of key that a DB opened on the same files
-	// sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a crash image of
+	// the files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(MustSucceed(fs.Crash(fault.CrashConfig{}))),
+			cesium.WithIdentity(db.Identity().DB),
+			cesium.WithLogFileSize(logFileSize),
+		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
+		stop := StartRun(probe.Run)
+		defer stop()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
@@ -101,7 +99,7 @@ var _ = Describe("Session", func() {
 		) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(svc.Open(ctx, writer.Config{
-				Keys:                     keysA,
+				Keys:                     channel.Keys{dataA},
 				Start:                    10 * telem.SecondTS,
 				EnableAutoCommit:         new(autoCommit),
 				AutoIndexPersistInterval: interval,
@@ -111,10 +109,8 @@ var _ = Describe("Session", func() {
 		}
 		write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
-			Expect(w.Write(frame.NewMulti(keysA, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(make([]int64, len(seconds))),
-			}))).To(BeTrue())
+			Expect(w.Write(clockedFrame(w, channel.Keys{dataA}, seconds...))).
+				To(BeTrue())
 		}
 
 		It(
@@ -139,9 +135,15 @@ var _ = Describe("Session", func() {
 				clock.Advance(199 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at the interval, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(200 * time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				write(w, 13)
 				Expect(visible(ctx, dataA)).To(Equal(int64(4)))
 				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
@@ -166,7 +168,7 @@ var _ = Describe("Session", func() {
 			"Should default the persist interval of an auto commit to one second",
 			func(ctx SpecContext) {
 				w := MustSucceed(svc.Open(ctx, writer.Config{
-					Keys:           keysA,
+					Keys:           channel.Keys{dataA},
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
 					ControlSubject: testSubject,
@@ -175,9 +177,15 @@ var _ = Describe("Session", func() {
 				clock.Advance(999 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at one second, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(time.Second)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				Expect(w.Close()).To(Succeed())
 			},
 		)
@@ -194,73 +202,66 @@ var _ = Describe("Session", func() {
 		)
 
 		It(
-			"Should commit the earlier index groups when an auto commit meets a "+
+			"Should commit no time group of a frame when an auto commit meets a "+
 				"failure in a later group",
 			func(ctx SpecContext) {
-				all := channel.Keys{idxA, dataA, idxB, dataB}
 				w := MustSucceed(svc.Open(ctx, writer.Config{
-					Keys:             all,
+					Keys:             channel.Keys{dataA, dataB},
+					TimeGroups:       []channel.Keys{{dataA}, {dataB}},
 					Start:            10 * telem.SecondTS,
 					EnableAutoCommit: new(true),
 					Sync:             new(true),
 					ControlSubject:   testSubject,
 				}))
-				Expect(w.Write(frame.NewMulti(all, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](1, 2),
-					telem.NewSeriesSecondsTSV(10),
-					telem.NewSeriesV[int64](3, 4),
-				}))).Error().To(MatchError(validate.ErrValidation))
-				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[dataA], dataA, w.Clocks[dataB], dataB},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](3, 4),
+					},
+				))).Error().To(MatchError(validate.ErrValidation))
+				Expect(visible(ctx, dataA)).To(BeZero())
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
 		)
 	})
 
-	Describe("Persist on a shared clock", func() {
-		var tsFS *xfs.MemFS
+	Describe("Persist on a shared channel", func() {
+		var tsFS *fault.FS
 		BeforeEach(func(ctx SpecContext) {
-			tsFS = xfs.NewMem()
-			db = MustOpenContext(cesium.Open(
+			tsFS = MustSucceed(fault.New(fault.Config{}))
+			db = &testDB{DB: MustOpenContext(cesium.Open(
 				ctx,
-				"db",
+				"",
 				cesium.WithFS(tsFS),
-				cesium.WithPointerLog(),
-			))
+				cesium.WithClockKeys(newClockKeys),
+			))}
 			StartRun(db.Run)
+			db.SetRecordedClocks(nil)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{
-					Key:      uint32(idxA),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      uint32(dataA),
-					Index:    uint32(idxA),
-					DataType: telem.Int64T,
-				},
+				cesiumtestutil.Channel{Key: uint32(dataA), DataType: telem.Int64T},
 			)).To(Succeed())
 			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db,
-				Writes:            confluence.NewStream[relay.Response](100),
-				RelayStopped:      make(chan struct{}),
-				Clock:             clock,
-				PointerLogEnabled: new(true),
+				TS:           db.DB,
+				Writes:       confluence.NewStream[relay.Response](100),
+				RelayStopped: make(chan struct{}),
+				Clock:        clock,
 			}))
+			svc.SetChannelResolver(db)
 		})
 		// stored returns the number of samples of dataA that Cesium reads after a crash
 		// at this step.
 		stored := func(ctx SpecContext) int64 {
 			GinkgoHelper()
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
 			probe := MustSucceed(cesium.Open(
 				ctx,
-				"db",
-				cesium.WithFS(image),
-				cesium.WithPointerLog(),
+				"",
+				cesium.WithFS(MustSucceed(tsFS.Crash(fault.CrashConfig{}))),
+				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)
 			fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(dataA)))
@@ -275,7 +276,7 @@ var _ = Describe("Session", func() {
 		) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(svc.Open(ctx, writer.Config{
-				Keys:                     keysA,
+				Keys:                     channel.Keys{dataA},
 				Start:                    10 * telem.SecondTS,
 				Authorities:              []control.Authority{authority},
 				EnableAutoCommit:         new(true),
@@ -286,14 +287,13 @@ var _ = Describe("Session", func() {
 		}
 		write := func(w *writer.Writer, seconds ...telem.TimeStamp) bool {
 			GinkgoHelper()
-			return MustSucceed(w.Write(frame.NewMulti(keysA, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(make([]int64, len(seconds))),
-			})))
+			return MustSucceed(
+				w.Write(clockedFrame(w, channel.Keys{dataA}, seconds...)),
+			)
 		}
 
 		It(
-			"Should make the auto commits of a session that lost its clock durable "+
+			"Should make the auto commits of a session that lost its channel durable "+
 				"once its persist interval passes, before the next holder writes",
 			func(ctx SpecContext) {
 				holder := open(ctx, "holder", 100)
@@ -302,7 +302,8 @@ var _ = Describe("Session", func() {
 				Expect(stored(ctx)).To(BeZero())
 				clock.Advance(200 * time.Millisecond)
 				Expect(write(holder, 14)).To(BeFalse())
-				Expect(stored(ctx)).To(Equal(int64(4)))
+				Eventually(ctx, func() int64 { return stored(ctx) }).
+					Should(Equal(int64(4)))
 				Expect(taker.Close()).To(Succeed())
 				Expect(holder.Close()).To(Succeed())
 			},
@@ -314,8 +315,8 @@ var _ = Describe("Session", func() {
 			"Should answer a set authority after a failed write as authorized, with "+
 				"the error of the write",
 			func(ctx SpecContext) {
-				w := MustSucceed(svc.NewStream(ctx, writer.Config{
-					Keys:           keysA,
+				w, clocks := MustSucceed2(svc.NewTimedStream(ctx, writer.Config{
+					Keys:           channel.Keys{dataA},
 					Start:          10 * telem.SecondTS,
 					Authorities:    []control.Authority{100},
 					Sync:           new(true),
@@ -327,10 +328,13 @@ var _ = Describe("Session", func() {
 				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				in.Inlet() <- writer.Request{
 					Command: writer.CommandWrite,
-					Frame: frame.NewMulti(keysA, []telem.Series{
-						telem.NewSeriesSecondsTSV(10, 11),
-						telem.NewSeriesV[int64](1),
-					}),
+					Frame: frame.NewMulti(
+						channel.Keys{clocks[dataA], dataA},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11),
+							telem.NewSeriesV[int64](1),
+						},
+					),
 				}
 				var res writer.Response
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
@@ -347,7 +351,6 @@ var _ = Describe("Session", func() {
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
 				Expect(svc.ControlStates()).To(ConsistOf(
 					HaveField("Authority", control.Authority(100)),
-					HaveField("Authority", control.Authority(100)),
 				))
 				in.Close()
 				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
@@ -357,27 +360,23 @@ var _ = Describe("Session", func() {
 
 	Describe("Partial control", func() {
 		It(
-			"Should make the commit of a controlled index durable when another index "+
-				"lacks control",
+			"Should make the commit of a controlled channel durable when the writer "+
+				"lacks control of another channel",
 			func(ctx SpecContext) {
-				keys := channel.Keys{idxA, dataA, idxB, dataB}
+				keys := channel.Keys{dataA, dataB}
 				low := MustSucceed(svc.Open(ctx, writer.Config{
 					ControlSubject:   control.Subject{Key: "low", Name: "low"},
 					Keys:             keys,
+					TimeGroups:       []channel.Keys{{dataA}, {dataB}},
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{100},
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
 				}))
-				Expect(low.Write(frame.NewMulti(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](1, 2),
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](3, 4),
-				}))).To(BeTrue())
+				Expect(low.Write(clockedFrame(low, keys, 10, 11))).To(BeTrue())
 				high := MustSucceed(svc.Open(ctx, writer.Config{
 					ControlSubject:   control.Subject{Key: "high", Name: "high"},
-					Keys:             channel.Keys{idxB, dataB},
+					Keys:             channel.Keys{dataB},
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{200},
 					EnableAutoCommit: new(false),

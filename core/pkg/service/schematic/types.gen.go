@@ -163,6 +163,10 @@ type LabeledConfig = versions.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = versions.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+// the symbol. ReadoutNodeConfig is the readout that stands alone.
+type ReadoutConfig = versions.ReadoutConfig
+
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
 type NodeConfig = versions.NodeConfig
@@ -197,15 +201,12 @@ const (
 	ScaleNodeConfigType NodeConfigType = versions.ScaleNodeConfigType
 	// SetpointNodeConfigType is the configuration for numeric setpoint symbols.
 	SetpointNodeConfigType NodeConfigType = versions.SetpointNodeConfigType
-	// StateIndicatorNodeConfigType is the configuration for multi-state indicator
-	// symbols.
-	StateIndicatorNodeConfigType NodeConfigType = versions.StateIndicatorNodeConfigType
-	// StringDisplayNodeConfigType is the configuration for live string display symbols.
-	StringDisplayNodeConfigType NodeConfigType = versions.StringDisplayNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = versions.TextBoxNodeConfigType
-	// ValueNodeConfigType is the configuration for live telemetry value symbols.
-	ValueNodeConfigType NodeConfigType = versions.ValueNodeConfigType
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel: a
+	// number, text, or the name of an enumeration entry. ReadoutConfig is the readout
+	// of a symbol node.
+	ReadoutNodeConfigType NodeConfigType = versions.ReadoutNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = versions.CylinderNodeConfigType
 	// TankNodeConfigType is the configuration for tank vessel symbols.
@@ -250,17 +251,13 @@ type ScaleNodeConfig = versions.ScaleNodeConfig
 // SetpointNodeConfig is the configuration for numeric setpoint symbols.
 type SetpointNodeConfig = versions.SetpointNodeConfig
 
-// StateIndicatorNodeConfig is the configuration for multi-state indicator symbols.
-type StateIndicatorNodeConfig = versions.StateIndicatorNodeConfig
-
-// StringDisplayNodeConfig is the configuration for live string display symbols.
-type StringDisplayNodeConfig = versions.StringDisplayNodeConfig
-
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = versions.TextBoxNodeConfig
 
-// ValueNodeConfig is the configuration for live telemetry value symbols.
-type ValueNodeConfig = versions.ValueNodeConfig
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel: a number,
+// text, or the name of an enumeration entry. ReadoutConfig is the readout of a symbol
+// node.
+type ReadoutNodeConfig = versions.ReadoutNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
 type CylinderNodeConfig = versions.CylinderNodeConfig
@@ -437,17 +434,38 @@ const (
 	WallKindScope WallKind = versions.WallKindScope
 )
 
-// Glow sets when a line lights up.
-type Glow = versions.Glow
+// ItemKind names an item that sits around a symbol.
+type ItemKind = versions.ItemKind
 
 const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = versions.GlowOff
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = versions.GlowFlowing
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = versions.GlowChanging
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = versions.ItemKindLabel
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = versions.ItemKindReadout
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = versions.ItemKindControl
 )
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign = versions.SideAlign
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = versions.SideAlignStart
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = versions.SideAlignCenter
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = versions.SideAlignEnd
+)
+
+// PlacedItem places one item around a symbol.
+type PlacedItem = versions.PlacedItem
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout = versions.SideLayout
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places = versions.Places
 
 // Where is a filter that selects schematics.
 type Where struct {

@@ -9,7 +9,6 @@
 
 import { lineplot } from "@synnaxlabs/client";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { box, type xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -17,6 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { LinePlot } from "@/feature/lineplot";
 import {
+  ContentInPointer,
   createPreloadedState,
   renderLinePlot,
   STUB_REGISTRY,
@@ -56,16 +56,9 @@ describe("LinePlot tab content", () => {
       fireEvent.keyUp(document.body, { code, key });
     };
     const pressH = () => press("KeyH", "h");
-    // A plot reads the pointer of its canvas, and these specs have no canvas.
-    const body = { current: document.body };
-    const InPointer = () => (
-      <Canvas.Pointer container={body}>
-        <Content />
-      </Canvas.Pointer>
-    );
 
     it("should pause and resume live plotting on H", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
       });
       const hold = () =>
@@ -77,7 +70,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should pick the measure point on 1 and 2 while measure is on", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) =>
           createPreloadedState(key, {
@@ -93,7 +86,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should leave the measure point alone while measure is off", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) => createPreloadedState(key),
       });
@@ -108,12 +101,6 @@ describe("LinePlot tab content", () => {
     const CREATE_RANGE = "Create range from selection";
     const INSIDE = { x: 50, y: 50 };
     const OUTSIDE = { x: 90, y: 90 };
-    const body = { current: document.body };
-    const InPointer = () => (
-      <Canvas.Pointer container={body}>
-        <Content />
-      </Canvas.Pointer>
-    );
     const pointer = ({ x, y }: xy.XY, button: number) => ({
       pointerId: 1,
       isPrimary: true,
@@ -141,7 +128,7 @@ describe("LinePlot tab content", () => {
 
     // select renders a plot and drags a selection from 20 to 80 on a 100 pixel canvas.
     const select = async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
       });
       const viewport = document.querySelector<HTMLElement>(
