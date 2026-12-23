@@ -128,6 +128,27 @@ var _ = Describe("Dispatch", func() {
 		}), `where.variant.in.0: invalid variant "bogus"`),
 	)
 
+	DescribeTable(
+		"Should refuse an invalid edit of the sort of a status view",
+		func(ctx SpecContext, act view.Action, matcher string) {
+			Expect(apply(ctx, act)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(matcher)),
+			))
+			Expect(retrieve(ctx)).To(Equal(v))
+		},
+		Entry(
+			"to an unknown sort",
+			set("sort", "random"),
+			"sort: invalid sort: random",
+		),
+		Entry(
+			"that removes it",
+			view.NewRemoveAction(view.RemovePayload{Key: "sort"}),
+			"[sort]: the document requires a value",
+		),
+	)
+
 	Describe("Range view", func() {
 		BeforeEach(func(ctx SpecContext) {
 			v = rangeView("Ranges")

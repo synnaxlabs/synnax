@@ -214,6 +214,17 @@ describe("View", () => {
         layout: "timeline",
       });
     });
+
+    it("should set the sort of a status view", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "view-sort", type: "status" });
+      await client.views.dispatch(v.key, view.set({ path: ["sort"], value: "oldest" }));
+      expect(await client.views.retrieve({ key: v.key })).toMatchObject({
+        sort: "oldest",
+      });
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "status", sort: "oldest" });
+    });
   });
 
   describe("channel view", () => {

@@ -647,16 +647,18 @@ var _ = Describe("Status", Ordered, func() {
 			})
 
 			It("Should order by time, then by key", func(ctx SpecContext) {
-				Expect(keys(ctx, status.OrderByTime(gorp.Ascending))).
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionAsc))).
 					To(Equal([]status.Key{early, tieA, tieB}))
-				Expect(keys(ctx, status.OrderByTime(gorp.Descending))).
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
 					To(Equal([]status.Key{tieB, tieA, early}))
 			})
 
 			It("Should resume strictly past a position", func(ctx SpecContext) {
-				Expect(keys(ctx, status.OrderByTimeAfter(gorp.Ascending, 20, tieA))).
+				Expect(keys(ctx, status.OrderByTimeAfter(gorp.DirectionAsc, 20, tieA))).
 					To(Equal([]status.Key{tieB}))
-				Expect(keys(ctx, status.OrderByTimeAfter(gorp.Descending, 20, tieA))).
+				Expect(
+					keys(ctx, status.OrderByTimeAfter(gorp.DirectionDesc, 20, tieA)),
+				).
 					To(Equal([]status.Key{early}))
 			})
 
@@ -664,7 +666,7 @@ var _ = Describe("Status", Ordered, func() {
 				set(ctx, early, 30)
 				Expect(tx.Commit(ctx)).To(Succeed())
 				openTx()
-				Expect(keys(ctx, status.OrderByTime(gorp.Descending))).
+				Expect(keys(ctx, status.OrderByTime(gorp.DirectionDesc))).
 					To(Equal([]status.Key{early, tieB, tieA}))
 			})
 		})
