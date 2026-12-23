@@ -404,34 +404,15 @@ describe("Reader", () => {
       expect(rows).toEqual([["time", data.name]]);
     });
 
-    it("should use channel names as default headers", async () => {
-      const uniqueSuffix = id.create();
-      const indexName = `my_timestamp_${uniqueSuffix}`;
-      const dataName = `my_sensor_data_${uniqueSuffix}`;
-      const [index] = await createOldChannels(client, [
-        {
-          name: indexName,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
-        {
-          name: dataName,
-          dataType: DataType.FLOAT64,
-          index: index.key,
-        },
-      ]);
-      const writer = await client.openWriter({
-        start: TimeStamp.nanoseconds(1),
-        channels: [index.key, data.key],
+    it("should export a channel with its time, under its name", async () => {
+      const data = await client.channels.create({
+        name: `my_sensor_data_${id.create()}`,
+        dataType: DataType.FLOAT64,
       });
-      await writer.write({
-        [index.key]: [TimeStamp.nanoseconds(1)],
+      await client.write(TimeStamp.nanoseconds(1), {
+        time: [TimeStamp.nanoseconds(1)],
         [data.key]: [42],
       });
-      await writer.commit();
-      await writer.close();
       const stream = await client.readCSV(
         { start: TimeStamp.seconds(0), end: TimeStamp.seconds(100000) },
         [data.key],
