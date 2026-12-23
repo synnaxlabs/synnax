@@ -18,10 +18,10 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Status } from "@/feature/status";
 import { createTestLabel } from "@/platform/label/testutil";
@@ -173,6 +173,61 @@ describe("status explorer sort", () => {
     await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
     fireEvent.click(screen.getByText("Newest first"));
     expect(screen.queryByText("Oldest first")).toBeNull();
+  });
+});
+
+describe("status explorer sort of all statuses", () => {
+  /** Opens the static view on three statuses, whose names are not in order of time. */
+  const renderAll = async () => {
+    // The first character and the later times keep the three at the top of the list,
+    // which also holds the statuses of other specs.
+    const prefix = `!${uniqueName("all")}`;
+    const start = TimeStamp.now().add(TimeSpan.days(1));
+    const [b, c, a] = await client.statuses.set(
+      ["b", "c", "a"].map((name, i) =>
+        status.create({
+          name: `${prefix}_${name}`,
+          variant: "info",
+          message: "m",
+          time: start.add(TimeSpan.seconds(i)),
+        }),
+      ),
+    );
+    onTestFinished(async () => {
+      await createTestClient().statuses.delete([a.key, b.key, c.key]);
+    });
+    const { wrapper } = await createTabWrapper({ client, tab: TAB });
+    const open = async () => await renderLazy(<Explorer />, { wrapper });
+    const { unmount } = await open();
+    const reopen = async () => {
+      unmount();
+      await open();
+    };
+    const names = () =>
+      screen.queryAllByText(new RegExp(`^${prefix}_`)).map((e) => e.textContent);
+    return { a, b, c, names, reopen };
+  };
+
+  it("should hide the sort while the search holds a term", async () => {
+    const { a, names } = await renderAll();
+    expect(await screen.findByText("Newest first")).toBeTruthy();
+    const search = screen.getByPlaceholderText("Search statuses...");
+    fireEvent.change(search, { target: { value: a.name } });
+    await waitFor(() => expect(screen.queryByText("Newest first")).toBeNull());
+    fireEvent.change(search, { target: { value: "" } });
+    expect(await screen.findByText("Newest first")).toBeTruthy();
+    await waitFor(() => expect(names()).toHaveLength(3));
+  });
+
+  it("should list by the picked sort and not keep it", async () => {
+    const { a, b, c, names, reopen } = await renderAll();
+    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
+    fireEvent.click(await screen.findByRole("button", { name: /Newest first/ }));
+    fireEvent.click(await screen.findByRole("option", { name: "Name" }));
+    await waitFor(() => expect(names()).toEqual([a.name, b.name, c.name]));
+    await reopen();
+    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
+    expect(screen.getByText("Newest first")).toBeTruthy();
   });
 });
 
