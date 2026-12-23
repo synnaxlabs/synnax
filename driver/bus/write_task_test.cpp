@@ -90,6 +90,8 @@ command(const synnax::channel::Key key, const std::string &name) {
 /// @brief Wire keeps the bytes of each write that a Port takes.
 struct Wire {
     std::vector<std::string> writes;
+    /// @brief written is true once writes holds a write.
+    std::atomic<bool> written = false;
     /// @brief err is the error of each write, which then keeps no bytes.
     x::errors::Error err;
 };
@@ -113,6 +115,7 @@ public:
     ) override {
         if (this->wire->err) return this->wire->err;
         this->wire->writes.emplace_back(data.begin(), data.end());
+        this->wire->written = true;
         return x::errors::NIL;
     }
 };
@@ -263,12 +266,11 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     target.period = x::telem::MILLISECOND;
     const pipeline::testutil::Clock clock;
     const auto on = std::make_shared<std::atomic<bool>>(false);
-    const auto opened = std::make_shared<std::atomic<bool>>(false);
     const auto wire = std::make_shared<Wire>();
     // Each failed open moves the clock past the command age.
     const auto conn = std::make_shared<transport::Connection>(
         transport::Connection::Config{
-            .open = [clock, on, opened, wire]
+            .open = [clock, on, wire]
             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
                 if (!on->load()) {
                     clock.advance(x::telem::MINUTE);
@@ -277,7 +279,6 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
                         x::errors::Error(transport::UNREACHABLE_ERROR, "device is off")
                     };
                 }
-                opened->store(true);
                 return {std::make_unique<Port>(wire), x::errors::NIL};
             },
             .min_backoff = x::telem::MILLISECOND,
@@ -311,7 +312,9 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     ASSERT_TRUE(control.start());
     EXPECT_EVENTUALLY_TRUE(drops->dropped_any.load());
     on->store(true);
-    EXPECT_EVENTUALLY_TRUE(opened->load());
+    // The control pipeline can open the device before a send, so the open is no proof
+    // of a send.
+    EXPECT_EVENTUALLY_TRUE(wire->written.load());
     control.stop();
     ASSERT_NIL(sink.stop());
     ASSERT_FALSE(wire->writes.empty());
