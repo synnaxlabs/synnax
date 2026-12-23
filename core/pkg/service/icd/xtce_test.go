@@ -863,6 +863,18 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 </IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="16"/>`,
 		), "16 does not fit in 4 bits"),
+		Entry("a positive value too wide for a signed 64-bit field", xtceRestricted(
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64" encoding="twosComplement"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="9223372036854775808"/>`,
+		), "9223372036854775808 does not fit in 64 bits"),
+		Entry("a negative value too wide for a signed 64-bit field", xtceRestricted(
+			`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="64" encoding="twosComplement"/>
+</IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="-9223372036854775809"/>`,
+		), "-9223372036854775809 does not fit in 64 bits"),
 		Entry("a negative value of an unsigned field", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="-1"/>`,
