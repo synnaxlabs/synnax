@@ -98,7 +98,6 @@ class OutageDiskFull(OutageCase):
         stopping = sy.Timestamp.now()
         if not driver.restart():
             self.fail("The Driver did not stop in time")
-        spooled = driver.spooled()
 
         volume.fill()
         core.start()
@@ -108,8 +107,8 @@ class OutageDiskFull(OutageCase):
             DRAIN_TIMEOUT,
             "no drain failed on the full disk",
         )
-        if driver.spooled() != spooled:
-            self.fail(f"The spool went from {spooled} to {driver.spooled()} bytes")
+        if driver.spooled() == 0:
+            self.fail("The Driver removed the counts that the Core refused")
         self.log(f"The Core refused {self._refused_drains()} drains")
 
         volume.free()

@@ -20,18 +20,17 @@ import pytest
 from framework.volume import Volume, remove_stale
 
 
-def _can_mount() -> bool:
-    if sys.platform == "linux":
-        sudo = shutil.which("sudo")
-        return (
-            sudo is not None
-            and subprocess.run([sudo, "-n", "true"], check=False).returncode == 0
-        )
-    return Volume.supported
+def _sudo() -> bool:
+    """Returns true if sudo runs with no password."""
+    sudo = shutil.which("sudo")
+    if sudo is None:
+        return False
+    return subprocess.run([sudo, "-n", "true"], check=False).returncode == 0
 
 
 pytestmark = pytest.mark.skipif(
-    not _can_mount(), reason="needs macOS, or Linux with sudo and no password"
+    not Volume.supported or (sys.platform == "linux" and not _sudo()),
+    reason="needs macOS, or Linux with sudo and no password",
 )
 
 SIZE = 32 << 20
