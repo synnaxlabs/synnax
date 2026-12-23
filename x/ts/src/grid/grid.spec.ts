@@ -128,4 +128,19 @@ describe("grid", () => {
       expect(writes[0]?.value).toBe("a");
     });
   });
+
+  describe("crude inputs", () => {
+    it("should take a crude grid and cell", () => {
+      expect(grid.contains([2, 3], [1, 2])).toBe(true);
+      expect(grid.move([2, 3], [0, 0], [0, 1])).toEqual({ x: 0, y: 1 });
+      expect(grid.next([2, 3], [1, 0], 1)).toEqual({ x: 0, y: 1 });
+      expect(grid.region([0, 0], [1, 0])).toEqual([
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ]);
+      expect(grid.plan([2, 3], [0, 0], [[1]]).writes).toEqual([
+        { position: { x: 0, y: 0 }, value: 1 },
+      ]);
+    });
+  });
 });

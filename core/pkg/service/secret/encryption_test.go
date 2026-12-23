@@ -117,6 +117,44 @@ var _ = Describe("Encryption key", func() {
 	})
 })
 
+var _ = Describe("OpenCipher", func() {
+	var (
+		db *gorp.DB
+		k  secret.EncryptionKey
+	)
+	BeforeEach(func() {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		k = secret.NewEncryptionKey()
+	})
+	It("Should open what an earlier call with the same name sealed", func(
+		ctx SpecContext,
+	) {
+		first := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
+		sealed := first.Seal(nil, nil, []byte("hunter2"), []byte("data"))
+		second := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
+		Expect(second.Open(nil, nil, sealed, []byte("data"))).
+			To(Equal([]byte("hunter2")))
+	})
+	It("Should give each name a data key of its own", func(ctx SpecContext) {
+		a := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
+		b := MustSucceed(secret.OpenCipher(ctx, db, k, "sy_b_data_key"))
+		sealed := a.Seal(nil, nil, []byte("hunter2"), []byte("data"))
+		Expect(b.Open(nil, nil, sealed, []byte("data"))).Error().
+			To(MatchError(ContainSubstring("message authentication failed")))
+	})
+	It("Should reject a secrets key that did not encrypt the data key", func(
+		ctx SpecContext,
+	) {
+		MustSucceed(secret.OpenCipher(ctx, db, k, "sy_a_data_key"))
+		Expect(secret.OpenCipher(ctx, db, secret.NewEncryptionKey(), "sy_a_data_key")).
+			Error().
+			To(MatchError(ContainSubstring(
+				"the secrets key does not match the key that encrypted",
+			)))
+	})
+})
+
 var _ = Describe("CheckEncryptionKey", func() {
 	var (
 		db *gorp.DB

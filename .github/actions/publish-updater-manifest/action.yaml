@@ -48,9 +48,10 @@ runs:
     # so each Windows install updates with the installer it came from, and an install
     # that cannot name its installer gets NSIS, the one the download page offers. The
     # macOS bundle is arm64 only, so an Intel Mac gets no entry. There is no Linux build,
-    # so Linux gets a placeholder entry that no install can apply, and no ML-DSA
-    # signature. Entries that share a bundle share its ML-DSA signature, which signs
-    # the asset name and the manifest version without its "v".
+    # so Linux gets a placeholder entry that no install can apply, and no statements.
+    # Entries that share a bundle share its Ed25519 and ML-DSA statements, which sign
+    # the asset name and the manifest version without its "v". The sign job of the app
+    # signed the Ed25519 statements, so this job reads only the ML-DSA key.
     - name: Write updater manifest
       shell: bash
       working-directory: ${{ runner.temp }}
@@ -73,7 +74,8 @@ runs:
         NSIS="${NAME}_${APP_VERSION}_x64-setup.exe"
         MSI="${NAME}_${APP_VERSION}_x64_en-US.msi"
         for FILE in "$MAC" "$NSIS" "$MSI"; do
-          gh release download "$TAG" --pattern "$FILE" --pattern "$FILE.sig"
+          gh release download "$TAG" --pattern "$FILE" --pattern "$FILE.sig" \
+            --pattern "$FILE.ed25519"
           "$RUNNER_TEMP/sign" -kid 1 -version "$APP_VERSION" "$FILE" \
             > "$FILE.mldsa"
         done
@@ -89,6 +91,9 @@ runs:
           --rawfile darwin "$MAC.sig" \
           --rawfile nsis_sig "$NSIS.sig" \
           --rawfile msi_sig "$MSI.sig" \
+          --rawfile darwin_ed25519 "$MAC.ed25519" \
+          --rawfile nsis_ed25519 "$NSIS.ed25519" \
+          --rawfile msi_ed25519 "$MSI.ed25519" \
           --rawfile darwin_ml_dsa "$MAC.mldsa" \
           --rawfile nsis_ml_dsa "$NSIS.mldsa" \
           --rawfile msi_ml_dsa "$MSI.mldsa" \
@@ -100,21 +105,25 @@ runs:
             platforms: ({
               "darwin-aarch64": {
                 signature: $darwin,
+                ed25519_signature: $darwin_ed25519,
                 ml_dsa_signature: $darwin_ml_dsa,
                 url: $mac
               },
               "windows-x86_64": {
                 signature: $nsis_sig,
+                ed25519_signature: $nsis_ed25519,
                 ml_dsa_signature: $nsis_ml_dsa,
                 url: $nsis
               },
               "windows-x86_64-nsis": {
                 signature: $nsis_sig,
+                ed25519_signature: $nsis_ed25519,
                 ml_dsa_signature: $nsis_ml_dsa,
                 url: $nsis
               },
               "windows-x86_64-msi": {
                 signature: $msi_sig,
+                ed25519_signature: $msi_ed25519,
                 ml_dsa_signature: $msi_ml_dsa,
                 url: $msi
               }

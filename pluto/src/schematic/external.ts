@@ -21,6 +21,7 @@ export { useOccupiedPorts } from "@/schematic/held";
 export { useHighlight } from "@/schematic/highlight";
 export * from "@/schematic/Icons";
 export * from "@/schematic/layers";
+export { Lens } from "@/schematic/lens";
 export * from "@/schematic/lock";
 export * from "@/schematic/menu";
 export * from "@/schematic/mirror";

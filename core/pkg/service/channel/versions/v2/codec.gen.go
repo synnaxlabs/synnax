@@ -316,6 +316,14 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if wv.Used != nil {
+		w.Bool(true)
+		if err := wv.Used.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -538,6 +546,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			wv.Calculated = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv filter.Bool
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			wv.Used = &hv
 		}
 	}
 	return nil

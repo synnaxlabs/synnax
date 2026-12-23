@@ -10,7 +10,6 @@
 package framer
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -19,49 +18,39 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // NewTDMSEncoder returns an encoder that writes a read as an NI TDMS file. The group
-// "time" holds a time channel with one stamp of the index channels of the read per row,
-// in time order, then the float channels. A float channel holds NaN, which NI tools
-// read as no value, where it has no sample. TDMS has no missing value for other types,
-// so each other channel gets its own group: a time channel with the stamps of its
-// samples, then the samples. A channel whose name another channel of the read or the
-// time channel shares takes its name and key, such as "temp (1048577)". A channel gets
-// a column per data type of its samples. The column of its declared type keeps the
-// name; each other type takes a group of its own, such as "temp (int32)". When the
-// first sample of a channel has another type, every column of the channel takes a group
-// of its own. Each group sets wf_xcolumns to mark its first channel as its time
-// channel. UUID, bytes, and JSON samples become TDMS strings in their text form. A
-// latest or earliest read holds only the newest or oldest rows. A read of a channel
-// whose index it does not include, or a read under a limit reduction, fails before the
-// first byte. A read that fails after the first byte truncates the body. ctx bounds the
-// iterators the encoder opens.
-func NewTDMSEncoder(ctx context.Context) xhttp.Encoder { return tdmsEncoder{ctx: ctx} }
+// "time" holds a time channel with one stamp of the samples of the read per row, in
+// time order, then the float channels. A float channel holds NaN, which NI tools read
+// as no value, where it has no sample. TDMS has no missing value for other types, so
+// each other channel gets its own group: a time channel with the stamps of its samples,
+// then the samples. A channel whose name another channel of the read or the time
+// channel shares takes its name and key, such as "temp (1048577)". A channel gets a
+// column per data type of its samples. The column of its declared type keeps the name;
+// each other type takes a group of its own, such as "temp (int32)". When the first
+// sample of a channel has another type, every column of the channel takes a group of
+// its own. Each group sets wf_xcolumns to mark its first channel as its time channel.
+// UUID, bytes, and JSON samples become TDMS strings in their text form. A latest or
+// earliest read holds only the newest or oldest rows. A read of a channel with no time,
+// or a read under a limit reduction, fails before the first byte. A read that fails
+// after the first byte truncates the body.
+func NewTDMSEncoder() http.Encoder { return tdmsEncoder{} }
 
-type tdmsEncoder struct{ ctx context.Context }
+type tdmsEncoder struct{}
 
 // ContentType implements http.Encoder.
 func (tdmsEncoder) ContentType() string { return "application/x-tdms" }
 
-// Encode implements encoding.Encoder. It holds the whole read in memory, so prefer
-// EncodeStream.
-func (e tdmsEncoder) Encode(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, value); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// EncodeStream implements encoding.Encoder. value must be a ReadResponse.
-func (e tdmsEncoder) EncodeStream(w io.Writer, value any) error {
+// EncodeStream implements http.Encoder. value must be a ReadResponse. ctx bounds the
+// iterators that the encoder opens.
+func (tdmsEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
 	res, err := readResponse(value)
 	if err != nil {
 		return err
@@ -71,7 +60,7 @@ func (e tdmsEncoder) EncodeStream(w io.Writer, value any) error {
 		return err
 	}
 	columns := f.columns()
-	if err = openColumns(e.ctx, res, columns); err != nil {
+	if err = openColumns(ctx, res, columns); err != nil {
 		return err
 	}
 	return errors.Combine(f.write(w), closeColumns(columns))
@@ -121,7 +110,9 @@ const (
 
 // tdmsFile writes the segments of a file, reusing its buffers across them.
 type tdmsFile struct {
-	groups []tdmsGroup
+	// channels holds the channels whose column of the declared type is in the time
+	// group, then the channels with groups of their own.
+	channels []tdmsChannel
 	// times holds the TDMS timestamps of the segment's rows.
 	times   []byte
 	objects uint32
@@ -129,22 +120,15 @@ type tdmsFile struct {
 	raw     [][]byte
 }
 
-// tdmsGroup holds an index channel and the channels it timestamps.
-type tdmsGroup struct {
-	index column
-	// stamp is the stamp of the group's next row. It holds no stamp when ended is true.
-	stamp telem.TimeStamp
-	// ended is true when the index holds no more samples.
-	ended bool
-	// channels holds the channels whose column of the declared type is in the time
-	// group, then the channels with groups of their own.
-	channels []tdmsChannel
-}
-
 // tdmsChannel is a data channel of the file, with a column of the file for each data
 // type of its samples.
 type tdmsChannel struct {
 	column
+	// stamp is the stamp of the channel's next sample. It holds no stamp when ended is
+	// true.
+	stamp telem.TimeStamp
+	// ended is true when the channel holds no more samples.
+	ended bool
 	// filename is the name the channel takes in the file.
 	filename string
 	declared telem.DataType
@@ -185,39 +169,35 @@ type tdmsOutput struct {
 }
 
 func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
-	indexGroups, err := groupByIndex(res)
+	columns, err := newColumns(res)
 	if err != nil {
 		return nil, err
 	}
-	names, err := tdmsNames(indexGroups)
+	names, err := tdmsNames(res.Channels)
 	if err != nil {
 		return nil, err
 	}
-	f := &tdmsFile{groups: make([]tdmsGroup, len(indexGroups))}
-	for i, channels := range indexGroups {
-		g := &f.groups[i]
-		g.index = newColumn(channels[0])
-		var own []tdmsChannel
-		for _, ch := range channels[1:] {
-			t, err := newTDMSDataType(ch.DataType)
-			if err != nil {
-				return nil, err
-			}
-			c := tdmsChannel{
-				column:   newColumn(ch),
-				filename: names[ch.Key()],
-				declared: ch.DataType,
-				tdmsType: t,
-				nan:      tdmsNaN(t),
-			}
-			if c.nan != nil {
-				g.channels = append(g.channels, c)
-			} else {
-				own = append(own, c)
-			}
+	f := &tdmsFile{channels: make([]tdmsChannel, 0, len(columns))}
+	var own []tdmsChannel
+	for i, ch := range res.Channels {
+		t, err := newTDMSDataType(ch.DataType)
+		if err != nil {
+			return nil, err
 		}
-		g.channels = append(g.channels, own...)
+		c := tdmsChannel{
+			column:   columns[i],
+			filename: names[ch.Key()],
+			declared: ch.DataType,
+			tdmsType: t,
+			nan:      tdmsNaN(t),
+		}
+		if c.nan != nil {
+			f.channels = append(f.channels, c)
+		} else {
+			own = append(own, c)
+		}
 	}
+	f.channels = append(f.channels, own...)
 	return f, nil
 }
 
@@ -267,52 +247,44 @@ func (o *tdmsOutput) own(name string) {
 	o.timePath = tdmsPath(name, timeColumn)
 }
 
-// tdmsNames returns the name each data channel of groups takes in the file: its own
+// tdmsNames returns the name each of channels takes in the file: its own
 // name, or its name and key when another channel or the time channel shares the name,
 // or when the name is the name of a column of another channel's samples of another
 // type. It returns a validation error when two channels or columns can still take the
 // same name.
-func tdmsNames(groups [][]channel.Channel) (map[channel.Key]string, error) {
+func tdmsNames(channels []channel.Channel) (map[channel.Key]string, error) {
 	counts := map[string]int{timeColumn: 1}
-	for _, group := range groups {
-		for _, ch := range group[1:] {
-			counts[ch.Name]++
-		}
+	for _, ch := range channels {
+		counts[ch.Name]++
 	}
 	var (
 		names  = make(map[channel.Key]string, len(counts))
 		shared = make(set.Set[string], len(counts))
 	)
-	for _, group := range groups {
-		for _, ch := range group[1:] {
-			name := ch.Name
-			if counts[name] > 1 {
-				name = keyedName(ch)
-			}
-			names[ch.Key()] = name
-			shared.Add(name)
+	for _, ch := range channels {
+		name := ch.Name
+		if counts[name] > 1 {
+			name = keyedName(ch)
 		}
+		names[ch.Key()] = name
+		shared.Add(name)
 	}
 	taken := make(map[string]channel.Key, len(names))
-	for _, group := range groups {
-		for _, ch := range group[1:] {
-			name := names[ch.Key()]
-			if prefix, ok := typedPrefix(name); ok && shared.Contains(prefix) {
-				name = fmt.Sprintf("%s (%s)", name, ch.Key())
-			}
-			if other, ok := taken[name]; ok {
-				return nil, nameClashError(other, ch.Key(), name)
-			}
-			names[ch.Key()], taken[name] = name, ch.Key()
+	for _, ch := range channels {
+		name := names[ch.Key()]
+		if prefix, ok := typedPrefix(name); ok && shared.Contains(prefix) {
+			name = fmt.Sprintf("%s (%s)", name, ch.Key())
 		}
+		if other, ok := taken[name]; ok {
+			return nil, nameClashError(other, ch.Key(), name)
+		}
+		names[ch.Key()], taken[name] = name, ch.Key()
 	}
-	for _, group := range groups {
-		for _, ch := range group[1:] {
-			name := names[ch.Key()]
-			if prefix, ok := typedPrefix(name); ok {
-				if other, ok := taken[prefix]; ok {
-					return nil, nameClashError(other, ch.Key(), name)
-				}
+	for _, ch := range channels {
+		name := names[ch.Key()]
+		if prefix, ok := typedPrefix(name); ok {
+			if other, ok := taken[prefix]; ok {
+				return nil, nameClashError(other, ch.Key(), name)
 			}
 		}
 	}
@@ -353,13 +325,9 @@ func typedName(name string, dt telem.DataType) string {
 
 // columns returns a pointer to every column of the file.
 func (f *tdmsFile) columns() []*column {
-	var columns []*column
-	for i := range f.groups {
-		g := &f.groups[i]
-		columns = append(columns, &g.index)
-		for j := range g.channels {
-			columns = append(columns, &g.channels[j].column)
-		}
+	columns := make([]*column, len(f.channels))
+	for i := range f.channels {
+		columns[i] = &f.channels[i].column
 	}
 	return columns
 }
@@ -392,6 +360,8 @@ func newTDMSDataType(dt telem.DataType) (tdmsDataType, error) {
 		return tdmsTimeStamp, nil
 	case telem.StringT, telem.JSONT, telem.UUIDT, telem.BytesT:
 		return tdmsString, nil
+	case telem.VideoT:
+		fallthrough
 	default:
 		return 0, errors.Newf("data type %s has no TDMS form", dt)
 	}
@@ -426,16 +396,14 @@ func tdmsPath(names ...string) string {
 // write writes the file: a segment that declares its groups and channels, then the
 // segments of its rows.
 func (f *tdmsFile) write(w io.Writer) error {
-	for i := range f.groups {
-		for j := range f.groups[i].channels {
-			f.groups[i].channels[j].start()
-		}
+	for i := range f.channels {
+		f.channels[i].start()
 	}
 	if err := f.writeHeader(w); err != nil {
 		return err
 	}
-	for i := range f.groups {
-		f.groups[i].peek()
+	for i := range f.channels {
+		f.channels[i].peek()
 	}
 	for {
 		n, err := f.read()
@@ -452,24 +420,20 @@ func (f *tdmsFile) writeHeader(w io.Writer) error {
 	f.reset()
 	f.appendDeclaration("/", false)
 	f.appendDeclaration(tdmsTimeGroup, true)
-	for i := range f.groups {
-		for j := range f.groups[i].channels {
-			for _, o := range f.groups[i].channels[j].outputs {
-				if o.groupPath != "" {
-					f.appendDeclaration(o.groupPath, true)
-				}
+	for i := range f.channels {
+		for _, o := range f.channels[i].outputs {
+			if o.groupPath != "" {
+				f.appendDeclaration(o.groupPath, true)
 			}
 		}
 	}
 	f.appendDeclaration(tdmsTimeChannel, false)
-	for i := range f.groups {
-		for j := range f.groups[i].channels {
-			for _, o := range f.groups[i].channels[j].outputs {
-				if o.groupPath != "" {
-					f.appendDeclaration(o.timePath, false)
-				}
-				f.appendDeclaration(o.path, false)
+	for i := range f.channels {
+		for _, o := range f.channels[i].outputs {
+			if o.groupPath != "" {
+				f.appendDeclaration(o.timePath, false)
 			}
+			f.appendDeclaration(o.path, false)
 		}
 	}
 	return f.flush(w, tdmsTocMetaData|tdmsTocNewObjList)
@@ -496,22 +460,20 @@ func (f *tdmsFile) appendDeclaration(path string, group bool) {
 func (f *tdmsFile) writeSegment(w io.Writer, n int) error {
 	f.reset()
 	f.appendData(tdmsTimeChannel, tdmsTimeStamp, n, f.times, nil)
-	for i := range f.groups {
-		for j := range f.groups[i].channels {
-			for k := range f.groups[i].channels[j].outputs {
-				o := &f.groups[i].channels[j].outputs[k]
-				if o.count == 0 {
-					continue
-				}
-				if !o.groupDeclared {
-					f.appendDeclaration(o.groupPath, true)
-					o.groupDeclared = true
-				}
-				if o.groupPath != "" {
-					f.appendData(o.timePath, tdmsTimeStamp, o.count, o.times, nil)
-				}
-				f.appendData(o.path, o.tdmsType, o.count, o.data, o.text)
+	for i := range f.channels {
+		for j := range f.channels[i].outputs {
+			o := &f.channels[i].outputs[j]
+			if o.count == 0 {
+				continue
 			}
+			if !o.groupDeclared {
+				f.appendDeclaration(o.groupPath, true)
+				o.groupDeclared = true
+			}
+			if o.groupPath != "" {
+				f.appendData(o.timePath, tdmsTimeStamp, o.count, o.times, nil)
+			}
+			f.appendData(o.path, o.tdmsType, o.count, o.data, o.text)
 		}
 	}
 	return f.flush(w, tdmsTocMetaData|tdmsTocNewObjList|tdmsTocRawData)
@@ -543,9 +505,9 @@ func (f *tdmsFile) appendData(
 }
 
 // read fills the file's buffers with its next rows, in time order, and the channel
-// samples at them. A row is a stamp of one or more indexes, and the time group's
-// columns of every other index hold no sample there. It reads the rows of one index
-// before the next stamp of another in one step, stops after the step that reaches
+// samples at them. A row is the stamp of a sample of one or more channels, and the time
+// group's columns of every other channel hold no sample there. It reads the rows that
+// the same channels share in one step, stops after the step that reaches
 // tdmsSegmentSamples, and returns the number of rows read.
 func (f *tdmsFile) read() (int, error) {
 	f.clearSamples()
@@ -556,21 +518,17 @@ func (f *tdmsFile) read() (int, error) {
 			break
 		}
 		first, from := lead.stamp, len(f.times)
-		data := lead.index.pending[0].Data[lead.index.offset:]
-		for i := range k {
-			ts := telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:]))
+		for _, ts := range lead.stamps()[:k] {
 			f.times = appendTDMSTimeStamp(f.times, ts)
 		}
-		for i := range f.groups {
-			g := &f.groups[i]
-			if !g.ended && g.stamp == first {
-				if err := g.read(k, f.times[from:]); err != nil {
-					return 0, err
-				}
+		for i := range f.channels {
+			c := &f.channels[i]
+			if c.ended || c.stamp != first {
+				c.appendMissing(k)
 				continue
 			}
-			for j := range g.channels {
-				g.channels[j].appendMissing(k)
+			if err := c.read(k, f.times[from:]); err != nil {
+				return 0, err
 			}
 		}
 		n += k
@@ -581,10 +539,8 @@ func (f *tdmsFile) read() (int, error) {
 // clearSamples empties the time and channel buffers for the next segment.
 func (f *tdmsFile) clearSamples() {
 	f.times = f.times[:0]
-	for i := range f.groups {
-		for j := range f.groups[i].channels {
-			f.groups[i].channels[j].clearSamples()
-		}
+	for i := range f.channels {
+		f.channels[i].clearSamples()
 	}
 }
 
@@ -596,104 +552,75 @@ func (c *tdmsChannel) clearSamples() {
 	}
 }
 
-// next returns the group with the earliest next stamp, and the number of rows to read
-// from it before the next stamp of another group. A stamp that two groups share gives
-// one row. The group is nil when every group has ended.
-func (f *tdmsFile) next() (*tdmsGroup, int) {
-	var lead *tdmsGroup
-	for i := range f.groups {
-		if g := &f.groups[i]; !g.ended && (lead == nil || g.stamp < lead.stamp) {
-			lead = g
+// next returns the channel with the earliest next stamp, and the number of rows to read
+// from it: those that each channel with the same next stamp has too, before the next
+// stamp of any other channel. The channel is nil when every channel has ended.
+func (f *tdmsFile) next() (*tdmsChannel, int) {
+	var lead *tdmsChannel
+	for i := range f.channels {
+		if c := &f.channels[i]; !c.ended && (lead == nil || c.stamp < lead.stamp) {
+			lead = c
 		}
 	}
 	if lead == nil {
 		return nil, 0
 	}
 	var (
+		rows  = lead.stamps()
 		next  telem.TimeStamp
 		later bool
 	)
-	for i := range f.groups {
-		switch g := &f.groups[i]; {
-		case g.ended || g == lead:
-		case g.stamp == lead.stamp:
-			return lead, 1
-		case !later || g.stamp < next:
-			next, later = g.stamp, true
+	for i := range f.channels {
+		switch c := &f.channels[i]; {
+		case c.ended || c == lead:
+		case c.stamp == lead.stamp:
+			rows = rows[:commonStamps(rows, c.stamps())]
+		case !later || c.stamp < next:
+			next, later = c.stamp, true
 		}
 	}
-	return lead, lead.index.countBefore(next, later)
+	if !later {
+		return lead, len(rows)
+	}
+	return lead, countBefore(rows, next)
 }
 
-// peek reads the stamp of the group's next row.
-func (g *tdmsGroup) peek() {
-	t, ok := g.index.time()
-	g.stamp, g.ended = t, !ok
-}
-
-// read appends the samples of each channel at the group's next k rows, whose TDMS
-// timestamps times holds, and moves the group to the row after them. Only valid when
-// the index's series holds k more samples.
-func (g *tdmsGroup) read(k int, times []byte) error {
-	start, step := g.index.alignment(), g.index.pending[0].Multiple()
-	g.index.skip(k)
-	for i := range g.channels {
-		if err := g.channels[i].read(&g.index, start, step, k, times); err != nil {
-			return err
+// commonStamps returns the number of stamps that a and b share from their first on.
+func commonStamps(a, b []telem.TimeStamp) int {
+	n := min(len(a), len(b))
+	if slices.Equal(a[:n], b[:n]) {
+		return n
+	}
+	for i := range n {
+		if a[i] != b[i] {
+			return i
 		}
 	}
-	g.peek()
-	return nil
+	return n
 }
 
-// read appends the channel's samples at the n alignments of index from start, step
-// apart and in one domain. times holds the TDMS timestamps of those alignments. A
-// sample of another domain has no row among them. It fails when the channel's samples
-// are on another clock.
-func (c *tdmsChannel) read(
-	index *column,
-	start telem.Alignment,
-	step uint32,
-	n int,
-	times []byte,
-) error {
-	for i := 0; i < n; {
-		if _, size := c.sample(); size == 0 {
-			c.appendMissing(n - i)
-			return nil
-		}
-		if err := c.clockError(index); err != nil {
-			return err
-		}
-		at, a := start.AddSamples(uint32(i)*step), c.alignment()
-		if a.DomainIndex() != at.DomainIndex() {
-			c.appendMissing(n - i)
-			return nil
-		}
-		if a > at {
-			d := uint64(a.SampleIndex()-at.SampleIndex()) + uint64(step) - 1
-			gap := min(n-i, int(d/uint64(step)))
-			c.appendMissing(gap)
-			i += gap
-			continue
-		}
-		k := 1
-		if c.size > 0 {
-			k = min(n-i, c.remaining())
-		}
-		o, err := c.output()
-		if err != nil {
-			return err
-		}
-		if err = c.appendSamples(o, k); err != nil {
-			return err
-		}
-		if o.groupPath != "" {
-			o.times = append(o.times, times[16*i:16*(i+k)]...)
-			c.appendMissing(k)
-		}
-		i += k
+// peek reads the stamp of the channel's next sample.
+func (c *tdmsChannel) peek() {
+	t, ok := c.time()
+	c.stamp, c.ended = t, !ok
+}
+
+// read appends the channel's next k samples, whose TDMS timestamps times holds, and
+// moves the channel to the sample after them. Only valid when the series that the
+// channel points at holds k more samples.
+func (c *tdmsChannel) read(k int, times []byte) error {
+	o, err := c.output()
+	if err != nil {
+		return err
 	}
+	if err = c.appendSamples(o, k); err != nil {
+		return err
+	}
+	if o.groupPath != "" {
+		o.times = append(o.times, times...)
+		c.appendMissing(k)
+	}
+	c.peek()
 	return nil
 }
 

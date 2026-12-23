@@ -221,7 +221,6 @@ jobs:
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-      GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -324,24 +323,6 @@ jobs:
             "${{ inputs.debug }}" \
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
-
-      - name: Generate Go build tags
-        id: go-tags
-        env:
-          CONSOLE: ${{ inputs.console }}
-          CONSOLE_RELEASE: ${{ inputs.console_release }}
-          DRIVER: ${{ inputs.driver }}
-          DRIVER_RELEASE: ${{ inputs.driver_release }}
-        run: |
-          TAGS=""
-          if [ "$CONSOLE" = "true" ] || [ -n "$CONSOLE_RELEASE" ]; then
-            TAGS="console"
-          fi
-          if [ "$DRIVER" = "true" ] || [ -n "$DRIVER_RELEASE" ]; then
-            TAGS="${TAGS:+$TAGS,}driver"
-          fi
-          if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi
-          echo "GO_BUILD_TAGS=$TAGS" >> "$GITHUB_OUTPUT"
 
   # The Linux Drivers build in this image.
   driver-image:
@@ -477,6 +458,11 @@ jobs:
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           exec bazel build "${flags[@]}" --config=opt-unix //driver
+
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -857,7 +843,7 @@ jobs:
         if:
           inputs.console && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
-        run: cp -r console/dist/* core/pkg/console/dist/
+        run: cp -R console/dist/* core/pkg/console/dist/
 
       - name: Copy Console to assets (Windows)
         if:
@@ -927,16 +913,35 @@ jobs:
         working-directory: core
         shell: bash
         env:
-          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
+          CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
-          read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" -gcflags=all=-dwarf=false \
+          ./require-assets.sh
+          ./go.sh build -p 4 \
+            -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
+
+      - name: Check the cryptography of the Core
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
+        working-directory: core
+        shell: bash
+        run: |
+          info=$(go version -m "synnax-v$VERSION$EXE")
+          echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
+          grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
+          grep -q -- "-tags=.*tlsoverlay" <<< "$info"
+          grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1023,6 +1028,28 @@ jobs:
         allow-jit allow-unsigned-executable-memory disable-library-validation
     steps: &sign_macos_steps
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -1122,12 +1149,13 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
-  # Signs each Core and Driver binary of the release with the ML-DSA release key, next
-  # to the minisign signature that the sign jobs of the release add. The job reads only
-  # the ML-DSA key and runs only the signing tool of the checkout. It downloads the
-  # binaries by exact name, so a rerun signs no signature file.
-  sign-ml-dsa:
-    name: Sign binaries with ML-DSA
+  # Signs a statement of each Core and Driver binary of the release with the Ed25519
+  # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
+  # the release add. Each leg reads only its own key and runs only the signing tool of
+  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
+  # a rerun signs no signature file.
+  sign-statements:
+    name: Sign binaries with ${{ matrix.alg }}
     needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
     if: >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
@@ -1137,6 +1165,15 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - alg: Ed25519
+            ext: ed25519
+            secret: RELEASE_ED25519_KEY
+          - alg: ML-DSA-87
+            ext: mldsa
+            secret: RELEASE_ML_DSA_KEY
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.setup.outputs.VERSION }}
@@ -1182,21 +1219,28 @@ jobs:
             gh release download "$RELEASE_TAG" --dir files --pattern "$NAME"
           done
 
+      # The seed goes to the tool on stdin, since the name of its variable depends on
+      # the leg.
       - name: Sign binaries
         env:
-          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
+          ALG: ${{ matrix.alg }}
+          EXT: ${{ matrix.ext }}
+          SECRET: ${{ matrix.secret }}
+          SEED: ${{ secrets[matrix.secret] }}
         run: |
-          if [ -z "$RELEASE_ML_DSA_KEY" ]; then
-            echo "::error::release-signing has no RELEASE_ML_DSA_KEY"
+          if [ -z "$SEED" ]; then
+            echo "::error::release-signing has no $SECRET"
             exit 1
           fi
           for FILE in files/*; do
-            "$RUNNER_TEMP/sign" -kid 1 -version "$VERSION" "$FILE" \
-              > "$FILE.mldsa"
+            printf '%s' "$SEED" | "$RUNNER_TEMP/sign" -alg "$ALG" -kid 1 \
+              -version "$VERSION" "$FILE" > "$FILE.$EXT"
           done
 
       - name: Upload signatures
-        run: gh release upload --clobber "$RELEASE_TAG" files/*.mldsa
+        env:
+          EXT: ${{ matrix.ext }}
+        run: gh release upload --clobber "$RELEASE_TAG" files/*."$EXT"
 
   republish:
     name: Republish cached (${{ matrix.os-name }})
@@ -1222,6 +1266,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the download action
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -1414,17 +1484,15 @@ jobs:
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env:
+          TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+        run: .github/scripts/registry_login.sh docker.io "$USERNAME"
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # A rerun after a newer Core release must not move the channel back.
       - name: Resolve the channel
@@ -1437,9 +1505,37 @@ jobs:
             | .github/scripts/image_channel.sh "$CHANNEL" "$VERSION")
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker images
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
+          file: ./core/Dockerfile
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from:
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          cache-to:
+            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          build-args: &build_args |
+            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
+            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
+            VERSION=${{ needs.setup.outputs.VERSION }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.repository.updated_at }}
+
+      # A registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
@@ -1450,21 +1546,25 @@ jobs:
             ${{ inputs.release_tag != '' && format('synnaxlabs/synnax:{0}', needs.setup.outputs.VERSION) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('ghcr.io/synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
-          cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
-          cache-to:
-            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
-            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
-            }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
-          build-args: |
-            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
-            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
-            VERSION=${{ needs.setup.outputs.VERSION }}
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
+          cache-from: *cache
+          build-args: *build_args
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
   build-console-tauri:
     name: Build Console app

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	rangerv1 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v1"
@@ -62,8 +63,44 @@ var _ = Describe("Migration", func() {
 				{Variant: rangerv4.WindowRef{Window: window}},
 			}))
 			Expect(stored.Axes.X1.Label).To(Equal("Time"))
-			Expect(stored.Axes.X1.TimeMode).To(BeNil())
+			Expect(stored.Axes.X1.Kind).To(Equal(absolute))
+			Expect(stored.Channels.X1).To(BeNil())
 		},
+	)
+
+	It("Should drop x2 and its lines and rules", func(ctx SpecContext) {
+		key := uuid.New()
+		lp := MustSucceed(v11.MigrateLinePlot(ctx, v10.LinePlot{
+			Key:      key,
+			Channels: v10.Channels{X1: 3, X2: 4, Y1: []channel.Key{5}},
+			Lines: []v10.Line{
+				{Key: "x1", YAxis: v10.YAxisKeyY1, YChannel: 5, XChannel: 3},
+				{Key: "x2", YAxis: v10.YAxisKeyY1, YChannel: 5, XChannel: 4},
+			},
+			Rules: []v10.Rule{
+				{Key: "on-x2", Axis: v10.AxisKeyX2},
+				{Key: "on-y1", Axis: v10.AxisKeyY1},
+			},
+		}))
+		Expect(lp.Channels.X1).To(HaveValue(Equal(channel.Key(3))))
+		Expect(lp.Lines).To(HaveLen(1))
+		Expect(lp.Lines[0].Key).To(Equal(
+			v11.LineKey(key, v11.YAxisKeyY1, 5, new(channel.Key(3))),
+		))
+		Expect(lp.Rules).To(HaveLen(1))
+		Expect(lp.Rules[0].Key).To(Equal("on-y1"))
+	})
+
+	DescribeTable("Should give x1 a kind from its tick type",
+		func(ctx SpecContext, tick *v10.TickType, want v11.XAxisKind) {
+			a := MustSucceed(v11.MigrateAxes(ctx, v10.Axes{X1: v10.Axis{Type: tick}}))
+			Expect(a.X1.Kind).To(Equal(want))
+		},
+		Entry("value for linear", new(v10.TickTypeLinear), v11.XAxisKind{
+			Variant: v11.ValueXAxisKind{},
+		}),
+		Entry("absolute time for time", new(v10.TickTypeTime), absolute),
+		Entry("absolute time for no type", nil, absolute),
 	)
 
 	It("Should drop a repeated range reference", func(ctx SpecContext) {
@@ -80,13 +117,23 @@ var _ = Describe("Migration", func() {
 		}))
 	})
 
+	It("Should reject a plot with a range reference with no variant", func(
+		ctx SpecContext,
+	) {
+		Expect(v11.MigrateLinePlot(ctx, v10.LinePlot{
+			Ranges: []rangerv1.Ref{{}},
+		})).Error().To(MatchError(ContainSubstring("unknown range reference variant")))
+	})
+
 	It("Should reject a range reference with no variant", func(ctx SpecContext) {
 		Expect(rangerv4.MigrateRef(ctx, rangerv1.Ref{})).Error().
 			To(MatchError(ContainSubstring("unknown range reference variant")))
 	})
 })
 
-var _ = Describe("MigrateAxis", func() {
+var absolute = v11.XAxisKind{Variant: v11.TimeXAxisKind{Mode: v11.TimeModeAbsolute}}
+
+var _ = Describe("MigrateAxes", func() {
 	DescribeTable("Should keep bounds only where a manual edge gives them meaning",
 		func(
 			ctx SpecContext,
@@ -95,12 +142,12 @@ var _ = Describe("MigrateAxis", func() {
 			want *spatial.ClosedBounds,
 			wantManual v11.ManualBounds,
 		) {
-			a := MustSucceed(v11.MigrateAxis(ctx, v10.Axis{
+			a := MustSucceed(v11.MigrateAxes(ctx, v10.Axes{X1: v10.Axis{
 				Bounds:       bounds,
 				ManualBounds: manual,
-			}))
-			Expect(a.Bounds).To(Equal(want))
-			Expect(a.ManualBounds).To(Equal(wantManual))
+			}}))
+			Expect(a.X1.Bounds).To(Equal(want))
+			Expect(a.X1.ManualBounds).To(Equal(wantManual))
 		},
 		Entry(
 			"dropping the bounds of an auto axis",

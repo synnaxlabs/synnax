@@ -29,15 +29,19 @@ import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
 export const scaleStateZ = staleness.stateZ.extend({
+  ...fade.stateZ.shape,
   box: box.box,
   telem: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // Colors the fill. Absent uses the theme.
   color: color.colorZ.optional(),
+  // Colors the bar under the fill, the empty part of a vessel. Absent paints nothing.
+  backgroundColor: color.colorZ.optional(),
   // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
   axisColor: color.colorZ.optional(),
   // Colors the tick labels. Absent uses the theme.
@@ -72,6 +76,8 @@ export const scaleStateZ = staleness.stateZ.extend({
   extent: z.object({ origin: xy.xyZ, box: box.box }).optional(),
   // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
   showSurface: z.boolean().default(false),
+  // Colors the surface line. Absent derives it from the fill color.
+  surfaceColor: color.colorZ.optional(),
   level: text.levelZ.default("small"),
 });
 
@@ -202,6 +208,7 @@ const UNITS_GAP = 4;
 const EXTERNAL_GAP = 10;
 
 interface InternalState {
+  fade: fade.Fade;
   theme: baseTheme.Theme;
   render: render.Context;
   telem: telem.NumberSource;
@@ -210,6 +217,7 @@ interface InternalState {
   requestRender: render.Requestor;
   fillColor: color.Color;
   surfaceColor: color.Color;
+  backgroundColor?: color.Color;
   axisColor: color.Color;
   textColor: color.Color;
   tickFactory: axis.TickFactory;
@@ -230,6 +238,8 @@ export class Scale
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -241,12 +251,16 @@ export class Scale
       i.requestRender("data");
     });
 
-    const { axisColor, textColor } = this.state;
-    i.fillColor =
+    const { axisColor, textColor, backgroundColor, faded } = this.state;
+    const fill =
       this.state.color ?? levelColorFallback(i.theme, aetherColor.useSeries(ctx));
-    i.surfaceColor = surfaceColor(i.fillColor);
-    i.axisColor = axisColor ?? axisColorFallback(i.theme);
-    i.textColor = textColor ?? textColorFallback(i.theme);
+    const surface = this.state.surfaceColor ?? surfaceColor(fill);
+    i.fillColor = fade.ink(fill, faded);
+    i.surfaceColor = fade.ink(surface, faded);
+    i.axisColor = fade.ink(axisColor ?? axisColorFallback(i.theme), faded);
+    i.textColor = fade.ink(textColor ?? textColorFallback(i.theme), faded);
+    i.backgroundColor =
+      backgroundColor == null ? undefined : fade.ink(backgroundColor, faded);
     i.tickFont = baseTheme.fontString(i.theme, {
       level: this.state.level,
       variant: "numeric",
@@ -381,6 +395,7 @@ export class Scale
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
+    this.internal.fade.step();
     const { data: value, status } = this.internal.telem.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
@@ -419,11 +434,10 @@ export class Scale
     const { text } = this.internal.render;
     const parts: Array<box.Box | xy.XY> = [bar];
     if (this.state.extent != null) parts.push(this.state.extent.box);
-    if (ticks != null)
-      ticks.forEach(({ line: [start, end], label }) => {
-        parts.push(start, end);
-        if (label != null) parts.push(draw2d.textBox(text, label));
-      });
+    ticks?.forEach(({ line: [start, end], label }) => {
+      parts.push(start, end);
+      if (label != null) parts.push(draw2d.textBox(text, label));
+    });
 
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
@@ -448,12 +462,14 @@ export class Scale
     if (pass === FILL) {
       if (!this.state.showFill) return;
       i.render.lower2d.setTransform(transform);
+      i.render.lower2d.globalAlpha = i.fade.opacity;
       this.renderFill(i.render.lower2d, bar, ratio);
       if (surface) this.renderSurface(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
     upper2d.setTransform(transform);
+    upper2d.globalAlpha = i.fade.opacity;
     if (this.showTrack)
       upper2d.box({
         region: bar,
@@ -467,7 +483,7 @@ export class Scale
 
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
     const { borderRadius } = this.state;
-    const { fillColor } = this.internal;
+    const { fillColor, backgroundColor } = this.internal;
     const area = this.state.extent?.box ?? bar;
     const zero = this.zeroEdge(ratio > 0 ? area : bar);
     const value = this.valuePosition(bar, ratio);
@@ -491,10 +507,13 @@ export class Scale
         outline,
         this.state.extent?.origin ?? box.topLeft(bar),
       );
+      if (backgroundColor != null) canvas.box({ region: area, fill: backgroundColor });
       canvas.box({ region, fill: fillColor });
       restore();
       return;
     }
+    if (backgroundColor != null)
+      canvas.box({ region: bar, fill: backgroundColor, radius: borderRadius });
     canvas.box({ region, fill: fillColor, radius: borderRadius });
   }
 
@@ -714,6 +733,10 @@ export class Scale
       });
       if (label != null) canvas.text(label);
     });
+  }
+
+  afterDraw(): void {
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
   }
 }
 

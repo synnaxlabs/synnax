@@ -33,28 +33,19 @@ client = sy.Synnax()
 
 broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
-mqtt_time = client.channels.create(
-    name="mqtt_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 temperature = client.channels.create(
     name="mqtt_temperature",
-    index=mqtt_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 pressure = client.channels.create(
     name="mqtt_pressure",
-    index=mqtt_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 # A field with words turns a word in the payload into the value of its entry.
 running = client.channels.create(
     name="mqtt_running",
-    index=mqtt_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )

@@ -12,6 +12,7 @@ package gorp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -74,8 +75,9 @@ type Link struct {
 	Target Target
 	// Kind is what the link says about the record that holds it.
 	Kind LinkKind
-	// Tag is the tag of the reference that holds the link. Gorp gives it no meaning,
-	// but a change of the tag alone shows as a removed link and an added link.
+	// Tag is the tag of the reference that holds the link. FilterReferenced selects
+	// records by it, and a change of the tag alone shows as a removed link and an
+	// added link.
 	Tag uint8
 }
 
@@ -286,7 +288,7 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. Table must be the table the reference is registered on.
 	Acyclic bool
-	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	// Tag groups references for FilterReferenced and appears in each Dependent.
 	Tag uint8
 	// Check returns an error when e may not hold target. A write of e calls it for each
 	// target that e holds after the write, and fails with its error at the path that
@@ -381,7 +383,7 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. The table must be one of Tables.
 	Acyclic bool
-	// Tag is a value that Gorp stores and returns in each Dependent, and never reads.
+	// Tag groups references for FilterReferenced and appears in each Dependent.
 	Tag uint8
 }
 
@@ -613,12 +615,66 @@ func (r *reference[K, E, T]) AllReferenced(
 	} else if err != nil {
 		return nil, err
 	}
+	held, err := r.indexedValues(snap)
+	if err != nil {
+		return nil, err
+	}
+	return held.Slice(), nil
+}
+
+func (r *reference[K, E, T]) indexedValues(snap Snapshot) (set.Set[T], error) {
 	committing := r.store.CommittingValues()
 	held, err := r.store.Values(scopeOf(snap))
 	if err != nil {
 		return nil, err
 	}
-	return held.Add(committing...).Slice(), nil
+	return held.Add(committing...), nil
+}
+
+func (r *reference[K, E, T]) heldTarget(
+	ctx context.Context,
+	snap Snapshot,
+	target Target,
+) (bool, error) {
+	if err := r.store.Wait(ctx); err != nil {
+		return false, err
+	}
+	t, ok := r.parse(target)
+	if !ok || r.format(t) != target {
+		return false, nil
+	}
+	committing := r.store.CommittingValue(t)
+	held, err := r.store.HeldValues(scopeOf(snap), []T{t}, func(K) bool { return true })
+	if err != nil {
+		return false, err
+	}
+	return committing || held.Contains(t), nil
+}
+
+func (r *reference[K, E, T]) heldTargets(
+	ctx context.Context,
+	snap Snapshot,
+	table string,
+	held any,
+	addText func(string),
+) error {
+	if err := r.store.Wait(ctx); err != nil {
+		return err
+	}
+	values, err := r.indexedValues(snap)
+	if err != nil {
+		return err
+	}
+	if keys, ok := held.(set.Set[T]); ok {
+		maps.Copy(keys, values)
+		return nil
+	}
+	for v := range values {
+		if target := r.format(v); target.Table == table {
+			addText(target.Key)
+		}
+	}
+	return nil
 }
 
 // scanAllReferenced is AllReferenced for an index that failed to populate.
@@ -695,7 +751,7 @@ func (r *reference[K, E, T]) holds(e E, in func(T) bool) bool {
 // index failed to populate.
 func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
 				return resolved[K, E]{}, nil
 			} else if err != nil {
@@ -726,7 +782,7 @@ func (r *reference[K, E, T]) FilterHolding(holding bool) Filter[K, E] {
 func (r *reference[K, E, T]) FilterAs[F Entry[K]](targets ...T) Filter[K, F] {
 	captured := slices.Clone(targets)
 	return Filter[K, F]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, F], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, F], error) {
 			if err := r.store.Wait(ctx); err != nil {
 				return resolved[K, F]{}, err
 			}
@@ -834,8 +890,10 @@ func (r *reference[K, E, T]) values(targets []Target, typed any) ([]T, []int) {
 	return values, positions
 }
 
-func (r *reference[K, E, T]) ownerTable() string       { return r.owner }
-func (r *reference[K, E, T]) referenceName() string    { return r.name }
+func (r *reference[K, E, T]) referenceID() ReferenceID {
+	return ReferenceID{Table: r.owner, Name: r.name}
+}
+
 func (r *reference[K, E, T]) index() int               { return r.position }
 func (r *reference[K, E, T]) onDeletePolicy() OnDelete { return r.onDelete }
 func (r *reference[K, E, T]) linkKind() LinkKind       { return r.kind }
@@ -857,58 +915,8 @@ func (r *reference[K, E, T]) check(
 		if current || (known && indexedAt(stored, i, v)) {
 			continue
 		}
-		target := r.format(v)
-		if r.textKeys && !slices.Contains(r.tables, target.Table) {
-			return false, r.targetErr(
-				e,
-				v,
-				"%s cannot reference %s %s",
-				t.name,
-				target.Table,
-				target.Key,
-			)
-		}
-		table, err := t.db.registry.table(target.Table)
-		if err != nil {
+		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
-		}
-		if r.textKeys && !table.canonical(target.Key) {
-			return false, r.targetErr(
-				e,
-				v,
-				"%q is not a key of %s",
-				target.Key,
-				target.Table,
-			)
-		}
-		if r.onDelete == Weak {
-			issued, err := table.issued(target.Key)
-			if err != nil {
-				return false, err
-			}
-			if !issued {
-				return false, r.targetErr(
-					e,
-					v,
-					"%s %s was never issued",
-					target.Table,
-					target.Key,
-				)
-			}
-			continue
-		}
-		ok, err := table.exists(ctx, tx, target.Key)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			return false, r.targetErr(
-				e,
-				v,
-				"%s %s does not exist",
-				target.Table,
-				target.Key,
-			)
 		}
 	}
 	if r.checkTarget != nil {
@@ -927,6 +935,71 @@ func (r *reference[K, E, T]) check(
 		}
 	}
 	return current, nil
+}
+
+// checkExists returns an error when the target v of e is not a key that a table of
+// the reference holds. A Weak reference needs only an issued key.
+func (r *reference[K, E, T]) checkExists(
+	ctx context.Context,
+	tx Tx,
+	t *Table[K, E],
+	e E,
+	v T,
+) error {
+	target := r.format(v)
+	if r.textKeys && !slices.Contains(r.tables, target.Table) {
+		return r.targetErr(
+			e,
+			v,
+			"%s cannot reference %s %s",
+			t.name,
+			target.Table,
+			target.Key,
+		)
+	}
+	table, err := t.db.registry.table(target.Table)
+	if err != nil {
+		return err
+	}
+	if r.textKeys && !table.canonical(target.Key) {
+		return r.targetErr(
+			e,
+			v,
+			"%q is not a key of %s",
+			target.Key,
+			target.Table,
+		)
+	}
+	if r.onDelete == Weak {
+		issued, err := table.issued(target.Key)
+		if err != nil {
+			return err
+		}
+		if !issued {
+			return r.targetErr(
+				e,
+				v,
+				"%s %s was never issued",
+				target.Table,
+				target.Key,
+			)
+		}
+		return nil
+	}
+	ok, err := table.exists(ctx, tx, target.Key)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return r.targetErr(
+			e,
+			v,
+			"%s %s does not exist",
+			target.Table,
+			target.Key,
+		)
+	}
+	return nil
 }
 
 func (r *reference[K, E, T]) checkRelations(

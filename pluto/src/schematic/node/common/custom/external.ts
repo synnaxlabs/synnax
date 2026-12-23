@@ -10,10 +10,14 @@
 export * from "@/schematic/node/common/custom/builtin";
 export * from "@/schematic/node/common/custom/Drawing";
 export type { Reading } from "@/schematic/node/common/custom/motion";
-export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
+export {
+  MotionProvider,
+  useMotionContext,
+} from "@/schematic/node/common/custom/MotionProvider";
 export {
   applies,
   drawn,
+  type EntryNames,
   GRAY_ROLE_NAMES,
   grayOf,
   isStateless,
@@ -22,6 +26,7 @@ export {
   type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
+  useEntryNames,
   usePaints,
   type UsePaintsParams,
   useUnmatched,

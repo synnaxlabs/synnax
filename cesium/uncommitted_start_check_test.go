@@ -14,8 +14,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,12 +23,10 @@ import (
 
 var _ = Describe("Check: a writer of data whose start the clock wrote and did not "+
 	"commit yet", func() {
-	// Every client commits each write of the clock by default, so the stamps are
-	// visible before the write returns. With no such commit, the data takes the stamps
-	// after the written ones, so a commit finds another stamp at its start and stores
-	// nothing.
-	DescribeTable("Should store the samples when each write of the clock commits, and "+
-		"otherwise drop them with one report", func(
+	// Every client commits each write of the clock by default. With no such commit,
+	// the data still anchors on the written stamp equal to its start.
+	DescribeTable("Should store the samples at their own stamps, whether or not each "+
+		"write of the clock commits", func(
 		ctx SpecContext,
 		autoCommit bool,
 		want []int64,
@@ -45,7 +43,10 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -54,6 +55,7 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 				Start:    10 * telem.SecondTS,
 				// The writer of data commits by hand in each case.
 				EnableAutoCommit: new(autoCommit && key == idx),
+				Types:            types,
 			}))
 		}
 		clock, w := open(idx), open(data)
@@ -92,23 +94,17 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		}
 		Expect(reports).To(reported)
 	},
-		Entry("old layout, no commit", false, []int64{10, 11, 12, 13}, BeEmpty()),
 		Entry(
 			"pointer log, a commit of each write",
 			true,
 			[]int64{10, 11, 12, 13},
 			BeEmpty(),
-			cesium.WithPointerLog(),
 		),
 		Entry(
 			"pointer log, no commit",
 			false,
-			nil,
-			ConsistOf(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("dropped 4 of the samples")),
-			)),
-			cesium.WithPointerLog(),
+			[]int64{10, 11, 12, 13},
+			BeEmpty(),
 		),
 	)
 })

@@ -18,16 +18,16 @@ import type { Draw, Glyph } from "@/schematic/edge/spec";
 // The x positions of the two marks that a line with a glyph repeats.
 const MARKS = [8, 14];
 
-const markOf = (glyph: Glyph, x: number): ReactElement => {
+const markOf = (glyph: Glyph | "hydraulic" | "pneumatic", x: number): ReactElement => {
   switch (glyph) {
-    case "slash":
+    case "pneumatic":
       return (
         <path
           key={x}
           d={`M${x - 2.75},9.5L${x - 0.25},4.5M${x + 0.25},9.5L${x + 2.75},4.5`}
         />
       );
-    case "foot":
+    case "hydraulic":
       return <path key={x} d={`M${x - 1.25},4V10H${x + 1.5}`} />;
     case "cross":
       return (
@@ -50,7 +50,15 @@ const markOf = (glyph: Glyph, x: number): ReactElement => {
 };
 
 const bodyOf = (draw: Draw): ReactElement => {
-  if (draw === "tube") return <path d="M1,5H21M1,9H21" />;
+  if (draw === "vacuum")
+    return <path d="M1,4H21M1,10H21" stroke="var(--pluto-gray-l7)" />;
+  if (draw === "tube" || draw === "hydraulic" || draw === "pneumatic")
+    return (
+      <>
+        <path d="M1,5H21M1,9H21" />
+        {draw !== "tube" && markOf(draw, 11)}
+      </>
+    );
   if (draw === "jacketed")
     return (
       <>
@@ -60,10 +68,14 @@ const bodyOf = (draw: Draw): ReactElement => {
     );
   if (draw === "hose")
     return <path d="M1,5q2.5,-1.5,5,0t5,0t5,0t5,0M1,9q2.5,-1.5,5,0t5,0t5,0t5,0" />;
-  const { glyph, dashed } = draw;
+  const { glyph, dashed, heavy } = draw;
   return (
     <>
-      <path d="M1,7H21" strokeDasharray={dashed === true ? "3 2" : undefined} />
+      <path
+        d="M1,7H21"
+        strokeWidth={heavy ? 2.5 : undefined}
+        strokeDasharray={dashed === true ? "3 2" : undefined}
+      />
       {glyph != null && MARKS.map((x) => markOf(glyph, x))}
     </>
   );

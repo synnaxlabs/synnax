@@ -23,7 +23,6 @@ import {
 
 import { Account } from "@/session/account";
 import { Analytics } from "@/session/analytics";
-import { Arc } from "@/session/arc";
 import { Color } from "@/session/color";
 import { Core } from "@/session/core";
 import { FileBrowser } from "@/session/file-browser";
@@ -47,7 +46,6 @@ import { Theme } from "@/session/theme";
 import { Window } from "@/session/window";
 
 const PERSIST_EXCLUDE: Array<Persist.ExcludeFn<State>> = [
-  ...Arc.PERSIST_EXCLUDE,
   ...Core.PERSIST_EXCLUDE,
   ...LinePlot.PERSIST_EXCLUDE,
   ...Panel.PERSIST_EXCLUDE,
@@ -82,7 +80,6 @@ export const PERSIST_SCOPES: Persist.Scopes<State> = {
   // A window is a viewport, so its view of every document is stored under the window
   // rather than mixed into the project's.
   window: {
-    [Arc.SLICE_NAME]: Arc.sliceStateZ,
     [LinePlot.SLICE_NAME]: LinePlot.sliceStateZ,
     [Log.SLICE_NAME]: Log.sliceStateZ,
     [Nav.SLICE_NAME]: Nav.sliceStateZ,
@@ -118,7 +115,6 @@ const getPersistContext = (state: State): Persist.Context => ({
 export const ZERO_STATE: State = {
   [Account.SLICE_NAME]: Account.ZERO_SLICE_STATE,
   [Analytics.SLICE_NAME]: Analytics.ZERO_SLICE_STATE,
-  [Arc.SLICE_NAME]: Arc.ZERO_SLICE_STATE,
   [Core.SLICE_NAME]: Core.ZERO_SLICE_STATE,
   [Color.SLICE_NAME]: Color.ZERO_SLICE_STATE,
   [Drift.SLICE_NAME]: Drift.ZERO_SLICE_STATE,
@@ -143,7 +139,6 @@ export const ZERO_STATE: State = {
 const combinedReducer = combineReducers({
   [Account.SLICE_NAME]: Account.reducer,
   [Analytics.SLICE_NAME]: Analytics.reducer,
-  [Arc.SLICE_NAME]: Arc.reducer,
   [Core.SLICE_NAME]: Core.reducer,
   [Color.SLICE_NAME]: Color.reducer,
   [Drift.SLICE_NAME]: Drift.reducer,
@@ -181,7 +176,6 @@ export const reducer: Reducer<State, Action> = (state, action) => {
 export interface State {
   [Account.SLICE_NAME]: Account.SliceState;
   [Analytics.SLICE_NAME]: Analytics.SliceState;
-  [Arc.SLICE_NAME]: Arc.SliceState;
   [Core.SLICE_NAME]: Core.SliceState;
   [Color.SLICE_NAME]: Color.SliceState;
   [Drift.SLICE_NAME]: Drift.SliceState;
@@ -206,7 +200,6 @@ export interface State {
 export type Action =
   | Account.Action
   | Analytics.Action
-  | Arc.Action
   | Core.Action
   | Color.Action
   | Drift.Action
@@ -237,7 +230,6 @@ const DEFAULT_WINDOW_PROPS: Omit<Drift.WindowProps, "key"> = {
 
 const BASE_MIDDLEWARE = [
   Window.removalMiddleware,
-  ...Arc.MIDDLEWARE,
   ...Core.MIDDLEWARE,
   ...ICD.MIDDLEWARE,
   ...LinePlot.MIDDLEWARE,

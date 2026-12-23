@@ -54,6 +54,15 @@
     padding: 3rem;
 }
 
+.console-channel-explorer__inspector {
+    flex-shrink: 0;
+    min-height: 0;
+    max-height: 45%;
+    overflow-y: auto;
+    border-top: var(--pluto-border);
+    padding: 2rem 1.5rem;
+}
+
 /* A narrow frame drops the layout names, as the range explorer does. */
 @container view-frame (width < 88rem) {
     .console-channel-explorer__layout {

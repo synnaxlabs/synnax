@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSpinner } from "@/hooks";
@@ -38,10 +38,12 @@ describe("useSpinner", () => {
     expect(result.current).toBe(false);
   });
 
-  it("should show no spinner when the delay ends inside the commit that stops the load", () => {
+  it("should show no spinner when the delay passes before the effects of a load end", () => {
     const { result, rerender } = renderHook(
       ({ loading }) => {
         const shown = useSpinner(loading);
+        // The delay passes after the commit that ends the load, before its passive
+        // effects run.
         useLayoutEffect(() => {
           if (!loading) vi.advanceTimersByTime(1);
         }, [loading]);
@@ -51,6 +53,23 @@ describe("useSpinner", () => {
     );
     advance(149);
     rerender({ loading: false });
+    expect(result.current).toBe(false);
+  });
+
+  it("should show no spinner when the delay passes before the render that ends a load", () => {
+    let setLoading: (loading: boolean) => void = () => {};
+    const { result } = renderHook(() => {
+      const [loading, set] = useState(true);
+      setLoading = set;
+      return useSpinner(loading);
+    });
+    advance(149);
+    act(() => {
+      setLoading(false);
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current).toBe(false);
+    advance(1000);
     expect(result.current).toBe(false);
   });
 

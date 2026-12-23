@@ -365,6 +365,7 @@ export class HTTPClient
     reqSchema: RQ,
     resSchema: RS,
     params: Record<string, string> = {},
+    onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
     let res: z.infer<RS> | null = null;
     const url = this.endpoint.child(target);
@@ -401,7 +402,7 @@ export class HTTPClient
             });
           return outCtx;
         }
-        throw this.decodeError(data, httpRes, ctx.target);
+        throw this.decodeError(data, httpRes, ctx.target, onResponseError);
       },
     );
     if (res == null) throw new Error("Response must be defined");
@@ -619,6 +620,7 @@ export class HTTPClient
     data: ArrayBuffer,
     httpRes: FetchResponse,
     target: string,
+    onResponseError?: (error: Error) => void,
   ): Error {
     const statusError = (): HTTPStatusError =>
       new HTTPStatusError(
@@ -641,6 +643,7 @@ export class HTTPClient
         { cause: e },
       );
     }
+    if (decoded != null) onResponseError?.(decoded);
     return decoded ?? statusError();
   }
 }

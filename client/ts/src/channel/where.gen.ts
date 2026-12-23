@@ -28,7 +28,14 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "builtin" | "virtual" | "path" | "groups" | "within" | "grouped" | "calculated"
+  | "builtin"
+  | "virtual"
+  | "path"
+  | "groups"
+  | "within"
+  | "grouped"
+  | "calculated"
+  | "used"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -91,6 +98,11 @@ const inputsShape = {
    * when false. It counts every calculation, also one that the subject cannot retrieve.
    */
   calculated: z.boolean().exactOptional(),
+  /**
+   * used matches channels that a record reads or writes through a stored link, or
+   * channels with no such link when false. Records the caller cannot retrieve count.
+   */
+  used: filter.boolInputZ.exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -139,6 +151,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "within",
         "grouped",
         "calculated",
+        "used",
       ]),
     );
 

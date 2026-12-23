@@ -38,6 +38,7 @@ import { Menu } from "@/menu";
 import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
 import { computed, placed, renderThemed, resolve, withMotion } from "@/styletest";
+import { createRect } from "@/testutil";
 
 const TALL = <div style={{ height: 2000, flexShrink: 0 }}>Tall</div>;
 const WIDE = <p>{"wide ".repeat(200)}</p>;
@@ -177,6 +178,36 @@ const Widening = (): ReactElement => {
         <Dialog.Trigger>{name}</Dialog.Trigger>
         <Dialog.Dialog>
           <p>Content</p>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </div>
+  );
+};
+
+const SHORT_TEXT = "Short";
+const LONG_TEXT = "A sentence that is much wider than the short one";
+
+/**
+ * A dropdown at the right edge whose text a button in it lengthens. It adds the line
+ * count of the long text to the list as the change commits, before the frame can move
+ * the dialog.
+ */
+const Lengthening = ({ lines }: { lines: number[] }): ReactElement => {
+  const [text, setText] = useState(SHORT_TEXT);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current == null || text !== LONG_TEXT) return;
+    const range = document.createRange();
+    range.selectNodeContents(ref.current);
+    lines.push(range.getClientRects().length);
+  }, [text, lines]);
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <Dialog.Frame>
+        <Dialog.Trigger>Menu</Dialog.Trigger>
+        <Dialog.Dialog>
+          <p ref={ref}>{text}</p>
+          <button onClick={() => setText(LONG_TEXT)}>Lengthen</button>
         </Dialog.Dialog>
       </Dialog.Frame>
     </div>
@@ -1260,19 +1291,6 @@ describe("Dialog", () => {
     await page.viewport(1024, 768);
   });
 
-  const rect = (left: number, top: number, width: number, height: number) =>
-    ({
-      left,
-      top,
-      width,
-      height,
-      right: left + width,
-      bottom: top + height,
-      x: left,
-      y: top,
-      toJSON: () => ({}),
-    }) as DOMRect;
-
   const renderToggle = () =>
     render(
       <Shortcut.Provider>
@@ -1517,7 +1535,7 @@ describe("Dialog", () => {
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
         this: Element,
       ) {
-        return this === anchor ? rect(400, 100, 100, 30) : rect(0, 0, 0, 0);
+        return this === anchor ? createRect(400, 100, 100, 30) : createRect(0, 0, 0, 0);
       });
       vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
       vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
@@ -1565,6 +1583,37 @@ describe("Dialog", () => {
   });
 
   describe("side", () => {
+    it("should not wrap content that widens after it is placed", async () => {
+      const lines: number[] = [];
+      await renderThemed(<Lengthening lines={lines} />);
+      await userEvent.click(button("Menu"));
+      const dialog = page.getByRole("dialog").element();
+      await placed(dialog);
+      await userEvent.click(button("Lengthen"));
+      expect(lines).toEqual([1]);
+    });
+
+    it("should keep a width that a component rule gives it", async () => {
+      // One class in the layer of Lyra's components, the lowest place a caller's rule
+      // can be.
+      const sized = document.createElement("style");
+      sized.textContent = "@layer lyra.components { .sized { width: 200px; } }";
+      document.head.appendChild(sized);
+      onTestFinished(() => sized.remove());
+      await renderThemed(
+        <Dialog.Frame>
+          <Dialog.Trigger>Menu</Dialog.Trigger>
+          <Dialog.Dialog className="sized">
+            <p>{LONG_TEXT}</p>
+          </Dialog.Dialog>
+        </Dialog.Frame>,
+      );
+      await userEvent.click(button("Menu"));
+      const dialog = page.getByRole("dialog").element();
+      await placed(dialog);
+      expect(dialog.getBoundingClientRect().width).toBe(200);
+    });
+
     it("should open on its first side again after it closes", async () => {
       await renderThemed(<Stretching />);
       await userEvent.click(button("Menu"));
@@ -1615,7 +1664,7 @@ describe("Dialog", () => {
         this: Element,
       ) {
         if (this.classList.contains("lyra-dialog__frame")) return target;
-        return rect(0, 0, 0, 0);
+        return createRect(0, 0, 0, 0);
       });
       const isDialog = (el: HTMLElement): boolean =>
         el.classList.contains("lyra-dialog__dialog");
@@ -1651,13 +1700,13 @@ describe("Dialog", () => {
       el.style.getPropertyValue(`--pluto-dialog-${name}`);
 
     it("should keep a dialog wider than the window inside its edges", () => {
-      const el = open(rect(400, 100, 100, 30), rect(0, 0, 1100, 100));
+      const el = open(createRect(400, 100, 100, 30), createRect(0, 0, 1100, 100));
       expect(el.style.left).toBe("6px");
       expect(variable(el, "available-width")).toBe(`${window.innerWidth - 12}px`);
     });
 
     it("should limit a dialog below its trigger to the space under it", () => {
-      const el = open(rect(400, 100, 100, 30), rect(0, 0, 200, 100));
+      const el = open(createRect(400, 100, 100, 30), createRect(0, 0, 200, 100));
       const top = parseFloat(el.style.top);
       expect(top).toBeGreaterThanOrEqual(130);
       expect(variable(el, "available-height")).toBe(
@@ -1667,7 +1716,7 @@ describe("Dialog", () => {
 
     it("should limit a dialog above its trigger to the space over it", () => {
       const bottomEdge = window.innerHeight - 40;
-      const el = open(rect(400, bottomEdge, 100, 30), rect(0, 0, 200, 300));
+      const el = open(createRect(400, bottomEdge, 100, 30), createRect(0, 0, 200, 300));
       const bottom = parseFloat(el.style.bottom);
       expect(bottom).toBeGreaterThanOrEqual(window.innerHeight - bottomEdge);
       expect(variable(el, "available-height")).toBe(
@@ -1682,7 +1731,7 @@ describe("Dialog", () => {
     };
 
     it("should clamp again when the dialog widens in place", () => {
-      const el = open(rect(400, 100, 100, 30), rect(0, 0, 200, 100));
+      const el = open(createRect(400, 100, 100, 30), createRect(0, 0, 200, 100));
       expect(el.style.left).toBe("400px");
       vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
         function (this: HTMLElement) {
@@ -1694,7 +1743,7 @@ describe("Dialog", () => {
     });
 
     it("should shrink the available height when the window shrinks", () => {
-      const el = open(rect(400, 100, 100, 30), rect(0, 0, 200, 100));
+      const el = open(createRect(400, 100, 100, 30), createRect(0, 0, 200, 100));
       const top = parseFloat(el.style.top);
       vi.spyOn(window, "innerHeight", "get").mockReturnValue(500);
       resize();
@@ -1705,7 +1754,7 @@ describe("Dialog", () => {
     it("should go back to its first side when the window widens again", () => {
       // Below and left-aligned fits the full window. At 650 pixels, only below and
       // right-aligned fits.
-      const el = open(rect(400, 100, 100, 30), rect(0, 0, 300, 100));
+      const el = open(createRect(400, 100, 100, 30), createRect(0, 0, 300, 100));
       expect(el.style.left).toBe("400px");
       const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(650);
       resize();
@@ -1720,8 +1769,8 @@ describe("Dialog", () => {
 
       it("should widen to its min-width past a narrower trigger", () => {
         const el = open(
-          rect(400, 100, 100, 30),
-          rect(0, 0, 100, 100),
+          createRect(400, 100, 100, 30),
+          createRect(0, 0, 100, 100),
           "connected",
           MIN_WIDTH,
         );
@@ -1730,8 +1779,8 @@ describe("Dialog", () => {
 
       it("should match a trigger wider than its min-width", () => {
         const el = open(
-          rect(400, 100, 400, 30),
-          rect(0, 0, 400, 100),
+          createRect(400, 100, 400, 30),
+          createRect(0, 0, 400, 100),
           "connected",
           MIN_WIDTH,
         );
@@ -1740,8 +1789,8 @@ describe("Dialog", () => {
 
       it("should keep a widened dialog inside the window edge", () => {
         const el = open(
-          rect(window.innerWidth - 120, 100, 100, 30),
-          rect(0, 0, 100, 100),
+          createRect(window.innerWidth - 120, 100, 100, 30),
+          createRect(0, 0, 100, 100),
           "connected",
           MIN_WIDTH,
         );
@@ -1772,7 +1821,7 @@ describe("Dialog", () => {
       };
 
       it("should move above the trigger when there is more room above", () => {
-        const el = open(rect(400, 500, 100, 30), rect(0, 0, 200, 100));
+        const el = open(createRect(400, 500, 100, 30), createRect(0, 0, 200, 100));
         expect(el.style.top).not.toBe("");
         grow(300);
         expect(el.style.top).toBe("");
@@ -1784,14 +1833,14 @@ describe("Dialog", () => {
       it("should stay below the trigger when there is more room below", () => {
         // The dialog fits on both sides, so only the order of the sides decides.
         vi.spyOn(window, "innerHeight", "get").mockReturnValue(465);
-        const el = open(rect(400, 215, 100, 30), rect(0, 0, 200, 100));
+        const el = open(createRect(400, 215, 100, 30), createRect(0, 0, 200, 100));
         grow(2000);
         expect(el.style.bottom).toBe("");
         expect(parseFloat(el.style.top)).toBeGreaterThanOrEqual(245);
       });
 
       it("should stay below the trigger when the dialog fits", () => {
-        const el = open(rect(400, 500, 100, 30), rect(0, 0, 200, 100));
+        const el = open(createRect(400, 500, 100, 30), createRect(0, 0, 200, 100));
         grow(150);
         expect(el.style.bottom).toBe("");
         expect(parseFloat(el.style.top)).toBeGreaterThanOrEqual(530);

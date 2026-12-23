@@ -93,6 +93,7 @@ type Service struct {
 	cfg      ServiceConfig
 	Symbol   *symbol.Service
 	builtins map[string]symbol.Builtin
+	lines    map[EdgeConfigType]symbol.Builtin
 	outlines set.Set[string]
 	closer   io.MultiCloser
 	table    *gorp.Table[Key, *Schematic]
@@ -115,6 +116,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		builtins: lo.KeyBy(
 			symbol.Builtins(),
 			func(b symbol.Builtin) string { return b.Name },
+		),
+		lines: lo.KeyBy(
+			Lines(),
+			func(b symbol.Builtin) EdgeConfigType { return EdgeConfigType(b.Name) },
 		),
 		outlines: set.New(symbol.Outlines()...),
 	}
@@ -196,6 +201,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
+		lines:      s.lines,
 		outlines:   s.outlines,
 		dispatcher: s.state.Dispatcher(),
 	}

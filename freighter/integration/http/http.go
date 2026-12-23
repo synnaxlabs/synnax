@@ -40,8 +40,8 @@ type Server struct {
 func (s *Server) Run(ctx context.Context) error { return s.router.Run(ctx) }
 
 // New returns a Server for the integration endpoints. Run runs its streams.
-func New(life context.Context) (*Server, error) {
-	router, err := http.NewRouter(life, http.RouterConfig{
+func New() (*Server, error) {
+	router, err := http.NewRouter(http.RouterConfig{
 		Instrumentation: testutil.Instrumentation("freighter-integration"),
 		Errors: errors.NewCodec(
 			freighter.ErrorProvider(),
@@ -167,11 +167,7 @@ type truncatingEncoder struct{}
 
 func (truncatingEncoder) ContentType() string { return "application/x-truncated" }
 
-func (truncatingEncoder) Encode(any) ([]byte, error) {
-	return nil, errors.New("truncating encoder only streams")
-}
-
-func (truncatingEncoder) EncodeStream(w io.Writer, v any) error {
+func (truncatingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	msg, ok := v.(message)
 	if !ok {
 		return errors.Newf("truncating encoder cannot encode %T", v)

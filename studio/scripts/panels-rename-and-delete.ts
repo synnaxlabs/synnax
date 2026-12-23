@@ -35,10 +35,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await createPanel(session, DRAFT);
     await renamePanel(session, STAND, NEW_PANEL);
     await selectPanel(session, NEW_PANEL);
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     await zoomSelector(session);
     await session.doubleClick(pill(session, NEW_PANEL), { text: true, zoom: false });

@@ -13,6 +13,7 @@ package rbac
 
 import (
 	"context"
+	"math"
 	"slices"
 	"uuid"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -250,7 +252,7 @@ func (s *Service) roleOf(
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
 		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
-		resource.TypeTable, resource.TypeTask, resource.TypeView,
+		resource.TypeTable, resource.TypeTask, resource.TypeVideo, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
@@ -264,12 +266,13 @@ func (s *Service) roleOf(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
 	default:
 		return uuid.Nil(), errors.Wrapf(
 			validate.ErrValidation,
-			"%s cannot hold roles",
+			"%s cannot hold a role",
 			subject,
 		)
 	}
@@ -281,7 +284,7 @@ func (s *Service) NewPolicyRetrieve() policy.Retrieve {
 	return s.Policy.NewRetrieve().ResolveRolesWith(s.RolesOf)
 }
 
-// Policies returns the policies of the subject's roles. A subject that does not exist
+// Policies returns the policies of the subject's role. A subject that does not exist
 // holds none.
 func (e *Enforcer) Policies(
 	ctx context.Context,
@@ -304,8 +307,8 @@ func (e *Enforcer) Policies(
 	return policies, nil
 }
 
-// Enforcer decides access from the policies of a subject's roles. A subject can always
-// retrieve its own record and the policies of its roles.
+// Enforcer decides access from the policies of a subject's role. A subject can always
+// retrieve its own record and the policies of its role.
 type Enforcer struct {
 	svc  *Service
 	snap gorp.Snapshot
@@ -315,7 +318,7 @@ func (s *Service) NewEnforcer(snap gorp.Snapshot) *Enforcer {
 	return &Enforcer{svc: s, snap: snap}
 }
 
-// Enforce allows the request when the policies of the subject's roles cover every
+// Enforce allows the request when the policies of the subject's role cover every
 // object for the action, and returns an error wrapping access.ErrDenied otherwise. A
 // subject that does not exist holds no policies.
 func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
@@ -330,7 +333,7 @@ func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
 	return access.Denied(req.Subject, req.Action, denied)
 }
 
-// Allowed returns a function that reports whether the policies of the subject's roles
+// Allowed returns a function that reports whether the policies of the subject's role
 // cover an object for the action. It reads the policies once, when Allowed is called. A
 // subject that does not exist holds no policies.
 func (e *Enforcer) Allowed(
@@ -352,36 +355,88 @@ func Allows(
 	policies []policy.Policy,
 	action access.Action,
 ) func(resource.ID) bool {
-	return func(obj resource.ID) bool { return covers(subject, policies, action, obj) }
+	return newGrants(subject, policies, action, math.MaxInt).covers
 }
 
 // firstDenied returns the first object in the request that no policy covers, and
 // whether there was one. A request is allowed only when every object is covered.
 func firstDenied(req access.Request, policies []policy.Policy) (resource.ID, bool) {
+	g := newGrants(req.Subject, policies, req.Action, len(req.Objects))
 	for _, obj := range req.Objects {
-		if !covers(req.Subject, policies, req.Action, obj) {
+		if !g.covers(obj) {
 			return obj, true
 		}
 	}
 	return resource.ID{}, false
 }
 
-// covers returns whether a policy allows the action on obj, by its ID or by its type,
-// or whether the subject retrieves itself or one of its policies.
-func covers(
+// linearCoverLimit is the most objects checked or granted for which grants scans the
+// policies instead of building sets. A scan of a small policy allocates nothing.
+const linearCoverLimit = 16
+
+// grants is what the policies of a subject grant it for one action.
+type grants struct {
+	subject  resource.ID
+	action   access.Action
+	policies []policy.Policy
+	// types and ids are nil when grants scans policies. Else types holds each type
+	// that a policy grants, and ids holds each other object that a policy grants.
+	types set.Set[resource.Type]
+	ids   set.Set[resource.ID]
+}
+
+// newGrants returns the grants of policies to subject for action, to cover about
+// checks objects.
+func newGrants(
 	subject resource.ID,
 	policies []policy.Policy,
 	action access.Action,
-	obj resource.ID,
-) bool {
-	if action == access.ActionRetrieve && obj == subject {
+	checks int,
+) grants {
+	g := grants{subject: subject, action: action, policies: policies}
+	granted := 0
+	for _, p := range policies {
+		granted += len(p.Objects) + 1
+	}
+	if min(checks, granted) <= linearCoverLimit {
+		return g
+	}
+	g.types = make(set.Set[resource.Type])
+	g.ids = make(set.Set[resource.ID], granted)
+	for _, p := range policies {
+		if action == access.ActionRetrieve {
+			g.ids.Add(p.ResourceID())
+		}
+		if !slices.Contains(p.Actions, action) {
+			continue
+		}
+		for _, o := range p.Objects {
+			if o.IsType() {
+				g.types.Add(o.Type)
+			} else {
+				g.ids.Add(o)
+			}
+		}
+	}
+	return g
+}
+
+// covers returns whether a policy allows the action on obj, by its ID or by its type,
+// or whether the subject retrieves itself or one of its policies.
+func (g grants) covers(obj resource.ID) bool {
+	if g.action == access.ActionRetrieve && obj == g.subject {
 		return true
 	}
-	for _, p := range policies {
-		if action == access.ActionRetrieve && obj == p.ResourceID() {
+	if g.ids != nil {
+		return g.types.Contains(obj.Type) || g.ids.Contains(obj)
+	}
+	for _, p := range g.policies {
+		if g.action == access.ActionRetrieve &&
+			obj.Type == resource.TypePolicy &&
+			obj == p.ResourceID() {
 			return true
 		}
-		if !lo.Contains(p.Actions, action) {
+		if !slices.Contains(p.Actions, g.action) {
 			continue
 		}
 		for _, o := range p.Objects {

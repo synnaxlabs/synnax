@@ -36,11 +36,11 @@ var ErrRefused = errors.New("data refused")
 const UnknownVersion = "before-0.61.0"
 
 // checkVersion compares cfg.Version, the version of the Core that opens the data, with
-// the recorded version. It refuses data that a newer Core opened, or whose time-series
-// layout this Core cannot read, and changes nothing then. For data that an older Core
-// opened, it records cfg.Version. Unless cfg.UpdateBackupDisabled, it first backs up
-// the metadata, marks the update, and returns it. It returns the update also when it
-// fails after the mark, so that the caller undoes it.
+// the recorded version. It refuses data that a newer Core opened, and changes nothing
+// then. For data that an older Core opened, it records cfg.Version. Unless
+// cfg.UpdateBackupDisabled, it first backs up the metadata, marks the update, and
+// returns it. It returns the update also when it fails after the mark, so that the
+// caller undoes it.
 func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	current := cfg.Version
 	if version.IsDev(current) {
@@ -54,11 +54,6 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	order := version.Compare(current, recorded)
 	if order < 0 {
 		return nil, newerCoreError(recorded)
-	}
-	if !*cfg.PointerLogEnabled {
-		if err = b.checkOldLayout(); err != nil {
-			return nil, err
-		}
 	}
 	if order == 0 {
 		return nil, nil
@@ -111,19 +106,14 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 // whose engine keeps them too.
 const deleteIntentsVersion = "0.63.0-0"
 
-// checkOldLayout refuses time-series data that only a newer Core can read, which the
-// undo of an update by a Core before 0.63.0 leaves behind.
-func (b *Backups) checkOldLayout() error {
-	ts, err := b.openStore(cesiumDir)
-	if err != nil {
-		return err
-	}
-	err = cesium.CheckOldLayout(ts)
-	if errors.Is(err, errors.ErrUnsupported) {
-		return errors.Mark(err, ErrRefused)
-	}
-	return err
-}
+// segmentsVersion is the first release whose time-series engine writes segments and
+// the pointer log. An update from an older release converts the old files. The "-0"
+// pre-release orders it before each 0.63.0 candidate.
+const segmentsVersion = "0.63.0-0"
+
+// converts reports whether an update from version from converts the old time-series
+// files.
+func converts(from string) bool { return version.Compare(from, segmentsVersion) < 0 }
 
 func (b *Backups) clearDeletes() error {
 	ts, err := b.openStore(cesiumDir)

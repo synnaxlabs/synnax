@@ -48,6 +48,8 @@ const NODE_SPECS = [
   "src/schematic/orphans.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
+  // Reads the username names from the file system.
+  "src/auth/password/username.spec.ts",
   // Finds a closed port with a TCP server.
   "src/impact/unreachable.spec.ts",
 ];
@@ -73,6 +75,9 @@ const browserProject = (
     exclude: [PROVIDED_CORE_SPECS, ...NODE_SPECS],
     benchmark: { include: [] },
     sequence: { groupOrder },
+    // Each spec file opens a new socket to the dev server. On Windows, Firefox takes
+    // about 2 seconds to open one to `localhost`.
+    api: { host: "127.0.0.1" },
     browser: {
       enabled: true,
       headless: true,

@@ -36,14 +36,14 @@ def _covers(
 def allow_request(
     subject: ID, objects: ID | list[ID], action: Action, policies: list[policy.Policy]
 ) -> bool:
-    """Returns whether the policies of the subject's roles allow the action on every
+    """Returns whether the policies of the subject's role allow the action on every
     object, as the Core decides. A subject can always retrieve its own record and the
-    policies of its roles.
+    policies of its role.
 
     :param subject: The subject that makes the request, such as a user.
     :param objects: The objects of the request.
     :param action: The action of the request.
-    :param policies: The policies of the subject's roles.
+    :param policies: The policies of the subject's role.
     """
     return all(_covers(subject, policies, action, o) for o in normalize(objects))
 

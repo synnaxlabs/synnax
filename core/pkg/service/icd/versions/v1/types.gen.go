@@ -23,6 +23,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -170,6 +171,157 @@ func (u RawValue) Validate() error {
 	return v.Error()
 }
 
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType string
+
+const (
+	// FrameTransportType sends the message in one CAN frame.
+	FrameTransportType TransportType = "frame"
+	// J1939TransportType sends the message as a J1939 parameter group: in one CAN
+	// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+	// protocol joins. The message takes the identifier of the group, not of the frames
+	// that carry its parts.
+	J1939TransportType TransportType = "j1939"
+	// FastPacketTransportType sends the message as an NMEA 2000 fast packet, which
+	// splits up to 223 bytes over several CAN frames.
+	FastPacketTransportType TransportType = "fast_packet"
+)
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant interface {
+	isTransportVariant()
+}
+
+// FrameTransport sends the message in one CAN frame.
+type FrameTransport struct {
+}
+
+func (FrameTransport) isTransportVariant() {}
+
+// J1939Transport sends the message as a J1939 parameter group: in one CAN frame, or,
+// when it is longer than 8 bytes, in several that the J1939-21 transport protocol
+// joins. The message takes the identifier of the group, not of the frames that carry
+// its parts.
+type J1939Transport struct {
+}
+
+func (J1939Transport) isTransportVariant() {}
+
+// FastPacketTransport sends the message as an NMEA 2000 fast packet, which splits up to
+// 223 bytes over several CAN frames.
+type FastPacketTransport struct {
+}
+
+func (FastPacketTransport) isTransportVariant() {}
+
+// Transport is how a message crosses a CAN bus.
+type Transport struct {
+	Variant TransportVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case FrameTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}{Type: FrameTransportType, FrameTransport: v})
+	case J1939Transport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}{Type: J1939TransportType, J1939Transport: v})
+	case FastPacketTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}{Type: FastPacketTransportType, FastPacketTransport: v})
+	default:
+		return errors.Newf("Transport: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type TransportType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case FrameTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FrameTransport
+	case J1939TransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.J1939Transport
+	case FastPacketTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FastPacketTransport
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Transport: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Transport) Type() TransportType {
+	switch u.Variant.(type) {
+	case FrameTransport:
+		return FrameTransportType
+	case J1939Transport:
+		return J1939TransportType
+	case FastPacketTransport:
+		return FastPacketTransportType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Transport) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
 // IdentifierType is the "type" value that selects a variant of Identifier.
 type IdentifierType string
 
@@ -198,9 +350,24 @@ type CANIdentifier struct {
 	// Mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
 	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+	// Transport is how the message crosses the bus.
+	Transport Transport `json:"transport" msgpack:"transport"`
 }
 
 func (CANIdentifier) isIdentifierVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *CANIdentifier) SetDefaults() {
+	c.Transport.Variant = FrameTransport{}
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CANIdentifier) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
+	return v.Error()
+}
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier struct {
@@ -270,6 +437,7 @@ func (u *Identifier) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type IdentifierType `json:"type"`
 			CANIdentifier
 		}
+		v.CANIdentifier.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -310,6 +478,8 @@ func (u Identifier) Validate() error {
 	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
+	case CANIdentifier:
+		v.Exec(variant.Validate)
 	case FieldIdentifier:
 		v.Exec(variant.Validate)
 	}
@@ -2088,6 +2258,128 @@ func (u Payload) Validate() error {
 	return v.Error()
 }
 
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+type HTTPParameterLocation string
+
+const (
+	// HTTPParameterLocationHeader is a header of the request.
+	HTTPParameterLocationHeader HTTPParameterLocation = "header"
+	// HTTPParameterLocationQuery is a query parameter of the request URL.
+	HTTPParameterLocationQuery HTTPParameterLocation = "query"
+	// HTTPParameterLocationPath is the text between braces in the request path, which
+	// the request sends as one path segment.
+	HTTPParameterLocationPath HTTPParameterLocation = "path"
+)
+
+// IsValid reports whether h is one of the defined HTTPParameterLocation
+// values.
+func (h HTTPParameterLocation) IsValid() bool {
+	switch h {
+	case HTTPParameterLocationHeader, HTTPParameterLocationQuery, HTTPParameterLocationPath:
+		return true
+	default:
+		return false
+	}
+}
+
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+type HTTPParameter struct {
+	// Key is the unique identifier for the parameter within its message. It is unique
+	// among the keys of the fields of the message too, so a write binding can fill it.
+	Key FieldKey `json:"key" msgpack:"key"`
+	// Name is the header name, the query parameter name, or the name between braces in
+	// the path.
+	Name string `json:"name" msgpack:"name"`
+	// Location is the part of the request that carries the parameter.
+	Location HTTPParameterLocation `json:"location" msgpack:"location"`
+	// Default is the value that the request sends when the task gives none. When
+	// absent, a path parameter needs a value from the task, and a header or a query
+	// parameter with no value from the task is not sent.
+	Default *string `json:"default,omitzero" msgpack:"default,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPParameter) SetDefaults() {
+	h.Location = HTTPParameterLocationHeader
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPParameter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPParameter) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPParameter) Validate() error {
+	v := validate.New()
+	v.Ternaryf("location", !h.Location.IsValid(), "invalid location: %v", h.Location)
+	return v.Error()
+}
+
+// HTTPRequest is the HTTP request whose body is a message.
+type HTTPRequest struct {
+	// Method is the HTTP method of the request.
+	Method http.Method `json:"method" msgpack:"method"`
+	// Path is the URL path after the base path of the server. A name between braces
+	// takes the value of the path parameter with that name.
+	Path string `json:"path" msgpack:"path"`
+	// Parameters are the headers, query parameters, and path parameters of the request.
+	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
+	// Idempotent is true when the server takes a request sent twice as one, so a task
+	// may send it again after the server may have acted on it. A GET, HEAD, PUT, or
+	// DELETE request is idempotent whatever this value is.
+	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPRequest) SetDefaults() {
+	h.Method = http.MethodGet
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPRequest) Validate() error {
+	v := validate.New()
+	v.Ternaryf("method", !h.Method.IsValid(), "invalid method: %v", h.Method)
+	for i := range h.Parameters {
+		v.Exec(func() error { return validate.PathedError(h.Parameters[i].Validate(), "parameters", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
 // Message is the layout of one message a system sends or receives.
 type Message struct {
 	// Key is the unique identifier for the message within its ICD.
@@ -2099,6 +2391,15 @@ type Message struct {
 	// CycleTime is the send cycle that the protocol states for the message. When absent
 	// the protocol states none.
 	CycleTime *telem.TimeSpan `json:"cycle_time,omitzero" msgpack:"cycle_time,omitempty"`
+	// Replies are the keys of the messages of the ICD that answer the message when a
+	// task sends it as a request. Empty when no message answers it.
+	Replies []MessageKey `json:"replies" msgpack:"replies"`
+	// ReplyTime is the longest time that the device takes to answer the message. When
+	// absent a task waits 100 ms.
+	ReplyTime *telem.TimeSpan `json:"reply_time,omitzero" msgpack:"reply_time,omitempty"`
+	// HTTP is the HTTP request that sends the message as its body. Set when an HTTP
+	// task sends the message.
+	HTTP *HTTPRequest `json:"http,omitzero" msgpack:"http,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2107,6 +2408,9 @@ func (m Message) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", m.Name)
 	v.Exec(func() error { return validate.PathedError(m.Payload.Validate(), "payload") })
+	if m.HTTP != nil {
+		v.Exec(func() error { return validate.PathedError(m.HTTP.Validate(), "http") })
+	}
 	return v.Error()
 }
 
@@ -2525,9 +2829,9 @@ type ReadBinding struct {
 type ReadMessage struct {
 	// Message is the key of the ICD message to read.
 	Message MessageKey `json:"message" msgpack:"message"`
-	// Index is the key of the field whose channel indexes the others. Absent when the
+	// Time is the key of the field that gives the time of the message. Absent when the
 	// task stamps samples on arrival, or with the timestamp of the Kafka record.
-	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	Time *FieldKey `json:"time,omitzero" msgpack:"time,omitempty"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
 	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
 }

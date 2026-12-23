@@ -16,6 +16,8 @@ import type { snap } from "@/vis/diagram/snap";
 import type { View } from "@/vis/diagram/view";
 
 export interface ContextValue {
+  /** The element that holds the diagram, or null before it mounts. */
+  container: HTMLElement | null;
   editable: boolean;
   visible: boolean;
   onEditableChange: (v: boolean) => void;
@@ -42,6 +44,7 @@ export interface ContextValue {
 
 export const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
+    container: null,
     editable: true,
     fitViewOnResize: false,
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,

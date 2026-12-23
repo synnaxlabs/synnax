@@ -22,7 +22,7 @@ core/pkg/service/icd/internal/dbc/parser.go
 core/pkg/service/icd/internal/dbc/types.go
 
 # Generated lockfiles
-pnpm-lock.yaml
+*pnpm-lock.yaml
 
 # Test fixtures and third-party assets
 oracle/lsp/extensions/vscode/test/*.oracle

@@ -144,8 +144,19 @@ func (s *Signals) OpenStreamer(
 		Where(channel.MatchNames(name)).
 		Entry(&ch).
 		Exec(ctx, s.Node.DB)).To(gomega.Succeed())
-	streamer := testutil.MustSucceed(s.Framer.NewStreamer(ctx, framer.StreamerConfig{
-		Keys:        channel.Keys{ch.Key()},
+	return OpenStreamer(ctx, s.Framer, ch.Key())
+}
+
+// OpenStreamer streams keys from f until the spec ends. It returns once the streamer is
+// open.
+func OpenStreamer(
+	ctx context.Context,
+	f *framer.Service,
+	keys ...channel.Key,
+) confluence.Outlet[framer.StreamerResponse] {
+	ginkgo.GinkgoHelper()
+	streamer := testutil.MustSucceed(f.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        keys,
 		SendOpenAck: true,
 	}))
 	requests, responses := confluencetestutil.Attach(streamer, 2)

@@ -44,11 +44,6 @@ describe("CAN.Bus.CHANNELS", async () => {
   });
 
   it("should store the channels that a deploy made", async () => {
-    const [index] = (
-      await client.channels.create([
-        { name: id.create(), dataType: "timestamp", isIndex: true },
-      ])
-    ).map(({ key }) => key);
     const [field, command] = await createChannels(2);
     const bus = await createBus(client, rack.key);
     const holder = await CAN.Bus.CHANNELS.retrieve(client, bus.key);
@@ -57,13 +52,13 @@ describe("CAN.Bus.CHANNELS", async () => {
       client,
       {
         ...holder,
-        read: { "e#m": { index, channels: { "/a_b": field } } },
+        read: { "e#m": { channels: { "/a_b": field } } },
         write: { "t#f": command },
       },
       before,
     );
     const stored = await client.can.buses.retrieve({ key: bus.key });
-    expect(stored.reads).toEqual({ "e#m": { index, channels: { "/a_b": field } } });
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
     expect(CAN.Bus.CHANNELS.of(stored)).toEqual({
       read: stored.reads,
@@ -117,7 +112,7 @@ describe("CAN.Bus.CHANNELS", async () => {
       CAN.Bus.CHANNELS.store(client, { ...holder, write: { "t#f": command } }, before),
     ]);
     const stored = await client.can.buses.retrieve({ key: bus.key });
-    expect(stored.reads).toEqual(read);
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
   });
 

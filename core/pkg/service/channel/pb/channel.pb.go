@@ -745,7 +745,10 @@ type Where struct {
 	Grouped *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	// calculated matches the channels that calculations write, or every other channel
 	// when false. It counts every calculation, also one that the subject cannot retrieve.
-	Calculated    *bool `protobuf:"varint,15,opt,name=calculated,proto3,oneof" json:"calculated,omitempty"`
+	Calculated *bool `protobuf:"varint,15,opt,name=calculated,proto3,oneof" json:"calculated,omitempty"`
+	// used matches channels that a record reads or writes through a stored link, or
+	// channels with no such link when false. Records the caller cannot retrieve count.
+	Used          *pb1.Bool `protobuf:"bytes,16,opt,name=used,proto3,oneof" json:"used,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -885,6 +888,13 @@ func (x *Where) GetCalculated() bool {
 	return false
 }
 
+func (x *Where) GetUsed() *pb1.Bool {
+	if x != nil {
+		return x.Used
+	}
+	return nil
+}
+
 var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
@@ -937,7 +947,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\x1e.service.channel.pb.StringListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xfd\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xb2\a\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -957,7 +967,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
 	"calculated\x18\x0f \x01(\bH\n" +
 	"R\n" +
-	"calculated\x88\x01\x01B\x06\n" +
+	"calculated\x88\x01\x01\x12*\n" +
+	"\x04used\x18\x10 \x01(\v2\x11.x.filter.pb.BoolH\vR\x04used\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -972,7 +983,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x05_pathB\n" +
 	"\n" +
 	"\b_groupedB\r\n" +
-	"\v_calculatedB\xc5\x01\n" +
+	"\v_calculatedB\a\n" +
+	"\x05_usedB\xc5\x01\n" +
 	"\x16com.service.channel.pbB\fChannelProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/channel/pb\xa2\x02\x03SCP\xaa\x02\x12Service.Channel.Pb\xca\x02\x12Service\\Channel\\Pb\xe2\x02\x1eService\\Channel\\Pb\\GPBMetadata\xea\x02\x14Service::Channel::Pbb\x06proto3"
 
 var (
@@ -1025,11 +1037,12 @@ var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	10, // 15: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
 	11, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
 	11, // 17: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	15, // 18: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_channel_pb_channel_proto_init() }

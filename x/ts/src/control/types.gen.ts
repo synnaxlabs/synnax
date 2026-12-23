@@ -31,6 +31,11 @@ const subjectZSchema = z.object({
    * (e.g., all writers from the same Driver rack).
    */
   group: z.uint32().default(0),
+  /**
+   * person is true when a person commands through the subject, such as an operator on a
+   * schematic. False means an automation, such as an Arc program or a script.
+   */
+  person: z.boolean().default(false),
 });
 type SubjectZSchema = typeof subjectZSchema;
 export interface SubjectZ extends SubjectZSchema {}

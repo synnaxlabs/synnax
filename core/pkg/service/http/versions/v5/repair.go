@@ -23,11 +23,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// repairRequest drops the header and query parameter rows with no name, which the
-// Driver skipped. It moves a query written into path into params, decoded, so the
-// Driver sends the same query in its own order and encoding. A query that repeats a
-// name, has a name with no '=', or does not decode stays in path, because params
-// cannot hold it.
+// repairRequest drops the headers and query parameters with no name, which the Driver
+// skipped. It moves a query written into path into params, decoded, so the Driver
+// sends the same query in its own order and encoding. A query that repeats a name, has
+// a name with no '=', or does not decode stays in path, because params cannot hold it.
 func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryParam) {
 	*headers = slices.DeleteFunc(
 		*headers,
@@ -64,24 +63,9 @@ func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryPar
 // maxReadRate is the highest polling rate that a read config may hold.
 const maxReadRate telem.Rate = 10000
 
-// RepairReadConfig repairs the requests of each endpoint of c and lowers its rate to
-// the maximum, which an older Core may have stored before those rules.
-func RepairReadConfig(c *ReadConfig) {
-	c.Rate = min(c.Rate, maxReadRate)
-	for i := range c.Endpoints {
-		ep := &c.Endpoints[i]
-		repairRequest(&ep.Path, &ep.Headers, &ep.QueryParams)
-	}
-}
-
-// RepairWriteConfig repairs the requests of each endpoint of c, which an older Core
-// may have stored before the header, query, and path rules.
-func RepairWriteConfig(c *WriteConfig) {
-	for i := range c.Endpoints {
-		ep := &c.Endpoints[i]
-		repairRequest(&ep.Path, &ep.Headers, &ep.QueryParams)
-	}
-}
+// RepairReadConfig lowers the rate of c to the maximum, which an older Core may have
+// stored before that rule.
+func RepairReadConfig(c *ReadConfig) { c.Rate = min(c.Rate, maxReadRate) }
 
 // repairMigration returns a migration that applies repair to each stored config of
 // type E.
@@ -106,11 +90,5 @@ func repairMigration[E gorp.Entry[uuid.UUID]](
 	)
 }
 
-// ReadRepairMigration repairs the requests and the rate of each stored read config.
+// ReadRepairMigration repairs the rate of each stored read config.
 var ReadRepairMigration = repairMigration("v64_http_read_repair_rows", RepairReadConfig)
-
-// WriteRepairMigration repairs the requests of each stored write config.
-var WriteRepairMigration = repairMigration(
-	"v64_http_write_repair_rows",
-	RepairWriteConfig,
-)

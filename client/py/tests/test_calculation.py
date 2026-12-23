@@ -50,6 +50,75 @@ class TestCalculationClient:
         )
         assert [c.output for c in created] == [o.key for o in outs]
 
+    def test_create_mixed_outputs(
+        self, client: sy.Synnax, stored_channel: sy.Channel
+    ) -> None:
+        """Should create named and existing outputs together in input order."""
+        group = client.groups.create(f"calc_{uuid4().hex[:8]}", scope="channel")
+        existing = client.channels.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            virtual=True,
+            data_type=sy.DataType.FLOAT32,
+            description="Original",
+        )
+        named = calculation.CreateInput(
+            key=uuid4(),
+            name=f"calc_{uuid4().hex[:8]}",
+            group=group.key,
+            description="Mean pressure",
+            expression=f"return {stored_channel.name}",
+            operations=[calculation.AvgOperation(duration=sy.TimeSpan.SECOND)],
+            primary=stored_channel.key,
+        )
+        flat = calculation.CreateInput(output=existing.key, expression="return 3")
+        record = calculation.Calculation(
+            output=_virtual(client).key, expression="return 4"
+        )
+        created = client.calculations.create([flat, named, record])
+        assert [c.key for c in created] == [flat.key, named.key, record.key]
+        assert created[0].output == existing.key
+        assert created[2].output == record.output
+        assert created[1].operations == named.operations
+        assert created[1].primary == stored_channel.key
+        output = client.channels.retrieve(created[1].output)
+        assert output.name == named.name
+        assert output.group == group.key
+        assert output.description == named.description
+        assert client.channels.retrieve(existing.key).description == "Original"
+
+    def test_create_input(self, client: sy.Synnax) -> None:
+        """Should return one calculation for one input and a list for a sequence."""
+        first = calculation.CreateInput(
+            name=f"calc_{uuid4().hex[:8]}", expression="return 2"
+        )
+        assert client.calculations.create(first).key == first.key
+        second = calculation.CreateInput(
+            output=_virtual(client).key, expression="return 3"
+        )
+        created = client.calculations.create((second,))
+        assert isinstance(created, list)
+        assert [c.key for c in created] == [second.key]
+        assert client.calculations.create(()) == []
+        assert client.calculations.create([]) == []
+
+    def test_create_rolls_back_mixed_outputs(self, client: sy.Synnax) -> None:
+        """Should leave no output or calculation when the second input fails."""
+        first = calculation.CreateInput(
+            name=f"calc_{uuid4().hex[:8]}", expression="return 2"
+        )
+        existing = _virtual(client)
+        second = calculation.CreateInput(
+            output=existing.key, expression="return 3", description="Invalid"
+        )
+        with pytest.raises(sy.ValidationError, match=r"calculations\.1\.description"):
+            client.calculations.create([first, second])
+        assert client.calculations.retrieve(keys=[first.key, second.key]) == []
+        with pytest.raises(sy.NotFoundError):
+            client.channels.retrieve(first.name)
+        assert (
+            client.channels.retrieve(existing.key).description == existing.description
+        )
+
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should include the status of a calculation only when the retrieve asks."""
         source = _virtual(client)
@@ -117,15 +186,8 @@ class TestCalculationClient:
 
     def test_create_on_stored_output(self, client: sy.Synnax) -> None:
         """Should refuse an output that stores its samples."""
-        index = client.channels.create(
-            name=f"time_{uuid4().hex[:8]}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
         stored = client.channels.create(
-            name=f"stored_{uuid4().hex[:8]}",
-            data_type=sy.DataType.FLOAT32,
-            index=index.key,
+            name=f"stored_{uuid4().hex[:8]}", data_type=sy.DataType.FLOAT32
         )
         with pytest.raises(sy.ValidationError, match="stores its samples"):
             client.calculations.create(output=stored.key, expression="return 2")
@@ -207,3 +269,23 @@ class TestCalculationClient:
         client.calculations.delete(created.key)
         assert client.calculations.retrieve(keys=[created.key]) == []
         assert client.channels.retrieve(out.key).key == out.key
+
+
+class TestWindow:
+    """Tests the duration rules of a calculation window."""
+
+    def test_no_duration(self) -> None:
+        """Should keep no duration when none is given."""
+        assert calculation.Window().duration is None
+
+    @pytest.mark.parametrize("duration", [0, -1])
+    def test_refuse_duration_of_zero_or_less(self, duration: int) -> None:
+        """Should refuse a duration of 0 or less."""
+        with pytest.raises(ValueError, match="greater than 0"):
+            calculation.Window(duration=sy.TimeSpan(duration))
+
+    def test_positive_duration(self) -> None:
+        """Should keep a positive duration."""
+        assert calculation.Window(duration=sy.TimeSpan.SECOND).duration == (
+            sy.TimeSpan.SECOND
+        )
