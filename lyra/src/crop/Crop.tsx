@@ -54,6 +54,9 @@ const ZOOM_STEP = 0.1;
 const WHEEL_SPEED = 0.002;
 // A trackpad pinch sends smaller deltas than a wheel.
 const PINCH_SPEED = 0.01;
+// A browser reports a wheel turned with Ctrl held as a pinch with a large delta. This
+// bound makes one such notch zoom as far as a notch without Ctrl.
+const PINCH_BOUNDS = bounds.construct(-20, 20);
 const WHEEL_LINE = 16;
 const FRAME_CENTER: xy.XY = { x: 0.5, y: 0.5 };
 
@@ -153,8 +156,10 @@ export const Crop = ({
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const delta =
         e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE : e.deltaY;
-      const speed = e.ctrlKey ? PINCH_SPEED : WHEEL_SPEED;
-      zoomByRef.current(Math.exp(-delta * speed), xy.construct(e));
+      const zoom = e.ctrlKey
+        ? bounds.clamp(PINCH_BOUNDS, delta) * PINCH_SPEED
+        : delta * WHEEL_SPEED;
+      zoomByRef.current(Math.exp(-zoom), xy.construct(e));
     };
     let last = 1;
     const handleGestureStart = (e: Event): void => {

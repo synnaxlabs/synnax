@@ -209,6 +209,14 @@ describe("Crop.Crop", () => {
     expect(300 / value().side).toBeCloseTo(zoom ** 3);
   });
 
+  it("should zoom as far for a wheel notch with Ctrl held as without it", async () => {
+    const { stage, value } = await open();
+    await fire(stage, wheel({ deltaY: -100 }));
+    const zoom = 300 / value().side;
+    await fire(stage, wheel({ deltaY: -100, ctrlKey: true }));
+    expect(300 / value().side).toBeCloseTo(zoom ** 2);
+  });
+
   it("should zoom with a WebKit trackpad pinch", async () => {
     const { stage, frame, value } = await open();
     const center = {
