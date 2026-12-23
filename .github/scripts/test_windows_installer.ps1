@@ -218,7 +218,18 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert ($code -eq 0) "an install over the kept data exited with $code, not 0"
     Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
         "a Core installed again does not open the kept data"
-    Uninstall-Core
+}
+
+Test-Check "An install that cannot replace the Core exits with an error" {
+    $binary = "$program\synnax-server.exe"
+    & $binary service stop
+    & $binary service uninstall
+    Assert ($null -eq (Get-Core)) "the command did not remove the $name service"
+    # Like a Core that runs, this lets others run the file but not replace it.
+    $lock = [IO.File]::Open($binary, "Open", "Read", "Read")
+    try { $code = Install-Core $New } finally { $lock.Close() }
+    Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
+    Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
 }
 
 Test-Check "A fresh install that fails exits with an error" {

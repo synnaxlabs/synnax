@@ -38,6 +38,9 @@ OutFile "synnax-setup-v${VERSION}.exe"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
+; By default, a silent install skips a file that it cannot write and goes on. This makes
+; it stop with an error, such as when a Core without a service runs from the folder.
+AllowSkipFiles off
 
 Function .onInit
     StrCpy $InstallService ${BST_CHECKED}
