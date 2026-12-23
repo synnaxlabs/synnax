@@ -125,10 +125,10 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 			return nil, err
 		}
 		programs = append(programs, storedProgram{
-			Program: retired.Program{Sources: []channelv1.Source{{
+			Sources: []channelv1.Source{{
 				Text: c.Expression,
 				Form: channelv1.FormCalculation,
-			}}},
+			}},
 			name:    output,
 			kind:    "calculated channel",
 			held:    c.Reads,
