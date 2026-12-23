@@ -2675,7 +2675,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		) *framer.IteratorPipeline {
 			GinkgoHelper()
 			stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
-				Keys: keys, Bounds: telem.TimeRangeMax,
+				Keys: keys, Bounds: telem.TimeRangeMax, ChunkSize: 5,
 			}))
 			req := confluence.NewStream[iterator.Request]()
 			res := confluence.NewStream[iterator.Response](1)
@@ -2778,6 +2778,40 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
 			},
 		)
+
+		It("Should give no output after a Prev of AutoSpan until the next seek", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "keyframe_apart_input", span(1, 12), seconds)
+			keys := make([]channel.Key, 2)
+			for i := range keys {
+				keys[i] = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       fmt.Sprintf("keyframe_apart_%d", i),
+					Expression: fmt.Sprintf("return keyframe_apart_input * %d", i+2),
+				})).Key()
+			}
+			pipe := open(ctx, keys...)
+			var out []iterator.Response
+			Expect(pipe.Exec(
+				iterator.Request{Command: iterator.CommandSeekLast}, &out,
+			).Ack).To(BeTrue())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+			}, &out).Ack).To(BeTrue())
+			Expect(out).ToNot(BeEmpty())
+			out = nil
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: secs(5),
+			}, &out).Ack).To(BeFalse())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			}, &out).Ack).To(BeFalse())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+			}, &out).Ack).To(BeFalse())
+			Expect(out).To(BeEmpty())
+			Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
+		})
 
 		DescribeTable("Should fail when a channel is not video, until the next seek",
 			func(ctx SpecContext, prefix string, calculated bool) {
