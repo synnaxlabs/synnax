@@ -384,8 +384,7 @@ func (c Checker) Tag(
 }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed. It returns
-// a
-// validation error at the path of the problem when the ICD of rd or the channel of a
+// a validation error at the path of the problem when the ICD of rd or the channel of a
 // binding does not exist, a binding has no channel, rd reads no messages, it reads no
 // fields of a message, or the decoder cannot tell two messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {

@@ -186,8 +186,7 @@ var _ = Describe("Clock end check", func() {
 				Authorities:    []control.Authority{100},
 			})
 			// The end of domain commits the write first, and the hold catches the sync
-			// of
-			// that commit.
+			// of that commit.
 			MustSucceed(last.Write(ctx, last.frame(held, 10)))
 			hold.catch(d1)
 			hold.armed.Store(true)

@@ -984,8 +984,7 @@ var _ = Describe("TDMS", func() {
 
 		Describe("Data types", func() {
 			// createRetyped returns an int16 channel with two samples, whose record
-			// declares
-			// float64, a type that no stored sample has.
+			// declares float64, a type that no stored sample has.
 			createRetyped := func(ctx SpecContext) svcchannel.Channel {
 				GinkgoHelper()
 				channels := createChannels(ctx, telem.Int16T)

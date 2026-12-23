@@ -113,8 +113,7 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 
 // NewTimedStream opens a StreamWriter as NewStream does, and also returns the clock
 // that storage picked for each stored channel in cfg.Keys. A frame holds the time of
-// the
-// group of a channel under that clock.
+// the group of a channel under that clock.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,

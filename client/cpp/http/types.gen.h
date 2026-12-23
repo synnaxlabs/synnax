@@ -18,7 +18,6 @@
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
-#include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/rate.h"
 
@@ -36,20 +35,15 @@ struct ReadEndpoint {
     std::string key;
     /// @brief disabled is true when the endpoint is excluded from the task.
     bool disabled = false;
-    /// @brief method is the HTTP method used to poll the endpoint.
-    std::string method = ::x::http::METHOD_GET;
-    /// @brief path is the URL path appended to the device's base URL.
-    ::x::http::Path path = "";
-    /// @brief headers contains additional headers merged into the request.
-    std::vector<::x::http::Header> headers;
-    /// @brief query_params contains query parameters appended to the request URL.
-    std::vector<::x::http::QueryParam> query_params;
-    /// @brief body is a static body sent with each request. Empty sends no body.
-    std::string body = "";
-    /// @brief icd is the key of the ICD that holds the messages of the endpoint. Absent
-    /// when the endpoint reads no messages.
+    /// @brief icd is the key of the ICD that holds the request and the replies of the
+    /// endpoint. Absent when the endpoint has no request.
     std::optional<::synnax::icd::Key> icd;
-    /// @brief messages are the messages that the response body is read as.
+    /// @brief request is the message of the ICD that the task sends as the request,
+    /// with the values of its parameters and fields. Absent while the endpoint is a
+    /// draft.
+    std::optional<::synnax::icd::WriteMessage> request;
+    /// @brief messages are the replies of the request that the task reads the response
+    /// body as.
     std::vector<::synnax::icd::ReadMessage> messages = {};
 
     static ReadEndpoint parse(x::json::Parser parser);
@@ -62,23 +56,12 @@ struct WriteEndpoint {
     std::string key;
     /// @brief disabled is true when the endpoint is excluded from the task.
     bool disabled = false;
-    /// @brief method is the HTTP method used to send the request.
-    std::string method = ::x::http::METHOD_POST;
-    /// @brief idempotent is true when a command sent twice has the same effect as one,
-    /// so the task may send it again after the device may have run it. A PUT or DELETE
-    /// endpoint is idempotent whatever this value is.
-    bool idempotent = false;
-    /// @brief path is the URL path appended to the device's base URL.
-    ::x::http::Path path = "";
-    /// @brief headers contains additional headers merged into the request.
-    std::vector<::x::http::Header> headers;
-    /// @brief query_params contains query parameters appended to the request URL.
-    std::vector<::x::http::QueryParam> query_params;
     /// @brief icd is the key of the ICD that holds the message of the endpoint. Absent
     /// when the endpoint sends no message.
     std::optional<::synnax::icd::Key> icd;
-    /// @brief message is the message whose document is the request body. A command on
-    /// any bound channel sends one request.
+    /// @brief message is the message of the ICD that the task sends as the request,
+    /// with the values of its parameters and fields. A command on any bound channel
+    /// sends one request.
     std::optional<::synnax::icd::WriteMessage> message;
 
     static WriteEndpoint parse(x::json::Parser parser);

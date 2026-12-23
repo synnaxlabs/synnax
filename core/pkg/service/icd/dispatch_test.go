@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
@@ -41,12 +42,18 @@ var _ = Describe("Apply", func() {
 			b.MultiplexValues = []int32{}
 		})
 	}
+	// message returns a CAN message in the form a JSON round trip leaves it.
+	message := func(name string, id uint32, fields ...icd.BinaryField) icd.Message {
+		m := canMessage(name, id, fields...)
+		m.Replies = []icd.MessageKey{}
+		return m
+	}
 	BeforeEach(func(ctx SpecContext) {
 		editDB = openDB()
 		editSvc, _ = openService(ctx, editDB, imex.NewService())
 		bus = icd.ICD{Name: "Bus", Messages: []icd.Message{
-			canMessage("Engine", 0x100, field("rpm", 0), field("temp", 8)),
-			canMessage("Brakes", 0x101, field("pressure", 0)),
+			message("Engine", 0x100, field("rpm", 0), field("temp", 8)),
+			message("Brakes", 0x101, field("pressure", 0)),
 		}}
 		Expect(editDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return editSvc.NewWriter(tx).Create(ctx, &bus)
@@ -119,7 +126,7 @@ var _ = Describe("Apply", func() {
 	})
 
 	It("Should insert a message after another", func(ctx SpecContext) {
-		doors := canMessage("Doors", 0x102, field("open", 0))
+		doors := message("Doors", 0x102, field("open", 0))
 		doors.Key = uuid.New()
 		after := bus.Messages[0].Key.String()
 		Expect(dispatch(ctx, icd.NewInsertAction(icd.InsertPayload{
@@ -229,6 +236,16 @@ var _ = Describe("Apply", func() {
 				Value: f,
 			})
 		}, "messages.0.payload.fields.0.key: required"),
+		Entry("an HTTP parameter with no key", func() icd.Action {
+			return set(messagePath(0, "http"), icd.HTTPRequest{
+				Method: xhttp.MethodGet,
+				Path:   "/status",
+				Parameters: []icd.HTTPParameter{{
+					Name:     "units",
+					Location: icd.HTTPParameterLocationQuery,
+				}},
+			})
+		}, "messages.0.http.parameters.0.key: required"),
 	)
 
 	It("Should reject a value the ICD cannot hold", func(ctx SpecContext) {
