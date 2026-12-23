@@ -37,6 +37,7 @@ message IteratorRequest {
   int64 stamp = 4;
   repeated uint32 keys = 5;
   int64 chunk_size = 6;
+  bool contiguous = 7;
 }
 
 message IteratorResponse {
@@ -49,6 +50,8 @@ message IteratorResponse {
 }
 
 message WriterConfig {
+  // auto_index, which arrival_timed replaces.
+  reserved 9;
   repeated uint32 keys = 1;
   repeated uint32 authorities = 2;
   int64 start = 3;
@@ -57,7 +60,27 @@ message WriterConfig {
   bool enable_auto_commit = 6;
   int64 auto_index_persist_interval = 7;
   bool err_on_unauthorized = 8;
-  bool auto_index = 9;
+  // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
+  // fails.
+  bool arrival_timed = 10;
+  // time_of is the channel whose stored stamps the channels of the writer take.
+  uint32 time_of = 11;
+  // time_groups splits the channels of the writer into groups that each take one time.
+  repeated TimeGroup time_groups = 12;
+  // data_types names the data type that the writer writes for a channel, by key. A
+  // channel with no entry takes its data type at the open.
+  map<uint32, string> data_types = 13;
+  // skips_late keeps the writer open when the time of a write does not fit. The Core
+  // then leaves out the samples that do not fit, and stores and streams the rest. It
+  // also stores and does not stream each sample that is more than 1 s older than the
+  // last one of another control subject on its channel. The response names both in
+  // late.
+  bool skips_late = 14;
+}
+
+// TimeGroup is a group of channels that take one time.
+message TimeGroup {
+  repeated uint32 keys = 1;
 }
 
 message WriterRequest {
@@ -76,6 +99,30 @@ message WriterResponse {
   // since the last reported commit was refused. Each refusal is reported once. A Core
   // without this field sends no value, which reads as authorized.
   bool unauthorized = 6;
+  // clocks holds, in the reply to the open command only, each distinct index of the
+  // writer's stored channels that the writer may write, in no set order. For a writer
+  // with time_groups, clocks holds the clock of each group instead, in the order of the
+  // groups. Groups that share an index share a clock.
+  repeated uint32 clocks = 7;
+  // late holds, for a writer with skips_late, the samples that a write did not stream
+  // for their time. A clock can have more than one entry.
+  repeated LateSamples late = 8;
+}
+
+// LateSamples describes samples of one clock that a write did not stream for their time.
+message LateSamples {
+  uint32 clock = 1;
+  // keys are the data channels of the samples.
+  repeated uint32 keys = 2;
+  // samples is the number of samples of each channel.
+  int64 samples = 3;
+  // stamp is the last late stamp, and last the one that it had to come after, or the
+  // time of the last command of another subject when outcome is 1.
+  int64 stamp = 4;
+  int64 last = 5;
+  // outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
+  // that are not streamed since they are old, and are stored when the writer persists.
+  int32 outcome = 6;
 }
 
 message StreamerRequest {

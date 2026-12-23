@@ -22,7 +22,7 @@ from synnax.calculation.actions_gen import (
     set,
     set_expression,
 )
-from synnax.calculation.client import Client
+from synnax.calculation.client import Client, CreateInput
 from synnax.calculation.types_gen import (
     TYPE_RESOURCE_ID,
     AvgOperation,
@@ -45,6 +45,7 @@ __all__ = [
     "AvgOperation",
     "Calculation",
     "Client",
+    "CreateInput",
     "CreatePayload",
     "Cursor",
     "DerivativeOperation",

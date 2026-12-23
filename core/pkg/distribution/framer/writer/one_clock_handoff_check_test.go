@@ -10,8 +10,6 @@
 package writer_test
 
 import (
-	"encoding/binary"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -24,64 +22,22 @@ import (
 
 var _ = Describe("One clock handoff check", func() {
 	var (
-		db        *testDB
-		idx, data cesium.ChannelKey
-		keys      []cesium.ChannelKey
+		db   *testDB
+		data cesium.ChannelKey
+		keys []cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, FileSystems["memFS"]())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    idx,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
-		keys = []cesium.ChannelKey{idx, data}
+		data = db.createStored(ctx, telem.Int64T)
+		keys = []cesium.ChannelKey{data}
 	})
-	fr := func(values ...int64) cesium.Frame {
-		stamps := make([]telem.TimeStamp, len(values))
-		for i, v := range values {
-			stamps[i] = telem.TimeStamp(v) * telem.SecondTS
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		})
-	}
 	stored := func(ctx SpecContext, tr telem.TimeRange) []int64 {
 		GinkgoHelper()
-		var out []int64
-		for _, s := range MustSucceed(db.Read(ctx, tr, data)).
-			Get(data).Series {
-			for i := 0; i+8 <= len(s.Data); i += 8 {
-				out = append(out, int64(binary.LittleEndian.Uint64(s.Data[i:])))
-			}
-		}
-		return out
-	}
-	// lengths returns the number of stored samples of the index and of the data.
-	lengths := func(ctx SpecContext) (index, values int64) {
-		GinkgoHelper()
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
-		for _, s := range fr.Get(idx).Series {
-			index += s.Len()
-		}
-		for _, s := range fr.Get(data).Series {
-			values += s.Len()
-		}
-		return index, values
+		return db.values(ctx, tr, data)
 	}
 
 	DescribeTable(
-		"Should give the clock back from its last commit after a stream-only writer "+
+		"Should give a channel back from its last commit after a stream-only writer "+
 			"held it",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
 			a := db.mustOpenWriter(ctx, storageConfig{
@@ -90,7 +46,7 @@ var _ = Describe("One clock handoff check", func() {
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
-			MustSucceed(a.Write(ctx, fr(10, 11, 12)))
+			MustSucceed(a.Write(ctx, a.frame(keys, 10, 11, 12)))
 			MustSucceed(a.Commit(ctx))
 			b := MustSucceed(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "b", Name: "b"},
@@ -100,7 +56,7 @@ var _ = Describe("One clock handoff check", func() {
 				Authorities:    []control.Authority{200},
 			}))
 			Expect(giveBack(b)).To(Succeed())
-			MustSucceed(a.Write(ctx, fr(13, 14)))
+			MustSucceed(a.Write(ctx, a.frame(keys, 13, 14)))
 			MustSucceed(a.Commit(ctx))
 			Expect(stored(ctx, telem.TimeRangeMax)).
 				To(Equal([]int64{10, 11, 12, 13, 14}))
@@ -114,15 +70,15 @@ var _ = Describe("One clock handoff check", func() {
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			return b.SetAuthority(storageConfig{
 				ControlSubject: testSubject,
-				Channels:       []cesium.ChannelKey{idx, data},
+				Channels:       keys,
 				Authorities:    []control.Authority{0},
 			})
 		}),
 	)
 
 	DescribeTable(
-		"Should commit the samples of the holder that a handoff took the clock from, "+
-			"once the clock comes back",
+		"Should commit the samples of the holder that a handoff took a channel from, "+
+			"once the channel comes back",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
 			a := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "a", Name: "a"},
@@ -130,7 +86,7 @@ var _ = Describe("One clock handoff check", func() {
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
-			MustSucceed(a.Write(ctx, fr(10, 11)))
+			MustSucceed(a.Write(ctx, a.frame(keys, 10, 11)))
 			b := MustSucceed(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "b", Name: "b"},
 				Channels:       keys,
@@ -146,53 +102,9 @@ var _ = Describe("One clock handoff check", func() {
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			return b.SetAuthority(storageConfig{
 				ControlSubject: testSubject,
-				Channels:       []cesium.ChannelKey{idx, data},
+				Channels:       keys,
 				Authorities:    []control.Authority{0},
 			})
 		}),
 	)
-
-	It("Should commit the stamps that a handoff moves to the new holder, and the "+
-		"data of the old holder after its refused write", func(ctx SpecContext) {
-		a := db.mustOpenWriter(ctx, storageConfig{
-			ControlSubject: control.Subject{Key: "a", Name: "a"},
-			Channels:       keys,
-			Start:          10 * telem.SecondTS,
-			Authorities:    []control.Authority{100},
-		})
-		MustSucceed(a.Write(ctx, fr(10, 11, 12, 13)))
-		b := MustSucceed(db.OpenWriter(ctx, storageConfig{
-			ControlSubject: control.Subject{Key: "b", Name: "b"},
-			Channels:       []cesium.ChannelKey{idx},
-			Start:          10 * telem.SecondTS,
-			Authorities:    []control.Authority{200},
-		}))
-		Expect(a.Commit(ctx)).Error().To(MatchError(control.ErrUnauthorized))
-		written, err := a.Write(ctx, fr(20))
-		Expect(err).To(MatchError(control.ErrUnauthorized))
-		Expect(written.Count()).To(
-			BeZero(),
-			"streamed %v of a group whose index the writer lacks",
-			written.SeriesSlice(),
-		)
-		// The commit of the new holder commits the stamps of the run that it took.
-		MustSucceed(b.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(14)},
-		)))
-		MustSucceed(b.Commit(ctx))
-		Expect(b.Close()).To(Succeed())
-		// The commit after the refused write reports it and stores nothing.
-		end, authorized := MustSucceed2(a.w.Commit())
-		Expect(end).To(Equal(10 * telem.SecondTS))
-		Expect(authorized).To(BeFalse(), "reports the refused write")
-		index, values := lengths(ctx)
-		Expect(index).To(Equal(int64(5)))
-		Expect(values).To(BeZero())
-		// The next commit stores the data written before the refused write.
-		Expect(MustSucceed(a.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
-		index, values = lengths(ctx)
-		Expect(index).To(Equal(int64(5)))
-		Expect(values).To(Equal(int64(4)))
-	})
 })

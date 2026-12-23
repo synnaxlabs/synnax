@@ -15,14 +15,6 @@ cc_library(
     srcs = ["testutil.cpp"],
     hdrs = ["testutil.h"],
     defines = ["CPPHTTPLIB_OPENSSL_SUPPORT"],
-    # cpp-httplib's TLS system-cert loading calls Apple's Security framework on macOS.
-    linkopts = select({
-        "@platforms//os:macos": [
-            "-framework CoreFoundation",
-            "-framework Security",
-        ],
-        "//conditions:default": [],
-    }),
     visibility = ["//driver/websocket:__subpackages__"],
     deps = [
         "@asio//:asio_no_openssl",

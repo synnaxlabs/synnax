@@ -144,7 +144,7 @@ jobs:
           repository-cache: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
 
@@ -224,7 +224,8 @@ jobs:
           docker run --detach --name "$NAME" --cpuset-cpus 0-1 \
             --health-interval 2s --env SYNNAX_LICENSE_KEY \
             --env SYNNAX_INSECURE=true --env SYNNAX_MEM=true \
-            --env SYNNAX_LISTEN=localhost:9090 "$IMAGE"
+            --env SYNNAX_LISTEN=localhost:9090 \
+            --env SYNNAX_PASSWORD=synnax-test-password "$IMAGE"
           for _ in $(seq 60); do
             status=$(docker inspect --format '{{.State.Health.Status}}' "$NAME")
             if [ "$status" = healthy ]; then

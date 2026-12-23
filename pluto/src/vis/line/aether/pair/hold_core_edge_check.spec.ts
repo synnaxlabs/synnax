@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import {
   DataType,
-  id,
   type MultiSeries,
   staticWindow,
   TimeRange,
@@ -40,22 +39,8 @@ describe("Hold against a Core, at the start of the window", () => {
   };
   afterAll(async () => await feed.close());
 
-  const createChannels = async (): Promise<{
-    time: channel.Key;
-    data: channel.Key;
-  }> => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
-    return { time: time.key, data: data.key };
-  };
+  const createChannel = async (): Promise<channel.Key> =>
+    (await newStoredChannel(synnax, DataType.FLOAT32)).key;
 
   const until = async (
     sources: telem.ChannelData[],
@@ -73,8 +58,8 @@ describe("Hold against a Core, at the start of the window", () => {
 
   it("should hold the last sample of a data x before the window", async () => {
     const start = TimeStamp.seconds(6_000_000);
-    const xKeys = await createChannels();
-    const yKeys = await createChannels();
+    const xKey = await createChannel();
+    const yKey = await createChannel();
     // x samples each second from 9.5 s before the window to 9.5 s into it, and y
     // samples each 100 ms from the start of the window for 5 s.
     const xStamps = Array.from({ length: 20 }, (_, k) =>
@@ -84,24 +69,24 @@ describe("Hold against a Core, at the start of the window", () => {
       start.add(TimeSpan.milliseconds(100 * k)),
     );
     await synnax.write(xStamps[0], {
-      [xKeys.time]: xStamps,
-      [xKeys.data]: xStamps.map((_, i) => i),
+      time: xStamps,
+      [xKey]: xStamps.map((_, i) => i),
     });
     await synnax.write(start, {
-      [yKeys.time]: yStamps,
-      [yKeys.data]: yStamps.map((_, i) => i),
+      time: yStamps,
+      [yKey]: yStamps.map((_, i) => i),
     });
     const window = staticWindow(new TimeRange(start, start.add(TimeSpan.seconds(5))));
     // A line plot whose X axis is the data of x: LinePlot sets the X axis channel as
     // the channel of x and as the xChannel of both sources.
     const x = new telem.ChannelData(client, {
-      channel: xKeys.data,
-      xChannel: xKeys.data,
+      channel: xKey,
+      xChannel: xKey,
       window,
     });
     const y = new telem.ChannelData(client, {
-      channel: yKeys.data,
-      xChannel: xKeys.data,
+      channel: yKey,
+      xChannel: xKey,
       window,
     });
     const props = { points: 1_000 };

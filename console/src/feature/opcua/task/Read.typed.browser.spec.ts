@@ -37,7 +37,6 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
     nodeName,
     channel: 0,
     disabled: false,
-    isIndex: false,
     dataType: "float32",
     name: "",
     field: "",
@@ -93,14 +92,12 @@ describe("Read with typed servers", () => {
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
     const { reads } = await client.opcua.servers.retrieve({ key: server.key });
-    const { index } = await client.channels.retrieve(keys[0]);
     expect(reads).toEqual(
       expect.arrayContaining(
         channels.map(({ nodeId }, i) => ({
           key: String(keys[i]),
           node: nodeId,
           field: "",
-          index,
           channel: keys[i],
         })),
       ),
@@ -113,7 +110,7 @@ describe("Read with typed servers", () => {
     expect(after.reads).toEqual(reads);
   });
 
-  it("should search a dropped folder through the connection of the server", async () => {
+  it("should search a dropped folder of the stored server by its key", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await rack.createTask({
       name: uniqueName("opcua_scan"),
@@ -149,10 +146,6 @@ describe("Read with typed servers", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: "opc.tcp://plc:4840" },
-      nodeId: folder.nodeId,
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: server.key, nodeId: folder.nodeId });
   });
 });

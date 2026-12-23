@@ -15,14 +15,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -112,50 +110,58 @@ type fill struct {
 	tag    readTag
 }
 
+// errHistoryDropped is the error of a write that the Factory ended before it started.
+var errHistoryDropped = errors.New(
+	"dropped historical values: the MQTT factory stopped before the write started",
+)
+
 // history writes the historical values of a read task. Each fill goes through its own
-// writer in persist mode. One write runs at a time, on a routine of its own, so that a
+// writer in persist mode. One write runs at a time, on a loop of the Factory, so that a
 // slow or failed write never holds back live values. One fill failing leaves the others
 // to go on. Only the reader of the task calls history, and it must call close.
 type history struct {
 	framer *framer.Service
-	tags   map[channel.Key]*tagGaps
-	// sCtx runs the write in progress. Nil when there is none.
-	sCtx   signal.Context
-	cancel context.CancelFunc
+	loops  *loops
+	// tags holds the gaps of each tag that stores data, by its time key.
+	tags map[channel.Key]*tagGaps
+	// writing is the write in progress. Nil when there is none.
+	writing *loop
+	// writeErr is the error of the last write. Only finish reads it, after writing
+	// ends.
+	writeErr error
 	// flushAt is when the waiting values are next due to be written. Zero when none
 	// are.
 	flushAt time.Time
 	subject control.Subject
-	ins     alamos.Instrumentation
 	// count is the count of waiting values.
 	count int
 }
 
-// newHistory returns a history with an open gap for each tag that s stores. A tag on a
-// virtual channel, or in a task that saves no data, has no time to fill.
+// newHistory returns a history with an open gap for each tag that s stores. A tag with
+// no time, or in a task that saves no data, has no time to fill.
 func newHistory(s *readSource) *history {
 	h := &history{
 		framer:  s.framer,
+		loops:   s.pool.loops,
 		subject: s.subject,
-		ins:     s.ins,
 		tags:    make(map[channel.Key]*tagGaps),
 	}
 	if len(s.stored) == 0 {
 		return h
 	}
 	for _, tag := range s.tags {
-		if tag.index != 0 {
-			h.tags[tag.index] = &tagGaps{tag: tag}
-			h.end(tag.index, s.lastStamp[tag.index])
+		if key := tag.timeKey(); key != 0 {
+			h.tags[key] = &tagGaps{tag: tag}
+			h.end(key, s.lastStamp[key])
 		}
 	}
 	return h
 }
 
-// end opens a gap after last, the last timestamp written to index. It returns false
-// when index needs no end: its tag stores no data, or the tag already has an open gap.
-func (h *history) end(index channel.Key, last telem.TimeStamp) bool {
-	t, ok := h.tags[index]
+// end opens a gap after last, the last timestamp of the tag of timeKey. It returns
+// false when the tag needs no end: it stores no data, or it already has an open gap.
+func (h *history) end(timeKey channel.Key, last telem.TimeStamp) bool {
+	t, ok := h.tags[timeKey]
 	if !ok || t.open() != nil {
 		return false
 	}
@@ -164,10 +170,14 @@ func (h *history) end(index channel.Key, last telem.TimeStamp) bool {
 	return true
 }
 
-// live ends the open gap of index, if it has one, at stamp, the timestamp of a live
-// value. It returns an error for waiting values at or after stamp.
-func (h *history) live(now time.Time, index channel.Key, stamp telem.TimeStamp) error {
-	t, ok := h.tags[index]
+// live ends the open gap of the tag of timeKey, if it has one, at stamp, the timestamp
+// of a live value. It returns an error for waiting values at or after stamp.
+func (h *history) live(
+	now time.Time,
+	timeKey channel.Key,
+	stamp telem.TimeStamp,
+) error {
+	t, ok := h.tags[timeKey]
 	if !ok {
 		return nil
 	}
@@ -203,7 +213,7 @@ func (h *history) add(
 	stamp telem.TimeStamp,
 	data []byte,
 ) error {
-	t, ok := h.tags[tag.index]
+	t, ok := h.tags[tag.timeKey()]
 	if !ok {
 		return nil
 	}
@@ -236,7 +246,7 @@ func (h *history) add(
 
 // deadline returns the next time that tick has work to do.
 func (h *history) deadline(now time.Time) (deadline time.Time, ok bool) {
-	if h.sCtx != nil {
+	if h.writing != nil {
 		return now.Add(historyPoll), true
 	}
 	return h.flushAt, !h.flushAt.IsZero()
@@ -245,9 +255,9 @@ func (h *history) deadline(now time.Time) (deadline time.Time, ok bool) {
 // tick takes the result of a finished write, and starts the next one when values are
 // due. It returns the error of the finished write.
 func (h *history) tick(now time.Time) (err error) {
-	if h.sCtx != nil {
+	if h.writing != nil {
 		select {
-		case <-h.sCtx.Stopped():
+		case <-h.writing.done:
 			err = h.finish()
 		default:
 			return nil
@@ -267,29 +277,31 @@ func (h *history) tick(now time.Time) (err error) {
 // must have closed the live writer: its claim then blocks no gap, open ones included.
 func (h *history) close() error {
 	var err error
-	if h.sCtx != nil {
+	if h.writing != nil {
 		err = h.finish()
 	}
-	h.start(h.take(true))
-	return errors.Combine(err, h.finish())
+	if fills := h.take(true); len(fills) > 0 {
+		h.start(fills)
+		err = errors.Combine(err, h.finish())
+	}
+	return err
 }
 
-// start writes fills on a signal context of its own, because a context keeps every
-// routine that it runs.
+// start writes fills on a loop of the Factory, so that the end of the context of the
+// task does not cut the write.
 func (h *history) start(fills []fill) {
-	h.sCtx, h.cancel = signal.Isolated(signal.WithInstrumentation(h.ins))
-	h.sCtx.Go(
-		func(ctx context.Context) error { return h.write(ctx, fills) },
-		signal.RecoverWithErrOnPanic(),
-	)
+	h.writeErr = errHistoryDropped
+	h.writing = newLoop(func(ctx context.Context, _ func()) {
+		h.writeErr = h.write(ctx, fills)
+	})
+	h.loops.add(h.writing)
 }
 
 // finish waits for the write in progress, and returns its error.
 func (h *history) finish() error {
-	defer h.cancel()
-	err := h.sCtx.Wait()
-	h.sCtx = nil
-	return err
+	<-h.writing.done
+	h.writing = nil
+	return h.writeErr
 }
 
 // take removes the waiting values of every closed gap, and of open gaps too if all is
@@ -338,31 +350,30 @@ func (h *history) writeFill(
 	var (
 		stamps = telem.Series{DataType: telem.TimestampT}
 		data   = telem.Series{DataType: f.tag.dataType}
-		keys   = channel.Keys{f.tag.index, f.tag.channel}
 	)
 	for _, v := range values {
 		stamps.Data = telem.ByteOrder.AppendUint64(stamps.Data, uint64(v.stamp))
 		data.Data = append(data.Data, v.data...)
 	}
-	fr := frame.NewMulti(keys, []telem.Series{stamps, data})
 	for {
-		err := h.persist(ctx, values[0].stamp, keys, fr)
+		err := h.persist(ctx, values[0].stamp, f.tag, stamps, data)
 		if !errors.Is(err, control.ErrUnauthorized) || !brk.Wait(ctx) {
 			return errors.Wrapf(err, "failed to write historical values of %s", f.tag)
 		}
 	}
 }
 
-// persist writes fr, which starts at start, through a writer of its own.
+// persist writes data, the samples of tag at stamps, which start at start, through a
+// writer of its own.
 func (h *history) persist(
 	ctx context.Context,
 	start telem.TimeStamp,
-	keys channel.Keys,
-	fr framer.Frame,
+	tag readTag,
+	stamps, data telem.Series,
 ) (err error) {
 	w, err := h.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    h.subject,
-		Keys:              keys,
+		Keys:              channel.Keys{tag.channel},
 		Start:             start,
 		Mode:              framer.WriterModePersistOnly,
 		ErrOnUnauthorized: new(true),
@@ -372,7 +383,10 @@ func (h *history) persist(
 		return err
 	}
 	defer func() { err = errors.Combine(err, w.Close()) }()
-	authorized, err := w.Write(fr)
+	authorized, err := w.Write(frame.NewMulti(
+		channel.Keys{w.Clocks()[tag.channel], tag.channel},
+		[]telem.Series{stamps, data},
+	))
 	if err == nil && !authorized {
 		return control.ErrUnauthorized
 	}

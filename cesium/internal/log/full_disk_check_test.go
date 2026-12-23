@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,12 +40,16 @@ var _ = Describe("Full disk check", func() {
 			"every acked entry through a crash, run key %d", k), func() {
 			fs := MustSucceed(fault.New(fault.Config{RunKey: k, Capacity: logSize}))
 			Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
-			l := MustSucceed(log.Start(log.Config{
-				FS:            fs,
-				Executor:      goExec,
-				OnDurable:     noDurable,
-				OnRefused:     func([]log.Record, error) {},
-				Prepare:       func(uint64) {},
+			// The disk has no room for the next log file, so each Prepare fails.
+			var l *log.Log
+			l = MustSucceed(log.Start(log.Config{
+				FS:        fs,
+				Executor:  goExec,
+				OnDurable: noDurable,
+				OnRefused: func([]log.Record, error) {},
+				Prepare: func(next uint64) {
+					go l.Prepared(next, errors.New("no space for the next log"))
+				},
 				OnSwitched:    func(uint64) {},
 				DB:            db,
 				Generation:    generation,
@@ -54,8 +59,10 @@ var _ = Describe("Full disk check", func() {
 			// The sync errors start after the setup, so every run key fills the log.
 			Expect(fs.Arm(fault.Config{SyncErrorRate: []float64{0, 0.03}[k%2]})).
 				To(Succeed())
+			ctx, cancel := context.WithCancel(context.Background())
+			DeferCleanup(cancel)
 			ran := make(chan error, 1)
-			go func() { ran <- l.Run(context.Background()) }()
+			go func() { ran <- l.Run(ctx) }()
 			rng := rand.New(rand.NewPCG(k, k^0x9E3779B97F4A7C15))
 			var (
 				acked, full int
@@ -98,19 +105,17 @@ var _ = Describe("Full disk check", func() {
 				}
 			}
 			wait()
-			err := l.Close()
+			cancel()
 			var runErr error
 			Eventually(ran).Should(Receive(&runErr))
 			if failed == nil {
-				Expect(err).ToNot(HaveOccurred())
 				Expect(runErr).ToNot(HaveOccurred())
 				Expect(full).To(BeNumerically(">", 100), "the log fills")
 				frames := walk(fileBytes(fs))
 				Expect(frames[len(frames)-1].Clean).To(BeTrue())
 			} else {
-				// A failed sync fails the log, which Close returns, and Run stays up.
-				Expect(err).To(MatchError(failed))
-				Expect(runErr).ToNot(HaveOccurred())
+				// A failed sync fails the log, which Run returns as it stops.
+				Expect(runErr).To(MatchError(failed))
 			}
 			Expect(MustSucceed(fs.Stat(logName)).Size()).To(Equal(int64(logSize)))
 			Expect(entryCount(fs)).To(BeNumerically(">=", acked))

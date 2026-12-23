@@ -20,14 +20,14 @@ const registerValueZSchema = z.object({
   dataType: z.string().default("uint16"),
   /**
    * bytesSwapped is true when the byte order within each 16-bit word is swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
   /**
    * wordsSwapped is true when the word order of multi-register values is swapped. When
-   * absent, the device's word order applies.
+   * absent, the words_swapped of the server connection applies.
    */
-  wordsSwapped: z.boolean().optional(),
+  wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
 type RegisterValueZSchema = typeof registerValueZSchema;
 export interface RegisterValueZ extends RegisterValueZSchema {}
@@ -88,9 +88,9 @@ const registerStringZSchema = z.object({
   length: zod.uint16.min(1).max(250),
   /**
    * bytesSwapped is true when the two characters of each register are swapped. When
-   * absent, the device's byte order applies.
+   * absent, the bytes_swapped of the server connection applies.
    */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
 });
 type RegisterStringZSchema = typeof registerStringZSchema;
 export interface RegisterStringZ extends RegisterStringZSchema {}
@@ -339,8 +339,8 @@ export const READ_CHANNEL_SCHEMAS: {
   input_register_bit: inputRegisterBitReadChannelZ,
 };
 
-const writeConfigZSchema = task.persistConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
+const writeConfigZSchema = task.startConfigZ.extend({
+  device: zod.nullToUndefined(modbusServer.keyZ),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
@@ -348,10 +348,23 @@ export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-const readConfigZSchema = task.readConfigZ.extend({
-  device: modbusServer.keyZ.optional(),
-  channels: readChannelZ.array().default(() => []),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: zod.nullToUndefined(modbusServer.keyZ),
+    channels: readChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

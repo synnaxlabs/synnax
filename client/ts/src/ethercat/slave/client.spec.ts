@@ -7,14 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -213,26 +218,18 @@ describe("EtherCAT slave", async () => {
     });
 
     it("should clear an optional field through a null set", async () => {
-      const index = await client.channels.create({
-        name: `ethercat_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const s = await client.ethercat.slaves.create({
-        ...base,
-        serial: 1,
-        readIndex: index.key,
-      });
-      expect(s.readIndex).toBe(index.key);
+      const switchedAt = TimeStamp.now();
+      const s = await client.ethercat.slaves.create({ ...base, serial: 1, switchedAt });
+      expect(s.switchedAt?.equals(switchedAt)).toBe(true);
       await client.ethercat.slaves.dispatch(
         s.key,
-        ethercat.slave.set({ path: ["read_index"], value: null }),
+        ethercat.slave.set({ path: ["switched_at"], value: null }),
       );
       expect(
-        expectLive(client.ethercat.slaves.watch(s.key).getCached()).readIndex,
+        expectLive(client.ethercat.slaves.watch(s.key).getCached()).switchedAt,
       ).toBeUndefined();
       expect(
-        (await client.ethercat.slaves.retrieve({ key: s.key })).readIndex,
+        (await client.ethercat.slaves.retrieve({ key: s.key })).switchedAt,
       ).toBeUndefined();
     });
 
@@ -339,9 +336,7 @@ describe("EtherCAT slave", async () => {
       const name = `s${Math.random().toString(36).slice(2, 12)}`;
       const s = await client.ethercat.slaves.create({ ...base, name, serial: 21 });
       const types: resource.Type[] = ["ethercat_slave"];
-      const list = client.resources.watch({ searchTerm: name, types });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, { searchTerm: name, types });
       const key = resource.idToString(ethercat.slave.resourceID(s.key));
       expect(list.getCached()?.records.map((r) => r.key)).toContain(key);
       await client.ethercat.slaves.delete(s.key);

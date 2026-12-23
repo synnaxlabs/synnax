@@ -16,9 +16,10 @@ import (
 	"encoding/json/v2"
 	"reflect"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -27,7 +28,49 @@ import (
 type BaseChannel = v2.BaseChannel
 
 // ReadChannel is a single OPC UA node the task reads from.
-type ReadChannel = v2.ReadChannel
+type ReadChannel struct {
+	BaseChannel
+	// Channel is the Synnax channel that samples are written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Field is the path to a member of the node's structure value. Names join with '.',
+	// and '&' escapes the next character. Empty reads the whole value.
+	Field string `json:"field" msgpack:"field"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *ReadChannel) SetDefaults() {
+	r.BaseChannel.SetDefaults()
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (r *ReadChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ReadChannel
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(r))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (r *ReadChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain ReadChannel
+	if reflect.ValueOf(*r).IsZero() {
+		r.SetDefaults()
+	}
+	return dec.Decode((*plain)(r))
+}
+
+// TimeNode is the OPC UA node that gives the time of each read of a task.
+type TimeNode struct {
+	// NodeID is the OPC UA node ID of the node that gives the time.
+	NodeID string `json:"node_id" msgpack:"node_id"`
+	// NodeName is the browse name of the node.
+	NodeName string `json:"node_name" msgpack:"node_name"`
+	// Field is the path to a member of the node's structure value. Names join with '.',
+	// and '&' escapes the next character. Empty reads the whole value.
+	Field string `json:"field" msgpack:"field"`
+}
 
 // WriteChannel is a single OPC UA node the task drives.
 type WriteChannel = v2.WriteChannel
@@ -63,6 +106,9 @@ type ReadConfig struct {
 	Sampling Sampling `json:"sampling" msgpack:"sampling"`
 	// Channels are the OPC UA nodes the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	// Time is the node that gives the time of each read. When absent, the Driver stamps
+	// each read.
+	Time *TimeNode `json:"time,omitzero" msgpack:"time,omitempty"`
 	// NaNFillEnabled is true when a bad value of a float channel is written as NaN.
 	// When false, a bad value skips the read for every channel that shares its index.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
@@ -99,6 +145,15 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r ReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(r.Sampling.Validate(), "sampling") })
 	return v.Error()
@@ -106,7 +161,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures an OPC UA write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the OPC UA server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the OPC UA nodes the task drives.

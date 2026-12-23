@@ -14,9 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -56,12 +54,26 @@ var _ = Describe("Service", func() {
 	// on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, testutil.Writes(), serverType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, serverType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			serverType,
+		)
 	}
 	deleteServer := func(ctx SpecContext, key server.Key) {
 		GinkgoHelper()
@@ -129,21 +141,14 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newServer()
 				req := func() apiserver.CreateRequest {
 					return apiserver.CreateRequest{Servers: []server.Server{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
-				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				Expect(res.Servers[0].Key).ToNot(Equal(uuid.Nil()))
 				deleteServer(ctx, res.Servers[0].Key)
 			},
@@ -259,31 +264,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
-		It("Should leave out the servers the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			s := createServer(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{
-					Where: &server.Where{Name: &filter.String{Eq: &s.Name}},
-				},
-			))
-			Expect(res.Servers).To(BeEmpty())
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			r := createServer(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{
-					SearchTerm: r.Name,
-					After:      &apiserver.Cursor{Key: r.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiserver.RetrieveRequest{
@@ -293,16 +273,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no servers for a zero limit", func(ctx SpecContext) {
-			createServer(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Servers).To(BeEmpty())
 		})
 
 		It("Should return no servers for a missing key", func(ctx SpecContext) {
@@ -317,7 +287,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[server.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[server.Key] {
 			return testutil.NameOrder[server.Key]{
 				Create: func(ctx SpecContext, name string) server.Key {
 					return createServer(

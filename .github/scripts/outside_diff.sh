@@ -20,7 +20,8 @@ set -euo pipefail
 PR=${1:?usage: outside_diff.sh <pr>}
 REPO=${GITHUB_REPOSITORY:-synnaxlabs/synnax}
 
-gh api "repos/${REPO}/issues/${PR}/comments?per_page=100" --paginate | jq -rs '
+COMMENTS="repos/${REPO}/issues/${PR}/comments?per_page=100"
+"$(dirname "$0")/gh_api.sh" "$COMMENTS" --paginate | jq -rs '
     add as $all
     | [$all[] | select(.user.login == "sedosaur[bot]"
         and (.body | contains("<!-- sedosaur_outside_diff -->")))] | last

@@ -18,6 +18,7 @@ import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { isAssembly, isHost, kindOf } from "@/schematic/assembly/actions";
+import type { CoilHosts } from "@/schematic/assembly/coilHosts";
 import { reflow } from "@/schematic/assembly/reflow";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
@@ -94,20 +95,30 @@ export const useParentOf = Scope.bindHook(
 const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((k) => b.has(k));
 
-export const useCoilHosts = createSelector<ReadonlySet<string>>(({ nodes }) => {
-  const coils = new Set<string>();
-  for (const node of nodes)
-    if (node.parent != null && kindOf(node) === "coil") coils.add(node.parent);
-  if (coils.size === 0) return coils;
-  const owners = new Set(
-    nodes.filter((n) => coils.has(n.key) && isAssembly(n.config)).map((n) => n.key),
-  );
-  return new Set(
-    nodes
-      .filter((n) => n.parent != null && owners.has(n.parent) && isHost(n))
-      .map((n) => n.key),
-  );
-}, setsEqual);
+export const useCoilHosts = createSelector<CoilHosts>(
+  ({ nodes }) => {
+    const assemblies = new Set<string>();
+    const tanks = new Map<string, string>();
+    const coils = new Map<string, string>();
+    for (const node of nodes) {
+      if (isAssembly(node.config)) assemblies.add(node.key);
+      if (node.parent == null) continue;
+      if (isHost(node)) tanks.set(node.parent, node.key);
+      else if (kindOf(node) === "coil") coils.set(node.key, node.parent);
+    }
+
+    const hosts = new Set<string>();
+    const fitted = new Set<string>();
+    for (const [key, parent] of coils) {
+      const tank = tanks.get(parent);
+      if (tank == null || !assemblies.has(parent)) continue;
+      hosts.add(tank);
+      fitted.add(key);
+    }
+    return { hosts, fitted };
+  },
+  (a, b) => setsEqual(a.hosts, b.hosts) && setsEqual(a.fitted, b.fitted),
+);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
@@ -143,6 +154,13 @@ const configOf = (
 export const useElementConfig = Scope.bindHook(
   createSelector<ElementConfig | undefined, ConfigParams>(
     (s, { elKey }, client) => client.schematics.configsOf(s)[elKey],
+  ),
+);
+
+/** useElementName returns the name of a node or a line, empty when it has none. */
+export const useElementName = Scope.bindHook(
+  createSelector<string, ConfigParams>(
+    (s, { elKey }, client) => client.schematics.namesOf(s).get(elKey) ?? "",
   ),
 );
 
@@ -303,9 +321,9 @@ const inheritEdgeColor = (
  * preprocess rewrites a batch of actions on the schematic before it applies. Group
  * moves and assembly resizes precede edge paths so every moved part gets an update.
  * Heal follows them so it sees every pipe the batch removes. Still moves drop after
- * the fan-out, so a member that the batch holds in place stays there, and box refits
- * run after them, so a still frame refits nothing. A nozzle leaves with its pipe last,
- * once heal has settled which pipes stay.
+ * the fan-out, so a member that the batch holds in place stays there. Box refits run
+ * after heal, so they see each junction that heal removes, and a still frame refits
+ * nothing. A nozzle leaves with its pipe last, once heal has settled which pipes stay.
  */
 const preprocess = (
   current: schematic.Schematic,
@@ -314,10 +332,11 @@ const preprocess = (
   const stacked = Order.stackNew(current, actions);
   const moved = Group.fanOutMoves(current, stacked);
   const fitted = reflow(current, moved);
-  const nodes = Group.refitBoxes(current, dropStillMoves(current, fitted));
-  const paths = augmentWithEdgePaths(current, nodes);
-  const edges = tee.heal(current, inheritEdgeColor(current, paths));
-  return Node.Tank.release(current, edges);
+  const paths = augmentWithEdgePaths(current, dropStillMoves(current, fitted));
+  const healed = tee.heal(current, inheritEdgeColor(current, paths));
+  const refits = Group.refitBoxes(current, healed).slice(healed.length);
+  const boxes = augmentWithEdgePaths(current, refits);
+  return Node.Tank.release(current, [...healed, ...boxes]);
 };
 
 export const {

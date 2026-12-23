@@ -13,6 +13,7 @@ package http
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -33,6 +34,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -128,20 +130,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{cfg: cfg, resolver: readResolver{
-		icds:         cfg.ICD,
-		enumerations: cfg.Enumeration,
-		channels:     channels,
-		reads:        read.NewResolver(cfg.ICD, channels),
-		ins:          cfg.Instrumentation,
-	}, writes: writeResolver{
-		icds:         cfg.ICD,
-		enumerations: cfg.Enumeration,
-		channels:     channels,
-		writes:       write.NewResolver(cfg.ICD, channels),
-		ins:          cfg.Instrumentation,
-	}}
+	s = &Service{cfg: cfg}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
@@ -154,6 +143,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
+	channels := icd.ReadChannels(cfg.Channel)
+	writes := write.NewResolver(cfg.ICD, channels)
+	s.resolver = readResolver{
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		servers:      s.Servers,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		statuses:     cfg.Status,
+		writes:       writes,
+		ins:          cfg.Instrumentation,
+	}
+	s.writes = writeResolver{
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		servers:      s.Servers,
+		writes:       writes,
+		ins:          cfg.Instrumentation,
+	}
+	hashedTables := slices.Concat(icd.HashedTables(), server.HashedTables())
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 			DB:               cfg.DB,
@@ -170,7 +180,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.resolver.hash,
 			CheckReferences:  s.resolver.checkReferences,
 			DetachReferences: s.resolver.detachReferences,
-			HashedTables:     icd.HashedTables(),
+			HashedTables:     hashedTables,
 			ResolveEntry:     s.resolver.resolve,
 			ValidateEntry:    (*ReadConfig).Validate,
 			ReconcileEntry:   reconcileRead,
@@ -194,7 +204,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.writes.hash,
 			CheckReferences:  s.writes.checkReferences,
 			DetachReferences: s.writes.detachReferences,
-			HashedTables:     icd.HashedTables(),
+			HashedTables:     hashedTables,
 			ResolveEntry:     s.writes.resolve,
 			ReconcileEntry:   reconcileWrite,
 			ValidateEntry:    (*WriteConfig).Validate,
@@ -207,6 +217,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            "http_scan",
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -228,4 +239,8 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

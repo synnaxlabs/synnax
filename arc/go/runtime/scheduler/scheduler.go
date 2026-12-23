@@ -48,6 +48,8 @@ type activation struct {
 	scope *scope
 	// continuous means every output activates the scope, not only a truthy one.
 	continuous bool
+	// path holds the index of each member from scope down to the one that starts.
+	path []int
 }
 
 // node pairs a runtime node with its pre-resolved per-output propagation
@@ -95,6 +97,10 @@ type scope struct {
 	ir *ir.Scope
 	// active gates whether walk descends into this scope.
 	active bool
+	// partial is true while a parallel scope runs only the member that a start named.
+	partial bool
+	// walked is the pass in which the walk last reached this scope.
+	walked int
 	// activeStep is the running sequential step's index, or -1 when
 	// inactive or in a parallel scope.
 	activeStep int
@@ -103,6 +109,8 @@ type scope struct {
 	members []member
 	// memberByKey resolves `=> name` transition targets to member indices.
 	memberByKey map[string]int
+	// start is the index of each member down to the one that the scope starts at.
+	start []int
 	// transitionOwner[i] is the step index that owns transition i's
 	// `on`-handle source, or -1 if the source is outside this scope.
 	// Transitions owned by inactive steps are skipped each cycle.
@@ -167,6 +175,8 @@ type Scheduler struct {
 	// settled is cleared when a change lands on a node that already ran
 	// this pass; Next keeps running settle passes until it stays true.
 	settled bool
+	// pass counts the passes of the walk.
+	pass int
 	// nextDeadline is the earliest deadline reported by any node during
 	// the previous Next; reset to TimeSpanMax at the start of each cycle.
 	nextDeadline telem.TimeSpan
@@ -201,10 +211,10 @@ func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err e
 	f(ctx, nodeKey, err)
 }
 
-// ScopeHandler receives the path of each active top-level scope of a program, in
+// ScopeHandler receives the paths of each active top-level scope of a program, in
 // program order. A path is the label of the top-level scope, then the label of each
-// active step below it, down to a step that is not a sequence. A scope with no label
-// adds nothing.
+// active scope below it. A sequence adds its active step. A stage adds a path for each
+// active scope in it. A scope with no label adds nothing.
 type ScopeHandler func(ctx context.Context, paths [][]string)
 
 // SetScopeHandler configures the handler that receives the active paths at the end of
@@ -219,25 +229,35 @@ func (s *Scheduler) SetScopeHandler(handler ScopeHandler) {
 func (s *Scheduler) activePaths() [][]string {
 	var paths [][]string
 	for i := range s.root.members {
-		top := s.root.members[i].scope
-		if top == nil || !top.active {
-			continue
-		}
-		var path []string
-		for sc := top; sc != nil; {
-			if sc.ir.Label != "" {
-				path = append(path, sc.ir.Label)
-			}
-			if sc.ir.Mode != ir.ScopeModeSequential || sc.activeStep < 0 {
-				break
-			}
-			sc = sc.members[sc.activeStep].scope
-		}
-		if len(path) > 0 {
-			paths = append(paths, path)
+		if top := s.root.members[i].scope; top != nil && top.active {
+			paths = append(paths, pathsBelow(top, nil)...)
 		}
 	}
 	return paths
+}
+
+// pathsBelow returns each path of labels through sc that is longer than prefix.
+func pathsBelow(sc *scope, prefix []string) [][]string {
+	own := prefix
+	if sc.ir.Label != "" {
+		own = append(slices.Clip(prefix), sc.ir.Label)
+	}
+	var deeper [][]string
+	if sc.ir.Mode != ir.ScopeModeSequential {
+		for i := range sc.members {
+			if child := sc.members[i].scope; child != nil && child.active {
+				deeper = append(deeper, pathsBelow(child, own)...)
+			}
+		}
+	} else if sc.activeStep >= 0 {
+		if child := sc.members[sc.activeStep].scope; child != nil {
+			deeper = pathsBelow(child, own)
+		}
+	}
+	if len(deeper) > 0 || len(own) == len(prefix) {
+		return deeper
+	}
+	return [][]string{own}
 }
 
 // reportScopes passes the active paths to the scope handler when a scope changed this
@@ -278,6 +298,7 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 	// Re-pass until no change lands on an already-run node, bounded against cycles.
 	for range len(s.changedFlags) + 1 {
 		s.settled = true
+		s.pass++
 		clear(s.visitedFlags)
 		s.walk(s.root)
 		if s.settled {
@@ -295,6 +316,7 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 
 // walk executes one pass over a scope; no-op if inactive.
 func (s *Scheduler) walk(ss *scope) {
+	ss.walked = s.pass
 	if !ss.active {
 		return
 	}
@@ -459,6 +481,10 @@ func (s *Scheduler) resetLeafNode(m *member) {
 // Activation handle to fire via markChanged; gated children with no handle stay inert
 // (used for named top-level scopes awaiting an external trigger).
 func (s *Scheduler) activateScope(ss *scope) {
+	if len(ss.start) > 0 {
+		s.startAt(ss, ss.start)
+		return
+	}
 	ss.active = true
 	s.scopesChanged = true
 	if ss.ir.Mode == ir.ScopeModeSequential {
@@ -531,12 +557,13 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 		s.deactivateMember(&ss.members[i])
 	}
 	ss.active = false
+	ss.partial = false
 	s.scopesChanged = true
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
-// transition mark, and starts each gated scope that this output activates, again if it
-// is active. Conditional edges and activations act only when the source is truthy.
+// transition mark, and starts each gated scope that this output activates, unless it
+// runs. Conditional edges and activations act only when the source is truthy.
 func (s *Scheduler) markChanged(outputIdx int) {
 	if outputIdx < 0 || outputIdx >= len(s.currNode.outputs) {
 		return
@@ -560,11 +587,77 @@ func (s *Scheduler) markChanged(outputIdx int) {
 		if !truthy && !a.continuous {
 			continue
 		}
-		if a.scope.active {
-			s.deactivateScope(a.scope)
+		// A start of a scope that the walk already reached costs a settle pass.
+		if s.start(a) && a.scope.walked == s.pass {
+			s.settled = false
 		}
-		s.activateScope(a.scope)
 	}
+}
+
+// start starts the scope of a, or the member that its path names, and reports a start.
+func (s *Scheduler) start(a activation) bool {
+	ss := a.scope
+	if len(a.path) > 0 {
+		partial := !ss.active && ss.ir.Mode != ir.ScopeModeSequential
+		started := s.startAt(ss, a.path)
+		ss.partial = ss.partial || partial
+		return started
+	}
+	// A scope that runs in full does not start again.
+	if ss.active && !ss.partial {
+		return false
+	}
+	if ss.active {
+		s.deactivateScope(ss)
+	}
+	s.activateScope(ss)
+	return true
+}
+
+// startAt starts the member of ss that path names and reports false if it already runs.
+func (s *Scheduler) startAt(ss *scope, path []int) bool {
+	for i, idx := range path {
+		var (
+			m          = &ss.members[idx]
+			last       = i == len(path)-1
+			sequential = ss.ir.Mode == ir.ScopeModeSequential
+		)
+		if !ss.active {
+			ss.active = true
+			s.scopesChanged = true
+			first := 0
+			if sequential {
+				first = len(ss.ir.Steps)
+			}
+			for j := first; j < len(ss.members); j++ {
+				s.resetLeafNode(&ss.members[j])
+			}
+		}
+		switch {
+		case sequential && (last || ss.activeStep != idx):
+			if last && ss.activeStep == idx {
+				return false
+			}
+			if ss.activeStep >= 0 {
+				s.deactivateMember(&ss.members[ss.activeStep])
+				s.clearTransitionMarks(ss)
+			}
+			if last {
+				s.activateSequentialStep(ss, idx)
+				return true
+			}
+			ss.activeStep = idx
+			s.scopesChanged = true
+		case !sequential && last:
+			if m.scope.active {
+				return false
+			}
+			s.activateScope(m.scope)
+			return true
+		}
+		ss = m.scope
+	}
+	return false
 }
 
 // markSelfChanged schedules the current node to replay on the next cycle

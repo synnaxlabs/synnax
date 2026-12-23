@@ -79,9 +79,11 @@ describe("meet", () => {
       expect(outerEnd).toEqual({ x: 100 + 5 - Tube.WALL, y: 7.25 });
     });
 
-    it("should fill the square corner of the bore inside each fillet", () => {
+    it("should overlap both pipe bores inside each fillet to prevent seams", () => {
       const [fillet] = tee().get("c")!.shapes;
-      expect(corners(fillet.bore)[0]).toEqual({ x: 103.5, y: 3.5 });
+      const [corner] = corners(fillet.bore);
+      expect(corner.x).toBeLessThan(103.5);
+      expect(corner.y).toBeLessThan(3.5);
       expect(fillet.jacket).toBe(false);
     });
 

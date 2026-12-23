@@ -13,7 +13,7 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
-type Point = [x: number, y: number];
+type Point = Sketch.Point;
 
 /** TYPE is the ink of a word printed on a face. */
 const TYPE = "var(--pluto-gray-l10)";
@@ -69,16 +69,11 @@ const TIERS = [
 
 const tierClass = (key: string): string => `pluto-control__${key}`;
 
-const n = (v: number): number => Math.round(v * 100) / 100;
+const { round: n, dot, part, front: F, create: sketch } = Sketch;
 
 /** box is a rectangle with its top left at (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
   Sketch.rounded(x + w / 2, y + h / 2, w, h, Math.min(r, w / 2, h / 2));
-
-/** dot is a circle of radius r at (x, y). */
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -197,24 +192,6 @@ const jack = (
 const jacks = (...all: Jack[]): string =>
   Sketch.fill(all.map((j) => j.hole).join(""), Sketch.GROUND) +
   Sketch.fill(all.map((j) => j.plug).join(""), Sketch.REST);
-
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
-
-/** MARGIN is the room around a drawing for half its widest stroke. */
-const MARGIN = 1;
-
-const sketch = (
-  shapes: string,
-  [x0, y0, x1, y1]: [number, number, number, number],
-  handles: Sketch.Handle[],
-): Sketch.Sketch => ({
-  shapes,
-  x0: x0 - MARGIN,
-  y0: y0 - MARGIN,
-  x1: x1 + MARGIN,
-  y1: y1 + MARGIN,
-  handles,
-});
 
 const CHASSIS = { end: 16, pitch: 11.5, cap: 4, h: 38, slots: 8, modules: 5 };
 
@@ -808,12 +785,6 @@ const whenAt = (state: string, value: number): schematic.symbol.Condition => ({
   type: "equals",
   state,
   values: [value],
-});
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
 });
 
 /**

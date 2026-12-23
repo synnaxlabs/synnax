@@ -40,11 +40,8 @@ const (
 	home = "/var/lib/synnax"
 )
 
-// ConfigDir returns the directory where the service config file is stored.
-func ConfigDir() string { return "/etc/synnax" }
-
 // ConfigPath returns the full path to the service config file.
-func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
+func ConfigPath() string { return cmdstart.ServiceConfigPath }
 
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
@@ -90,6 +87,26 @@ func run(program string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// recentLogs returns the last 10 warnings and errors of the service, from logFile, or
+// from journald when logFile is empty.
+func recentLogs(logFile string) ([]string, error) {
+	if logFile != "" {
+		return readRecentLogs(logFile, 10)
+	}
+	out, err := run(
+		"journalctl",
+		"--unit", name,
+		"--grep", "WARN|ERROR|FATAL|PANIC",
+		"--lines", "10",
+		"--output", "cat",
+		"--no-pager",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
+}
+
 // show returns the given properties of the service.
 func show(properties ...string) (map[string]string, error) {
 	out, err := run(
@@ -128,7 +145,7 @@ func install(autoStart bool) error {
 	if err != nil {
 		return err
 	}
-	if err = WriteConfig(); err != nil {
+	if err = WriteConfig(ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	if err = os.Chown(ConfigPath(), 0, group); err != nil {

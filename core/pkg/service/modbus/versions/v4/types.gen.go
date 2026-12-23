@@ -19,7 +19,7 @@ import (
 
 	server "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -162,6 +162,15 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r ReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Base().Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -171,7 +180,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures a Modbus write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the Modbus server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the channels the task drives.

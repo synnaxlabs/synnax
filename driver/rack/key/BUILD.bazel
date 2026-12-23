@@ -31,7 +31,10 @@ cc_library(
 cc_test(
     name = "key_test",
     srcs = ["key_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":key",
         "//client/cpp/testutil",

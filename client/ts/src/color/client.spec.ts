@@ -22,6 +22,7 @@ import {
   expectLive,
   requestsTo,
   spyOnSend,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -137,6 +138,7 @@ describe("color.Client", () => {
 
     it("should hold the corpse of a remote delete", async () => {
       const named = await createNamed();
+      await waitForStreamLive(client.connection);
       await remote.colors.delete(named.key);
       await expect
         .poll(() => query.Deleted.matches(client.colors.watch(named.key).getCached()))
@@ -146,6 +148,7 @@ describe("color.Client", () => {
     });
 
     it("should ingest a named color that another client creates", async () => {
+      await waitForStreamLive(client.connection);
       const named = await createNamed(remote);
       await expect
         .poll(() => {
@@ -228,6 +231,7 @@ describe("color.Client", () => {
       const list = client.colors.watch({ groups: [palette.key] });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
+      await waitForStreamLive(client.connection);
       const named = await createNamed();
       await client.batch.send(moveRequests(named, palette));
       await expect
@@ -300,9 +304,10 @@ describe("color.Client", () => {
   describe("resource search", () => {
     it("should keep a subscribed search of named colors current", async () => {
       const name = `color${id.create()}`;
-      const list = client.resources.watch({ searchTerm: name, types: ["color"] });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, {
+        searchTerm: name,
+        types: ["color"],
+      });
       const named = await client.colors.create({ name, light: "#00ff00" });
       const key = resource.idToString(color.resourceID(named.key));
       const nameOf = () => list.getCached()?.records.find((r) => r.key === key)?.name;
@@ -387,6 +392,7 @@ describe("color.Client", () => {
     it("should apply a remote dispatch to a cached named color", async () => {
       const named = await createNamed();
       await remote.colors.retrieve(named.key);
+      await waitForStreamLive(remote.connection);
       await client.colors.dispatch(named.key, rename("Anomaly"));
       await expect
         .poll(() => {

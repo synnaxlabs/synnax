@@ -11,75 +11,43 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import type { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
-import {
-  type Behavior,
-  coil,
-  draw,
-  type KindName,
-  sized,
-} from "@/schematic/node/exchangers/drawing";
+import { Sketch } from "@/schematic/node/common/sketch";
+import { coil, sized } from "@/schematic/node/exchangers/drawing";
 
-/** Exchanger is the kind an exchanger draws and what it shows. */
-type Exchanger = readonly [kind: KindName, behavior: Behavior];
+const { px } = Sketch;
 
-/**
- * OLD holds the fixed drawings that keep their old boxes, in built-in drawing units.
- */
-const OLD = {
-  heat_exchanger_m: ["uTube", 66, 66],
-  heat_exchanger_straight_tube: ["fixedTubeSheet", 199, 48],
-} as const satisfies Record<
-  string,
-  readonly [kind: KindName, width: number, height: number]
->;
-
-/** NEW holds fixed drawings that keep their own boxes. */
-const NEW = {
-  heat_exchanger_floating_head: ["floatingHead", "still"],
-  heat_exchanger_kettle: ["kettle", "still"],
-  heat_exchanger_plate: ["plates", "still"],
-  heat_exchanger_plate_fin: ["plateFin", "still"],
-  heat_exchanger_jacketed: ["jacketed", "still"],
-  heat_exchanger_pipe_in_pipe: ["pipeInPipe", "still"],
-  heat_exchanger_air_cooled: ["airCooled", "machine"],
-  heat_exchanger_ambient_vaporizer: ["vaporizer", "still"],
-} as const satisfies Record<string, Exchanger>;
-
-/** FIXED_ENDS holds the exchangers that flange their own ports, so the pipes on them
- * draw no ends look. */
-export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof NEW>([
-  "heat_exchanger_plate",
-]);
-
-const px = (units: number): number =>
-  Math.round(units * Primitive.BASE_SCALE * 100) / 100;
-
-const PASSAGES = {
+/** SIZED fits the pipes and keeps each exchanger in its original frame. */
+export const SIZED = {
+  heat_exchanger_m: sized("uTube", { width: px(66), height: px(66) }),
+  heat_exchanger_straight_tube: sized("fixedTubeSheet", {
+    width: px(199),
+    height: px(48),
+  }),
+  heat_exchanger_floating_head: sized("floatingHead"),
+  heat_exchanger_kettle: sized("kettle"),
+  heat_exchanger_plate: sized("plates"),
+  heat_exchanger_plate_fin: sized("plateFin"),
+  heat_exchanger_jacketed: sized("jacketed"),
+  heat_exchanger_pipe_in_pipe: sized("pipeInPipe"),
+  heat_exchanger_air_cooled: sized("airCooled"),
+  heat_exchanger_ambient_vaporizer: sized("vaporizer"),
   heat_exchanger_general: sized("general", { width: px(66), height: px(66) }),
   heat_exchanger_spiral: sized("spiral"),
   heat_exchanger_coil: sized("bath"),
 };
 
+/** FIXED_ENDS holds exchangers that flange their own ports. */
+export const FIXED_ENDS: ReadonlySet<string> = new Set<keyof typeof SIZED>([
+  "heat_exchanger_plate",
+]);
+
 /** BUILTINS maps the name of each built-in heat exchanger to its spec. */
 export const BUILTINS: Record<
-  keyof typeof OLD | keyof typeof NEW | keyof typeof PASSAGES | "immersion_coil",
+  keyof typeof SIZED | "immersion_coil",
   schematic.symbol.Spec
 > = {
-  ...record.map(OLD, ([kind]) => draw(kind, "still", true)),
-  ...record.map(NEW, ([kind, behavior]: Exchanger) => draw(kind, behavior)),
-  ...record.map(PASSAGES, (s) => s.draw()),
+  ...record.map(SIZED, (s) => s.draw()),
   immersion_coil: coil(),
-};
-
-/** SIZED holds exchangers that draw for their pipes or keep a previous box. */
-export const SIZED: Record<keyof typeof OLD | keyof typeof PASSAGES, Custom.Sized> = {
-  ...PASSAGES,
-  ...record.map(OLD, ([, width, height], name) => ({
-    frame: { dimensions: { width: px(width), height: px(height) } },
-    draw: () => BUILTINS[name],
-  })),
 };
 
 /** NAMES maps the name of each built-in heat exchanger to its names. */

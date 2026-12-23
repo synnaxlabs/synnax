@@ -14,7 +14,12 @@ import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 import { websocket } from "@/websocket";
 
 const client = createTestClient();
@@ -272,7 +277,7 @@ describe("WebSocket server", async () => {
           s.key,
           websocket.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.websocket.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -303,13 +308,12 @@ describe("WebSocket server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
-        { name: `websocket_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [y, cmd] = await client.channels.create([
         { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.websocket.servers.dispatch(s.key, [
         websocket.server.set({ path: ["reads"], value: reads }),
@@ -368,9 +372,7 @@ describe("WebSocket server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["websocket_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.websocket.servers.dispatch(
         s.key,
         websocket.server.set({ path: ["name"], value: `${token} renamed` }),

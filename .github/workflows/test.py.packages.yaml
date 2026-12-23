@@ -9,7 +9,7 @@
 
 # Builds the Python packages that Release publishes, the same way it does, and checks
 # the distributions before a release can ship them. A full run also installs the wheels
-# on macOS and Windows.
+# and builds a PyInstaller app on macOS and Windows.
 
 name: Test - Python packages
 
@@ -64,6 +64,10 @@ jobs:
           scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" 3.14 3.14t \
             "$(cat .python-version)"
 
+      - &check_frozen
+        name: Check a PyInstaller app that uses the wheels
+        run: scripts/check_frozen_py.sh "$RUNNER_TEMP/wheels" "$(cat .python-version)"
+
       # W002 flags files with the same content, which every __init__.py that holds only
       # the copyright header is.
       - name: Check wheel contents
@@ -116,9 +120,11 @@ jobs:
       - *checkout
       - *install_uv
       - *check_wheels
+      - *check_frozen
 
   # The versions are the oldest supported Python and the newest. The images in this file
-  # come from public mirrors, since Docker Hub can refuse the pulls of hosted runners.
+  # come from Google's mirror of Docker Hub, since Docker Hub can refuse the pulls of
+  # hosted runners, and ECR Public limits the rate of anonymous pulls.
   alpine:
     name:
       Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
@@ -129,9 +135,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
         python:
           - version: "3.13"
-            image: public.ecr.aws/docker/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+            image: mirror.gcr.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
           - version: "3.15"
-            image: public.ecr.aws/docker/library/python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
+            image: mirror.gcr.io/library/python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -160,13 +166,22 @@ jobs:
           else:
               raise SystemExit("The client connected to a Core that does not exist.")
           EOF
+          for wait in 10 30 0; do
+            docker pull --quiet "$IMAGE" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
           docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
             --env SYNNAX_CLIENT_HOST=localhost --env SYNNAX_CLIENT_PORT=9090 \
             --env SYNNAX_CLIENT_API_KEY=key \
             --env PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
             "$IMAGE" sh -euc '
-              pip install --quiet --root-user-action=ignore \
-                --disable-pip-version-check --only-binary :all: /dist/*.whl
+              for wait in 10 30 0; do
+                pip install --quiet --root-user-action=ignore \
+                  --disable-pip-version-check --only-binary :all: /dist/*.whl && break
+                [ "$wait" = 0 ] && exit 1
+                sleep "$wait"
+              done
               python -I -c "import synnax"
               python -I /dist/check.py
             '
@@ -180,7 +195,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
-      IMAGE: public.ecr.aws/docker/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      IMAGE: mirror.gcr.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - *checkout
       - *install_uv
@@ -200,7 +215,11 @@ jobs:
         id: cpu
         run: |
           lscpu | grep -E "Model name|op-mode"
-          docker pull --quiet --platform linux/arm/v7 "$IMAGE"
+          for wait in 10 30 0; do
+            docker pull --quiet --platform linux/arm/v7 "$IMAGE" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
           if docker run --rm --platform linux/arm/v7 "$IMAGE" true; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           fi
@@ -233,9 +252,16 @@ jobs:
         run: |
           docker exec --user pi pi sh -euc '
             python3 -m venv ~/venv
-            ~/venv/bin/pip install --only-binary :all: /dist/*.whl
+            install() {
+              for wait in 10 30 0; do
+                ~/venv/bin/pip install --only-binary :all: "$@" && return
+                [ "$wait" = 0 ] && exit 1
+                sleep "$wait"
+              done
+            }
+            install /dist/*.whl
             ~/venv/bin/python -I -c "import sys, synnax; assert sys.maxsize < 2**32"
-            ~/venv/bin/pip install --only-binary :all: --requirement /dist/tools.txt
+            install --requirement /dist/tools.txt
           '
 
       - name: Test Alamos

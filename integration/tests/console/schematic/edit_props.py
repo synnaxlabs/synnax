@@ -9,11 +9,10 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Button, Properties, Schematic, Symbol, Value
-from framework.utils import create_indexed_channel, create_time_index
+from console.schematic import Button, Properties, Readout, Schematic, Symbol
+from framework.utils import create_channel
 
 CHANNEL_NAME = "button_cmd"
-INDEX_NAME = "button_idx"
 
 # Display names of every schematic edge variant, mirroring the items of SelectVariant in
 # Pluto's edge/common/segmented/Form.tsx. A name whose key does not resolve in the edge
@@ -25,6 +24,8 @@ EDGE_VARIANTS = [
     "Jacketed",
     "Connection",
     "Capillary",
+    "Vacuum",
+    "Power",
     "Electric signal",
     "Pneumatic signal",
     "Hydraulic signal",
@@ -66,10 +67,7 @@ class EditProps(ConsoleCase):
     def run(self) -> None:
         client = self.client
 
-        index_ch = create_time_index(client, INDEX_NAME)
-        create_indexed_channel(
-            client, CHANNEL_NAME, data_type=sy.DataType.UINT8, index_key=index_ch.key
-        )
+        create_channel(client, CHANNEL_NAME, data_type=sy.DataType.UINT8)
 
         schematic = self.console.pages.create(Schematic, "edit_symbol_props")
         self._cleanup_pages.append(schematic.page_name)
@@ -130,7 +128,7 @@ class EditProps(ConsoleCase):
 
         self.log("1.1 Default")
         value = schematic.create_symbol(
-            Value(label=f"{self.name}_uptime", channel_name=f"{self.name}_uptime")
+            Readout(label=f"{self.name}_uptime", channel_name=f"{self.name}_uptime")
         )
         default_props: Properties = {
             "channel": f"{self.name}_uptime",
@@ -143,14 +141,14 @@ class EditProps(ConsoleCase):
 
         self.log("1.2 Edited")
         expected_edited_props: Properties = {
-            "channel": f"{self.name}_time",
+            "channel": f"{self.name}_state",
             "notation": "scientific",
             "precision": 4,
             "averaging_window": 4,
             "stale_timeout": 10,
         }
         value.set_properties(
-            channel_name=f"{self.name}_time",
+            channel_name=f"{self.name}_state",
             notation="scientific",
             precision=4,
             averaging_window=4,
@@ -168,7 +166,7 @@ class EditProps(ConsoleCase):
             "stale_timeout": 15,
         }
         non_default_value = schematic.create_symbol(
-            Value(
+            Readout(
                 label=f"{self.name}_state",
                 channel_name=f"{self.name}_state",
                 notation="engineering",
@@ -236,11 +234,11 @@ class EditProps(ConsoleCase):
         schematic.enable_edit()
 
         source = schematic.create_symbol(
-            Value(label=f"{CHANNEL_NAME}_edge_a", channel_name=CHANNEL_NAME)
+            Readout(label=f"{CHANNEL_NAME}_edge_a", channel_name=CHANNEL_NAME)
         )
         source.move(delta_x=-200, delta_y=0)
         target = schematic.create_symbol(
-            Value(label=f"{CHANNEL_NAME}_edge_b", channel_name=CHANNEL_NAME)
+            Readout(label=f"{CHANNEL_NAME}_edge_b", channel_name=CHANNEL_NAME)
         )
         target.move(delta_x=200, delta_y=0)
 

@@ -7,12 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import zipfile
+from pathlib import Path
 from typing import Any, get_args
 from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+import freighter
 import synnax as sy
 from synnax import group, schematic
 from synnax.exceptions import NotFoundError
@@ -163,11 +166,12 @@ class TestNodeConfig:
         assert config.fill_color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
-    def test_group_box(self) -> None:
-        """Should default a group box to no name."""
-        config = NODE.validate_python({"variant": "group_box"})
-        assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.name == ""
+    def test_label(self) -> None:
+        """Should default a label to shown, with no text of its own."""
+        config = NODE.validate_python({"variant": "tank"})
+        assert isinstance(config, schematic.TankNodeConfig)
+        assert config.label.text == ""
+        assert config.label.hidden is False
 
 
 class TestEdgeConfig:
@@ -258,14 +262,14 @@ class TestSymbol:
 class TestDefaults:
     def test_channel(self) -> None:
         """Should read an omitted channel as 0."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.channel == 0
 
     def test_precision(self) -> None:
         """Should leave an omitted precision absent."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.precision is None
 
     def test_control_authority(self) -> None:
@@ -307,7 +311,7 @@ class TestDefaults:
     def test_inline_size(self) -> None:
         """Should reject an inline size of 0."""
         with pytest.raises(ValidationError):
-            NODE.validate_python({"variant": "value", "inline_size": 0})
+            NODE.validate_python({"variant": "readout", "inline_size": 0})
 
     def test_page(self) -> None:
         """Should default an omitted page to an unlinked schematic page."""
@@ -518,6 +522,39 @@ class TestClient:
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should add nodes and an edge to a schematic, then move a node."""
+        s = client.schematics.create(name="Edit", project=project.key)
+        a = schematic.Node(
+            key="a",
+            position=spatial.XY(x=0, y=0),
+            config=schematic.TextBoxNodeConfig(value="Inlet"),
+        )
+        b = schematic.Node(
+            key="b", position=spatial.XY(x=100, y=0), config=schematic.TankNodeConfig()
+        )
+        edge = schematic.Edge(
+            key="e",
+            source=schematic.Handle(node="a", param="outlet"),
+            target=schematic.Handle(node="b", param="inlet"),
+            config=schematic.PipeEdgeConfig(),
+        )
+        moved = spatial.XY(x=200, y=50)
+        client.schematics.dispatch(
+            s.key,
+            [
+                schematic.set_node(schematic.SetNodePayload(node=a)),
+                schematic.set_node(schematic.SetNodePayload(node=b)),
+                schematic.add_edge(schematic.AddEdgePayload(edge=edge)),
+                schematic.set_node_position(
+                    schematic.SetNodePositionPayload(key="b", position=moved)
+                ),
+            ],
+        )
+        got = client.schematics.retrieve(key=s.key)
+        assert got.nodes == [a, b.model_copy(update={"position": moved})]
+        assert got.edges == [edge]
+
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""
         s = client.schematics.create(name="To Delete", project=project.key)
@@ -690,6 +727,23 @@ class TestSymbolClient:
         client.schematics.symbols.rename(s.key, "After Rename")
         assert client.schematics.symbols.retrieve(key=s.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax, parent_group: group.Group) -> None:
+        """Should apply actions to a symbol."""
+        s = client.schematics.symbols.create(_symbol("Before", parent_group))
+        markup = "<svg><circle r='1'/></svg>"
+        client.schematics.symbols.dispatch(
+            s.key,
+            [
+                symbol.set(symbol.SetPayload(path=["name"], value="After")),
+                symbol.set(
+                    symbol.SetPayload(path=["data", "drawing", "markup"], value=markup)
+                ),
+            ],
+        )
+        got = client.schematics.symbols.retrieve(key=s.key)
+        assert got.name == "After"
+        assert got.data.drawing == symbol.SVGDrawing(markup=markup)
+
     def test_delete(self, client: sy.Synnax, parent_group: group.Group) -> None:
         """Should delete symbols."""
         s1, s2 = client.schematics.symbols.create(
@@ -707,3 +761,54 @@ class TestSymbolClient:
             client.schematics.symbols.retrieve(key=s.key)
         with pytest.raises(NotFoundError):
             client.groups.retrieve(parent_group.key)
+
+    def test_export_import_group(
+        self, client: sy.Synnax, parent_group: group.Group, tmp_path: Path
+    ) -> None:
+        """Should import an exported group bundle back as a new group."""
+        client.schematics.symbols.create(_symbol("Inlet", parent_group))
+        bundle = tmp_path / "symbols.zip"
+        client.schematics.symbols.export_group(parent_group.key, bundle)
+        with zipfile.ZipFile(bundle) as archive:
+            assert "manifest.json" in archive.namelist()
+        imported = client.schematics.symbols.import_group(bundle)
+        assert imported.key != parent_group.key
+        assert imported.name == parent_group.name
+        symbols = client.schematics.symbols.retrieve(groups=imported.key)
+        assert [s.name for s in symbols] == ["Inlet"]
+
+    def test_export_missing_group(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should raise NotFoundError when the group does not exist."""
+        dest = tmp_path / "missing.zip"
+        with pytest.raises(NotFoundError):
+            client.schematics.symbols.export_group(uuid4(), dest)
+        assert not dest.exists()
+
+    def test_import_group_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should report both byte counts when the client refuses a bundle."""
+        path = tmp_path / "large.zip"
+        path.write_bytes(bytes(freighter.REQUEST_SIZE_LIMIT + 1))
+        message = "the file has 4,194,305 bytes, and an import takes at most 4,194,304"
+        with pytest.raises(sy.TooLargeError, match=message):
+            client.schematics.symbols.import_group(path)
+
+    def test_import_group_not_symbols(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should raise ValidationError when the bundle has no manifest."""
+        bundle = tmp_path / "empty.zip"
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr("notes.txt", "not symbols")
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
+            client.schematics.symbols.import_group(bundle)
+
+    def test_retrieve_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the symbols that the Core ships."""
+        builtins = {b.name: b for b in client.schematics.symbols.retrieve_builtins()}
+        assert len(builtins) == 370
+        valve = builtins["valve"]
+        assert [s.key for s in valve.states] == ["active"]
+        assert [(c.key, c.name) for c in valve.commands] == [
+            ("deactivate", "Close"),
+            ("activate", "Open"),
+        ]
+        assert len(builtins["light"].states) == 1
+        assert builtins["light"].commands == []

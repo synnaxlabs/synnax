@@ -509,7 +509,8 @@ class TestSummary:
         ]
         text = summary(self.SAVED, self.DONE, prs, [], "https://run")
         assert text.split("\n")[1:] == [
-            "Label - Classify can still raise a tier and request a review.",
+            "Label - Classify can still raise a tier. A review/human PR asks for a"
+            " review once it is ready.",
             "",
             "*Needs your review*",
             "• <https://pr/1|#1> Fix &lt;a&gt; &amp; b",

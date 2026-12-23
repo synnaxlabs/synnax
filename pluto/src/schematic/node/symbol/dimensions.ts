@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 
 import { BUILTINS, FRAMED } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
+import { Exchangers } from "@/schematic/node/exchangers";
 import { Sensors } from "@/schematic/node/sensors";
 
 export type Dimension = Custom.Dimension;
@@ -32,5 +33,15 @@ export const dimensionsOf = (
         Custom.widest(tubes),
       ),
     ];
-  return FRAMED.get(spec.name)?.dimensions?.(config) ?? [];
+  if (Sensors.isMountable(spec.name))
+    return [
+      Sensors.mountingDimension(
+        spec.name,
+        BUILTINS.get(spec.name)!,
+        config,
+        Custom.widest(tubes),
+      ),
+    ];
+  if (spec.name === "immersion_coil") return Exchangers.coilDimensions(config);
+  return FRAMED.get(spec.name)?.dimensions?.(config, tubes) ?? [];
 };

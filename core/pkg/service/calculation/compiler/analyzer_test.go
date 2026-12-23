@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -134,16 +133,11 @@ var _ = Describe("Kept channels", func() {
 		func(
 			ctx SpecContext,
 			place string,
-			readsKept bool,
 			expected func(name string) string,
 		) {
 			name := channeltestutil.UniqueChannelName()
 			top := create(ctx, "", name)
 			kept := create(ctx, place, name)
-			read := top
-			if readsKept {
-				read = kept
-			}
 			a := newAnalyzer().WithChannels(channelSvc, nil)
 			res, err := keep(ctx, a, "return "+name+" * 2", kept)
 			Expect(err).To(MatchError(SatisfyAll(
@@ -152,22 +146,19 @@ var _ = Describe("Kept channels", func() {
 					"to fix it"),
 				Not(ContainSubstring(place)),
 			)))
-			Expect(res.Deps).To(ConsistOf(read))
+			Expect(res.Deps).To(ConsistOf(top))
 		},
 		Entry(
-			"whose path Arc cannot read",
+			"in a folder with a space, that the name read before it moved",
 			"Stand A",
-			true,
 			func(name string) string {
-				return `"` + name + `" read a channel in a folder that Arc cannot ` +
-					`read by its path, but a bare name now reads only a channel that ` +
-					`is not in a folder`
+				return `"` + name + `" now reads a channel that is not in a folder, ` +
+					`but it read a channel in a folder before`
 			},
 		),
 		Entry(
 			"that the name read before it moved",
 			"plant",
-			false,
 			func(name string) string {
 				return `"` + name + `" now reads a channel that is not in a folder, ` +
 					`but it read a channel in a folder before`
@@ -179,7 +170,6 @@ var _ = Describe("Kept channels", func() {
 		func(
 			ctx SpecContext,
 			place string,
-			readsKept bool,
 			expected func(name string) string,
 		) {
 			name := channeltestutil.UniqueChannelName()
@@ -193,17 +183,15 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(HaveLen(1))
 		},
 		Entry(
-			"whose path Arc cannot read",
+			"in a folder with a space, that the name read before it moved",
 			"Stand A",
-			true,
 			func(name string) string {
-				return `"` + name + `" reads channel "Stand A.` + name + `"`
+				return `write 'Stand A.` + name + `' to read that channel`
 			},
 		),
 		Entry(
 			"that the name read before it moved",
 			"plant",
-			false,
 			func(name string) string {
 				return `"` + name + `" now reads a channel that is not in a folder, ` +
 					`but it read channel "plant.` + name + `" before`
@@ -214,18 +202,18 @@ var _ = Describe("Kept channels", func() {
 	It("Should name no path of a kept channel in a folder that the reader may not "+
 		"see", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		create(ctx, "", name)
+		top := create(ctx, "", name)
 		kept := create(ctx, "Stand A", name)
 		a := newAnalyzer().
 			WithChannels(channelSvc, nil).
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
 		res, err := keep(ctx, a, "return "+name+" * 2", kept)
 		Expect(err).To(MatchError(SatisfyAll(
-			ContainSubstring(`"`+name+`" read a channel in a folder that Arc cannot `+
-				`read by its path`),
+			ContainSubstring(`"`+name+`" now reads a channel that is not in a `+
+				`folder, but it read a channel in a folder before`),
 			Not(ContainSubstring("Stand A")),
 		)))
-		Expect(res.Deps).To(ConsistOf(kept))
+		Expect(res.Deps).To(ConsistOf(top))
 	})
 
 	It("Should read a kept channel by its path", func(ctx SpecContext) {
@@ -408,28 +396,6 @@ var _ = Describe("Analyze", func() {
 				ch := formula{Name: "calc", Expression: "return a + b"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
-			},
-		)
-
-		It(
-			"resolves a channel name containing dashes when enabled",
-			func(ctx SpecContext) {
-				r := StaticResolver{
-					{
-						Name: "ox-pt-1",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-						ID:   10,
-					},
-				}
-				a := compiler.NewAnalyzer(
-					r,
-					nil,
-					parser.Config{AllowDashedNames: true},
-				)
-				ch := formula{Name: "calc", Expression: "return ox-pt-1 * 2.0"}
-				res := MustSucceed(analyze(ctx, a, ch))
-				Expect(res.ChanDataType).To(Equal(telem.Float32T))
 			},
 		)
 	})

@@ -25,7 +25,7 @@ import (
 
 func main() {
 	configureInstrumentation()
-	handler, err := ihttp.New(context.Background())
+	handler, err := ihttp.New()
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import {
   lineplot,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import { RoleClients } from "@synnaxlabs/client/testutil";
+import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
   id,
@@ -89,22 +89,24 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(await screen.findByText(/No lines plotted/)).toBeDefined();
   });
 
-  it("opens the download CSV modal for the plot", async () => {
+  it("opens the download modal for the plot", async () => {
     const { name, result } = await renderToolbar();
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "csv"));
-    expect(await screen.findByText(`Download data for ${name} as CSV`)).toBeDefined();
+    fireEvent.click(getIconButton(result.container, "download-data"));
+    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
   });
 
-  it("hides the CSV download in relative time", async () => {
+  it("hides the download in relative time", async () => {
     const { result } = await renderToolbar({ ranges: FIXED });
     await screen.findByText("Data");
-    expect(getIconButtons(result.container, "csv")).toHaveLength(1);
+    expect(getIconButtons(result.container, "download-data")).toHaveLength(1);
     fireEvent.click(screen.getByText("Relative"));
-    await waitFor(() => expect(getIconButtons(result.container, "csv")).toEqual([]));
+    await waitFor(() =>
+      expect(getIconButtons(result.container, "download-data")).toEqual([]),
+    );
   });
 
-  describe("download CSV", () => {
+  describe("download", () => {
     afterEach(() => {
       vi.restoreAllMocks();
     });
@@ -117,33 +119,28 @@ describe("lineplot/toolbar/Toolbar", () => {
       suffix: string,
       offset = 1n,
     ): Promise<{ data: channel.Channel; start: TimeStamp }> => {
-      const index = await client.channels.create({
-        name: `toolbar_csv_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `toolbar_csv_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await client.channels.create([
+        {
+          name: `toolbar_csv_data_${suffix}`,
+          dataType: DataType.FLOAT64,
+        },
+      ]);
       const hourAgo = TimeStamp.now().sub(TimeSpan.hours(1)).valueOf();
       const start = new TimeStamp(hourAgo - (hourAgo % 256n) + offset);
       await client.write(start, {
-        [index.key]: Array.from({ length: 5 }, (_, i) =>
-          start.add(TimeSpan.seconds(i)),
-        ),
+        time: Array.from({ length: 5 }, (_, i) => start.add(TimeSpan.seconds(i))),
         [data.key]: [1, 2, 3, 4, 5],
       });
       return { data, start };
     };
 
-    // Opens the CSV download of a plot of the channels over the windows. Returns its
-    // Download button once it is enabled.
+    // Opens the download of a plot of the channels over the windows, after it
+    // deletes the removed channel. Returns its Download button once it is enabled.
     const openDownload = async (
       channels: channel.Key[],
       windows: Window[] = [dynamicWindow(TimeSpan.seconds(30))],
       plotState: Partial<Session.LinePlot.State> = {},
+      removed?: channel.Key,
     ): Promise<HTMLElement> => {
       const key = uuid.create();
       const lines = channels.map((yChannel) => {
@@ -161,7 +158,11 @@ describe("lineplot/toolbar/Toolbar", () => {
         preloadedState: (key) => createPreloadedState(key, plotState),
       });
       await screen.findByText("Data");
-      fireEvent.click(getIconButton(result.container, "csv"));
+      if (removed != null) {
+        await client.channels.delete(removed);
+        await screen.findByText("Deleted channel");
+      }
+      fireEvent.click(getIconButton(result.container, "download-data"));
       return await waitFor(() => {
         const button = findButton("Download");
         expect(button.className).not.toContain("lyra--disabled");
@@ -178,6 +179,33 @@ describe("lineplot/toolbar/Toolbar", () => {
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it.each([
+      ["a live window", (_: TimeStamp) => dynamicWindow(TimeSpan.seconds(30))],
+      [
+        "a fixed range",
+        (start: TimeStamp) =>
+          staticWindow(new TimeRange(start, start.add(TimeSpan.minutes(1)))),
+      ],
+    ])("should leave a deleted channel out of %s", async (_, windowAt) => {
+      const downloads = captureBrowserDownloads();
+      const { data, start } = await createStopped(id.create().replace(/-/g, "_"), 200n);
+      const removed = await createStopped(id.create().replace(/-/g, "_"));
+      const download = await openDownload(
+        [data.key, removed.data.key],
+        [windowAt(start)],
+        {},
+        removed.data.key,
+      );
+      await act(async () => {
+        fireEvent.click(download);
+      });
+      await waitFor(() => expect(downloads.blobs).toHaveLength(1));
+      const [header, ...rows] = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      expect(header).toContain(data.name);
+      expect(header).not.toContain(removed.data.name);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -240,23 +268,19 @@ describe("lineplot/toolbar/Toolbar", () => {
 
     it("should give a live window no margin after its newest sample", async () => {
       const suffix = id.create().replace(/-/g, "_");
-      const index = await client.channels.create({
-        name: `toolbar_csv_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `toolbar_csv_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await client.channels.create([
+        {
+          name: `toolbar_csv_data_${suffix}`,
+          dataType: DataType.FLOAT64,
+        },
+      ]);
       // The live window ends at the newest sample, 2 minutes from now. A planned range
       // starts a minute after it. The plot shows the two apart, so the download does
       // too.
       const now = TimeStamp.now();
       const at = (minutes: number) => now.add(TimeSpan.minutes(minutes));
       await client.write(at(-30), {
-        [index.key]: [at(-30), at(2)],
+        time: [at(-30), at(2)],
         [data.key]: [1, 2],
       });
       const planned = staticWindow(new TimeRange(at(3), at(63)));
@@ -272,12 +296,11 @@ describe("lineplot/toolbar/Toolbar", () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      const calculated = await client.channels.create({
-        name: `toolbar_csv_calculated_${suffix}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${source.name} * 2`,
+        `toolbar_csv_calculated_${suffix}`,
+      );
       const download = await openDownload([data.key, calculated.key]);
       expect(download.className).not.toContain("lyra--disabled");
     });

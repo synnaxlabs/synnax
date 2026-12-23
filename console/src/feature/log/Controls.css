@@ -9,15 +9,17 @@
  * included in the file licenses/APL.txt.
  */
 
-/* Sits on the corner of the button, so it takes no width. */
-.console-log-controls__unread {
+.console-log-controls__hold {
+    position: relative;
+    display: flex;
+}
+
+.console-log-controls__unseen {
     position: absolute;
     top: -0.5rem;
     right: -0.5rem;
-    width: round(1.25rem, 1px);
-    height: round(1.25rem, 1px);
-    border-radius: 50%;
-    background: var(--pluto-primary-z);
+    font-size: 1.5rem;
+    z-index: 1;
     pointer-events: none;
 }
 

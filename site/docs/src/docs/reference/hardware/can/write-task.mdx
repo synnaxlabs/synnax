@@ -32,11 +32,18 @@ Each field sends the commands of a channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **On command** -> with no period, the target sends one frame for each command.
-  Commands written together go out in one frame. Other fields send their last command.
+  Commands written together go out in one frame. Other fields send their last command,
+  but never one that the task dropped.
 - **On a period** -> the target sends the frame each period, with the last command of
   each field. After a stall, it sends one frame, not one for each missed period.
+- **While the bus is closed** -> the task tries each new command for up to 5 seconds,
+  then drops it, with or without a period. When the bus opens again, a target with a
+  period goes on with the last command that it took. See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first frame, or another target
+  fails in a write with a command for it, the task drops each command that waits for
+  that frame. Each of these fields then sends its default, or waits for a new command.
 - **Bad commands** -> the task drops a command that its field cannot hold, such as a
   value outside the field's min and max, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
@@ -77,12 +84,7 @@ import synnax as sy
 from synnax import can
 
 bus = client.can.buses.retrieve(name="Engine")
-time = client.channels.create(
-    name="torque_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-torque_cmd = client.channels.create(
-    name="torque_cmd", index=time.key, data_type=sy.DataType.FLOAT64
-)
+torque_cmd = client.channels.create(name="torque_cmd", data_type=sy.DataType.FLOAT64)
 
 torque = sy.icd.IntegerBinaryField(
     name="torque", start_bit=0, bit_length=16, scale=0.1, units="Nm"
@@ -128,14 +130,8 @@ import { can } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
 const bus = await client.can.buses.retrieve({ name: "Engine" });
-const time = await client.channels.create({
-  name: "torque_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const torqueCmd = await client.channels.create({
   name: "torque_cmd",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -177,7 +173,7 @@ const task = await client.tasks.create({
           message: request.key,
           bindings: [{ type: "channel", field: torque.key, channel: torqueCmd.key }],
         },
-        period: TimeSpan.milliseconds(10).nanoseconds,
+        period: TimeSpan.milliseconds(10),
       },
     ],
   }),
@@ -195,21 +191,19 @@ Leave out `period` to send on each command. To send a fixed value, give the bind
 
 ## Task options
 
-| Console label | Client field | Default | Notes                                        |
-| ------------- | ------------ | ------- | -------------------------------------------- |
-| CAN bus       | `device`     |         | The key of the bus.                          |
-| Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
-
-TypeScript uses camel case, such as `autoStart`.
+| Field        | Default | Notes                                           |
+| ------------ | ------- | ----------------------------------------------- |
+| `device`     |         | **CAN bus** in the Console. The key of the bus. |
+| `auto_start` | `false` | Starts the task each time the Driver starts.    |
 
 Target settings:
 
-| Setting                            | Default    | Notes                                                |
-| ---------------------------------- | ---------- | ---------------------------------------------------- |
-| ICD <small>`icd`</small>           |            | The ICD that holds the message.                      |
-| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields. |
-| Period <small>`period`</small>     | On command | How often the target sends.                          |
-| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                     |
+| Field      | Default | Notes                                                    |
+| ---------- | ------- | -------------------------------------------------------- |
+| `icd`      |         | The ICD that holds the message.                          |
+| `message`  |         | The message to send, and the bindings of its fields.     |
+| `period`   |         | How often the target sends. Unset sends on each command. |
+| `disabled` | `false` | A disabled target sends nothing.                         |
 
 <Divider.Divider x />
 
@@ -267,7 +261,8 @@ identifier of the message.
 <Problem.Cause>
 
 The Driver could not send the frame, such as when the interface is down or bus-off. The
-task drops the command and does not send it later.
+task tries again for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>

@@ -10,8 +10,10 @@
 import {
   deep,
   type optional,
+  primitive,
   type record,
   strings,
+  type StringTimeStamp,
   type TimeSpan,
 } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
@@ -62,6 +64,7 @@ export const Field = <I = string | number, O = I>({
   children,
   emptiable,
   label,
+  helpText,
   padHelpText = true,
   visible = true,
   onChange,
@@ -75,14 +78,14 @@ export const Field = <I = string | number, O = I>({
   if (field == null || !visible) return null;
   const key = String(path);
   if (label == null) label = strings.toSentence(deep.element(key, -1));
-  const helpText = field.status.message;
+  const { message } = field.status;
   const { onChange: fieldOnChange, value } = field;
   const childrenProps: FieldChild<I, O> = { onChange: fieldOnChange, value };
   if (field.preview != null) childrenProps.preview = field.preview;
   return (
     <Input.Item
       padHelpText={padHelpText}
-      helpText={helpText}
+      helpText={primitive.isNonZero(message) ? message : helpText}
       status={field.status.variant}
       label={label}
       required={markable && field.required && field.preview !== true}
@@ -203,10 +206,16 @@ export const CheckboxField = ({
   </Field>
 );
 
-export type DateTimeFieldProps = BuiltFieldProps<number, number, Input.DateTimeProps>;
-export const buildDateTimeField = fieldBuilder<number, number, Input.DateTimeProps>(
-  Input.DateTime,
-);
+export type DateTimeFieldProps = BuiltFieldProps<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>;
+export const buildDateTimeField = fieldBuilder<
+  StringTimeStamp,
+  StringTimeStamp,
+  Input.DateTimeProps
+>(Input.DateTime);
 export const DateTimeField = buildDateTimeField({ inputProps: {} });
 
 export interface TimeSpanFieldProps extends BuiltFieldProps<

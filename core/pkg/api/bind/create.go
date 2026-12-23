@@ -10,6 +10,7 @@
 package bind
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -102,20 +103,6 @@ func requestKey(ctx context.Context) (string, bool, error) {
 		return "", false, nil
 	}
 	return idempotency.Key(md.Params)
-}
-
-// CreateRetrievable binds apply to server as Create does, for an apply that takes the
-// records the subject may retrieve, as WriteRetrievable passes them.
-func CreateRetrievable[RQ freighter.Payload, RS interface {
-	freighter.Payload
-	Returns
-}, K gorp.Key](
-	s *Service,
-	server freighter.UnaryServer[RQ, RS],
-	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
-	replay Replay[RS, K],
-) {
-	Create(s, server, withRetrievable(s, apply), replay)
 }
 
 // keyedCreate runs one create request that carries an idempotency key.
@@ -319,8 +306,10 @@ func (s *Service) hash(req any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var v any
-	if err = xmsgpack.Unmarshal(b, &v); err != nil {
+	dec := msgpack.NewDecoder(bytes.NewReader(b))
+	dec.SetMapDecoder(decodeCanonicalMap)
+	v, err := dec.DecodeInterface()
+	if err != nil {
 		return nil, err
 	}
 	if m, ok := v.(map[string]any); ok {
@@ -333,6 +322,37 @@ func (s *Service) hash(req any) ([]byte, error) {
 		return nil, err
 	}
 	return mac.Sum(nil), nil
+}
+
+// decodeCanonicalMap decodes a map with string keys, so that the encoder of hash sorts
+// it. A key of another type, such as the port number of a device, becomes the string of
+// its MessagePack bytes. A Go map has one key type, so no two keys collide.
+func decodeCanonicalMap(dec *msgpack.Decoder) (any, error) {
+	n, err := dec.DecodeMapLen()
+	if err != nil || n == -1 {
+		return nil, err
+	}
+	m := make(map[string]any, n)
+	for range n {
+		k, err := dec.DecodeInterface()
+		if err != nil {
+			return nil, err
+		}
+		v, err := dec.DecodeInterface()
+		if err != nil {
+			return nil, err
+		}
+		s, ok := k.(string)
+		if !ok {
+			b, err := msgpack.Marshal(k)
+			if err != nil {
+				return nil, err
+			}
+			s = string(b)
+		}
+		m[s] = v
+	}
+	return m, nil
 }
 
 // accept marks server as one that accepts an idempotency key.

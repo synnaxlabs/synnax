@@ -11,7 +11,12 @@ package release_test
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base64"
 	"net/http"
@@ -83,19 +88,47 @@ var _ = Describe("Statement", func() {
 			)).To(Succeed())
 		})
 
-		It("Should reject a key of another parameter set", func() {
-			small := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
-			Expect(release.Sign(small, "1", statement)).Error().
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("needs an ML-DSA-87 key")),
-				))
+		It("Should sign a release statement with Ed25519", func() {
+			pub, key := MustSucceed2(ed25519.GenerateKey(rand.Reader))
+			text := MustSucceed(release.Sign(key, "1", statement))
+			parts := strings.Split(text, ".")
+			Expect(parts).To(HaveLen(3))
+			Expect(rawURL.DecodeString(parts[0])).To(BeEquivalentTo(
+				`{"alg":"Ed25519","kid":"1","typ":"synnax-release"}`,
+			))
+			Expect(rawURL.DecodeString(parts[1])).To(BeEquivalentTo(
+				payloadOf(statement),
+			))
+			Expect(ed25519.Verify(
+				pub,
+				[]byte(parts[0]+"."+parts[1]),
+				MustSucceed(rawURL.DecodeString(parts[2])),
+			)).To(BeTrue())
 		})
+
+		DescribeTable(
+			"Should reject a key of another algorithm",
+			func(key func() crypto.Signer) {
+				Expect(release.Sign(key(), "1", statement)).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"needs an ML-DSA-87 or Ed25519 key",
+						)),
+					))
+			},
+			Entry("ML-DSA-44", func() crypto.Signer {
+				return MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+			}),
+			Entry("ECDSA", func() crypto.Signer {
+				return MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+			}),
+		)
 	})
 
 	Describe("Download", func() {
 		// verify downloads the Linux Core 0.63.0, which holds "core", with a valid
-		// minisign signature and the ML-DSA signature file text, and checks the
+		// Ed25519 signature and the ML-DSA signature file text, and checks the
 		// statements in it against keys.
 		verify := func(keys map[string]*mldsa.PublicKey, text []byte) error {
 			GinkgoHelper()
@@ -104,8 +137,13 @@ var _ = Describe("Statement", func() {
 			Expect(os.MkdirAll(files, 0o755)).To(Succeed())
 			signer := testutil.NewSigner()
 			for name, data := range map[string][]byte{
-				statement.File:            []byte("core"),
-				statement.File + ".sig":   signer.Sign(statement.File, []byte("core")),
+				statement.File: []byte("core"),
+				statement.File + ".ed25519": signer.SignEd25519(
+					"1",
+					statement.File,
+					statement.Version,
+					[]byte("core"),
+				),
 				statement.File + ".mldsa": text,
 			} {
 				Expect(os.WriteFile(filepath.Join(files, name), data, 0o644)).
@@ -116,7 +154,8 @@ var _ = Describe("Statement", func() {
 			)
 			DeferCleanup(server.Close)
 			cfg := release.DefaultConfig
-			cfg.URL, cfg.PublicKeys = server.URL, []string{signer.PublicKey}
+			cfg.URL = server.URL
+			cfg.Ed25519Keys = map[string]string{"1": signer.Ed25519Key}
 			cfg.MLDSAKeys = make(map[string]string, len(keys))
 			for kid, key := range keys {
 				cfg.MLDSAKeys[kid] = base64.StdEncoding.EncodeToString(key.Bytes())

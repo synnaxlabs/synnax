@@ -13,8 +13,17 @@
     width: fit-content;
     height: fit-content;
 
-    /* React Flow reads this box to anchor pipes, so it stays the same size at every
-       zoom and edit state. Only the ring it draws scales. */
+    /* The router draws two pixels in from the handle edge. A three-pixel box
+       overlaps the drawing by half a pixel. The hit target and dot scale separately. */
+    &.pluto-tank .react-flow__handle,
+    &.pluto-cylinder .react-flow__handle,
+    &.pluto-symbol--open-ports .react-flow__handle {
+        min-width: 0;
+        min-height: 0;
+        width: 3px;
+        height: 3px;
+    }
+
     .react-flow__handle {
         transform: translate(-50%, -50%);
 

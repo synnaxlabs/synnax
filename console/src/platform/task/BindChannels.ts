@@ -32,6 +32,9 @@ export interface BindChannelsProps<C extends record.Keyed<string>> {
 const isPlainObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isOtherVariant = (value: object, current: object): boolean =>
+  "type" in value && "type" in current && value.type !== current.type;
+
 /** @returns the channel keys that binding the patch to the entry would set. */
 const boundKeys = (entry: object, patch: object): channel.Key[] =>
   Object.entries(patch).flatMap(([k, value]) => {
@@ -77,6 +80,18 @@ const bind = <T extends object>(
     const current = entry[k];
     const prior = before?.[k];
     if (value === undefined) continue;
+    if (
+      isPlainObject(value) &&
+      isPlainObject(current) &&
+      isOtherVariant(value, current)
+    ) {
+      // A union member of another variant binds whole, or not at all when a channel
+      // that it binds is missing.
+      if (Object.values(value).some((v) => v === 0)) continue;
+      changes[k] = value;
+      changed = true;
+      continue;
+    }
     if (isPlainObject(value) && isPlainObject(current)) {
       const nested = bind(
         current,

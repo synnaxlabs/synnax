@@ -131,20 +131,22 @@ var _ = Describe("Rewriter", func() {
 		)))
 	})
 
-	It("Should leave the text and keep the reference when a local holds the new name",
+	It("Should quote the new name when a local holds it",
 		func(ctx SpecContext) {
-			text := "Metrics_2 f64 := 2.0\nreturn Metrics * Metrics_2"
-			res := rewrite(ctx, calculation(text))
-			Expect(res.Text).To(Equal(text))
-			Expect(kept(res)).To(ConsistOf(v1.Reference{
-				Name:     "Metrics",
-				NewName:  "Metrics_2",
-				Line:     2,
-				Column:   7,
-				Binding:  symbol.KindChannel,
-				Bound:    true,
-				Captured: true,
-				Kept:     true,
+			res := rewrite(ctx, calculation(
+				"Metrics_2 f64 := 2.0\nreturn Metrics * Metrics_2",
+			))
+			Expect(res.Text).To(Equal(
+				"Metrics_2 f64 := 2.0\nreturn 'Metrics_2' * Metrics_2",
+			))
+			Expect(res.References).To(ConsistOf(v1.Reference{
+				Name:    "Metrics",
+				NewName: "Metrics_2",
+				Quoted:  true,
+				Line:    2,
+				Column:  7,
+				Binding: symbol.KindChannel,
+				Bound:   true,
 			}))
 		})
 

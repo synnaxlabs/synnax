@@ -55,8 +55,6 @@ const readZSchema = z.object({
    * and '&' escapes the next character. Empty binds the whole value.
    */
   field: z.string().default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -108,7 +106,7 @@ const usernameAuthZSchema = z.object({
   /** username is the user name to log in with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent for no password. */
-  password: secret.keyZ.optional(),
+  password: zod.nullToUndefined(secret.keyZ),
 });
 type UsernameAuthZSchema = typeof usernameAuthZSchema;
 export interface UsernameAuthZ extends UsernameAuthZSchema {}
@@ -332,7 +330,7 @@ const securedChannelZSchema = z.object({
    * clientCertificate is the certificate that the Driver presents. Absent for the
    * Driver certificate.
    */
-  clientCertificate: certificate.keyZ.optional(),
+  clientCertificate: zod.nullToUndefined(certificate.keyZ),
   /** serverTrust is which server certificates the Driver trusts. */
   serverTrust: trustZ.prefault({ type: "first_use" }),
 });
@@ -442,7 +440,7 @@ const connectionZSchema = z.object({
    * readNodeTimeout is the longest time that reading the details of one node may take.
    * Absent for the Driver default of 20 seconds.
    */
-  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+  readNodeTimeout: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
 });
 type ConnectionZSchema = typeof connectionZSchema;
 export interface ConnectionZ extends ConnectionZSchema {}
@@ -473,7 +471,7 @@ const serverZSchema = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;
 export interface ServerZ extends ServerZSchema {}

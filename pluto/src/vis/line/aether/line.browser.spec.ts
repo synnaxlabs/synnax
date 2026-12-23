@@ -28,6 +28,7 @@ import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import { render } from "@/vis/render";
 
 const WIDTH = 200;
 const HEIGHT = 100;
@@ -52,6 +53,7 @@ interface DrawProps {
   splits?: number[];
   /** The size of the canvas in CSS pixels. */
   size?: dimensions.Dimensions;
+  xType?: DataType;
   yType?: DataType;
 }
 
@@ -105,6 +107,7 @@ const draw = ({
   dpr = 1,
   splits = [],
   size = { width: WIDTH, height: HEIGHT },
+  xType,
   yType,
 }: DrawProps): Drawn => {
   const props = propsOf(size);
@@ -130,14 +133,15 @@ const draw = ({
   stack.driver.update(hostPath, lineTest.Host.TYPE, {});
   const linePath = [...hostPath, "line"];
   stack.driver.update(linePath, line.Line.TYPE, {
-    x: seriesSpec(x, splits),
+    x: seriesSpec(x, splits, xType),
     y: seriesSpec(y, splits, yType),
     color: color.construct("#000000"),
     strokeWidth,
   });
   lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
-  if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
+  if (!(renderCtx instanceof render.GLContext))
+    throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;
   const width = gl.drawingBufferWidth;
   const height = gl.drawingBufferHeight;
@@ -384,6 +388,16 @@ describe("line", () => {
             )
               differ.push({ x: px, y: py });
         expect(differ).toEqual([]);
+      });
+
+      it.each([
+        { name: "float", yType: DataType.FLOAT64 },
+        { name: "uint8", yType: DataType.UINT8 },
+      ])("should draw uint8 x samples against $name y samples", ({ yType }) => {
+        const x = [20, 60, 100, 140, 180];
+        const y = [20, 80, 30, 70, 10];
+        const drawn = draw({ x, y, strokeWidth: 2, xType: DataType.UINT8, yType });
+        expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
       });
     });
 

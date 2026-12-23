@@ -33,10 +33,10 @@ type recordFilter struct {
 	confluence.AbstractLinear[StreamerResponse, StreamerResponse]
 	subject resource.ID
 	service *Service
-	// held holds each policy that the subject's roles held at a check since the stream
+	// held holds each policy that the subject's role held at a check since the stream
 	// opened.
 	held set.Set[resource.ID]
-	// policies are the policies of the subject's roles at the last check.
+	// policies are the policies of the subject's role at the last check.
 	policies []policy.Policy
 	// missedRequested sets whether a change of access sends a missed marker.
 	missedRequested bool
@@ -68,7 +68,7 @@ func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 // filter passes res on. It reads the policies of the subject again for each frame that
 // holds record samples, so a policy change applies from the next such frame. The delete
-// of a policy that the subject's roles held at any such check is also sent, because the
+// of a policy that the subject's role held at any such check is also sent, because the
 // delete removes what let the subject read it. A frame left with no samples is not
 // sent. When the policies grant other access than at the last check, filter then passes
 // a missed marker to a stream that asked for one, since the stream did not carry the

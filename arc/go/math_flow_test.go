@@ -90,8 +90,7 @@ func runDerivative(ctx SpecContext, program string) *runtimeHarness {
 		"rate_out":  {types.F64(), 200},
 	})
 	h := newRuntimeHarness(ctx, program, resolver,
-		channels.Digest{Key: 99, DataType: telem.TimestampT},
-		channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
+		channels.Digest{Key: 100, DataType: telem.Float64T},
 		channels.Digest{Key: 200, DataType: telem.Float64T},
 	)
 	DeferCleanup(h.Close)

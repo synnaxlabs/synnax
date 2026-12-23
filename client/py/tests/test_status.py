@@ -145,6 +145,19 @@ class TestStatusClient:
         stored = client.statuses.retrieve(key=created.key).labels
         assert sorted(stored) == sorted(labels[n] for n in expected)
 
+    def test_edit_labels_order(self, client: sy.Synnax) -> None:
+        """Should keep labels in the order they were added."""
+        a, b, c = (
+            client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for _ in range(3)
+        )
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Ordered")
+        )
+        client.statuses.edit_labels(created.key, added=[a])
+        client.statuses.edit_labels(created.key, added=[b, c])
+        assert client.statuses.retrieve(key=created.key).labels == [a, b, c]
+
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
         client.statuses.edit_labels(str(uuid4()))
@@ -154,7 +167,9 @@ class TestStatusClient:
         created = client.statuses.set(
             sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"\[message\]: the path names no editable field"
+        ):
             client.statuses.dispatch(
                 created.key,
                 sy.status.set(sy.status.SetPayload(path=["message"], value="New")),

@@ -13,7 +13,6 @@ package ranger
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/freighter/grpc"
@@ -22,10 +21,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/pb"
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -58,18 +56,10 @@ type (
 )
 
 var (
-	_ grpc.Translator[ranger.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = (*dispatchRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[ranger.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[ranger.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -143,12 +133,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	r ranger.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(r.Actions))
-	for i, a := range r.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(r.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         r.Key.String(),
@@ -165,15 +152,9 @@ func (dispatchRequestTranslator) Backward(
 	if err != nil {
 		return ranger.DispatchRequest{}, err
 	}
-	acts := make([]svcranger.Action, len(r.Actions))
-	for i, b := range r.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return ranger.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcranger.Action](r.Actions)
+	if err != nil {
+		return ranger.DispatchRequest{}, err
 	}
 	return ranger.DispatchRequest{
 		Key:         key,

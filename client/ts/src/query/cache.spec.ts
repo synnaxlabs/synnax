@@ -16,7 +16,7 @@ import {
   sleep,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import type { channel } from "@/channel";
@@ -435,8 +435,14 @@ describe("Cache", () => {
 
       it("should report a failure before the close", async () => {
         const { cache, held, onError } = await setupAnswer();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         held.reject(new Error("connection dropped"));
-        await expect.poll(() => onError.mock.calls.length).toBe(1);
+        // The report waits for the three retries, 1 s, 2 s, and 4 s apart.
+        await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds);
+        expect(onError).toHaveBeenCalledOnce();
         expect(onError.mock.calls[0][0]).toMatchObject({
           message: "Failed to keep a view current",
           subject: "Docs",

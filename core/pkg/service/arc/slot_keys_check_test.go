@@ -100,8 +100,8 @@ var _ = Describe(
 			}
 			return fmt.Sprintf(`func count(%s) {
 %s}
-%s => main
-sequence main {
+%s => main()
+sequence main() {
 	%s > 25.0 => count(%s)
 }`,
 				strings.Join(params, ", "),
@@ -208,8 +208,8 @@ sequence main {
 				`func copy(src chan f64, dst chan f64) {
 	dst = src
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => copy(src=sk_src, dst=sk_sink)
 	}
@@ -223,8 +223,8 @@ sequence main {
 				`func bump(c chan f64) {
 	c = c + 1.0
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => bump(c=sk_sink)
 	}
@@ -240,8 +240,8 @@ sequence main {
 		sk_sink = 1.0
 	}
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => high(sensor=sk_src)
 	}
@@ -258,8 +258,8 @@ sequence main {
 func outer(d chan f64, e chan f64) {
 	e = inner(d)
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => outer(d=sk_src, e=sk_sink)
 	}

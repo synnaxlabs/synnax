@@ -104,8 +104,9 @@ restart the service.
 ## Bun and Deno
 
 Bun and Deno do not read the operating system store. Give the TypeScript client the CA
-certificate in [`caCert`](/reference/client/connect#connect-with-tls). The client then
-trusts only that CA. Deno takes the CA certificate with `--cert` instead.
+certificate in [`caCert`](/reference/client/connect#connect-with-tls). In Bun, the
+client then trusts only that CA. In Deno, it also trusts the default certificates of
+Deno.
 
 <Divider.Divider x />
 

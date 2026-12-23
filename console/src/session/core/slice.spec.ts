@@ -136,6 +136,14 @@ describe("setUser", () => {
     expect(state.cores[ALPHA.key].user).toBe("Pat");
   });
 
+  it("should clear the label when the user is undefined", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, user: "Pat" }),
+      Core.setUser({ key: ALPHA.key }),
+    );
+    expect(state.cores[ALPHA.key].user).toBeUndefined();
+  });
+
   it("should keep the label when an edit replaces the Core", () => {
     const state = reduce(
       withCores({ ...ALPHA, user: "Pat" }),
@@ -349,6 +357,11 @@ describe("coreZ", () => {
     });
     expect(parsed.insecure).toBe(insecure);
     expect(parsed).not.toHaveProperty("secure");
+  });
+
+  it("should read a password that a release before 0.61 saved as empty", () => {
+    const parsed = Core.storedCoreZ.parse({ ...ALPHA, password: "seldon" });
+    expect(parsed.password).toBe("");
   });
 
   // 0.62 stored secure, 0.63 stored insecure, and neither stored cnsa2.

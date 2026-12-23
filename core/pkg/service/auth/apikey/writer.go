@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -30,23 +29,26 @@ type Writer struct {
 }
 
 // Create stores a new API key for subject and returns it with the full key, which is
-// the only copy of its secret. A zero expires becomes [telem.TimeStampMax], which
-// never expires. It returns a validation error when name is empty, subject is invalid,
-// or expires is not in the future.
+// the only copy of its secret. A lifetime counts from the key's Created time, and an
+// expiry with no variant is the longest the service allows. It returns a validation
+// error when name is empty, subject is invalid, a lifetime is not positive, a time is
+// not in the future, or either is past the maximum lifetime.
 func (w Writer) Create(
 	ctx context.Context,
 	subject resource.ID,
 	name string,
-	expires telem.TimeStamp,
+	expiry Expiry,
 ) (APIKey, string, error) {
-	if expires == 0 {
-		expires = telem.TimeStampMax
+	created := w.svc.now()
+	expires, err := w.svc.expires(created, expiry)
+	if err != nil {
+		return APIKey{}, "", err
 	}
 	k := APIKey{
 		Key:     uuid.New(),
 		Subject: subject,
 		Name:    name,
-		Created: w.svc.now(),
+		Created: created,
 		Expires: expires,
 	}
 	token, hash, err := auth.NewToken(prefix, k.Key)
@@ -74,15 +76,16 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Rotate gives the API key a new secret and expiry, sets Created to now, and returns
-// the key with its new token. token must hold the key's current or previous secret. The
-// secret in token logs in until a newer secret logs in, so a caller that loses the new
-// token can rotate again with it. The key keeps its key, subject, and name, so a delete
-// of the key still ends it. The key lasts as long as before, at most the maximum
-// lifetime, so a key that never expires lasts the maximum lifetime or still never
-// expires. Rotate removes the token that a keyed create of the key sealed, so a replay
-// of that create cannot return it. Rotate returns [auth.ErrInvalidCredentials] when
-// token does not hold a secret of the key or the key has expired.
+// Rotate gives the API key a new secret and expiry, sets Created to now or, when now is
+// not after the old Created, to one tick after it, and returns the key with its new
+// token. token must hold the key's current or previous secret. The secret in token logs
+// in until a newer secret logs in, so a caller that loses the new token can rotate
+// again with it. The key keeps its key, subject, and name, so a delete of the key still
+// ends it. The key lasts as long as before, at most the maximum lifetime, so a key that
+// never expires lasts the maximum lifetime or still never expires. Rotate removes the
+// token that a keyed create of the key sealed, so a replay of that create cannot return
+// it. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a secret of
+// the key or the key has expired.
 func (w Writer) Rotate(
 	ctx context.Context,
 	key Key,
@@ -106,9 +109,9 @@ func (w Writer) Rotate(
 	if !p.previous {
 		k.PreviousHash = k.Hash
 	}
-	now := w.svc.now()
-	k.Expires = w.svc.renewedExpiry(k, now)
-	k.Hash, k.Created = hash, now
+	created := auth.NextVersion(k.Created, w.svc.now())
+	k.Expires = w.svc.renewedExpiry(k, created)
+	k.Hash, k.Created = hash, created
 	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}

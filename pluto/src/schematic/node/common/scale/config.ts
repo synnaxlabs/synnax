@@ -10,9 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Color } from "@/color";
-import { Telem } from "@/schematic/node/common/telem";
 import type { telem } from "@/telem/aether";
 import type { Scale as VisScale } from "@/vis/scale";
+import { Value } from "@/vis/value";
 
 /** Stored shape of a live scale indicator, shared by every symbol that renders one. */
 export type Config = schematic.ScaleIndicatorConfig;
@@ -22,7 +22,7 @@ export const source = ({
   channel,
   rollingAverage,
 }: Pick<Config, "channel" | "rollingAverage">): telem.NumberSourceSpec =>
-  Telem.smoothedNumberSource({ channel, rollingAverage });
+  Value.numberSource({ channel, rollingAverage });
 
 /** The indicator fields the vis scale draws from. */
 export type VisConfig = Pick<

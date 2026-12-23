@@ -11,6 +11,8 @@
 import type { MarkdownHeading } from "astro";
 import type { CollectionEntry } from "astro:content";
 
+import type { choice } from "@/components/client/choice";
+
 import Article from "@/components/article/Article.astro";
 import { COLLAPSE } from "@/inline";
 import OnThisPage from "@/components/nav/OnThisPage.astro";
@@ -26,6 +28,7 @@ interface Props {
     frontmatter: CollectionEntry<"reference">["data"] & {
         url: string;
         outline?: Record<string, Entry>;
+        clients?: choice.Client[];
     };
     headings: MarkdownHeading[];
 }

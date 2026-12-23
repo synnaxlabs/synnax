@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
+import { expectHandlesInBox, handleOf, lookOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
@@ -50,24 +51,18 @@ const SHARED = [
   "flowmeter_nozzle",
 ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
 const on = (tube: number): Node.Custom.Tubes => new Map([["1", tube]]);
+
+const pair = (inlet: number, outlet: number, a = "1", b = "2"): Node.Custom.Tubes =>
+  new Map([
+    [a, inlet],
+    [b, outlet],
+  ]);
 
 const sizedOf = (name: string): Node.Custom.Sized => {
   const sized = Flowmeters.SIZED[name];
   if (sized == null) throw new Error(`expected ${name} to draw for its pipe`);
   return sized;
-};
-
-const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
-  const found = spec.handles.find((h) => h.key === key);
-  if (found == null) throw new Error(`expected handle ${key}`);
-  return found;
 };
 
 /** portsInBox returns where handles 1 and 2 of a meter sit, in pixels from the top left
@@ -80,7 +75,7 @@ const portsInBox = (name: string): number[][] => {
   const width = frame.width - inset.left - inset.right;
   const height = frame.height - inset.top - inset.bottom;
   return ["1", "2"].map((key) => {
-    const { x, y } = handle(spec, key).position;
+    const { x, y } = handleOf(spec, key).position;
     return [inset.left + x * width, inset.top + y * height];
   });
 };
@@ -94,28 +89,25 @@ const sharesPorts = (name: string): boolean => {
   );
 };
 
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
 const viewBox = (spec: schematic.symbol.Spec): [width: number, height: number] => {
   const match = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(spec.drawing.markup);
   if (match == null) throw new Error("expected a view box");
   return [Number(match[1]), Number(match[2])];
 };
 
-/** wallAt returns how far from the axis of the meter of name the walls of its pipe
- * start, in pixels: the first point of its walls, times the scale it draws at. A
- * rotameter's pipe runs along y, so its walls stand off its axis along x. */
-const wallAt = (name: string, spec: schematic.symbol.Spec): number => {
+/** The first wall joins the two ports. Read its ends in handle order. */
+const wallOffsets = (name: string, spec: schematic.symbol.Spec): number[] => {
   const { markup } = spec.drawing;
-  const scale = /scale\(([\d.]+)\)/.exec(markup);
-  const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
-  if (walls == null) throw new Error("expected the walls of the pipe");
-  const off = walls[name === UPRIGHT ? 1 : 2];
-  return Math.abs(Number(off)) * Number(scale?.[1] ?? 1);
+  const scale = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
+  const path = /class="pluto-meter__wall" d="M([^M"]+)/.exec(markup)?.[1];
+  if (path == null) throw new Error("expected the walls of the pipe");
+  const points = path.split("L");
+  const ends = [points[0], points[points.length - 1]].map((p) =>
+    p.split(" ").map(Number),
+  );
+  const upright = name === UPRIGHT;
+  if (upright ? ends[0][1] < 0 : ends[0][0] > 0) ends.reverse();
+  return ends.map((pt) => Math.abs(pt[upright ? 0 : 1]) * scale);
 };
 
 describe("Flowmeters", () => {
@@ -154,8 +146,43 @@ describe("Flowmeters", () => {
     },
   );
 
+  describe.each(NAMES)("%s with unlike pipes", (name) => {
+    it("should fit each process port and distinguish the reversed pair", () => {
+      const sized = sizedOf(name);
+      const widths = pair(6, 20);
+      const reversed = pair(20, 6);
+      for (const scale of [0.5, 1, 2]) {
+        const forward = sized.draw(widths, scale);
+        const backward = sized.draw(reversed, scale);
+        expect(forward.drawing.markup).not.toEqual(backward.drawing.markup);
+        expect(sized.draw(widths, scale)).toBe(forward);
+        if (name === "flowmeter_coriolis") {
+          const k = 2 * scale;
+          const reducer = /class="pluto--solid" d="M-[\d.]+ (-?[\d.]+)/.exec(
+            forward.drawing.markup,
+          );
+          expect(-Number(reducer?.[1]) * k).toBeCloseTo(3, 1);
+          continue;
+        }
+        const [inlet, outlet] = wallOffsets(name, forward);
+        expect(inlet * scale).toBeCloseTo((6 - WALL) / 2, 1);
+        expect(outlet * scale).toBeCloseTo((20 - WALL) / 2, 1);
+      }
+    });
+
+    it("should fit an open port to the other pipe and ignore unrelated handles", () => {
+      const sized = sizedOf(name);
+      const both = sized.draw(pair(6, 6));
+      expect(sized.draw(on(6))).toBe(both);
+      expect(sized.draw(new Map([["2", 6]]))).toBe(both);
+      if (name === UPRIGHT)
+        expect(sized.draw(pair(6, 20, "4", "3"))).toBe(sized.draw(pair(6, 20)));
+      else expect(sized.draw(pair(6, 20, "1", "3"))).toBe(both);
+    });
+  });
+
   it("should list each meter in the flowmeters group, in the board's order", () => {
-    expect(Flowmeters.GROUP.symbols).toEqual([
+    expect(Node.GROUPS.find((g) => g.key === "meters")?.symbols ?? []).toEqual([
       "flowmeter_general",
       "flowmeter_coriolis",
       "flowmeter_electromagnetic",
@@ -219,12 +246,7 @@ describe("Flowmeters", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it("should draw for a pipe of the default width", () => {
@@ -242,7 +264,7 @@ describe("Flowmeters", () => {
       // The span between its ports, which holds no overrun past them.
       const span = (s: schematic.symbol.Spec): number => {
         const [width, height] = viewBox(s);
-        const [a, b] = [handle(s, "1").position, handle(s, "2").position];
+        const [a, b] = [handleOf(s, "1").position, handleOf(s, "2").position];
         return Math.hypot((b.x - a.x) * width, (b.y - a.y) * height);
       };
       const wide = sizedOf(name).draw(on(20));
@@ -282,15 +304,15 @@ describe("Flowmeters", () => {
     });
 
     it("should run its pipe through the middle of its box", () => {
-      expect(handle(spec, "1").position.y).toBe(0.5);
-      expect(handle(spec, "2").position.y).toBe(0.5);
-      expect(handle(spec, "1").position.x).toBeLessThan(0.5);
-      expect(handle(spec, "2").position.x).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "1").position.y).toBe(0.5);
+      expect(handleOf(spec, "2").position.y).toBe(0.5);
+      expect(handleOf(spec, "1").position.x).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.x).toBeGreaterThan(0.5);
     });
 
     it("should put handle 3 on top of its head and 4 under its body", () => {
-      expect(handle(spec, "3").position.y).toBeLessThan(0.5);
-      expect(handle(spec, "4").position.y).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "3").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "4").position.y).toBeGreaterThan(0.5);
     });
   });
 
@@ -302,10 +324,8 @@ describe("Flowmeters", () => {
     ),
   )("%s on a pipe %d wide at scale %d", (name, tube, scale) => {
     it("should meet the walls of its pipe", () => {
-      expect(wallAt(name, sizedOf(name).draw(on(tube), scale)) * scale).toBeCloseTo(
-        tube / 2 - WALL / 2,
-        1,
-      );
+      for (const offset of wallOffsets(name, sizedOf(name).draw(on(tube), scale)))
+        expect(offset * scale).toBeCloseTo(tube / 2 - WALL / 2, 1);
     });
   });
 
@@ -319,12 +339,16 @@ describe("Flowmeters", () => {
     it("should run its walls a screen pixel past each port, over its pipe", () => {
       const spec = sizedOf(name).draw(on(tube), scale);
       const { markup } = spec.drawing;
-      const walls = /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
+      // A Coriolis reducer extends the measuring tube to its port.
+      const walls =
+        (name === "flowmeter_coriolis"
+          ? /class="pluto--solid" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup)
+          : null) ?? /class="pluto-meter__wall" d="M(-?[\d.]+) (-?[\d.]+)/.exec(markup);
       if (walls == null) throw new Error("expected the walls of the pipe");
       const k = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
       const upright = name === UPRIGHT;
       const [width, height] = viewBox(spec);
-      const { x, y } = handle(spec, "1").position;
+      const { x, y } = handleOf(spec, "1").position;
       const port = upright
         ? Math.abs(y * height - height / 2)
         : Math.abs(x * width - width / 2);
@@ -392,7 +416,7 @@ describe("Flowmeters", () => {
     it("should tint the bore of its measuring tube in the node color", () => {
       const { markup } = specOf("flowmeter_coriolis").drawing;
       expect(markup).toMatch(
-        /class="pluto-meter__wall" d="M-27 0[^"]*"[^>]*stroke-opacity="0.28"/,
+        /class="pluto-meter__wall" d="M-27 0[^"]*"[^>]*stroke-opacity="0.1"/,
       );
     });
 
@@ -433,9 +457,12 @@ describe("Flowmeters", () => {
         ["3", "top"],
         ["4", "bottom"],
       ]);
-      const [inlet, outlet] = [handle(spec, "1").position, handle(spec, "2").position];
-      expect(handle(spec, "4").position).toEqual(inlet);
-      expect(handle(spec, "3").position).toEqual(outlet);
+      const [inlet, outlet] = [
+        handleOf(spec, "1").position,
+        handleOf(spec, "2").position,
+      ];
+      expect(handleOf(spec, "4").position).toEqual(inlet);
+      expect(handleOf(spec, "3").position).toEqual(outlet);
       expect(inlet.x).toBe(0.5);
       expect(outlet.x).toBe(0.5);
       expect(inlet.y).toBeGreaterThan(outlet.y);

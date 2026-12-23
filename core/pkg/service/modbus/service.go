@@ -31,9 +31,11 @@ import (
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -57,8 +59,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index and data type of each binding that open moves from
-	// Legacy.
+	// Channel gives the data type of each binding that open moves from Legacy.
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
@@ -115,6 +116,9 @@ var (
 		v4.WriteMigration,
 	}
 )
+
+// ScanTaskType is the type of the task that tests and watches Modbus servers.
+const ScanTaskType = "modbus_scan"
 
 // danglingServers clears each config reference to a server that did not move into the
 // server table, such as a dropped device.
@@ -180,16 +184,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "modbus_read",
+			Rates:           readRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
 			Migrations: append(
 				slices.Clip(readMigrations),
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			),
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
+			SetEntryKey: (*ReadConfig).SetKey,
+			PatchEntry:  (*ReadConfig).Patch,
+			HashEntry:   (*ReadConfig).HashContent,
+			HashReferences: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				c *ReadConfig,
+				h *content.Hash,
+			) error {
+				return s.Servers.Hash(ctx, snap, h, c.Device)
+			},
+			HashedTables:  server.HashedTables(),
+			UpgradeEntry:  fitRead,
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
@@ -208,9 +224,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				slices.Clip(writeMigrations),
 				gorp.DanglingMigration(danglingServers),
 			),
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
+			SetEntryKey: (*WriteConfig).SetKey,
+			PatchEntry:  (*WriteConfig).Patch,
+			HashEntry:   (*WriteConfig).HashContent,
+			HashReferences: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				c *WriteConfig,
+				h *content.Hash,
+			) error {
+				return s.Servers.Hash(ctx, snap, h, c.Device)
+			},
+			HashedTables:  server.HashedTables(),
 			ValidateEntry: validateWriteConfig,
 		},
 	); !ok(err, s.Write) {
@@ -220,7 +245,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "modbus_scan",
+			Type:            ScanTaskType,
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -242,4 +268,12 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }
