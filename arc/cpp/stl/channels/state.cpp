@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <numeric>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -425,13 +427,33 @@ const x::telem::Series *State::held_time(const x::telem::Series &ser) const {
     return holder;
 }
 
-bool State::reads_clock(const types::ChannelKey clock) const {
-    return std::ranges::any_of(
-        this->reads | std::views::values,
-        [clock](const Buffer &b) {
-            return !b.series.empty() && b.series.back().data->clock == clock;
+bool State::use_times(
+    const std::vector<x::telem::GroupTime> &times,
+    const std::span<const std::size_t> by_clock,
+    std::vector<std::size_t> &used
+) const {
+    used.clear();
+    auto completes = false;
+    for (const auto &buffer: this->reads | std::views::values) {
+        if (buffer.series.empty()) continue;
+        const auto &last = buffer.series.back();
+        if (last.data->clock == 0) continue;
+        const auto on_clock = std::ranges::equal_range(
+            by_clock,
+            last.data->clock,
+            {},
+            [&times](const std::size_t i) { return times[i].series.clock; }
+        );
+        if (on_clock.empty()) continue;
+        const auto waits = last.time == nullptr &&
+                           this->held_time(*last.data) == nullptr;
+        for (const auto i: on_clock) {
+            if (std::ranges::find(used, i) == used.end()) used.push_back(i);
+            completes = completes ||
+                        (waits && fit_of(*last.data, times[i].series) != Fit::None);
         }
-    );
+    }
+    return completes;
 }
 
 State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
@@ -705,6 +727,19 @@ void State::clear_reads(const x::telem::Timestamp now) {
         if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
             !last.arrived.has_value())
             last.arrived = now;
+    }
+    this->clear_times();
+}
+
+void State::hold(const x::telem::Frame &frame) {
+    this->ingest(frame);
+    this->clear_times();
+}
+
+void State::clear_times() {
+    for (const auto &buf: this->reads | std::views::values) {
+        if (buf.series.empty()) continue;
+        const auto &last = buf.series.back();
         const auto times = this->clock_times.find(last.data->clock);
         if (times == this->clock_times.end()) continue;
         times->second.back().kept = true;
