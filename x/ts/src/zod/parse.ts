@@ -296,6 +296,10 @@ const renderParentView = (
 
 const ROOT_GROUP = "__root__";
 
+// formatPath writes ["a.b"] and ["a", "b"] as the same text, so it cannot key a group.
+const groupKey = (path: ReadonlyArray<PropertyKey>): string =>
+  JSON.stringify(path.map((p) => (typeof p === "symbol" ? String(p) : p)));
+
 const renderIssues = (
   issues: ReadonlyArray<z.core.$ZodIssue>,
   root: unknown,
@@ -304,8 +308,7 @@ const renderIssues = (
   // preserves zod's traversal order without a parallel index array.
   const groups = new Map<string, z.core.$ZodIssue[]>();
   for (const issue of issues) {
-    const key =
-      issue.path.length === 0 ? ROOT_GROUP : `::${formatPath(parentPath(issue.path))}`;
+    const key = issue.path.length === 0 ? ROOT_GROUP : groupKey(parentPath(issue.path));
     const existing = groups.get(key);
     if (existing != null) existing.push(issue);
     else groups.set(key, [issue]);

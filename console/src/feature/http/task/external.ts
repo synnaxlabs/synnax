@@ -14,6 +14,7 @@ import type { Task } from "@/platform/task";
 export * from "@/feature/http/task/commands";
 export * from "@/feature/http/task/create";
 export * from "@/feature/http/task/integration";
+export * as Request from "@/feature/http/task/request";
 export * from "@/feature/http/task/types";
 
 export const FORMS: Task.Forms = {

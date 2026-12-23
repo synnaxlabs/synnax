@@ -64,16 +64,23 @@ func resolve(
 	return ic, cfg, notes
 }
 
-// staged returns a v5 config whose endpoints read fields, with the fields staged.
+// staged returns a v5 config whose endpoints read fields, with the requests and fields
+// staged. An endpoint with no method polls with GET, as the Console stored it.
 func staged(ctx context.Context, endpoints ...v4.ReadEndpoint) v5.ReadConfig {
 	GinkgoHelper()
+	for i := range endpoints {
+		if endpoints[i].Method == "" {
+			endpoints[i].Method = v4.MethodGet
+		}
+	}
 	return MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Endpoints: endpoints}))
 }
 
-// jsonFields returns the fields of the first message of ic, which must be JSON.
+// jsonFields returns the fields of the reply of the first endpoint in ic, which must be
+// JSON. Its request goes before it.
 func jsonFields(ic icdv1.ICD) []icdv1.JSONField {
 	GinkgoHelper()
-	return as[icdv1.JSONPayload](ic.Messages[0].Payload.Variant).Fields
+	return as[icdv1.JSONPayload](ic.Messages[1].Payload.Variant).Fields
 }
 
 // as returns v as a T, and fails the spec when v is not a T.
@@ -124,25 +131,34 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(ok).To(BeFalse())
 	})
 
-	It("Should name each message after the method and path of its endpoint",
-		func(ctx SpecContext) {
-			ic, cfg, _ := resolve(ctx, staged(
-				ctx,
-				v4.ReadEndpoint{Key: "a", Method: "GET", Path: "/a"},
-				v4.ReadEndpoint{Key: "b", Method: "GET", Path: "/a"},
-				v4.ReadEndpoint{Key: "c", Method: "POST", Path: "/c"},
-			), nil)
-			Expect(ic.Name).To(Equal("Plant"))
-			names := make([]string, len(ic.Messages))
-			for i, m := range ic.Messages {
-				names[i] = m.Name
-				Expect(*cfg.Endpoints[i].ICD).To(Equal(ic.Key))
-				Expect(cfg.Endpoints[i].Messages).To(HaveLen(1))
-				Expect(cfg.Endpoints[i].Messages[0].Message).To(Equal(m.Key))
-			}
-			Expect(names).To(Equal([]string{"GET /a", "GET /a (2)", "POST /c"}))
-		},
-	)
+	It("Should name each request after the method and path of its endpoint, and its "+
+		"reply after the request", func(ctx SpecContext) {
+		ic, cfg, _ := resolve(ctx, staged(
+			ctx,
+			v4.ReadEndpoint{Key: "a", Method: "GET", Path: "/a"},
+			v4.ReadEndpoint{Key: "b", Method: "GET", Path: "/a"},
+			v4.ReadEndpoint{Key: "c", Method: "POST", Path: "/c"},
+		), nil)
+		Expect(ic.Name).To(Equal("Plant"))
+		names := make([]string, len(ic.Messages))
+		for i, m := range ic.Messages {
+			names[i] = m.Name
+		}
+		Expect(names).To(Equal([]string{
+			"GET /a", "GET /a response",
+			"GET /a (2)", "GET /a response (2)",
+			"POST /c", "POST /c response",
+		}))
+		for i, ep := range cfg.Endpoints {
+			request, reply := ic.Messages[2*i], ic.Messages[2*i+1]
+			Expect(*ep.ICD).To(Equal(ic.Key))
+			Expect(ep.Request).ToNot(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(request.Replies).To(Equal([]icdv1.MessageKey{reply.Key}))
+			Expect(ep.Messages).To(HaveLen(1))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
+		}
+	})
 
 	It("Should bind each field to its channel and keep the fields of the endpoint",
 		func(ctx SpecContext) {

@@ -132,6 +132,7 @@ const createICD = async (
     key: uuid.create(),
     name,
     payload: { format: "json", match, fields },
+    replies: [],
   };
   const format = await client.icds.create({
     name: uniqueName(prefix),
@@ -292,6 +293,7 @@ const addMessage = async (
     key: uuid.create(),
     name,
     payload: { format: "json", match, fields },
+    replies: [],
   };
   await client.icds.dispatch(
     rec.icd,
@@ -1072,6 +1074,7 @@ describe("Kafka read form", () => {
         key: uuid.create(),
         name,
         payload: { format: "json", fields: [createField(name, "float")] },
+        replies: [],
       }));
       const home = await client.icds.create({ name: uniqueName("home"), messages });
       const { draft, dev } = await renderRead({
@@ -1700,6 +1703,7 @@ describe("Kafka read form", () => {
           match: { type: "present", pointer: "/fault" },
           fields: [time, fault],
         },
+        replies: [],
       };
       return {
         message,
@@ -1791,6 +1795,7 @@ describe("Kafka read form", () => {
           match: { type: "present", pointer: "/fault" },
           fields: [createField("fault", "float")],
         },
+        replies: [],
       };
       const { draft, dev } = await renderRead({
         records: [rec],
@@ -2042,6 +2047,7 @@ describe("Kafka read form", () => {
           match: { type: "present", pointer: "/status" },
           fields: [time, createField("status", "float")],
         },
+        replies: [],
       };
       const { draft, dev } = await renderRead({
         records: [rec],
@@ -3551,6 +3557,7 @@ describe("Kafka read form", () => {
             key: uuid.create(),
             name: "flow",
             payload: { format: "json", fields: [createField("flow", "float")] },
+            replies: [],
           };
           await client.icds.dispatch(
             rec.icd,
@@ -3787,6 +3794,7 @@ describe("Kafka read form", () => {
         key: uuid.create(),
         name: "twin",
         payload: { format: "json", fields },
+        replies: [],
       };
       const rec = await createRecord({
         fields: [createField("temperature", "float")],
@@ -4049,6 +4057,7 @@ describe("Kafka read form", () => {
         key: uuid.create(),
         name: "twin",
         payload: { format: "json", fields },
+        replies: [],
       };
       const elsewhere = await client.icds.create({
         key: createSecondKey(),
@@ -4936,6 +4945,7 @@ describe("Kafka read form", () => {
           key: uuid.create(),
           name,
           payload: { format: "json", fields: [field] },
+          replies: [],
         };
         return { field, message };
       };

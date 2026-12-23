@@ -142,6 +142,7 @@ const createEntry = async ({
     key: uuid.create(),
     name: topic,
     payload: { format: "json", match, fields },
+    replies: [],
   };
   const format = await client.icds.create({
     key: icdKey,
@@ -358,6 +359,7 @@ const addMessage = async (
     key: uuid.create(),
     name,
     payload: { format: "json", match, fields },
+    replies: [],
   };
   await client.icds.dispatch(
     entry.icd,
@@ -383,6 +385,7 @@ const insertMessage = async (
     key: uuid.create(),
     name,
     payload: { format: "json", match, fields },
+    replies: [],
   };
   await client.icds.dispatch(
     entry.icd,
@@ -1958,6 +1961,7 @@ describe("MQTT read form", () => {
             format: "json",
             fields: [time, createField("temperature", "float")],
           },
+          replies: [],
         };
         const elsewhere = await client.icds.create({
           name: uniqueName("elsewhere"),
@@ -4428,6 +4432,7 @@ describe("MQTT read form", () => {
         key: uuid.create(),
         name: `status${id.create()}`,
         payload: { format: "json", fields },
+        replies: [],
       };
       const shared = await client.icds.create({
         key,
@@ -4666,11 +4671,13 @@ describe("MQTT read form", () => {
         key: uuid.create(),
         name: uniqueName("line"),
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+        replies: [],
       };
       const binary: icd.Message = {
         key: uuid.create(),
         name: uniqueName("frame"),
         payload: { format: "binary", fields: [] },
+        replies: [],
       };
       const shared = await client.icds.create({
         name: uniqueName("pump"),
@@ -4794,6 +4801,7 @@ describe("MQTT read form", () => {
         key: uuid.create(),
         name: uniqueName("alarm"),
         payload: { format: "json", fields: [createField("level", "float")] },
+        replies: [],
       };
       await client.icds.dispatch(
         shared.key,
