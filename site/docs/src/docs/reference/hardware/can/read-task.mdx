@@ -230,9 +230,10 @@ change the message for every task that sends it. You can also select a message o
 ICD that has a CAN identifier. When it has a field with no default, give the field a
 value under the request.
 
-To read more values of the device, add a field for each one to the message, with its own
-**Multiplex values**, and add its request to the same entry. The task writes each value
-with the time of the reply that holds it.
+The Console puts the fields of a message on one index channel, and a reply holds only
+one of the values. So in the Console, make one task for each value of a device that
+answers this way. The tasks do not take turns, so a device can miss a request that comes
+while it answers another. In Python and TypeScript, one task can read them all.
 
   </Fragment>
   <Fragment slot="python">
