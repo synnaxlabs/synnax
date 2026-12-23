@@ -456,8 +456,7 @@ type ImportOptions struct {
 	Retrievable func(resource.ID) bool
 	// Allows reports whether the importer can do action to the record with id. An
 	// import makes a record that the file does not hold only when Allows accepts it.
-	// Nil
-	// accepts nothing.
+	// Nil accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
 	// Move takes the channel links of a v0.62 file off the index channels that the
 	// upgrade removed. It is nil for a file of a later version. Service sets it, so a

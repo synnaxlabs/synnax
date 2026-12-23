@@ -143,8 +143,7 @@ func (d Decoded) Normalize(
 
 // Import returns the config as Normalize does, for a file whose task takes the name
 // name, with its targets moved by move first (gorp.Table.MoveTargets). It also makes
-// the
-// changes that only an import needs, and it can report them to the user through tx.
+// the changes that only an import needs, and it can report them to the user through tx.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,

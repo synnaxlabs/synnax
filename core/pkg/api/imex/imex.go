@@ -120,10 +120,9 @@ type (
 
 // Import imports a resource from an envelope. An envelope with no type goes to the
 // importer that claims its body. The import reuses only stored records that rights can
-// retrieve, and resolves each channel path only through such groups and channels. A
-// path
-// that matches no such channel fails the import with a validation error that lists
-// every such path, and the import writes nothing.
+// retrieve, and resolves each channel path only through such groups and channels. It
+// fails with a validation error that lists every path that matches no such channel, and
+// then writes nothing.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

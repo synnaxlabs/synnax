@@ -102,8 +102,7 @@ func (*Service) RequiresLinks() bool { return true }
 // version zero.
 //
 // The Write takes only opts.Move: a task always parents under its config record and the
-// task
-// group.
+// task group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {

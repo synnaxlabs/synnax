@@ -293,8 +293,7 @@ type importPlan struct {
 	// key is the channel that the link moves to, or 0 when the import makes one.
 	key channel.Key
 	// path is the path of the channel that the link moves to, or empty when the
-	// importer
-	// cannot retrieve a folder on it.
+	// importer cannot retrieve a folder on it.
 	path string
 	// source and place are those of the channel to make.
 	source channel.Key
@@ -440,8 +439,7 @@ func (i indexImport) kept(
 }
 
 // retrieveReadable returns the channels of keys that have a record and that readable
-// allows, in
-// key order, and the path of each.
+// allows, in key order, and the path of each.
 func retrieveReadable(
 	ctx context.Context,
 	snap gorp.Snapshot,
