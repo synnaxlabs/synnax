@@ -165,6 +165,16 @@ func (s *Service) ClockGroups(
 	return s.iterator.ClockGroups(ctx, keys, tr)
 }
 
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.iterator.LatestClockGroups(ctx, keys)
+}
+
 // OpenWriter opens a new writer for writing data to channels. If the returned error is
 // nil, the writer must be closed after use. For information on configuration
 // parameters, see the WriterConfig struct.

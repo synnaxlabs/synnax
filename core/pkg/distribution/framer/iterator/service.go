@@ -51,7 +51,8 @@ type Config struct {
 	Reduction telem.Reduction
 	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
 	// series of another channel comes with the stamps of its clock for the same
-	// alignments, unless Keys holds a channel with the key of that clock, as an upgraded
+	// alignments, unless Keys holds a channel with the key of that clock, as an
+	// upgraded
 	// store can. Such a channel sends each of its samples once, and they can come in
 	// another frame than the series that they time.
 	//
@@ -166,7 +167,8 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
-// all of the history when tr is zero. The keys with no samples there form one group. The
+// all of the history when tr is zero. The keys with no samples there form one group.
+// The
 // groups are in the order of their first key.
 func (s *Service) ClockGroups(
 	ctx context.Context,
@@ -177,9 +179,27 @@ func (s *Service) ClockGroups(
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(stored, func(group []cesium.ChannelKey, _ int) channel.Keys {
+	return keysOfGroups(stored), nil
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	stored, err := s.cfg.TS.LatestClockGroups(ctx, keys.Uint32())
+	if err != nil {
+		return nil, err
+	}
+	return keysOfGroups(stored), nil
+}
+
+func keysOfGroups(groups [][]cesium.ChannelKey) []channel.Keys {
+	return lo.Map(groups, func(group []cesium.ChannelKey, _ int) channel.Keys {
 		return channel.KeysFromUint32(group)
-	}), nil
+	})
 }
 
 // NewStream returns an iterator for reading historical data from channels. The returned
