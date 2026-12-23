@@ -54,7 +54,7 @@ struct TestSetup {
         )),
         state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
@@ -66,11 +66,11 @@ struct TestSetup {
         ));
     }
 
-    runtime::state::Node make_source_node() {
+    [[nodiscard]] runtime::state::Node make_source_node() const {
         return ASSERT_NIL_P(this->state->node("source"));
     }
 
-    runtime::state::Node make_reset_node() {
+    [[nodiscard]] runtime::state::Node make_reset_node() const {
         return ASSERT_NIL_P(this->state->node("reset_signal"));
     }
 
@@ -1330,7 +1330,7 @@ struct BinaryTestSetup {
     BinaryTestSetup(types::Kind kind, const std::string &node_type):
         ir(build_ir(kind, node_type)), state(testutil::open_state(ir)) {}
 
-    runtime::state::Node make_target_node() {
+    [[nodiscard]] runtime::state::Node make_target_node() const {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
@@ -1342,11 +1342,11 @@ struct BinaryTestSetup {
         ));
     }
 
-    runtime::state::Node make_lhs_node() {
+    [[nodiscard]] runtime::state::Node make_lhs_node() const {
         return ASSERT_NIL_P(this->state->node("lhs"));
     }
 
-    runtime::state::Node make_rhs_node() {
+    [[nodiscard]] runtime::state::Node make_rhs_node() const {
         return ASSERT_NIL_P(this->state->node("rhs"));
     }
 
@@ -2403,7 +2403,7 @@ TEST(MathSampleTime, ReportsAnErrorAndDropsTheOldestResetPastTheMostThatWait) {
     drain(setup, *node);
     std::vector<int64_t> stamps(MOST_RESETS + 1);
     for (size_t i = 0; i < stamps.size(); i++)
-        stamps[i] = static_cast<int64_t>(2 + i);
+        stamps[i] = static_cast<int64_t>(i) + 2;
     signal(setup, stamps);
     std::vector<x::errors::Error> reported;
     auto ctx = make_context();
