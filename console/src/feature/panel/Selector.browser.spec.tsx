@@ -50,6 +50,7 @@ import {
   countEditableText,
   getIconButton,
   HaulProvider,
+  openSubmenu,
   type TestStore,
 } from "@/testutil";
 
@@ -591,6 +592,54 @@ describe("Panel.Selector", () => {
       await waitFor(() =>
         expect(Session.Panel.selectSelected(store.getState())).toEqual(row[1].key),
       );
+    });
+  });
+
+  describe("move to project", () => {
+    const createStrip = async () => {
+      const { key: projectKey } = await client.projects.create({
+        name: uniqueName("project"),
+      });
+      const panels = [
+        await createProjectPanel(projectKey),
+        await createProjectPanel(projectKey),
+      ];
+      const to = await client.projects.create({ name: uniqueName("destination") });
+      return { ...(await renderStrip(panels, projectKey)), to };
+    };
+
+    const moveTo = async (pan: panel.Panel, to: project.Project): Promise<void> => {
+      fireEvent.contextMenu(screen.getByText(pan.name));
+      const projects = await openSubmenu("Move to project");
+      fireEvent.change(within(projects).getByPlaceholderText("Search projects..."), {
+        target: { value: to.name },
+      });
+      fireEvent.click(await within(projects).findByText(to.name));
+      await waitFor(async () =>
+        expect((await client.panels.retrieve(pan.key)).project).toEqual(to.key),
+      );
+    };
+
+    it("should take a moved selected panel off the strip and select its neighbor", async () => {
+      const { store, row, to } = await createStrip();
+      await act(async () => {
+        fireEvent.click(screen.getByText(row[0].name));
+      });
+      await moveTo(row[0], to);
+      await waitFor(() => expect(screen.queryByText(row[0].name)).toBeNull());
+      expect(Session.Panel.selectSelected(store.getState())).toEqual(row[1].key);
+    });
+
+    // A second window renders from the same store, so its state stands in for it.
+    it("should take a moved panel out of another window that shows it", async () => {
+      const { store, row, to } = await createStrip();
+      act(() => {
+        store.dispatch(Session.Panel.select({ key: row[0].key, windowKey: "other" }));
+      });
+      await moveTo(row[0], to);
+      const other = store.getState().panels.windows.other;
+      expect(other.selected).toEqual(row[1].key);
+      expect(other.panels[row[0].key]).toBeUndefined();
     });
   });
 

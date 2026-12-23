@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Selector.css";
 
-import { panel, query } from "@synnaxlabs/client";
+import { panel, type project, query } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -17,6 +17,7 @@ import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import {
@@ -51,6 +52,7 @@ import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null => {
@@ -64,6 +66,8 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   const client = Synnax.use();
   const openWindow = useOpenWindow();
   const selected = Session.Panel.useSelectSelected();
+  const openProject = Session.Project.useSelectOptionalSelected();
+  const handleError = Status.useErrorHandler();
   const { update: del } = Panel.useDelete({
     beforeUpdate: async ({
       data,
@@ -81,6 +85,14 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   });
   if (keys.length === 0) return null;
   const [key] = keys;
+  // A moved panel leaves the open project, so it leaves the session as a deleted one
+  // does.
+  const handleMove = (to: project.Key) =>
+    handleError(async () => {
+      if (client == null) return;
+      dispatch(Session.Panel.remove({ keys }));
+      await client.batch.send(client.panels.setProjectRequest(keys, to));
+    }, "Failed to move to project");
   return (
     <CMenu.Menu>
       {canUpdate && keys.length === 1 && (
@@ -92,6 +104,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
           Change icon
         </Menu.Item>
       )}
+      {canUpdate && <Vis.MoveToProject current={openProject} onMove={handleMove} />}
       <Menu.Divider />
       {keys.length === 1 && Session.Runtime.ENGINE === "tauri" && (
         <Menu.Item
