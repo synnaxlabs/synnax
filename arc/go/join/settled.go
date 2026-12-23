@@ -422,9 +422,8 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 
 // emitLed joins the next size samples of the input at place in bulk, or fewer up to
 // end, and returns how many. That input leads. It returns 0 when the next sample needs
-// a join
-// of its own, as it does unless each other input on the clock of the lead has the
-// samples of the lead.
+// a join of its own, as it does unless each other input on the clock of the lead has
+// the samples of the lead.
 func (j *Join) emitLed(place int, end telem.TimeStamp, size int, out *Output) int {
 	lead := j.inputs[place]
 	first := lead.first
