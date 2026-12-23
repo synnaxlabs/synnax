@@ -84,10 +84,10 @@ segments and to set the authority of the next open.
 When the Core returns, the forwarder sends the outage through two writers on its own
 thread. The live writer streams new frames at once, so they never wait behind the
 outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
-of `backlog_slice` (50 ms by default) between sends of the live writer. Each turn of the
-backlog opens its writer, or sends one slice and ends at the first commit past it. So it
-holds back live frames for about one slice and one round trip. Replayed frames do not
-reach Core streamers. A Core error on either writer closes both.
+of `backlog_slice` (50 ms by default) between sends of the live writer. A slice ends at
+the first commit past its time, so it holds back live frames for about its time and one
+round trip. The first slice also waits for the open of its writer. Replayed frames do
+not reach Core streamers. A Core error on either writer closes both.
 
 - **Writer start and authority**: The backlog writer opens at the oldest outage frame,
   so its claim covers the replay. The live writer opens with no start, so it claims no

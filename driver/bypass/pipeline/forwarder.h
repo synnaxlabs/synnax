@@ -3087,8 +3087,7 @@ class Forwarder {
         return err;
     }
 
-    /// @brief sends one slice of backlog on the backlog writer, or opens it. The open
-    /// waits on the Core as a commit does, so live frames go before the first slice.
+    /// @brief sends one slice of backlog on the backlog writer, opening it first.
     /// @returns the error that ends the live writer too, or NIL.
     x::errors::Error step_backlog() {
         if (this->backlog == nullptr) return x::errors::NIL;
@@ -3102,7 +3101,7 @@ class Forwarder {
         this->end_turn_wait();
         if (this->backlog_writer == nullptr) {
             if (const auto err = this->open_backlog()) return this->backlog_failed(err);
-            return x::errors::NIL;
+            if (this->backlog == nullptr) return x::errors::NIL;
         }
         // After a hold expires, each commit finds whether the Core holds its frame.
         auto err = this->replay(
