@@ -175,4 +175,13 @@ var _ = Describe("HTTP checks", func() {
 			),
 		)
 	})
+
+	DescribeTable("ParameterNoun should name each location of a parameter",
+		func(l icd.HTTPParameterLocation, expected string) {
+			Expect(icd.ParameterNoun(l)).To(Equal(expected))
+		},
+		Entry("a header", icd.HTTPParameterLocationHeader, "header"),
+		Entry("a query parameter", icd.HTTPParameterLocationQuery, "query parameter"),
+		Entry("a path parameter", icd.HTTPParameterLocationPath, "path parameter"),
+	)
 })

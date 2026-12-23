@@ -175,6 +175,21 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "requests_test",
+    size = "small",
+    srcs = ["requests_test.cpp"],
+    deps = [
+        ":poller",
+        ":requests",
+        "//client/cpp/bus",
+        "//client/cpp/icd",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "receiver",
     srcs = ["receiver.cpp"],

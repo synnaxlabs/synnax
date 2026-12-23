@@ -85,6 +85,8 @@ These properties are the same for each message format.
   The longest time that the device takes to answer the message, when a read task sends
   it as a [request](/reference/hardware/serial/read-task#send-requests). Empty means
   that the task waits 100 ms. In the Console, a number with no unit is in milliseconds.
+  A message with an [HTTP request](#http-requests) has no reply time, because an HTTP
+  task waits for each response.
 </Field.Item>
 
 <Field.Item label="Replies" field="replies" type="list of message keys" default="[]">
@@ -1037,6 +1039,17 @@ it cannot send. A task that had the same problem before the edit still saves.
   </Problem.Cause>
   <Problem.Fix>
     Change the method, or use a text payload with no prefix and no fields.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "an HTTP request waits for its response, so its message must have no reply time"
+  }
+>
+  <Problem.Cause>A message with an HTTP request has a reply time.</Problem.Cause>
+  <Problem.Fix>
+    Clear the reply time. An HTTP task waits for each response and reads no reply time.
   </Problem.Fix>
 </Problem.Item>
 
