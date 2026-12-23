@@ -115,11 +115,11 @@ type timed struct {
 	// last push, or of the join's start before one.
 	arrivals median
 	arrived  telem.TimeStamp
-	// quiet is the time from which its stop counts: arrived, moved on by the
-	// first pause of the fast inputs after it.
-	quiet  telem.TimeStamp
-	pushed bool
-	held   sample
+	// quietFrom is the time from which its stop counts: arrived, moved on by the first
+	// pause of the fast inputs after it.
+	quietFrom telem.TimeStamp
+	pushed    bool
+	held      sample
 }
 
 // sample is what the number of an output takes from a sample.
@@ -165,7 +165,7 @@ func (j *Join) automate(cfg Config) error {
 		a.bulk = a.bulk && !in.DataType.IsVariable() && !in.ArrivalTimed
 		if cfg.Live {
 			a.inputs[i].arrived = cfg.Now()
-			a.inputs[i].quiet = a.inputs[i].arrived
+			a.inputs[i].quietFrom = a.inputs[i].arrived
 		}
 	}
 	if !stamped {
@@ -201,7 +201,7 @@ func (j *Join) arrive(i int) {
 		in.arrivals.add(telem.TimeSpan(now - in.arrived))
 	}
 	in.arrived, in.pushed = max(in.arrived, now), true
-	in.quiet = in.arrived
+	in.quietFrom = in.arrived
 }
 
 // resume leaves the pause that a push of input i ends out of the stop times. A pause is
@@ -226,8 +226,8 @@ func (j *Join) resume(i int, now telem.TimeStamp) {
 	}
 	for k := range j.auto.inputs {
 		in := &j.auto.inputs[k]
-		if in.pushed && in.quiet == in.arrived && last < in.stopsAt() && j.fast(k) {
-			in.quiet += now - last
+		if in.pushed && in.quietFrom == in.arrived && last < in.stopsAt() && j.fast(k) {
+			in.quietFrom += now - last
 		}
 	}
 }
@@ -248,7 +248,7 @@ func (t *timed) stopsAt() telem.TimeStamp {
 	if usual, ok := t.arrivals.low(); ok {
 		limit = max(limit, frames*usual)
 	}
-	return t.quiet + telem.TimeStamp(limit) + 1
+	return t.quietFrom + telem.TimeStamp(limit) + 1
 }
 
 // nextAutomatic is Next for a join with no primary.
