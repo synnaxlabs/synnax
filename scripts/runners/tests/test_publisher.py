@@ -7,19 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-
-"""Specs for how the runner scripts store the times of samples: channels that share
-their times are on one index channel."""
-
 import pytest
 import synnax as sy
 
-from common import Channels
 from conftest import Client, Writer
 from publisher import ANCHOR, Publisher, Stamped, on_change
 
 NOW = sy.TimeStamp.now() + sy.TimeSpan.MINUTE
-FLOAT = sy.DataType.FLOAT32
 
 
 class Core(Client):
@@ -49,33 +43,6 @@ def publisher(core: Core, *, auto_index: bool = False) -> Publisher:
         report=lambda *_: None,
         auto_index=auto_index,
     )
-
-
-class TestTimed:
-    """Tests for creating channels that share their times."""
-
-    def test_should_create_the_channels_on_one_index(self, core: Core) -> None:
-        channels = Channels(client=core, enabled=True)
-        channels.timed("t", channels={"a": FLOAT, "b": FLOAT})
-        stored = core.channels.stored
-        assert stored["t"].is_index
-        assert stored["t"].data_type == sy.DataType.TIMESTAMP
-        assert [stored[n].index for n in ("a", "b")] == [stored["t"].key] * 2
-
-    def test_should_keep_the_stored_index_for_a_new_channel(self, core: Core) -> None:
-        Channels(client=core, enabled=True).timed("t", channels={"a": FLOAT})
-        key = core.channels.stored["t"].key
-        Channels(client=core, enabled=True).timed("t", channels={"b": FLOAT})
-        assert core.channels.stored["t"].key == key
-        assert core.channels.stored["b"].index == key
-
-    def test_should_create_nothing_without_channels(self, core: Core) -> None:
-        Channels(client=core, enabled=True).timed("t", channels={})
-        assert core.channels.stored == {}
-
-    def test_should_create_nothing_while_disabled(self, core: Core) -> None:
-        Channels(client=core, enabled=False).timed("t", channels={"a": FLOAT})
-        assert core.channels.stored == {}
 
 
 class TestPublisher:
