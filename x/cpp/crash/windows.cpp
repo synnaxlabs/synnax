@@ -56,7 +56,15 @@ bool claim_crash() {
 }
 
 LONG WINAPI exception_filter(EXCEPTION_POINTERS *info) {
-    if (!claim_crash()) return EXCEPTION_CONTINUE_SEARCH;
+    if (!claim_crash()) {
+        std::fprintf(
+            stderr,
+            "*** crashed while handling a crash: exception code 0x%lx ***\n",
+            info->ExceptionRecord->ExceptionCode
+        );
+        std::fflush(stderr);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     std::fprintf(
         stderr,
         "*** %s crashed: exception code 0x%lx ***\nstack trace:\n",
@@ -72,7 +80,14 @@ LONG WINAPI exception_filter(EXCEPTION_POINTERS *info) {
 }
 
 [[noreturn]] void terminate_handler() {
-    if (!claim_crash()) std::abort();
+    if (!claim_crash()) {
+        std::fputs(
+            "*** crashed while handling a crash: unhandled exception ***\n",
+            stderr
+        );
+        std::fflush(stderr);
+        std::abort();
+    }
     std::fprintf(stderr, "*** %s terminated: unhandled exception ***\n", program_name);
     if (const std::exception_ptr eptr = std::current_exception()) {
         try {

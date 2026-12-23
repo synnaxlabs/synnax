@@ -158,6 +158,10 @@ void signal_handler(const int sig) {
 
 [[noreturn]] void terminate_handler() {
     if (!claim_crash()) {
+        write_str(
+            STDERR_FILENO,
+            "*** crashed while handling a crash: unhandled exception ***\n"
+        );
         std::signal(SIGABRT, SIG_DFL);
         std::abort();
     }

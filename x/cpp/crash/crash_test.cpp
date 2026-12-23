@@ -207,6 +207,47 @@ TEST(CrashDeathTest, FatalSignalInsideTerminateHandlerTerminates) {
     );
 }
 
+/// @brief a noexcept call that throws, so std::terminate runs again.
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_throw_through_noexcept() noexcept {
+    crash_test_thrower();
+}
+
+/// @brief an exception whose what() calls std::terminate inside the terminate handler.
+struct TerminatingException : std::exception {
+    [[nodiscard]] const char *what() const noexcept override {
+        crash_test_throw_through_noexcept();
+        return "unreachable";
+    }
+};
+
+CRASH_TEST_NOINLINE void crash_test_terminating_thrower() {
+    throw TerminatingException();
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_unhandled_terminating_throw() noexcept {
+    crash_test_terminating_thrower();
+}
+
+/// @brief it should still end the process when the terminate handler runs again on the
+/// thread that is already handling a crash.
+TEST(CrashDeathTest, TerminateInsideTerminateHandlerTerminates) {
+    EXPECT_EXIT(
+        {
+            // A hang dies by SIGALRM, so it fails the test instead of timing it out.
+            alarm(10);
+            x::crash::install("test-driver");
+            crash_test_unhandled_terminating_throw();
+        },
+        KilledBySignal(SIGABRT),
+        AllOf(
+            HasSubstr("test-driver terminated: unhandled exception"),
+            HasSubstr("crashed while handling a crash: unhandled exception")
+        )
+    );
+}
+
 /// @brief it should leave SIGTERM to its default disposition. x::shutdown owns SIGINT
 /// and SIGTERM for graceful shutdown, so the crash handler must not intercept them or
 /// print a crash banner for them.
