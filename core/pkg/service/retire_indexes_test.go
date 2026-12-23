@@ -21,6 +21,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -259,6 +260,25 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		arctestutil.AwaitLists(
 			ctx, l.Arc, n.DB, key, HaveField("Reads", ContainElement(kept.Key())),
 		)
+	})
+
+	It("Should give no channel the name that a stopped text uses", func(
+		ctx SpecContext,
+	) {
+		reader := storeArcV062(ctx, n, "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n"+
+			"trig -> log(c=daq_time)")
+		writer := storeArcV062(ctx, n, "func log() {\n\tai_0 = trig\n"+
+			"\tdaq_time = stamp_in\n}\ntrig -> log()")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(exists(ctx, l, "daq_time")).To(BeFalse())
+		for _, key := range []svcarc.Key{reader, writer} {
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("undefined symbol: daq_time")))
+		}
+		Expect(told(ctx, l, "text")).To(HaveExactElements(
+			HaveField("Variant", status.VariantError),
+			HaveField("Variant", status.VariantError),
+		))
 	})
 
 	It("Should keep an index that a task writes as data, with no warning", func(
