@@ -614,6 +614,25 @@ TEST_F(ConnectionPoolTest, ReuseKeepsServerFacts) {
     EXPECT_EQ(conn.server().namespaces[2], "urn:synnax:test");
 }
 
+/// @brief it should keep a namespace that the server adds later for the next user of
+/// the connection.
+TEST_F(ConnectionPoolTest, ReuseKeepsUpdatedNamespaces) {
+    Pool pool(testutil::create_store());
+    {
+        auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+        server->add_namespace("urn:late", {});
+        types::ReadRequestBuilder builder;
+        builder.add_node(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_NAMESPACEARRAY));
+        const auto res = ASSERT_NIL_P(conn.read(builder.build()));
+        const auto changed = ASSERT_NIL_P(conn.update_namespaces(res.get().results[0]));
+        EXPECT_TRUE(changed);
+        EXPECT_EQ(conn.server().namespaces.back(), "urn:late");
+    }
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    EXPECT_EQ(pool.size(), 1);
+    EXPECT_EQ(conn.server().namespaces.back(), "urn:late");
+}
+
 /// @brief it should read the server facts again when it connects a lost connection
 /// again, since a restarted server can order its namespaces differently.
 TEST_F(ConnectionPoolTest, ReconnectReadsServerFactsAgain) {

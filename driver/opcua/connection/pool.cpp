@@ -400,11 +400,7 @@ Pool::Connection::update_namespaces(const UA_DataValue &value) {
     auto [namespaces, err] = parse_namespaces(value);
     if (err) return {false, err};
     if (namespaces == this->server_info->namespaces) return {false, x::errors::NIL};
-    auto server = std::make_shared<Server>(*this->server_info);
-    server->namespaces = std::move(namespaces);
-    this->server_info = std::move(server);
-    std::lock_guard lock(this->pool->mu);
-    this->pool->entry(this->key, this->client).server = this->server_info;
+    this->server_info->namespaces = std::move(namespaces);
     return {true, x::errors::NIL};
 }
 
@@ -481,8 +477,8 @@ std::pair<std::vector<types::BrowseResult>, x::errors::Error> Pool::Connection::
                 return x::errors::NIL;
             }
             sent = true;
-            // A refused part can hold the children of its first pages, so only a
-            // complete part counts.
+            // The server can refuse a BrowseNext after the first page adds children, so
+            // only a complete part counts.
             std::vector<types::BrowseResult> part(count);
             size_t part_room = room;
             if (auto part_err = this->browse(
@@ -494,7 +490,7 @@ std::pair<std::vector<types::BrowseResult>, x::errors::Error> Pool::Connection::
                 ))
                 return part_err;
             room = part_room;
-            std::ranges::move(part, results.begin() + static_cast<ptrdiff_t>(offset));
+            std::ranges::move(part, results.data() + offset);
             return x::errors::NIL;
         }
     );

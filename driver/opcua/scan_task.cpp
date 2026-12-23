@@ -600,8 +600,8 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
 constexpr size_t TYPE_BATCH = 1000;
 
 /// @returns the nodes that refs name, with the types of the variables. Reads the types
-/// in steps of about one Read request, and stops between steps once deadline passes, so
-/// it can return only the first nodes of refs. Always reads the first step.
+/// in steps of about one Read request, and drops the step that deadline stops, so it
+/// can return only the first nodes of refs. Always reads the first step.
 std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     const connection::Pool::Connection &conn,
     const std::vector<types::Reference> &refs,
@@ -625,9 +625,9 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
             part,
             late ? NO_DEADLINE : deadline
         );
-        // A step that lowers the limit can take many requests. The next step is one
-        // request at the new limit.
-        if (!late && err.matches(opcua::errors::DEADLINE_EXCEEDED)) continue;
+        // A step that lowers the limit can take many requests, so the deadline can pass
+        // inside it. The first step then starts again at the new limit.
+        if (!late && err.matches(errors::DEADLINE_EXCEEDED)) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(

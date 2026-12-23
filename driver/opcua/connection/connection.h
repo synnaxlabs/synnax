@@ -241,9 +241,10 @@ std::optional<x::x509::Certificate> server_certificate(UA_Client *client);
 /// first one the server presented. Nothing if the client trusts any certificate.
 std::optional<x::x509::Certificate> trusted_certificate(UA_Client *client);
 
-/// @brief what the Driver knows about a server. It reads each value at the start of
-/// each Session. A server can enforce a lower limit than it reports, so the Driver
-/// lowers a limit when the server refuses a request as too large.
+/// @brief what the Driver knows about a server, which it reads at the start of each
+/// Session. A server can enforce a lower limit than it reports, so the Driver lowers a
+/// limit when the server refuses a request as too large. The connection and its pool
+/// entry share one Server, which only the user of the connection reads or changes.
 struct Server {
     /// @brief the namespace URIs of the server, by index.
     std::vector<std::string> namespaces;
@@ -306,7 +307,7 @@ public:
         [[nodiscard]] std::shared_ptr<UA_Client> shared() const { return this->client; }
         explicit operator bool() const { return this->client != nullptr; }
 
-        /// @returns what the Driver knows about the server since the client last
+        /// @returns what the Driver learned about the server since the client last
         /// connected. Requires a connection from Pool::acquire, as do read and write.
         [[nodiscard]] const Server &server() const { return *server_info; }
 
@@ -458,7 +459,7 @@ private:
 
     struct Entry {
         std::shared_ptr<UA_Client> client;
-        /// @brief what the Driver knows about the server since the Session started.
+        /// @brief what the Driver learned about the server since the Session started.
         std::shared_ptr<Server> server;
         bool in_use;
         /// @brief whether the connection uses a replaced client certificate. A retired
