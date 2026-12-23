@@ -14,3 +14,5 @@ import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 
 failOnConsoleOutput();
 setupBrowser();
+// The layout of every docs page sets this class on the root.
+document.documentElement.classList.add("article-theme");
