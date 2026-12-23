@@ -710,9 +710,17 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 					}
 				}()
 				s := c.stream(ctx, output, echo)
+				close(stop)
+				Eventually(done).Should(BeClosed())
+				// The writer is faster than the calculations, so a set number of frames
+				// after the open bounds what the read must catch up on.
+				for range 4 {
+					write()
+				}
 				var got, echoed []useOutput
-				take := func() {
-					GinkgoHelper()
+				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
+					len(got) < len(echoed) {
 					fr := s.next(
 						"open %d: %d outputs, %d echoes",
 						open,
@@ -721,16 +729,6 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 					)
 					got = outputsOf(fr, output, got)
 					echoed = outputsOf(fr, echo, echoed)
-				}
-				for len(echoed) < 4*frameSize {
-					take()
-				}
-				close(stop)
-				Eventually(done).Should(BeClosed())
-				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
-				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
-					len(got) < len(echoed) {
-					take()
 				}
 				s.close()
 				MustSucceed2(w.Commit())
