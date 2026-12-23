@@ -16,10 +16,13 @@ topic: Channels
   each use. Earlier versions sent these times only while something read `temp_f`. They
   now always come, so check each automation that starts on one before you upgrade. For a
   calculation with several inputs, the times, and how many there are, can differ from
-  0.62. A person needs access to `temp_f`, its inputs, and the kept `temp_f_time` to
-  read `temp_f_time`. A Sift stream stops sending the time channel, with a warning. When
-  two calculated channels share one time channel, the upgrade deletes it, or keeps it
-  with no new times when a task needs it. When a channel that no calculation writes uses
+  0.62. When two slow inputs send at almost the same moment, the live value can use the
+  old sample of one input until the other arrives. If they send several samples at once,
+  only the last result may show live. The last value and the stored history are right. A
+  person needs access to `temp_f`, its inputs, and the kept `temp_f_time` to read
+  `temp_f_time`. A Sift stream stops sending the time channel, with a warning. When two
+  calculated channels share one time channel, the upgrade deletes it, or keeps it with
+  no new times when a task needs it. When a channel that no calculation writes uses
   `temp_f_time` as its index, the upgrade keeps it as an index with no new times. A
   warning names each use of it.
 - To get the times of a calculated channel with one input, or with a primary input that

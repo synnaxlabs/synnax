@@ -726,6 +726,21 @@ alignment and inputs of two clocks by sample time:
   that stretch can be missing or have other stamps than history, and history has the
   true ones.
 
+  Two slow inputs, each with a usual gap of more than 750 ms, never wait for each other,
+  at an open or later. Live first pairs the new samples of one with the old sample of
+  the other. When the other frame comes, it gives the right last value, 1 ns after the
+  last stamp. `main` waits for its primary, so live differs from it in three cases:
+
+  1. Blocks of several samples with equal stamps: the values before the last come only
+     in history. `main` gives all of them when its primary comes second. When its
+     primary comes first, it gives false ones, and the right ones never come live.
+  2. One sample in each frame, with equal stamps: live gives a mixed value, then the
+     right one. `main` gives only the right one when its primary comes second, and only
+     the mixed one when it comes first.
+  3. One sample in each frame, sent against the order of the stamps: live gives a mixed
+     value that history does not have, then the right one. `main` never gives the sum of
+     the two newest samples.
+
 - **Running operations**: An operation that keeps state across samples with no window,
   such as `max` with no window or a stateful variable, keeps `main`'s behavior: a
   history read starts it at the read start, and live starts it at its open.
