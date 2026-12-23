@@ -65,14 +65,17 @@ void print_usage() {
 
 int exec(const int argc, char *argv[]) {
     x::crash::install("synnax-driver");
-    std::vector<std::string> argv_vec(argv, argv + argc);
     // The service reads the state of the computer. While it is installed, and during
     // install, every command uses that state, so a login reaches the service.
     const bool installed = daemon::installed() ||
                            (argc > 1 && std::string(argv[1]) == "install");
-    // Right after the command, so it is never read as the value of the last option.
-    if (installed && argc > 1)
-        argv_vec.insert(argv_vec.begin() + 2, rack::MACHINE_STATE_FLAG);
+    std::vector<std::string> argv_vec;
+    argv_vec.reserve(argc + 1);
+    for (int i = 0; i < argc; i++) {
+        argv_vec.emplace_back(argv[i]);
+        // Right after the command, so it is never read as the value of the last option.
+        if (installed && i == 1) argv_vec.push_back(rack::MACHINE_STATE_FLAG);
+    }
     auto args = x::args::Parser(std::move(argv_vec));
     // Color only when stderr is a terminal so ANSI codes never land in redirected log
     // files (systemd journal, /var/log/synnax-driver.log on NI Linux Real-Time).
