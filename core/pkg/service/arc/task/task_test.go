@@ -6222,13 +6222,26 @@ var _ = Describe("Task", func() {
 				write(0, 1)
 				return source, write
 			}
-			// writeWith writes the samples 0 to count-1 of ch, one in each frame, with
-			// the times of source. The writer stays open until the end of the spec.
+			createText := func(ctx SpecContext, name string) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     name + "_" + uuid.New().String()[:8],
+					DataType: telem.StringT,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			samples := []string{"0", "1", "2", "3", "4"}
+			// writeWith writes values to ch, one in each frame, with the times of
+			// source. The writer stays open until the end of the spec. The relay drops
+			// frames for a streamer that is 100 of them behind.
 			writeWith := func(
 				ctx SpecContext,
 				ch, source channel.Channel,
 				start telem.TimeStamp,
-				count int,
+				values []string,
 			) {
 				GinkgoHelper()
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -6238,9 +6251,9 @@ var _ = Describe("Task", func() {
 					ControlSubject: testSubject,
 				}))
 				DeferClose(w)
-				for i := range count {
+				for _, value := range values {
 					Expect(w.Write(
-						frame.NewUnary(ch.Key(), telem.NewSeriesV(uint8(i))),
+						frame.NewUnary(ch.Key(), telem.NewSeriesV(value)),
 					)).To(BeTrue())
 				}
 			}
@@ -6250,39 +6263,43 @@ var _ = Describe("Task", func() {
 				ctx SpecContext,
 				ch channel.Channel,
 				buffer int,
-			) func(count int) []uint8 {
+			) func(count int) []string {
 				GinkgoHelper()
 				responses, stop := openTestStreamer(ctx, channel.Keys{ch.Key()}, buffer)
 				DeferCleanup(stop)
-				return func(count int) []uint8 {
+				return func(count int) []string {
 					GinkgoHelper()
-					values := make([]uint8, 0, count)
+					values := make([]string, 0, count)
 					for len(values) < count {
 						var res framer.StreamerResponse
 						Eventually(responses, 5*time.Second).Should(Receive(&res))
 						for _, s := range res.Frame.Get(ch.Key()).Series {
-							values = append(values, s.Unmarshal[uint8]()...)
+							values = append(values, s.Unmarshal[string]()...)
 						}
 					}
 					return values
 				}
 			}
-			// ahead starts input -> output, and writes count samples of input before
-			// their times. It returns the first wanted samples of output and the task.
-			ahead := func(ctx SpecContext, count, wanted int) ([]uint8, task.Task) {
+			// ahead starts input -> output, and writes values to input before their
+			// times. It returns the first wanted samples of output and the task.
+			ahead := func(
+				ctx SpecContext,
+				values []string,
+				wanted int,
+			) ([]string, task.Task) {
 				GinkgoHelper()
-				input := createStored(ctx, "ahead_input")
-				output := createStored(ctx, "ahead_output")
+				input := createText(ctx, "ahead_input")
+				output := createText(ctx, "ahead_output")
 				svcTask := startText(ctx, arc.Text{
 					Raw: input.Name + " -> " + output.Name,
 				}, "test-ahead")
 				outputs := openReader(ctx, output, wanted)
-				inputs := openReader(ctx, input, count)
+				inputs := openReader(ctx, input, len(values))
 				start := telem.Now()
 				source, writeSource := openSource(ctx, start)
-				writeWith(ctx, input, source, start, count)
-				Expect(inputs(count)).To(HaveLen(count))
-				writeSource(1, count-1)
+				writeWith(ctx, input, source, start, values)
+				Expect(inputs(len(values))).To(Equal(values))
+				writeSource(1, len(values)-1)
 				return outputs(wanted), svcTask
 			}
 			current := func(ctx SpecContext, svcTask task.Task) task.Status {
@@ -6295,8 +6312,8 @@ var _ = Describe("Task", func() {
 			}
 
 			It("Should use every sample once the times come", func(ctx SpecContext) {
-				values, svcTask := ahead(ctx, 5, 5)
-				Expect(values).To(Equal([]uint8{0, 1, 2, 3, 4}))
+				values, svcTask := ahead(ctx, samples, len(samples))
+				Expect(values).To(Equal(samples))
 				Expect(current(ctx, svcTask).Variant).To(Equal(status.VariantSuccess))
 			})
 
@@ -6304,11 +6321,11 @@ var _ = Describe("Task", func() {
 				"Should use every sample of a writer that is behind another on the same "+
 					"source",
 				func(ctx SpecContext) {
-					const count = 5
-					first := createStored(ctx, "ahead_first")
-					second := createStored(ctx, "ahead_second")
-					firstOut := createStored(ctx, "ahead_first_out")
-					secondOut := createStored(ctx, "ahead_second_out")
+					count := len(samples)
+					first := createText(ctx, "ahead_first")
+					second := createText(ctx, "ahead_second")
+					firstOut := createText(ctx, "ahead_first_out")
+					secondOut := createText(ctx, "ahead_second_out")
 					startText(ctx, arc.Text{Raw: fmt.Sprintf(
 						"%s -> %s\n%s -> %s",
 						first.Name, firstOut.Name, second.Name, secondOut.Name,
@@ -6318,26 +6335,30 @@ var _ = Describe("Task", func() {
 					inputs := openReader(ctx, first, count)
 					start := telem.Now()
 					source, writeSource := openSource(ctx, start)
-					writeWith(ctx, first, source, start, count)
-					Expect(inputs(count)).To(HaveLen(count))
+					writeWith(ctx, first, source, start, samples)
+					Expect(inputs(count)).To(Equal(samples))
 					for i := 1; i < count; i++ {
 						writeSource(i, 1)
 					}
-					Expect(firstOutputs(count)).To(Equal([]uint8{0, 1, 2, 3, 4}))
-					writeWith(ctx, second, source, start, count)
-					Expect(secondOutputs(count)).To(Equal([]uint8{0, 1, 2, 3, 4}))
+					Expect(firstOutputs(count)).To(Equal(samples))
+					writeWith(ctx, second, source, start, samples)
+					Expect(secondOutputs(count)).To(Equal(samples))
 				},
 			)
 
 			It(
 				"Should warn when more samples wait than it keeps",
 				func(ctx SpecContext) {
-					// The first sample has its time, and 1024 can wait before the
-					// newest.
-					const count = 1100
-					values, svcTask := ahead(ctx, count, 1026)
-					Expect(values).To(HaveLen(1026))
-					Expect(values[len(values)-1]).To(Equal(uint8((count - 1) % 256)))
+					// The first sample has its time, and 16 MiB can wait before the
+					// newest: two of the three large ones.
+					large := strings.Repeat(" ", 6<<20)
+					values, svcTask := ahead(ctx, []string{
+						"0", "1" + large, "2" + large, "3" + large, "4",
+					}, 4)
+					for i, value := range values {
+						values[i] = value[:1]
+					}
+					Expect(values).To(Equal([]string{"0", "2", "3", "4"}))
 					stat := current(ctx, svcTask)
 					Expect(stat.Variant).To(Equal(status.VariantWarning))
 					Expect(stat.Message).To(Equal("Skipped samples of a channel"))
