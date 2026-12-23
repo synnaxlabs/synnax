@@ -2572,8 +2572,8 @@ TEST(GroupChannelTest, PrefersAFixedSampleSize) {
     fr.groups = std::make_unique<std::vector<std::uint32_t>>(
         std::vector<std::uint32_t>{0, 0, 1}
     );
-    EXPECT_EQ(group_channel(fr, 0), 1);
-    EXPECT_EQ(group_channel(fr, 1), 2);
+    EXPECT_EQ(group_channel(fr, 0), 1U);
+    EXPECT_EQ(group_channel(fr, 1), 2U);
     EXPECT_FALSE(group_channel(fr, 2).has_value());
 }
 

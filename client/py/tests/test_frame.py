@@ -2635,6 +2635,61 @@ class TestFrameTime:
         fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
         assert list(fr.time(3)) == [5, 6]
 
+    @pytest.mark.parametrize(
+        "frames",
+        [
+            pytest.param(
+                [([1.0, 2.0, 3.0], 0, [([5, 6], 0), ([6, 7], 1)])],
+                id="twice in one frame",
+            ),
+            pytest.param(
+                [
+                    ([1.0, 2.0], 0, [([5, 6], 0)]),
+                    ([3.0], 2, [([5, 6, 7], 0)]),
+                ],
+                id="in two frames",
+            ),
+            pytest.param(
+                [
+                    ([2.0, 3.0], 1, [([6, 7], 1)]),
+                    ([1.0], 0, [([5, 6], 0)]),
+                ],
+                id="the older one last",
+            ),
+            pytest.param(
+                [([1.0, 2.0, 3.0], 0, [([7], 2), ([5, 6, 7], 0), ([5], 0)])],
+                id="the older one last in one frame",
+            ),
+        ],
+    )
+    def test_time_of_a_stamp_sent_twice(
+        self, frames: list[tuple[list[float], int, list[tuple[list[int], int]]]]
+    ) -> None:
+        """Should give each sample its own stamp, and no sample twice, when a stream
+        sends a stamp again."""
+        want = {1.0: 5, 2.0: 6, 3.0: 7}
+        total = sy.Frame()
+        for values, at, times in frames:
+            fr = _read(
+                [3],
+                sy.Frame(
+                    [3, *(1 for _ in times)],
+                    [_values(values, at, 1), *(_stamps(t, a, 1) for t, a in times)],
+                ),
+            )
+            assert list(fr[3]) == values
+            assert list(fr.time(3)) == [want[v] for v in values]
+            assert list(fr.time(fr[3].series[0])) == [want[v] for v in values]
+            d = fr.to_df()["d"].dropna()
+            assert dict(zip(d, d.index.astype("int64"), strict=True)) == {
+                v: want[v] for v in values
+            }
+            total.append(fr)
+        assert dict(zip(total[3], total.time(3), strict=True)) == want
+        df = total.to_df()
+        assert df.index.astype("int64").tolist() == [5, 6, 7]
+        assert df["d"].tolist() == [1.0, 2.0, 3.0]
+
     def test_time_of_a_clock_with_no_samples(self) -> None:
         """Should keep the stamps of a clock whose samples are not in the frame, since
         they can be in an earlier frame."""

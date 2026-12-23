@@ -895,7 +895,6 @@ var _ = Describe("Service", func() {
 						Message: m.Key,
 						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: stamp, Channel: at.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
