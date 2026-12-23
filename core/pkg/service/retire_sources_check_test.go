@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -55,7 +56,6 @@ func writeSourceStore(
 	stamps ...[]telem.TimeStamp,
 ) sourceStore {
 	GinkgoHelper()
-	const step = "v63_retire_indexes"
 	s := sourceStore{
 		disk:  fs.NewMem(),
 		kv:    vfs.NewCrashableMem(),
@@ -69,57 +69,13 @@ func writeSourceStore(
 	})
 	old := MustSucceed(layer.Open(ctx, first))
 	Expect(first.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		proj := project.Project{Name: "Upgraded"}
-		if err := old.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-			return err
-		}
-		lg := defaults.Fill(log.Log{Name: "log", Project: &proj.Key})
-		w := old.Channel.NewWriter(tx)
-		for g := range stamps {
-			s.times[g] = channel.Channel{
-				Name:     fmt.Sprintf("time_%d", g),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			if err := w.Create(ctx, &s.times[g]); err != nil {
-				return err
-			}
-			lg.Channels = append(
-				lg.Channels, defaults.Fill(log.ChannelEntry{Channel: s.times[g].Key()}),
-			)
-		}
-		for g := range stamps {
-			index := s.times[g].LocalKey
-			if moved && g == 0 {
-				index = s.times[1].LocalKey
-			}
-			s.datas[g] = channel.Channel{
-				Name:       fmt.Sprintf("data_%d", g),
-				DataType:   telem.Float32T,
-				LocalIndex: index,
-			}
-			if err := w.Create(ctx, &s.datas[g]); err != nil {
-				return err
-			}
-		}
-		if err := old.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
-			return err
-		}
-		s.log = lg.Key
-		return nil
+		return errors.Join(
+			s.createChannels(ctx, old, tx, moved),
+			s.createLog(ctx, old, tx),
+		)
 	})).To(Succeed())
 	Expect(old.Close(ctx)).To(Succeed())
-	record := []byte("gorp.migration.Composition")
-	b, closer := MustSucceed2(first.Storage.KV.Get(record))
-	var applied []string
-	Expect(json.Unmarshal(b, &applied)).To(Succeed())
-	Expect(closer.Close()).To(Succeed())
-	Expect(applied).To(ContainElement(step))
-	Expect(first.Storage.KV.Set(
-		ctx, record, MustSucceed(json.Marshal(lo.Without(applied, step))),
-	)).To(Succeed())
-	// A Core before v0.63 records no identity of its Cesium database.
-	Expect(first.Storage.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+	forgetRetirement(ctx, first.Storage)
 	cesiumFS := MustSucceed(s.disk.Sub("cesium"))
 	for g, at := range stamps {
 		Expect(oldlayout.Write(
@@ -129,6 +85,82 @@ func writeSourceStore(
 		)).To(Succeed())
 	}
 	return s
+}
+
+// createChannels creates the channels of s, with moved as writeSourceStore takes it.
+func (s *sourceStore) createChannels(
+	ctx context.Context,
+	old *service.Layer,
+	tx gorp.Tx,
+	moved bool,
+) error {
+	w := old.Channel.NewWriter(tx)
+	for g := range s.times {
+		s.times[g] = channel.Channel{
+			Name:     fmt.Sprintf("time_%d", g),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		if err := w.Create(ctx, &s.times[g]); err != nil {
+			return err
+		}
+	}
+	for g := range s.datas {
+		index := s.times[g].LocalKey
+		if moved && g == 0 {
+			index = s.times[1].LocalKey
+		}
+		s.datas[g] = channel.Channel{
+			Name:       fmt.Sprintf("data_%d", g),
+			DataType:   telem.Float32T,
+			LocalIndex: index,
+		}
+		if err := w.Create(ctx, &s.datas[g]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// createLog creates the log of s, which shows each of its time channels.
+func (s *sourceStore) createLog(
+	ctx context.Context,
+	old *service.Layer,
+	tx gorp.Tx,
+) error {
+	proj := project.Project{Name: "Upgraded"}
+	if err := old.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+		return err
+	}
+	lg := defaults.Fill(log.Log{
+		Name:    "log",
+		Project: &proj.Key,
+		Channels: lo.Map(s.times, func(ch channel.Channel, _ int) log.ChannelEntry {
+			return log.ChannelEntry{Channel: ch.Key()}
+		}),
+	})
+	if err := old.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+		return err
+	}
+	s.log = lg.Key
+	return nil
+}
+
+// forgetRetirement makes l the storage of a Core before v0.63: one that did not retire
+// its indexes, and that records no identity of its Cesium database.
+func forgetRetirement(ctx context.Context, l *storage.Layer) {
+	GinkgoHelper()
+	const step = "v63_retire_indexes"
+	record := []byte("gorp.migration.Composition")
+	b, closer := MustSucceed2(l.KV.Get(record))
+	var applied []string
+	Expect(json.Unmarshal(b, &applied)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(applied).To(ContainElement(step))
+	Expect(l.KV.Set(
+		ctx, record, MustSucceed(json.Marshal(lo.Without(applied, step))),
+	)).To(Succeed())
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 }
 
 // open starts a Core of this version on s, and returns its service layer and node.
