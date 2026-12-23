@@ -22,32 +22,42 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Values written before their stamps", func() {
-	create := func(ctx SpecContext) (idx, data channel.Channel) {
+	create := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
-		idx = channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &idx)
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		data = channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
-			LocalIndex: idx.LocalKey,
+		return ch
+	}
+	at := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
+	// openSource opens a writer of a new channel with default settings, commits the
+	// sample of the channel at at(0), and returns the writer, a function that writes
+	// the sample at at(i), and the channel.
+	openSource := func(ctx SpecContext) (*framer.Writer, func(i int), channel.Channel) {
+		GinkgoHelper()
+		source := create(ctx, telem.Float64T)
+		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{source.Key()},
+			Start:          at(0),
+			ControlSubject: testSubject,
+		}))
+		write := func(i int) {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[source.Key()], source.Key()},
+				[]telem.Series{telem.NewSeriesV(at(i)), telem.NewSeriesV(float64(i))},
+			))).To(BeTrue())
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		return idx, data
+		write(0)
+		MustCommit(w)
+		return w, write, source
 	}
 	stored := func(ctx SpecContext, key channel.Key) int {
 		GinkgoHelper()
@@ -74,135 +84,75 @@ var _ = Describe("Values written before their stamps", func() {
 		return frame.NewUnary(key, telem.NewSeriesV(v...))
 	}
 
-	It("Should return the count of the values on the Close of a writer of data "+
-		"when no writer of the index writes stamps, and what to do", func(ctx SpecContext) {
-		idx, data := create(ctx)
+	It("Should return the count of the values with no stamps on the Close of a "+
+		"writer that takes the stamps of a channel, and what to do", func(ctx SpecContext) {
+		sw, _, source := openSource(ctx)
+		data := create(ctx, telem.Float64T)
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 			Keys:           channel.Keys{data.Key()},
-			Start:          telem.SecondTS,
+			TimeOf:         source.Key(),
+			Start:          at(0),
 			ControlSubject: testSubject,
 		}))
-		Expect(w.Write(values(data.Key(), 40))).To(BeTrue())
+		Expect(w.Write(values(data.Key(), 41))).To(BeTrue())
 		Expect(channelSvc.NameErrors(ctx, w.Close(), nil)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
-			MatchError(fmt.Sprintf(
-				"channel %q: count 40: dropped samples with no timestamps in index "+
-					"channel %q: write and commit those timestamps before you close "+
-					"this writer",
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"channel %q: count 40: dropped samples with no timestamps",
 				data.Name,
-				idx.Name,
+			))),
+			MatchError(ContainSubstring(
+				"write and commit those timestamps before you close this writer",
 			)),
 		))
-		Expect(stored(ctx, data.Key())).To(BeZero())
-	})
-
-	It("Should return the count of the values on the Close of a writer whose "+
-		"data key a handoff moves before its first stamp", func(ctx SpecContext) {
-		idx, data := create(ctx)
-		open := func(name string, auth control.Authority, keys ...channel.Key) *framer.Writer {
-			GinkgoHelper()
-			return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keys,
-				Start:          telem.SecondTS,
-				ControlSubject: control.Subject{Key: name, Name: name},
-				Authorities:    []control.Authority{auth},
-			}))
-		}
-		// The second writer writes the data alone, so the handoff back to the first
-		// moves the data key without the index.
-		first := open("first", 100, idx.Key(), data.Key())
-		second := open("second", 200, data.Key())
-		Expect(second.Write(values(data.Key(), 40))).To(BeTrue())
-		Expect(second.SetAuthority(framer.WriterConfig{
-			Keys:        channel.Keys{data.Key()},
-			Authorities: []control.Authority{0},
-		})).To(Succeed())
-		Expect(second.Close()).To(SatisfyAll(
-			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("count 40")),
-		))
-		Expect(first.Close()).To(Succeed())
-		Expect(stored(ctx, data.Key())).To(BeZero())
+		Expect(sw.Close()).To(Succeed())
+		Expect(stored(ctx, data.Key())).To(Equal(1))
 	})
 
 	DescribeTable("Should store every value that writers with default settings "+
-		"write before the stamps of their index, or return an error",
+		"write before the stamps of their source, or return an error",
 		func(ctx SpecContext, bulk, dataClosesFirst bool) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
-			}
-			text := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.StringT,
-				LocalIndex: idx.LocalKey,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				if err := w.Create(ctx, &data); err != nil {
-					return err
-				}
-				return w.Create(ctx, &text)
-			})).To(Succeed())
-			at := func(i int) telem.TimeStamp {
-				return telem.TimeStamp(i+1) * telem.SecondTS
-			}
 			// Both writers use the default settings, as every client does.
-			open := func(keys ...channel.Key) *framer.Writer {
-				GinkgoHelper()
-				return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          at(0),
-					ControlSubject: testSubject,
-				}))
-			}
-			dw, iw := open(data.Key(), text.Key()), open(idx.Key())
+			sw, writeStamp, source := openSource(ctx)
+			data, text := create(ctx, telem.Float64T), create(ctx, telem.StringT)
+			dw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{data.Key(), text.Key()},
+				TimeOf:         source.Key(),
+				Start:          at(0),
+				ControlSubject: testSubject,
+			}))
 			textAt := func(i int) string { return strconv.Itoa(i) + strings.Repeat("x", i%5) }
 			const count = 40
-			writeTo := func(w *framer.Writer, fr frame.Frame) {
-				GinkgoHelper()
-				Expect(w.Write(fr)).To(BeTrue())
-			}
 			writeData := func(i int) {
-				writeTo(dw, frame.NewMulti(
+				Expect(dw.Write(frame.NewMulti(
 					[]channel.Key{data.Key(), text.Key()},
 					[]telem.Series{
 						telem.NewSeriesV(float64(i)),
 						telem.NewSeriesV(textAt(i)),
 					},
-				))
-			}
-			writeStamp := func(i int) {
-				writeTo(iw, frame.NewUnary(idx.Key(), telem.NewSeriesV(at(i))))
+				))).To(BeTrue())
 			}
 			if bulk {
 				for i := range count {
 					writeData(i)
 				}
-				for i := range count {
+				for i := 1; i < count; i++ {
 					writeStamp(i)
 				}
 			} else {
 				for i := range count {
 					writeData(i)
-					writeStamp(i)
+					if i > 0 {
+						writeStamp(i)
+					}
 				}
 			}
-			var dataErr, indexErr error
+			var dataErr, sourceErr error
 			if dataClosesFirst {
 				dataErr = dw.Close()
-				indexErr = iw.Close()
+				sourceErr = sw.Close()
 			} else {
-				indexErr = iw.Close()
+				sourceErr = sw.Close()
 				dataErr = dw.Close()
 			}
 			n := stored(ctx, data.Key())
@@ -226,8 +176,8 @@ var _ = Describe("Values written before their stamps", func() {
 					Expect(it.Close()).To(Succeed())
 				}
 			}
-			Expect(indexErr).ToNot(HaveOccurred())
-			// The data writer can close before the writes of the index reach storage,
+			Expect(sourceErr).ToNot(HaveOccurred())
+			// The data writer can close before the writes of the source reach storage,
 			// so its Close counts each value that it could not store.
 			if dataClosesFirst && n < count {
 				Expect(dataErr).To(MatchError(cesium.ErrSamplesDropped))
@@ -242,8 +192,8 @@ var _ = Describe("Values written before their stamps", func() {
 			readsAtStamps(n)
 		},
 		Entry("interleaved, the data writer closes first", false, true),
-		Entry("interleaved, the index writer closes first", false, false),
+		Entry("interleaved, the source writer closes first", false, false),
 		Entry("all data first, the data writer closes first", true, true),
-		Entry("all data first, the index writer closes first", true, false),
+		Entry("all data first, the source writer closes first", true, false),
 	)
 })
