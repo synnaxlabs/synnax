@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -284,6 +285,97 @@ var _ = Describe("Timed read", func() {
 			wholeSpan, false, timedIdx, timedData),
 		Entry("in a backward read of the whole span",
 			wholeSpan, true, timedIdx, timedData),
+	)
+
+	DescribeTable("Should give the stamps of each piece once, after the samples, in "+
+		"the order of the pieces that they time", func(
+		ctx SpecContext,
+		span telem.TimeSpan,
+		backward bool,
+	) {
+		const clocks, pieces, perPiece = 3, 40, 3
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		keys, chs := createIndexedChannels(clocks, 2)
+		// Each sample is the second of its stamp. A piece has the same alignment on
+		// each clock, so only its key tells the stamps of two clocks apart.
+		for piece := range pieces {
+			for clock := range clocks {
+				seconds := make([]float32, perPiece)
+				stamps := make([]telem.TimeStamp, perPiece)
+				for i := range seconds {
+					second := 1 + i + perPiece*(clock+clocks*piece)
+					seconds[i] = float32(second)
+					stamps[i] = telem.TimeStamp(second) * telem.SecondTS
+				}
+				Expect(write(
+					ctx,
+					db,
+					stamps[0],
+					telem.MultiFrame(keys[3*clock:3*clock+3], []telem.Series{
+						telem.NewSeriesV(stamps...),
+						telem.NewSeriesV(seconds...),
+						telem.NewSeriesV(seconds...),
+					}),
+					chs...,
+				)).To(Succeed())
+			}
+		}
+		data := []cesium.ChannelKey{2, 5, 8, 3, 6, 9}
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      data,
+			Timed:         data,
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 7,
+		}))
+		step := iter.Next
+		if backward {
+			step = iter.Prev
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+		} else {
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		}
+		type entry struct {
+			clock  cesium.ChannelKey
+			bounds telem.AlignmentBounds
+			stamps []telem.TimeStamp
+		}
+		samples := 0
+		for step(ctx, span) {
+			var got, want []entry
+			for key, s := range iter.Value().Entries() {
+				if !slices.Contains(data, key) {
+					got = append(got, entry{
+						clock:  key,
+						bounds: s.AlignmentBounds(),
+						stamps: s.Unmarshal[telem.TimeStamp](),
+					})
+					continue
+				}
+				Expect(got).To(BeEmpty(), "samples after the stamps")
+				samples += int(s.Len())
+				if slices.ContainsFunc(want, func(e entry) bool {
+					return e.clock == s.Clock && e.bounds == s.AlignmentBounds()
+				}) {
+					continue
+				}
+				timing := entry{clock: s.Clock, bounds: s.AlignmentBounds()}
+				for _, second := range s.Unmarshal[float32]() {
+					timing.stamps = append(
+						timing.stamps,
+						telem.TimeStamp(second)*telem.SecondTS,
+					)
+				}
+				want = append(want, timing)
+			}
+			Expect(got).To(Equal(want))
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(samples).To(Equal(len(data) * pieces * perPiece))
+	},
+		Entry("in a read of the whole span", wholeSpan, false),
+		Entry("in a backward read of the whole span", wholeSpan, true),
+		Entry("in chunks", cesium.AutoSpan, false),
+		Entry("in backward chunks", cesium.AutoSpan, true),
 	)
 
 	var db *cesium.DB

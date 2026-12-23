@@ -369,6 +369,72 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
+// BenchmarkReadTimed reads whole channels that a writer stored in 100 pieces, with the
+// stamps of each piece, on one clock or on a clock for each channel.
+func BenchmarkReadTimed(b *testing.B) {
+	const pieces = 100
+	for _, shape := range []struct{ clocks, perClock int }{{1, 1}, {1, 100}, {100, 1}} {
+		name := fmt.Sprintf("clocks=%d/perClock=%d", shape.clocks, shape.perClock)
+		b.Run(name, func(b *testing.B) {
+			db := openBenchDB(b, true)
+			keys, chs := createIndexedChannels(shape.clocks, shape.perClock)
+			series := make([]telem.Series, len(keys))
+			for piece := range pieces {
+				start := telem.TimeStamp(piece+1) * telem.SecondTS
+				for i := range series {
+					series[i] = telem.NewSeriesV(float32(piece))
+					if chs[i].IsIndex {
+						series[i] = telem.NewSeriesV(start)
+					}
+				}
+				fr := telem.MultiFrame(keys, series)
+				if err := write(b.Context(), db, start, fr, chs...); err != nil {
+					b.Fatal(err)
+				}
+			}
+			data := make([]cesium.ChannelKey, 0, len(keys))
+			for _, ch := range chs {
+				if !ch.IsIndex {
+					data = append(data, ch.Key)
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				readTimed(b, db, data, pieces*(len(data)+shape.clocks))
+			}
+		})
+	}
+}
+
+// readTimed reads every sample of keys and its stamp, and expects want samples.
+func readTimed(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey, want int) {
+	b.Helper()
+	iter, err := db.OpenIterator(cesium.IteratorConfig{
+		Channels: keys,
+		Timed:    keys,
+		Bounds:   telem.TimeRangeMax,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	read := 0
+	for ok := iter.SeekFirst(b.Context()) && iter.Next(b.Context(), wholeSpan); ok; {
+		for _, s := range iter.Value().Entries() {
+			read += int(s.Len())
+		}
+		ok = iter.Next(b.Context(), wholeSpan)
+	}
+	if err := iter.Error(); err != nil {
+		b.Fatal(err)
+	}
+	if err := iter.Close(); err != nil {
+		b.Fatal(err)
+	}
+	if read != want {
+		b.Fatalf("read %d samples, want %d", read, want)
+	}
+}
+
 // createIndexedChannels returns the given number of index channels, each with perIndex
 // float32 data channels that it indexes, and their keys, each index followed by its
 // data channels.
