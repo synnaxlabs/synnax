@@ -279,8 +279,8 @@ type gates struct {
 }
 
 // openGates opens a gate on each channel of cfg that the session writes, the virtual
-// channels first, and returns the transfers of the opens. On an error it
-// releases the gates it opened.
+// channels first, and returns the transfers of the opens. On an error it releases the
+// gates it opened.
 func (cs *controls) openGates(
 	cfg Config,
 	channels []channel.Channel,

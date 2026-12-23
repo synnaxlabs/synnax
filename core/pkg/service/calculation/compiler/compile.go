@@ -69,8 +69,7 @@ type Config struct {
 	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
 	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
 	// its stamps. A calculation that a stored channel times has PickedClock. A read
-	// with
-	// no entry has no clock.
+	// with no entry has no clock.
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
