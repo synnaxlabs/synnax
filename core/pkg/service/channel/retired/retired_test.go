@@ -143,6 +143,10 @@ var _ = Describe("Convert", func() {
 		Entry("with the time module under another name",
 			"import time as t\n\ndaq_time -> stamp_in",
 			"import time as t\n\nt.of('rig.ai 1') -> stamp_in", "rig.ai 1"),
+		Entry("in a format string",
+			"func f() {\n    s := f\"{daq_time} {ai_0}\"\n}\n\ntrig -> f()",
+			"import time\n\nfunc f() {\n    s := f\"{time.of(ai_0)} {ai_0}\"\n}\n\n"+
+				"trig -> f()", "ai_0"),
 		Entry("inside time.of",
 			"import time\n\ntime.of(daq_time) -> stamp_in",
 			"import time\n\ntime.of('rig.ai 1') -> stamp_in", "rig.ai 1"),
@@ -174,6 +178,10 @@ var _ = Describe("Convert", func() {
 		Entry("in a flow",
 			"stamp_in -> daq_time\n\ntrig -> guard",
 			"stamp_in -> daq_time_extra\n\ntrig -> guard", daqTime),
+		Entry("by the input of a function",
+			"func f(c chan i64 ns) {\n    c = stamp_in\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    c = stamp_in\n}\n\ntrig -> f(c=daq_time_extra)",
+			daqTime),
 		Entry("by a path in quotes",
 			"stamp_in -> 'rig.daq time'", "stamp_in -> 'rig.daq extra'", spaced),
 		Entry("in a stage that commands a valve",
@@ -212,6 +220,12 @@ var _ = Describe("Convert", func() {
 				"trig -> f()\ntrig -> g()",
 			"`daq_time` is gone. Remove line 3, which writes it. Then `ai_0` gets the "+
 				"time at which the Arc writes it."),
+		Entry("a stage that commands a valve",
+			"func f() {\n    daq_time = stamp_in\n    ai_0 = trig\n"+
+				"    'rig.ai 1' = trig * 10.0\n}\n\nsequence {\n    stage {\n"+
+				"        trig -> f()\n        trig -> valve\n    }\n}",
+			"`daq_time` is gone. Remove line 2, which writes it. Then `ai_0` and "+
+				"`rig.ai 1` get the time at which the Arc writes them."),
 		Entry("a plain copy of a sensor and its time",
 			"feed_time -> daq_time\nfeed_a -> ai_0",
 			"`daq_time` is gone. Remove line 1, which writes it. Then `ai_0` has the "+
@@ -222,6 +236,20 @@ var _ = Describe("Convert", func() {
 			"`daq_time` is gone. Remove lines 3 and 5, which write it. Then `ai_0` gets "+
 				"the time at which the Arc writes it."),
 	)
+
+	It("Should name each use when a function writes the channel by an input", func(
+		ctx SpecContext,
+	) {
+		const text = "func f(c chan i64 ns) {\n    c = stamp_in\n    ai_0 = trig\n}\n\n" +
+			"trig -> f(c=daq_time)"
+		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+		Expect(res.Program.Sources[0].Text).To(Equal(text))
+		Expect(res.Extra).To(BeEmpty())
+		Expect(res.Stops).To(ConsistOf(SatisfyAll(
+			HaveField("Line", 6),
+			HaveField("Writes", ConsistOf(HaveField("Path", "ai_0"))),
+		)))
+	})
 
 	It("Should still replace the reads of a program that it leaves", func(
 		ctx SpecContext,
@@ -362,6 +390,20 @@ var _ = Describe("Convert", func() {
 			before.Graph.Edges = append(before.Graph.Edges, flow("ar", "auth"))
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
 			Expect(res.Program).To(Equal(want))
+		})
+
+		It("Should replace a read in the body of a function", func(ctx SpecContext) {
+			const body = "{\n    stamp_in = daq_time\n}"
+			p := copies([2]channel.Key{ai0, guard})
+			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}
+			p.Sources = []channelv1.Source{
+				{Text: body, Form: channelv1.FormBody, Function: "f"},
+			}
+			res := MustSucceed(retired.Convert(ctx, p, facts()))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(res.Program.Graph.Functions[0].Body.Raw).To(Equal(
+				"{\n    stamp_in = time.of(ai_0)\n}",
+			))
 		})
 
 		It("Should convert the body of a function with the nodes in view", func(

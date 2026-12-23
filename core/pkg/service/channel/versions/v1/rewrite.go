@@ -891,8 +891,6 @@ type Analysis struct {
 	// Shift is how many characters stand before the first line of the text in AST and
 	// in the columns of Scope.
 	Shift int
-	// Channels are the channels that the text reads and writes.
-	Channels types.Channels
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
 }
@@ -910,15 +908,10 @@ func (w Rewriter) Analyze(
 		return Analysis{}, false, err
 	}
 	p.analyze()
-	channels, err := p.channels()
-	if err != nil {
-		return Analysis{}, false, err
-	}
 	return Analysis{
 		Scope:       p.scope,
 		AST:         p.ast,
 		Shift:       p.shift,
-		Channels:    channels,
 		Diagnostics: p.diag,
 	}, true, nil
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/set"
 )
 
 // timeModule is the name of the module of time.of.
@@ -34,6 +35,7 @@ const (
 	roleRead role = iota
 	// roleTimeOf reads the channel as the argument of time.of.
 	roleTimeOf
+	// roleWrite writes the channel, or gives it to an input that a function writes.
 	roleWrite
 	// roleAuthority is an entry of an authority block.
 	roleAuthority
@@ -49,6 +51,11 @@ type site struct {
 	// from is the path of the channel that a plain flow copies to the target of a
 	// write.
 	from string
+	// callee and param are the function and the input that take the channel. With no
+	// param, index is the position of the input.
+	callee parser.Name
+	param  string
+	index  int
 	// start and end are the runes of the entry of an authority block.
 	start, end int
 	scope      *symbol.Symbol
@@ -56,11 +63,12 @@ type site struct {
 
 // source is a text of a program with its uses of channels.
 type source struct {
-	src      channelv1.Source
-	index    int
-	runes    []rune
-	sites    []site
-	channels types.Channels
+	src   channelv1.Source
+	index int
+	runes []rune
+	sites []site
+	// writes are the channels that the functions of the text write.
+	writes set.Set[channel.Key]
 	// errors is the number of errors that the analysis reports.
 	errors int
 	// time is the name of the time module in the text, or "" when the text does not
@@ -107,13 +115,14 @@ func (c converter) read(
 		return nil, false, err
 	}
 	s := &source{
-		src:      src,
-		index:    index,
-		runes:    []rune(src.Text),
-		channels: a.Channels,
-		errors:   len(a.Diagnostics.Errors()),
-		time:     timeModule,
+		src:    src,
+		index:  index,
+		runes:  []rune(src.Text),
+		writes: make(set.Set[channel.Key]),
+		errors: len(a.Diagnostics.Errors()),
+		time:   timeModule,
 	}
+	s.collect(a.Scope)
 	if src.Form == channelv1.FormProgram || src.Form == channelv1.FormModule {
 		s.time = importedTime(a.Scope)
 	}
@@ -139,6 +148,11 @@ func (c converter) read(
 		if st.role == roleRead {
 			st.role = s.argument(ref)
 		}
+		if st.role == roleRead && st.callee.Head != "" {
+			if fn, err := at.ResolveName(ctx, st.callee); err == nil && st.writes(fn) {
+				st.role = roleWrite
+			}
+		}
 		if st.from != "" {
 			from, _, err := text.Bind(ctx, at, uses.name(st.from))
 			if err != nil {
@@ -151,6 +165,40 @@ func (c converter) read(
 		s.sites = append(s.sites, st)
 	}
 	return s, true, nil
+}
+
+// collect adds to s.writes the channels that the functions at and under sym write.
+func (s *source) collect(sym *symbol.Symbol) {
+	if sym.Kind == symbol.KindModuleAlias {
+		return
+	}
+	children := sym.Children()
+	for key := range sym.Channels.Write {
+		// A function holds a write to one of its inputs by the ID of the input.
+		if !slices.ContainsFunc(children, func(c *symbol.Symbol) bool {
+			return c.Kind == symbol.KindInput && c.ID == int(key)
+		}) {
+			s.writes.Add(channel.Key(key))
+		}
+	}
+	for _, child := range children {
+		s.collect(child)
+	}
+}
+
+// writes reports whether fn writes the input that takes the channel of st.
+func (st site) writes(fn *symbol.Symbol) bool {
+	param := st.param
+	if param == "" {
+		if st.index >= len(fn.Type.Inputs) {
+			return false
+		}
+		param = fn.Type.Inputs[st.index].Name
+	}
+	c := types.Channels{Read: map[uint32]string{}, Write: map[uint32]string{}}
+	symbol.ResolveInputChannel(&c, fn, param, uint32(st.key), "")
+	_, written := c.Write[uint32(st.key)]
+	return written
 }
 
 // importedTime returns the name that root imports the time module by, or "".
@@ -220,6 +268,8 @@ func (r roles) walk(tree antlr.Tree) {
 			}
 			r.sink(nodes[len(nodes)-1], from)
 		}
+	case parser.IFunctionContext:
+		r.inputs(n)
 	case parser.IRoutingEntryContext:
 		if nodes := n.AllFlowNode(); len(nodes) > 0 {
 			r.sink(nodes[len(nodes)-1], "")
@@ -227,6 +277,34 @@ func (r roles) walk(tree antlr.Tree) {
 	}
 	for _, child := range tree.GetChildren() {
 		r.walk(child)
+	}
+}
+
+// inputs marks the channels that the inputs of fn, a node of a flow, take.
+func (r roles) inputs(fn parser.IFunctionContext) {
+	callee := parser.Name{}
+	if q := fn.QualifiedIdentifier(); q != nil {
+		callee = r.name(q.GetText())
+	} else if id := fn.IDENTIFIER(); id != nil {
+		callee.Head = id.GetText()
+	}
+	values := fn.InputValues()
+	if values == nil {
+		return
+	}
+	if named := values.NamedInputValues(); named != nil {
+		for _, v := range named.AllNamedInputValue() {
+			if e := v.Expression(); e != nil {
+				r[e.GetStart().GetStart()] = site{
+					callee: callee, param: v.IDENTIFIER().GetText(),
+				}
+			}
+		}
+	}
+	if anonymous := values.AnonymousInputValues(); anonymous != nil {
+		for i, e := range anonymous.AllExpression() {
+			r[e.GetStart().GetStart()] = site{callee: callee, index: i}
+		}
 	}
 }
 

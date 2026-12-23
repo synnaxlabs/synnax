@@ -11,8 +11,6 @@ package v1_test
 
 import (
 	"context"
-	"maps"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -88,22 +86,19 @@ var _ = Describe("Rewriter", func() {
 		}}
 
 		DescribeTable("Should bind and analyze each form",
-			func(ctx SpecContext, src v1.Source, shift int, reads, writes []uint32) {
+			func(ctx SpecContext, src v1.Source, shift, line, column int) {
 				a := MustBeOk(MustSucceed2(w.Analyze(ctx, src, names)))
 				Expect(a.Shift).To(Equal(shift))
 				Expect(a.AST).ToNot(BeNil())
-				Expect(a.Scope).ToNot(BeNil())
 				Expect(a.Diagnostics.Errors()).To(BeEmpty())
-				Expect(slices.Collect(maps.Keys(a.Channels.Read))).To(ConsistOf(reads))
-				Expect(slices.Collect(maps.Keys(a.Channels.Write))).
-					To(ConsistOf(writes))
+				at := symbol.ScopeAt(a.Scope, line, column)
+				Expect(MustSucceed(at.Resolve(ctx, "Metrics")).ID).To(Equal(7))
 			},
-			Entry("a calculation", calculation("return Metrics"), 1, []uint32{7}, nil),
-			Entry("a graph function", body("{ Metrics = in\nreturn in }", "in"), 0,
-				nil, []uint32{7}),
+			Entry("a calculation", calculation("return Metrics"), 1, 1, 8),
+			Entry("a graph function", body("{ Metrics = in\nreturn in }", "in"), 0, 1, 2),
 			Entry("a program",
-				program("func f() { Metrics = Metrics + 1.0 }\n\nMetrics -> f()"), 0,
-				[]uint32{7}, []uint32{7}),
+				program("func f() { Metrics = Metrics + 1.0 }\n\nMetrics -> f()"),
+				0, 3, 0),
 		)
 
 		It("Should give the errors of the text", func(ctx SpecContext) {

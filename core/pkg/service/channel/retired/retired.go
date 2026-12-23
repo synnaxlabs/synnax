@@ -270,11 +270,8 @@ func newUse(texts []*source, nodes []nodeUse) use {
 		u.copies[k][from]++
 	}
 	for _, t := range texts {
-		for k := range t.channels.Read {
-			u.reads.Add(channel.Key(k))
-		}
-		for k := range t.channels.Write {
-			u.writes.Add(channel.Key(k))
+		for k := range t.writes {
+			u.writes.Add(k)
 		}
 		for _, s := range t.sites {
 			switch s.role {
@@ -308,9 +305,7 @@ func (u use) plan(ch Channel) (plan, bool) {
 	}
 	p := plan{channel: ch, source: source}
 	// A call that sets the authority of a channel counts as a write of it.
-	written := u.targets.Contains(ch.Key) ||
-		(u.writes.Contains(ch.Key) && !u.commands.Contains(ch.Key))
-	if !written {
+	if !u.writes.Contains(ch.Key) || u.onlyCommanded(ch.Key) {
 		return p, true
 	}
 	p.indirect = !u.targets.Contains(ch.Key)
